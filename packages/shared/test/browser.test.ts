@@ -43,6 +43,8 @@ describe('the browser entry, "@nearzero/shared/browser"', () => {
     expect(browser.parseEnv).toBe(everything.parseEnv);
     expect(browser.DATABASE_DEFAULTS).toBe(everything.DATABASE_DEFAULTS);
     expect(browser.CAPABILITIES).toBe(everything.CAPABILITIES);
+    // The console's email fields check addresses with the control plane's own rule (32.6).
+    expect(browser.isEmailAddress).toBe(everything.isEmailAddress);
     expect("createServiceRequestSchema" in browser).toBe(false);
     expect(browser.environmentNameHint("QA Team")).toEqual({
       name: "qa-team",

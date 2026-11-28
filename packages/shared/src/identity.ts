@@ -1,5 +1,8 @@
 import { z } from "zod";
 import { CAPABILITY_KEYS, type Capability, INVITABLE_ROLES, POLICY_LIMITS } from "./access.ts";
+import { EMAIL_MAX, isEmailAddress, normalizeEmail } from "./email-address.ts";
+
+export { EMAIL_MAX, isEmailAddress, normalizeEmail };
 
 /**
  * Request schemas and limits for sign-in, registration, profile, workspaces, members, access
@@ -9,7 +12,6 @@ import { CAPABILITY_KEYS, type Capability, INVITABLE_ROLES, POLICY_LIMITS } from
 
 export const PASSWORD_MIN = 8;
 export const PASSWORD_MAX = 128;
-export const EMAIL_MAX = 320;
 export const NAME_MAX = 100;
 export const WORKSPACE_NAME_MAX = 100;
 export const SLUG_MAX = 48;
@@ -62,18 +64,6 @@ export function avatarTextColor(background: string): "#ffffff" | "#111827" {
   const luminance = 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
   // Contrast against white vs. against #111827 (luminance about 0.0116).
   return 1.05 / (luminance + 0.05) >= (luminance + 0.05) / 0.0616 ? "#ffffff" : "#111827";
-}
-
-// A pragmatic address check: something@something.tld, no spaces, no angle brackets.
-const EMAIL_PATTERN = /^[^\s@<>()[\],;:"]+@[^\s@<>()[\],;:"]+\.[^\s@<>()[\],;:".]{2,}$/;
-
-export function isEmailAddress(value: string): boolean {
-  return value.length <= EMAIL_MAX && EMAIL_PATTERN.test(value);
-}
-
-/** Emails are compared and stored lowercase and trimmed. */
-export function normalizeEmail(value: string): string {
-  return value.trim().toLowerCase();
 }
 
 /** An email field with the sign-in page's wording (spec 04 4.1). */
