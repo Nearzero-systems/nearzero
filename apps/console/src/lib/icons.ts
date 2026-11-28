@@ -13,7 +13,10 @@ const ICONS = {
   deployments:
     '<path d="M8 16C9.5 9.5 14 4.5 21 3c-1.5 7-6.5 11.5-13 13z"/><path d="M10.5 10.5 5.5 10 3 13l4.5 2M13.5 13.5l.5 5-3 2.5-2-4.5"/><circle cx="15.5" cy="8.5" r="1.3"/><path d="M5.5 18.5 3 21"/>',
   tasks: '<path d="M21 12a9 9 0 1 1-3.1-6.8"/>',
-  analytics: '<path d="M2.5 18 9 11.5l4 4L21 7.5"/><path d="M15.5 7.5H21V13"/>',
+  // pathLength="1" lets the sidebar draw the line from its start (spec 32.4); drawn whole, the
+  // icon looks the same.
+  analytics:
+    '<path d="M2.5 18 9 11.5l4 4L21 7.5" pathLength="1"/><path d="M15.5 7.5H21V13" pathLength="1"/>',
   servers:
     '<circle cx="12" cy="7" r="4.25"/><circle cx="7" cy="16" r="4.25"/><circle cx="17" cy="16" r="4.25"/>',
   domains:

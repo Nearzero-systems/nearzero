@@ -102,3 +102,54 @@ describe("the motion stylesheet (spec 21.7)", () => {
     expect(unlayered).not.toMatch(/transition:(?!\s*none)/);
   });
 });
+
+describe("the sidebar icons' animations (spec 32.4)", () => {
+  const text = motion.replace(/\/\*[\s\S]*?\*\//g, "");
+  const icons = ["agent", "projects", "deployments", "tasks", "analytics", "servers", "domains"];
+
+  /** Each rule for one icon's parts: its animation's duration plus delay, in milliseconds. */
+  function ends(icon: string): number[] {
+    const found: number[] = [];
+    let duration = 0;
+    for (const match of text.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if (!match[1]?.includes(`.nz-nav-icon--${icon}`)) continue;
+      const body = match[2] ?? "";
+      // "<name> <duration> <easing> [<delay>]", as the stylesheet writes them.
+      const shorthand =
+        /animation:\s*var\(--nz-icon-[a-z]+, none\)\s+(\d+)ms\s+[a-z-]+(?:\s+(\d+)ms)?/.exec(body);
+      if (shorthand) {
+        duration = Number(shorthand[1]);
+        found.push(duration + Number(shorthand[2] ?? 0));
+      }
+      const delay = /animation-delay:\s*(\d+)ms;/.exec(body);
+      if (delay) found.push(duration + Number(delay[1]));
+    }
+    return found;
+  }
+
+  test("every main sidebar icon has one, 400 to 800ms in all", () => {
+    for (const icon of icons) {
+      const times = ends(icon);
+      expect(`${icon}: ${times.length > 0}`).toBe(`${icon}: true`);
+      const longest = Math.max(...times);
+      expect(longest).toBeGreaterThanOrEqual(400);
+      expect(longest).toBeLessThanOrEqual(800);
+    }
+  });
+
+  test("they run only while the link is hovered or keyboard-focused, and never under reduced motion", () => {
+    // The parts read the animation's name from the link; nothing else sets it.
+    expect(text).toMatch(
+      /\.nz-nav-item:hover:not\(\[data-pointer-rest\] \*\),\s+\.nz-nav-item:focus-visible:not\(\[data-quiet-focus\]\) \{[^}]*--nz-icon-pulse: nz-icon-pulse;/,
+    );
+    for (const match of text.matchAll(/--nz-icon-[a-z]+:\s*nz-icon/g)) {
+      expect(match.index).toBeGreaterThan(text.indexOf(".nz-nav-item:hover:not"));
+      expect(match.index).toBeLessThan(text.indexOf(".nz-nav-icon {"));
+    }
+    for (const match of text.matchAll(/animation(?:-name)?:\s*([^;]*nz-icon[^;]*);/g)) {
+      expect(match[1]).toMatch(/^var\(--nz-icon-[a-z]+, none\)/);
+    }
+    const reduced = motion.slice(motion.indexOf("@media (prefers-reduced-motion: reduce)"));
+    expect(reduced).toMatch(/\.nz-nav-icon \* \{\s+animation: none;/);
+  });
+});
