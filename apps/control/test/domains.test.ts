@@ -741,6 +741,37 @@ describe("hostnames at deploy (spec 10.2)", () => {
     }
   });
 
+  test("32.3: a server's names answered by the platform's own wildcard have no record of their own yet", async () => {
+    const savedHost = records.get(`*.${DOMAIN}`);
+    const savedServer = records.get(`*.prod-1.${DOMAIN}`);
+    // DNS answers names under the server's label from *.<platform domain> until the server's
+    // record exists: that reads Waiting for DNS, not "points elsewhere, change its value".
+    records.set(`*.${DOMAIN}`, [HOST_IP]);
+    records.set(`*.prod-1.${DOMAIN}`, [HOST_IP]);
+    try {
+      const checked = await owner.post(`/domains/targets/${serverId}/check`);
+      expect(checked.body.row).toMatchObject({
+        badge: "not_set_up",
+        address: {
+          status: "waiting_dns",
+          sentence: "Add one DNS record so apps on Prod 1 get their own address.",
+        },
+      });
+      // A record of its own that points elsewhere still says so.
+      records.set(`*.prod-1.${DOMAIN}`, ["192.0.2.55"]);
+      const elsewhere = await owner.post(`/domains/targets/${serverId}/check`);
+      expect(elsewhere.body.row.address).toMatchObject({
+        status: "points_elsewhere",
+        pointsTo: ["192.0.2.55"],
+      });
+    } finally {
+      if (savedHost) records.set(`*.${DOMAIN}`, savedHost);
+      else records.delete(`*.${DOMAIN}`);
+      if (savedServer) records.set(`*.prod-1.${DOMAIN}`, savedServer);
+      else records.delete(`*.prod-1.${DOMAIN}`);
+    }
+  });
+
   test("G3-07: the card collapses once the record points here, and Check again says what it found", async () => {
     const saved = records.get(`*.prod-1.${DOMAIN}`);
     records.delete(`*.prod-1.${DOMAIN}`);

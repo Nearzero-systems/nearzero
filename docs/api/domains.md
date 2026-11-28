@@ -124,7 +124,7 @@ interface AppAddressView {
 }
 ```
 
-A server reads **Not set up** ("This server needs setup before its apps get addresses.") until its setup has finished (Ready or Not reporting), whatever DNS says. **Points elsewhere** names where the record points and the value to use ("*.nolimit.example.com points to 203.0.113.9, not to Nolimit (65.1.243.111). Change the record's value to 65.1.243.111."); a proxied or IPv6-only record has its own fix. A lookup that failed reads **Couldn't check** with the lookup's own words.
+A server reads **Not set up** ("This server needs setup before its apps get addresses.") until its setup has finished (Ready or Not reporting), whatever DNS says. **Points elsewhere** names where the record points and the value to use ("*.nolimit.example.com points to 203.0.113.9, not to Nolimit (65.1.243.111). Change the record's value to 65.1.243.111."); a proxied or IPv6-only record has its own fix. A lookup that failed reads **Couldn't check** with the lookup's own words. A server's names that DNS answers from the platform domain's own wildcard (`*.apps.example.com`, the Nearzero host's) have no record of their own yet: they read **Waiting for DNS**, never "points elsewhere, change its value" (the second lookup, of a random name right under the platform domain, tells them apart).
 
 ## The server's DNS card (spec 9.5)
 

@@ -15,7 +15,7 @@ import {
   type TargetInfo,
   wildcardRecord,
 } from "./addresses.ts";
-import { type DnsCheck, wildcardProbe } from "./dns-check.ts";
+import { type DnsCheck, dnsMessage, wildcardProbe } from "./dns-check.ts";
 import { dnsChecks, withoutHostnameOn } from "./hostnames.ts";
 import { detectProvider, providerSteps, recordTitle } from "./providers.ts";
 
@@ -64,7 +64,26 @@ export async function checkWildcard(services: ControlServices, target: TargetInf
   const hit = cache.get(key);
   if (!fresh && hit && Date.now() - hit.checkedAt < dnsChecks(services).ttlMs) return hit;
   const probe = wildcardProbe(parent, services.domains.random);
-  const check = await dnsChecks(services).check(probe, target.ipv4, true, target.unknownAddress);
+  let check = await dnsChecks(services).check(probe, target.ipv4, true, target.unknownAddress);
+  const domain = services.domains.platformDomain;
+  if (
+    !target.host &&
+    domain &&
+    (check.status === "points_elsewhere" || check.status === "proxied")
+  ) {
+    // Until a server has its own record, DNS answers its names from the platform domain's
+    // wildcard (*.apps.example.com, the Nearzero host's) when there is one. That is no record of
+    // the server's pointing elsewhere: it has none yet (spec 32.3).
+    const above = await dnsChecks(services)
+      .check(wildcardProbe(domain, services.domains.random), null, true)
+      .catch(() => null);
+    const same = (a: string[], b: string[]) =>
+      a.length > 0 && a.length === b.length && a.every((address) => b.includes(address));
+    if (above && same(above.addresses, check.addresses)) {
+      const missing = { ...check, status: "no_record" as const, addresses: [], proxiedBy: null };
+      check = { ...missing, warnings: [], message: dnsMessage(missing) };
+    }
+  }
   const named = {
     ...check,
     name: `*.${parent}`,
