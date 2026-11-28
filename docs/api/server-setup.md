@@ -83,7 +83,7 @@ interface SetupRunView {
 }
 ```
 
-**Events.** `run` `{ run }` (on open and at every change, including a new run starting: the stream then follows it from its first line) and `log` `{ seq, text }` with id `<run id>:<seq>`; `Last-Event-ID` (or `?lastEventId=`) resumes after that line. Keep-alive comments every 15 s.
+**Events.** `run` `{ run }` (on open and at every change, including a new run starting: the stream then follows it from its first line), `log` `{ seq, text }` with id `<run id>:<seq>`, and `server` `{ server }` (the same view as `GET /servers/:id`: on open, after every `run`, and when the server's runner connects or goes away or a joined server is marked ready; sent only when it changed). `Last-Event-ID` (or `?lastEventId=`) resumes after that line. Keep-alive comments every 15 s. The console paints every place that shows the server from `server` (spec 32.1).
 
 ## Host keys
 

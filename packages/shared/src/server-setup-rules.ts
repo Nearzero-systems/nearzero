@@ -41,8 +41,12 @@ export const SETUP_MESSAGES = {
   completedToast: "Server setup completed",
   /** The toast when a run this dialog followed fails (G3-08). */
   failedToast: "Setup failed",
+  /** The Setup tab's line when the server's DNS record is still missing (spec 9.3, 32.1). */
   completedDnsPending:
-    "Server setup completed. Add the DNS record above so apps here get their own address.",
+    "Server setup completed. Add one DNS record so apps here get their own address.",
+  /** The Setup tab before any run, and on a server that joined with the join command. */
+  neverRun: "Setup hasn't run yet.",
+  joinedWithoutSetup: "This server joined with its join command, so no setup run is stored.",
   keyRejected: "Couldn't connect to your server — the SSH key was not accepted.",
   keyRejectedHints: [
     "Check that the public half of this key is in ~/.ssh/authorized_keys of the SSH user on the server.",

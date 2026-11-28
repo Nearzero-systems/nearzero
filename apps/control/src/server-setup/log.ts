@@ -4,14 +4,20 @@ import { redact } from "./parse.ts";
 /**
  * A setup run's live log (spec 09 9.3 "Setup logs · live", 23.8): lines stored in order, cleaned
  * of secrets first, and a bus that tells the dialogs following the run about each new line and
- * every change of state. Viewers resume after the last line they saw (Last-Event-ID), so a
- * dropped connection never loses or repeats a line. One control plane runs per install, so the
- * bus lives in this process, like the deploy log's.
+ * every change of state, and of the server's own readiness. Viewers resume after the last line
+ * they saw (Last-Event-ID), so a dropped connection never loses or repeats a line. One control
+ * plane runs per install, so the bus lives in this process, like the deploy log's.
  */
 
 export type SetupEvent =
   | { type: "log"; runId: string; seq: number; text: string }
-  | { type: "run"; runId: string };
+  | { type: "run"; runId: string }
+  /**
+   * Something about the server itself changed: its runner connected or went away, or it was
+   * marked ready without a setup run (the join command). Viewers read the server again, so every
+   * place that shows it follows (spec 32.1).
+   */
+  | { type: "server" };
 
 type Listener = (event: SetupEvent) => void;
 

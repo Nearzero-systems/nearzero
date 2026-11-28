@@ -1,7 +1,12 @@
-import { AppError, relativeRecordName } from "@nearzero/shared";
+import {
+  AppError,
+  relativeRecordName,
+  type ServerReadiness,
+  serverIsSetUp,
+} from "@nearzero/shared";
 import type { WorkspaceActor } from "../http/actor.ts";
 import { HOST_TARGET } from "../runners/hub.ts";
-import { listServers } from "../servers/servers.ts";
+import { getServer, listServers } from "../servers/servers.ts";
 import type { ControlServices } from "../services.ts";
 import {
   automaticParent,
@@ -69,8 +74,146 @@ export async function checkWildcard(services: ControlServices, target: TargetInf
   return named;
 }
 
-export const ABOUT_HTTPS =
-  "Each hostname gets its own Let's Encrypt certificate, checked over HTTP on port 80, so port 80 must be open. There are no wildcard certificates, and Let's Encrypt issues at most 50 new certificates per week for one registered domain.";
+/** The panel's one line about HTTPS, and where the docs say more (spec 32.3). */
+export const HTTPS_HELP = "Certificates are free, come from Let's Encrypt, and renew on their own.";
+export const HTTPS_LEARN_MORE = "https://nearzero.dev/docs/domains-and-https";
+
+// ---- App addresses in plain words (spec 32.3)
+
+/** One plain status per server: what its apps' addresses need, if anything. */
+export type AddressStatus =
+  | "ready"
+  | "waiting_dns"
+  | "points_elsewhere"
+  | "not_set_up"
+  | "couldnt_check";
+
+export const ADDRESS_STATUS_LABELS: Record<AddressStatus, string> = {
+  ready: "Ready",
+  waiting_dns: "Waiting for DNS",
+  points_elsewhere: "Points elsewhere",
+  not_set_up: "Not set up",
+  couldnt_check: "Couldn't check",
+};
+
+/**
+ * A server's automatic app addresses, as the Domains page's panel and the server dialog show
+ * them (spec 32.3): its name, the hostname its apps get, one plain status with one sentence, and
+ * the record to add. The record is folded behind "Show DNS record" when nothing needs doing.
+ */
+export interface AppAddressView {
+  targetId: string;
+  /** "Nolimit", or "Nearzero host". */
+  server: string;
+  /** The wildcard its apps get addresses under, like *.nolimit.example.com. */
+  hostname: string;
+  status: AddressStatus;
+  statusLabel: string;
+  sentence: string;
+  /** The record to add: its name relative to the DNS zone when the zone is known. */
+  record: { type: "A"; name: string; value: string | null; fullName: string; zone: string };
+  /** Ready, or not set up: the record waits behind "Show DNS record". */
+  recordFolded: boolean;
+  /** "In the domain example.com, as DNS only (not proxied)." */
+  recordHint: string;
+  /** Waiting for DNS, Points elsewhere and Couldn't check offer Check again. */
+  canCheck: boolean;
+  /** The addresses the name points to now (Points elsewhere). */
+  pointsTo: string[];
+  checkedAt: string | null;
+}
+
+/** The words of each status (spec 32.3). `server` is how a sentence names it. */
+export const ADDRESS_TEXT = {
+  ready: (server: string, under: string) =>
+    `Apps on ${server} get addresses like web.${under}, with HTTPS.`,
+  waiting: (server: string) => `Add one DNS record so apps on ${server} get their own address.`,
+  elsewhere: (name: string, found: string, server: string, ip: string) =>
+    `${name} points to ${found}, not to ${server} (${ip}). Change the record's value to ${ip}.`,
+  proxied: (name: string, found: string, proxy: string, server: string, ip: string) =>
+    `${name} points to ${found} (${proxy}'s proxy), not to ${server} (${ip}). Set the record to DNS only, with the value ${ip}.`,
+  ipv6Only: (name: string, server: string, ip: string) =>
+    `${name} has only an IPv6 record, none pointing to ${server} (${ip}). Add an A record with the value ${ip}.`,
+  notSetUp: "This server needs setup before its apps get addresses.",
+  recordHint: (zone: string) => `In the domain ${zone}, as DNS only (not proxied).`,
+} as const;
+
+/**
+ * The plain view of one target's app addresses. `readiness` is the server's (the Nearzero host
+ * is always set up); `check` is the lookup of a random name under its wildcard, or null when it
+ * couldn't be made.
+ */
+export function appAddress(input: {
+  target: Pick<TargetInfo, "id" | "name" | "host" | "ipv4">;
+  readiness: ServerReadiness | "host";
+  record: { name: string; value: string | null };
+  zone: string;
+  check: DnsCheck | null;
+}): AppAddressView {
+  const { target, record, zone, check } = input;
+  const hostname = record.name;
+  const under = hostname.replace(/^\*\./, "");
+  // In a sentence: "Nolimit", or "the Nearzero host".
+  const server = target.host ? "the Nearzero host" : target.name;
+  const ip = target.ipv4 ?? "";
+  const setUp = input.readiness === "host" || serverIsSetUp(input.readiness);
+  let status: AddressStatus;
+  let sentence: string;
+  if (!setUp) {
+    status = "not_set_up";
+    sentence = ADDRESS_TEXT.notSetUp;
+  } else {
+    switch (check?.status) {
+      case "points_here":
+        status = "ready";
+        sentence = ADDRESS_TEXT.ready(server, under);
+        break;
+      case "no_record":
+        status = "waiting_dns";
+        sentence = ADDRESS_TEXT.waiting(server);
+        break;
+      case "points_elsewhere":
+        status = "points_elsewhere";
+        sentence = ADDRESS_TEXT.elsewhere(hostname, check.addresses.join(", "), server, ip);
+        break;
+      case "proxied":
+        status = "points_elsewhere";
+        sentence = ADDRESS_TEXT.proxied(
+          hostname,
+          check.addresses.join(", "),
+          check.proxiedBy ?? "a",
+          server,
+          ip,
+        );
+        break;
+      case "ipv6_only":
+        status = "points_elsewhere";
+        sentence = ADDRESS_TEXT.ipv6Only(hostname, server, ip);
+        break;
+      default:
+        // A lookup that failed, or an address Nearzero doesn't know: say so, never guess.
+        status = "couldnt_check";
+        sentence =
+          check?.message ?? `Couldn't look up ${hostname} just now. Try again in a moment.`;
+    }
+  }
+  const relative = relativeRecordName(hostname, zone);
+  return {
+    targetId: target.id,
+    server: target.host ? "Nearzero host" : target.name,
+    hostname,
+    status,
+    statusLabel: ADDRESS_STATUS_LABELS[status],
+    sentence,
+    record: { type: "A", name: relative, value: record.value, fullName: hostname, zone },
+    recordFolded: status === "ready" || status === "not_set_up",
+    recordHint: ADDRESS_TEXT.recordHint(zone),
+    canCheck:
+      status === "waiting_dns" || status === "points_elsewhere" || status === "couldnt_check",
+    pointsTo: status === "points_elsewhere" ? (check?.addresses ?? []) : [],
+    checkedAt: check ? new Date(check.checkedAt).toISOString() : null,
+  };
+}
 
 /** The Automatic hostnames card (spec 10.3), when there is a platform domain. */
 export async function automaticCard(
@@ -82,22 +225,33 @@ export async function automaticCard(
   if (!domain) return null;
   // Every target is described and checked at once: N servers cost one lookup's time, not N
   // (spec 23.5, B1-49).
+  const servers = await listServers(services, actor);
+  const readiness = new Map(servers.map((server) => [server.id, server.readiness]));
   const ids = [
     ...(actor.access.can("host.use") ? [HOST_TARGET] : []),
-    ...(await listServers(services, actor)).map((server) => server.id),
+    ...servers.map((server) => server.id),
   ];
   const described = await describeTargets(services, ids);
   const targets = ids
     .map((id) => described.get(id))
     .filter((info): info is TargetInfo => info !== undefined);
   const rows = await Promise.all(
-    targets.map((target) => recordRow(services, actor, target, fresh)),
+    targets.map((target) =>
+      recordRow(
+        services,
+        actor,
+        target,
+        target.host ? "host" : (readiness.get(target.id) ?? "setup_needed"),
+        fresh,
+      ),
+    ),
   );
   return {
     domain,
     description: `Every app gets its own hostname with HTTPS, like a3f9c2b1.${domain}. One DNS record per server covers all of its apps.`,
     rows,
-    aboutHttps: ABOUT_HTTPS,
+    httpsHelp: HTTPS_HELP,
+    learnMore: HTTPS_LEARN_MORE,
   };
 }
 
@@ -105,18 +259,27 @@ async function recordRow(
   services: ControlServices,
   actor: WorkspaceActor,
   target: TargetInfo,
+  readiness: ServerReadiness | "host",
   fresh: boolean,
 ) {
   const record = wildcardRecord(services, target);
-  const check = await checkWildcard(services, target, fresh);
+  const [check, found] = await Promise.all([
+    checkWildcard(services, target, fresh),
+    record ? dnsChecks(services).zone(record.name) : Promise.resolve(null),
+  ]);
   const badge = check ? badgeOf(check) : "couldnt_check";
   const without = (await withoutHostnameOn(services, actor, target.id)).length;
   const ready = badge === "points_here";
   // Services without a hostname can get one before the record exists: hostnames are assigned
   // and routed first, and load once DNS points here (spec 10.2, R3-21).
   const action = without === 0 ? "check_again" : without === 1 ? "give_one" : "give_n";
+  const address = record
+    ? appAddress({ target, readiness, record, zone: found?.zone ?? record.parent, check })
+    : null;
   return {
     target: { id: target.id, name: target.name, host: target.host, address: target.ipv4 },
+    readiness,
+    address,
     record: record ? { type: record.type, name: record.name, value: record.value } : null,
     badge,
     badgeLabel: BADGES[badge],
@@ -147,7 +310,10 @@ export async function checkTargetRecord(
   targetId: string,
 ) {
   const target = await reachableTarget(services, actor, targetId);
-  const row = await recordRow(services, actor, target, true);
+  const readiness = target.host
+    ? ("host" as const)
+    : (await getServer(services, actor, target.id)).readiness;
+  const row = await recordRow(services, actor, target, readiness, true);
   return {
     row,
     message:
@@ -187,10 +353,13 @@ export async function serverDnsCard(
   const target = await reachableTarget(services, actor, serverId);
   const record = wildcardRecord(services, target);
   if (target.host || !record) return { shown: false };
-  const found = await dnsChecks(services).zone(record.name);
+  const [found, check, view] = await Promise.all([
+    dnsChecks(services).zone(record.name),
+    checkWildcard(services, target, fresh),
+    getServer(services, actor, serverId),
+  ]);
   const provider = detectProvider(found.nameservers);
   const relative = relativeRecordName(record.name, found.zone);
-  const check = await checkWildcard(services, target, fresh);
   const badge = check ? badgeOf(check) : "couldnt_check";
   const recordToAdd = {
     name: relative,
@@ -223,6 +392,9 @@ export async function serverDnsCard(
     message: check?.message ?? null,
     // What "Check again" says when it ends (G3-07).
     checkToast: ready ? SERVER_DNS_TEXT.checkPointsHere : SERVER_DNS_TEXT.checkNotYet,
+    readiness: view.readiness,
+    // The plain view the server dialog shows (spec 32.3).
+    address: appAddress({ target, readiness: view.readiness, record, zone: found.zone, check }),
   };
 }
 

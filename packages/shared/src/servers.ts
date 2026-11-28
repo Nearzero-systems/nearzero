@@ -179,23 +179,7 @@ export const updateServerRequestSchema = createServerRequestSchema.partial().ext
 });
 export type UpdateServerRequest = z.input<typeof updateServerRequestSchema>;
 
-/** The readiness badge on a server's card (spec 9.1). */
-export const SERVER_READINESS = [
-  "ready",
-  "setup_needed",
-  "setup_running",
-  "setup_failed",
-  "inactive",
-] as const;
-export type ServerReadiness = (typeof SERVER_READINESS)[number];
-
-export const SERVER_READINESS_LABELS: Record<ServerReadiness, string> = {
-  ready: "Ready",
-  setup_needed: "Setup needed",
-  setup_running: "Setup running",
-  setup_failed: "Setup failed",
-  inactive: "Inactive",
-};
+// A server's readiness and its words live in server-status.ts (browser-safe).
 
 /** The runner's link as a person reads it on the server's page. */
 export const RUNNER_STATES = ["online", "offline", "never_connected", "update_needed"] as const;

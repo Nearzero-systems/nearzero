@@ -6,6 +6,7 @@ import { onRunnerReady } from "../domains/background.ts";
 import type { Logger } from "../log.ts";
 import { alertsOnMetrics } from "../monitoring/routes.ts";
 import { syncRoutes } from "../routing/routes.ts";
+import { setupBus } from "../server-setup/log.ts";
 import { markReadyFromRunner } from "../servers/servers.ts";
 import type { ControlServices } from "../services.ts";
 import { HOST_TARGET, RunnerHub } from "./hub.ts";
@@ -27,6 +28,8 @@ export function createRunnerHub(db: Db, log: Logger, services: () => ControlServ
       if (target !== HOST_TARGET && mandatoryChecksPass(hello.checks)) {
         await markReadyFromRunner(db, target);
       }
+      // Whoever has the server open sees it connected (and ready) at once (spec 32.1).
+      if (target !== HOST_TARGET) setupBus.emit(target, { type: "server" });
       await syncRoutes(services(), target).catch((error: unknown) =>
         log.warn("couldn't give a runner its routes", { target, error }),
       );
@@ -52,8 +55,11 @@ export function createRunnerHub(db: Db, log: Logger, services: () => ControlServ
     onMetrics: (target, samples) => alertsOnMetrics({ db }, log)(target, samples),
     async onChecks(target, checks) {
       if (target !== HOST_TARGET && mandatoryChecksPass(checks)) {
-        await markReadyFromRunner(db, target);
+        if (await markReadyFromRunner(db, target)) setupBus.emit(target, { type: "server" });
       }
+    },
+    onGone(target) {
+      if (target !== HOST_TARGET) setupBus.emit(target, { type: "server" });
     },
     async offlineMessage(target) {
       if (target === HOST_TARGET) {

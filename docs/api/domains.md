@@ -61,7 +61,7 @@ Needs domain or certificate rights: owners and admins, people with "Manage certi
 | `GET /domains` | `{ title, description, platformDomain, noDomain, noDomainCard, startFrom: string[] (≤ 6 parent domains for "Start from:"), tabs: { id, label, count, shown }[] (hostnames always; dns-zones and environment-defaults once a zone exists; uploaded-certificates once one exists: hidden tabs stay reachable), more: [{ id: "connect-zone", label: "Connect a DNS zone", hint }, { id: "upload-certificate", … }], can: { connectZone, uploadCertificate } }` |
 | `GET /domains/hostnames?q=&show=all\|attention\|waiting\|unconnected&refresh=1` | `{ hostnames: Hostname[], checkedAt, unreadableServers, unreadableMessage ("Couldn't read certificates on N servers."), withoutDomain: { count, message ("N services have no domain"), services: (≤ 50) { id, name, kind, projectName, environmentName, serverId, canAdd }[] } }`. `q` searches hostname, service, project, environment, Compose service, server and DNS source. `refresh=1` (the Refresh button) looks every hostname up again and reads the servers' certificates first. |
 | `GET /domains/hostnames/:id` | `{ hostname }` (Details: Service, DNS and HTTPS sections) |
-| `GET /domains/automatic?fresh=1` | `{ card }` or `{ card: null }` without a platform domain. `card: { domain, description, rows, aboutHttps }`; each row `{ target, record: { type, name, value }, badge: points_here\|points_elsewhere\|not_set_up\|couldnt_check, badgeLabel, without, subtitle, action: check_again\|give_one\|give_n, actionLabel ("Check again" / "Give it a hostname" / "Give N a hostname"), help ("Add this record once at your DNS provider, as DNS only (not proxied)…" when not ready), message, checkedAt }`. The Nearzero host's row only for people who may use the host; one row per server the person can see. The status comes from looking up a random name under the wildcard. |
+| `GET /domains/automatic?fresh=1` | `{ card }` or `{ card: null }` without a platform domain. `card: { domain, description, rows, httpsHelp ("Certificates are free, come from Let's Encrypt, and renew on their own."), learnMore (the docs' Domains and HTTPS page) }`; each row `{ target, readiness (the server's, or "host"), address (the plain view, below), record: { type, name, value }, badge: points_here\|points_elsewhere\|not_set_up\|couldnt_check, badgeLabel, without, subtitle, action: check_again\|give_one\|give_n, actionLabel ("Check again" / "Give it a hostname" / "Give N a hostname"), help ("Add this record once at your DNS provider, as DNS only (not proxied)…" when not ready), message, checkedAt }`. `POST /domains/targets/:id/check` answers `{ row, message }` with the same row. The Nearzero host's row only for people who may use the host; one row per server the person can see. The status comes from looking up a random name under the wildcard. |
 | `POST /domains/targets/:id/check` | `{ row, message }`: "Check again" for one row (a fresh lookup): `<record> doesn't point at this server yet. DNS changes can take a few minutes.` |
 | `POST /domains/targets/:id/give-hostnames` | `{ given: string[], problems: string[], message }`: "N services got their hostnames. It can take a minute for HTTPS to be ready.", or, while the server's record doesn't point here yet, "N services got their hostnames. They load once <record> points at this server." The server's running apps and Compose services without a hostname, that the person may add hostnames to. Offered whether or not the record exists (R3-21). |
 
@@ -106,9 +106,29 @@ The domains area registers the `domains` hostname provider on `services.hostname
 
 Routes for hostnames use the deploy pipeline's key (`routeKey(serviceId, host, path)`), so a route written when a hostname is added (to the service's active container, else its app name, or `<app name>-<compose service>`) is the same route the next deploy rewrites. A service's hostnames go when it is deleted (the rows cascade, its teardown removes its routes, and a background sweep removes any route of a service that no longer exists); managed records go with them.
 
+## App addresses in plain words (spec 32.3)
+
+Each automatic-hostnames row and the server's DNS card carry `address`, what the Domains page's panel and the server dialog show:
+
+```ts
+interface AppAddressView {
+  targetId; server: "Nolimit" | "Nearzero host"; hostname: "*.nolimit.example.com";
+  status: "ready" | "waiting_dns" | "points_elsewhere" | "not_set_up" | "couldnt_check";
+  statusLabel: "Ready" | "Waiting for DNS" | "Points elsewhere" | "Not set up" | "Couldn't check";
+  sentence;          // "Apps on Nolimit get addresses like web.nolimit.example.com, with HTTPS." and so on
+  record: { type: "A"; name (relative to the zone); value; fullName; zone };
+  recordFolded;      // Ready and Not set up: behind "Show DNS record"
+  recordHint;        // "In the domain example.com, as DNS only (not proxied)."
+  canCheck;          // Waiting for DNS, Points elsewhere, Couldn't check
+  pointsTo: string[]; checkedAt;
+}
+```
+
+A server reads **Not set up** ("This server needs setup before its apps get addresses.") until its setup has finished (Ready or Not reporting), whatever DNS says. **Points elsewhere** names where the record points and the value to use ("*.nolimit.example.com points to 203.0.113.9, not to Nolimit (65.1.243.111). Change the record's value to 65.1.243.111."); a proxied or IPv6-only record has its own fix. A lookup that failed reads **Couldn't check** with the lookup's own words.
+
 ## The server's DNS card (spec 9.5)
 
-`GET /servers/:id/dns-card?fresh=1` (server access) → `{ card }`. For the host, or without a platform domain, `{ shown: false }`. Otherwise `{ shown: true, title ("Add one DNS record in <provider>" / "… at your DNS provider"), subtitle: "Add it now, while setup runs.", record: { type: "A", name (relative to the zone, like *.prod-1.apps), value, proxy: "DNS only" }, zoneLine: "In the domain <zone>. The full name is …", provider: { id, name } | null, steps: string[], badge: points_here | points_elsewhere | not_added | couldnt_check, badgeLabel (Points here / Points elsewhere / Not added yet / Couldn't check), ready, readyText ("App addresses are ready"), checkHint: "DNS changes usually show up within a few minutes.", message }`.
+`GET /servers/:id/dns-card?fresh=1` (server access) → `{ card }`. For the host, or without a platform domain, `{ shown: false }`. Otherwise `{ shown: true, title ("Add one DNS record in <provider>" / "… at your DNS provider"), subtitle: "Add it now, while setup runs.", record: { type: "A", name (relative to the zone, like *.prod-1.apps), value, proxy: "DNS only" }, zoneLine: "In the domain <zone>. The full name is …", provider: { id, name } | null, steps: string[], badge: points_here | points_elsewhere | not_added | couldnt_check, badgeLabel (Points here / Points elsewhere / Not added yet / Couldn't check), ready, readyText ("App addresses are ready"), checkHint: "DNS changes usually show up within a few minutes.", message, checkToast, readiness, address }` (`address` as above).
 
 The provider comes from the zone's nameservers: Cloudflare (steps turn the proxy off), Route 53, GoDaddy, Namecheap, DigitalOcean, Google Cloud DNS, Vercel, Porkbun and Azure get their own steps; Hetzner, OVHcloud, Gandi, Linode, Vultr, IONOS, NameSilo, DNSimple, NS1 and Hostinger get general steps naming them.
 

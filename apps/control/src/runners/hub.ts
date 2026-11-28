@@ -194,6 +194,8 @@ export interface HubHooks {
   onReady?: (target: string, hello: HelloMessage) => Promise<void>;
   /** A runner reported its checks (in a state message). */
   onChecks?: (target: string, checks: RunnerChecks) => Promise<void>;
+  /** A target's runner went away (its connection closed and no other took its place). */
+  onGone?: (target: string) => void;
   /** Plain words for "this target's runner isn't connected". */
   offlineMessage?: (target: string) => Promise<string>;
   /** A runner reported metrics samples, after they were stored (server alerts, spec 14.3). */
@@ -383,6 +385,11 @@ export class RunnerHub {
       pending.ackTimer = null;
     }
     this.#log.info("runner disconnected", { target: connection.target, code });
+    try {
+      this.#hooks.onGone?.(connection.target);
+    } catch {
+      // Telling viewers is best effort; the disconnect itself goes on.
+    }
     void this.#db
       .updateTable("runner")
       .set({ disconnected_at: new Date(), last_seen_at: new Date(connection.lastHeard) })
