@@ -1,4 +1,4 @@
-import { AppError, type emailSettingsRequestSchema, maskKey } from "@nearzero/shared";
+import { AppError, type emailSettingsRequestSchema, KEY_MIN, maskKey } from "@nearzero/shared";
 import type { z } from "zod";
 import { recordAudit } from "../audit/audit.ts";
 import { testEmail } from "../email/messages.ts";
@@ -18,7 +18,8 @@ import { storeWorkspaceSecret } from "./keys.ts";
 /**
  * The "Invitation emails" strip and dialog (spec 04 4.7): a workspace's own Resend key or SMTP
  * server (decision D4), else the install's email settings, else links to share by hand. Saving
- * sends a test to the person who saved.
+ * sends a test to the person who saved. API keys' Resend card (spec 32.7) is the same setting
+ * through the same routes, so saving in either place shows in both.
  */
 
 export interface EmailSettingsView {
@@ -41,6 +42,15 @@ export interface EmailSettingsView {
     } | null;
     savedAt: string;
     savedBy: { id: string; name: string } | null;
+    /**
+     * The saved Resend key as API keys' Resend card shows it (spec 32.7): only its last 4
+     * characters, when it was added and by whom. Null for SMTP.
+     */
+    resendKey: {
+      lastFour: string;
+      addedAt: string;
+      addedBy: { id: string; name: string } | null;
+    } | null;
   };
   canManage: boolean;
   /** Whether "Set a password" is offered in Add user. */
@@ -77,10 +87,19 @@ export async function emailSettingsView(
   if (row) {
     const secretKind = row.provider === "resend" ? "email-resend-key" : "email-smtp-password";
     const secret = await db
-      .selectFrom("workspace_secret")
-      .select(["sealed", "masked"])
-      .where("workspace_id", "=", workspaceId)
-      .where("kind", "=", secretKind)
+      .selectFrom("workspace_secret as s")
+      .leftJoin("person as adder", "adder.id", "s.added_by")
+      .select([
+        "s.sealed",
+        "s.masked",
+        "s.added_at",
+        "adder.id as adder_id",
+        "adder.email as adder_email",
+        "adder.first_name as adder_first_name",
+        "adder.last_name as adder_last_name",
+      ])
+      .where("s.workspace_id", "=", workspaceId)
+      .where("s.kind", "=", secretKind)
       .executeTakeFirst();
     const readable = secret
       ? services.secrets.open(secret.sealed, secretContext(workspaceId, secretKind)).ok
@@ -124,6 +143,25 @@ export async function emailSettingsView(
                   last_name: row.last_name,
                   email: row.email,
                 }),
+              }
+            : null,
+        // The masked form ends with the key's last 4 characters (maskKey); nothing more is shown.
+        resendKey:
+          row.provider === "resend" && secret
+            ? {
+                lastFour: secret.masked.slice(-4),
+                addedAt: secret.added_at.toISOString(),
+                addedBy:
+                  secret.adder_id && secret.adder_email
+                    ? {
+                        id: secret.adder_id,
+                        name: displayName({
+                          first_name: secret.adder_first_name,
+                          last_name: secret.adder_last_name,
+                          email: secret.adder_email,
+                        }),
+                      }
+                    : null,
               }
             : null,
       },
@@ -220,6 +258,12 @@ export async function saveEmailSettings(
         });
       }
     } else {
+      // The same length rule as the other keys (spec 04 4.8), from Members or API keys.
+      if (key.length < KEY_MIN) {
+        throw new AppError("invalid_request", "Paste the whole key.", {
+          fields: { apiKey: "Paste the whole key." },
+        });
+      }
       if (!key.startsWith("re_")) {
         const message = "That doesn't look like a Resend API key. Resend keys start with re_.";
         throw new AppError("invalid_request", message, { fields: { apiKey: message } });

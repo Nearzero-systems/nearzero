@@ -293,7 +293,9 @@ interface KeyView {
 
 Messages: "Paste the whole key." (8 to 512 characters), "That doesn't look like a Firecrawl API key. Keys start with fc-.", "Firecrawl rejected this key. …" (400, not saved), "Saved. Firecrawl accepted the key.", "Saved. Firecrawl couldn't be reached to check it; it is checked again on first use.". Members: 403 "Only owners and admins can see the workspace's API keys. …".
 
-## Invitation email (spec 4.7, decision D4)
+## Invitation email (spec 4.7, 32.7, decision D4)
+
+Members & access' invitation emails strip and API keys' Resend card are the same setting through these routes: saving in either place shows in both, and both follow `canManage` (owners and admins).
 
 | Endpoint | Request | Response |
 | --- | --- | --- |
@@ -310,14 +312,16 @@ interface EmailSettings {
     maskedSecret: string | null; secretReadable: boolean;   // false → "The saved key can't be read on this server anymore. Paste it again."
     smtp: { host; port; security; username } | null;
     savedAt: string; savedBy: { id; name } | null;
+    // The Resend card's view of the key: its last 4 characters, when and by whom it was added; null for SMTP.
+    resendKey: { lastFour: string; addedAt: string; addedBy: { id; name } | null } | null;
   };
   canManage: boolean; canAddWithPassword: boolean;
 }
 ```
 
-A blank `apiKey`/`password` keeps the saved one. Saving sends a test to the saver: "Saved. A test email was sent to X. Check that it arrived." or "Saved, but the test email to X failed. <reason>". Errors: "Paste your Resend API key.", "That doesn't look like a Resend API key. Resend keys start with re_.", "Enter the sender as team@yourdomain.com or Your Team <team@yourdomain.com>.", "The saved key can't be read on this server anymore. Paste it again.", "Enter the SMTP password.", "Use a port from 1 to 65535.".
+A blank `apiKey`/`password` keeps the saved one. Saving sends a test to the saver: "Saved. A test email was sent to X. Check that it arrived." or "Saved, but the test email to X failed. <reason>". Errors: "Paste your Resend API key.", "Paste the whole key." (a Resend key under 8 characters), "That doesn't look like a Resend API key. Resend keys start with re_.", "Enter the sender as team@yourdomain.com or Your Team <team@yourdomain.com>.", "The saved key can't be read on this server anymore. Paste it again.", "Enter the SMTP password.", "Use a port from 1 to 65535.".
 
-Order of email routes everywhere: the workspace's own settings, else the install's (`NEARZERO_EMAIL_FROM` with `NEARZERO_RESEND_API_KEY` or `NEARZERO_SMTP_URL`), else none (links only). Sending never fails a request.
+Order of email routes everywhere: the workspace's own settings, else the install's (`NEARZERO_EMAIL_FROM` with `NEARZERO_RESEND_API_KEY` or `NEARZERO_SMTP_URL`), else none (links only). Sending never fails a request. Resend is reached at `https://api.resend.com`; a test install points it at its own with `NEARZERO_RESEND_API_URL` (the console's e2e does).
 
 ## Install settings read by M1a
 

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { ADDRESS_UNKNOWN, certificateDate, consoleDomainView } from "../src/lib/console-domain.ts";
-import type { AboutAddress } from "../src/lib/data/index.ts";
+import type { AboutAddress, EmailSettings } from "../src/lib/data/index.ts";
+import { RESEND_CARD, resendCardView } from "../src/lib/resend-card.ts";
 
 /**
  * Round U2 (spec 32.5 to 32.7): Settings → Domain's words for each state of the console's
@@ -103,5 +104,97 @@ describe("Settings → Domain (spec 32.5)", () => {
     expect(view.record?.value).toBeNull();
     expect(view.addressUnknown).toBe(ADDRESS_UNKNOWN);
     expect(view.summary).toBe("Add the record below so nz.example.org points at this server.");
+  });
+});
+
+function email(
+  workspace: EmailSettings["workspace"],
+  extra: Partial<EmailSettings> = {},
+): EmailSettings {
+  return {
+    on: true,
+    source: workspace ? "workspace" : "instance",
+    detail: "",
+    workspace,
+    canManage: true,
+    canAddWithPassword: true,
+    ...extra,
+  };
+}
+
+const RESEND_SAVED: NonNullable<EmailSettings["workspace"]> = {
+  provider: "resend",
+  sender: "Acme <team@acme.test>",
+  maskedSecret: "re_…9876",
+  secretReadable: true,
+  smtp: null,
+  savedAt: "2026-11-28T10:00:00.000Z",
+  savedBy: { id: "p1", name: "Olivia Owner" },
+  resendKey: {
+    lastFour: "9876",
+    addedAt: "2026-11-27T10:00:00.000Z",
+    addedBy: { id: "p1", name: "Olivia Owner" },
+  },
+};
+
+describe("the Resend card in API keys (spec 32.7)", () => {
+  test("added: only the last 4 characters, who added it, and the From address", () => {
+    const view = resendCardView(email(RESEND_SAVED));
+    expect(view).toEqual({
+      status: "added",
+      lastFour: "9876",
+      addedAt: "2026-11-27T10:00:00.000Z",
+      addedBy: "Olivia Owner",
+      sender: "Acme <team@acme.test>",
+      keyRequired: false,
+      note: null,
+      canManage: true,
+    });
+    expect(JSON.stringify(view)).not.toContain("re_…");
+  });
+
+  test("not added: says how email goes out until then", () => {
+    expect(resendCardView(email(null))).toMatchObject({
+      status: "not_added",
+      lastFour: null,
+      keyRequired: true,
+      note: "Without a key, this workspace's email goes out with this server's email settings.",
+    });
+    expect(resendCardView(email(null, { on: false, source: "none" })).note).toBe(
+      "Without a key, invitations give you a link to send yourself.",
+    );
+  });
+
+  test("a key that can't be read any more must be pasted again", () => {
+    const view = resendCardView(email({ ...RESEND_SAVED, secretReadable: false }));
+    expect(view).toMatchObject({ status: "unreadable", keyRequired: true, lastFour: "9876" });
+  });
+
+  test("a workspace on SMTP: no Resend key, and adding one switches it", () => {
+    const view = resendCardView(
+      email({
+        ...RESEND_SAVED,
+        provider: "smtp",
+        maskedSecret: "Saved",
+        smtp: { host: "smtp.acme.test", port: 587, security: "starttls", username: "mailer" },
+        resendKey: null,
+      }),
+    );
+    expect(view).toMatchObject({
+      status: "not_added",
+      keyRequired: true,
+      sender: RESEND_SAVED.sender,
+    });
+    expect(view.note).toBe(
+      "This workspace sends its email through SMTP (smtp.acme.test:587), set in Members & access. Adding a Resend key here switches it to Resend.",
+    );
+  });
+
+  test("who may change it is Members' own rule", () => {
+    expect(resendCardView(email(RESEND_SAVED, { canManage: false })).canManage).toBe(false);
+    expect(RESEND_CARD.text).toBe(
+      "Sends this workspace's invitation and notification email. Get a key at",
+    );
+    expect(RESEND_CARD.need).toBe("Optional");
   });
 });

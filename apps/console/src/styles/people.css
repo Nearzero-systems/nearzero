@@ -720,6 +720,42 @@
     }
   }
 
+  /* Resend (spec 32.7): the key and the From address side by side, with Add key or Replace and
+     Remove lined up with the fields after them; stacked on phones. */
+  .nz-key-card .nz-key-row--resend {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 6px 8px;
+  }
+
+  .nz-key-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 20px;
+  }
+
+  @media (max-width: 639.98px) {
+    .nz-key-card .nz-key-row--resend {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .nz-key-actions {
+      margin-top: 2px;
+    }
+  }
+
+  .nz-key-sender {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* The From address is an address, not a key: the interface font. */
+  .nz-key-card .nz-input.nz-key-sender-input {
+    font-family: inherit;
+  }
+
   .nz-key-saved {
     display: flex;
     flex-wrap: wrap;

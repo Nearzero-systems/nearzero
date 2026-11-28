@@ -241,6 +241,12 @@ export interface EmailSettings {
     } | null;
     savedAt: string;
     savedBy: { id: string; name: string } | null;
+    /** API keys' Resend card (spec 32.7): the key's last 4 characters, when and by whom; null for SMTP. */
+    resendKey?: {
+      lastFour: string;
+      addedAt: string;
+      addedBy: { id: string; name: string } | null;
+    } | null;
   };
   canManage: boolean;
   canAddWithPassword: boolean;

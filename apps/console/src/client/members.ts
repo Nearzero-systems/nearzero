@@ -539,7 +539,8 @@ export function initMembers(): void {
     }
   });
 
-  // The email dialog: a saved setting whose test failed is still saved, but says so.
+  // The email dialog, and API keys' Resend card (the same setting, spec 32.7): a saved setting
+  // whose test failed is still saved, but says so.
   document.addEventListener("nz:api-success", (event) => {
     const form = event.target;
     if (!(form instanceof HTMLFormElement) || form.dataset.apiThen !== "email") return;
