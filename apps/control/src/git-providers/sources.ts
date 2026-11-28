@@ -347,7 +347,7 @@ async function registerHook(
   let remoteId: string | null = null;
   let message: string;
   if (!url) {
-    message = `This server has no console address, so ${label} has nowhere to send pushes. Set the console's address under About Nearzero, then register the webhook.`;
+    message = `This server has no console address, so ${label} has nowhere to send pushes. Set the console's address in Settings → Domain, then register the webhook.`;
   } else {
     try {
       const client = clientFor(services, provider);

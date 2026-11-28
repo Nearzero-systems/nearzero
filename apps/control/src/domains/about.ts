@@ -16,9 +16,10 @@ import { dnsChecks } from "./hostnames.ts";
 import { consoleRecord, publishZones, zoneChecklist } from "./zones.ts";
 
 /**
- * The console's own address under About Nearzero (spec 18.2, 10.9): the public URL, the server
- * IP (instance administrators can correct it when detection was wrong), and Configure public
- * domain with "Save and request HTTPS".
+ * The console's own address (spec 18.2, 10.9, 32.5): the public URL and the server IP under
+ * About Nearzero (instance administrators can correct the IP when detection was wrong), and the
+ * console's public domain under Settings → Domain: the hostname, the record to add, "Check
+ * again" and the certificate, with "Save and request HTTPS".
  */
 
 export const PORTS_NOTE = "Ports 80 and 443 must be open on this server for HTTPS.";
@@ -35,7 +36,17 @@ const STATE_LABELS: Record<ConsoleAddressState, string> = {
   needs_setup: "Needs setup",
 };
 
-export async function aboutAddress(services: ControlServices, actor: WorkspaceActor) {
+/** Where the console's domain is set up (spec 32.5): old links to the checklist's step go here. */
+export const CONSOLE_DOMAIN_PAGE = "/dashboard/settings/domain";
+
+/**
+ * `fresh` asks DNS again instead of using an answer from the last few seconds ("Check again").
+ */
+export async function aboutAddress(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  options: { fresh?: boolean } = {},
+) {
   const [hostname, ip, email] = await Promise.all([
     consoleHostname(services),
     hostAddress(services),
@@ -48,19 +59,25 @@ export async function aboutAddress(services: ControlServices, actor: WorkspaceAc
     .executeTakeFirst();
   let state: ConsoleAddressState = "needs_setup";
   let dnsMessage: string | null = null;
+  let warnings: string[] = [];
+  let certificateExpires: string | null = null;
+  let checkedAt: string | null = null;
   if (hostname) {
     const check = await dnsChecks(services)
-      .check(hostname, ip)
+      .check(hostname, ip, options.fresh === true)
       .catch(() => null);
     dnsMessage = check?.message ?? null;
+    checkedAt = check ? new Date(check.checkedAt).toISOString() : null;
     if (check?.status !== "points_here") state = "dns";
     else {
+      warnings = check.warnings ?? [];
       const snapshot = (await loadSnapshots(services, [HOST_TARGET])).get(HOST_TARGET);
       const now = Date.now();
-      const valid = snapshot?.status?.certificates.some(
-        (cert) => cert.names.includes(hostname) && cert.notAfter > now,
-      );
+      const valid = snapshot?.status?.certificates
+        .filter((cert) => cert.names.includes(hostname) && cert.notAfter > now)
+        .sort((a, b) => b.notAfter - a.notAfter)[0];
       state = valid ? "ready" : "https_pending";
+      certificateExpires = valid ? new Date(valid.notAfter).toISOString() : null;
     }
   }
   const managedZone = await zoneChecklist(services, actor.workspace.id);
@@ -79,7 +96,12 @@ export async function aboutAddress(services: ControlServices, actor: WorkspaceAc
         state,
         label: STATE_LABELS[state],
         message: dnsMessage,
-        link: "/dashboard/settings",
+        /** What could still send Let's Encrypt elsewhere when it points here (R3-17). */
+        warnings,
+        /** When the console's certificate runs out, once it has a valid one. */
+        certificateExpires,
+        checkedAt,
+        link: CONSOLE_DOMAIN_PAGE,
       },
       // The shape the console's checklist reads: a ready zone counts as ready (B3-03).
       managedZone,
@@ -95,6 +117,15 @@ export async function aboutAddress(services: ControlServices, actor: WorkspaceAc
         : null,
     },
   };
+}
+
+/**
+ * Settings → Domain's "Check again" (spec 32.5): asks DNS for the console's hostname now, then
+ * says where it stands, for the instance administrators who set the domain up.
+ */
+export async function checkConsoleAddress(services: ControlServices, actor: WorkspaceActor) {
+  await actor.access.require("console-domain.configure");
+  return aboutAddress(services, actor, { fresh: true });
 }
 
 export async function correctServerIp(
@@ -226,7 +257,7 @@ export async function configurePublicDomain(
   void pushCertificateContact(services).catch(() => {});
   const ip = await hostAddress(services);
   return {
-    ...(await aboutAddress(services, actor)),
+    ...(await aboutAddress(services, actor, { fresh: true })),
     message: `Saved. Add the record ${host} A ${ip ?? "<this server's public IPv4>"}; HTTPS starts once it points here. ${PORTS_NOTE}`,
   };
 }

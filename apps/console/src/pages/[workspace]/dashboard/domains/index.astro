@@ -14,7 +14,7 @@ import PageHead from "../../../../components/ui/PageHead.astro";
 import AppShell from "../../../../layouts/AppShell.astro";
 import { chooseDomainsTab, parseHostnameFilter, visibleTabs } from "../../../../lib/domains.ts";
 import { dashboardContext } from "../../../../lib/page.ts";
-import { dashboardPath } from "../../../../lib/routes.ts";
+import { dashboardPath, settingsPath, settingsVisibility } from "../../../../lib/routes.ts";
 
 // Domains (spec 10.3–10.8): the header with Add domain and More, the Automatic hostnames card
 // (with a platform domain) or the "No domain yet" card, and the tabs, each with its count:
@@ -47,6 +47,8 @@ const [card, hostnames, zones, defaults, certificates, targets] = page
 const defaultOptions = defaults;
 const canZones = page?.can.connectZone ?? false;
 const canCertificates = page?.can.uploadCertificate ?? false;
+// The console's own domain lives under Settings → Domain (spec 32.5).
+const consoleDomain = settingsVisibility(ctx.access).domain ? settingsPath(slug, "domain") : null;
 const tabs = page
   ? visibleTabs(page.tabs, tab).map((item) => ({
       label: item.label,
@@ -72,7 +74,7 @@ const servers = targets.map((target) => ({
       <div class="nz-fill" data-domains-page data-base={base}>
         <PageHead title={page.title} description={page.description} class="nz-domains-head">
             <Button variant="primary" data-wizard-open>Add domain</Button>
-            {(canZones || canCertificates) && (
+            {(canZones || canCertificates || consoleDomain) && (
               <>
                 <Button variant="outline" iconEnd="chevron-down" popovertarget="nz-domains-more" aria-haspopup="menu" aria-expanded="false">
                   More
@@ -92,6 +94,14 @@ const servers = targets.map((target) => ({
                       </MenuItem>
                     ) : null;
                   })}
+                  {consoleDomain && (
+                    <MenuItem icon="settings" href={consoleDomain}>
+                      <span class="nz-menu-two-line">
+                        <span>Console domain</span>
+                        <span class="nz-small nz-dim">The console's own address and HTTPS, in Settings → Domain</span>
+                      </span>
+                    </MenuItem>
+                  )}
                 </Menu>
               </>
             )}

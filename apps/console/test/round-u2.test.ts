@@ -1,0 +1,107 @@
+import { describe, expect, test } from "bun:test";
+import { ADDRESS_UNKNOWN, certificateDate, consoleDomainView } from "../src/lib/console-domain.ts";
+import type { AboutAddress } from "../src/lib/data/index.ts";
+
+/**
+ * Round U2 (spec 32.5 to 32.7): Settings → Domain's words for each state of the console's
+ * address, the Resend card in API keys, and Add user's policies with "New policy".
+ */
+
+const NOW = new Date("2026-11-29T12:00:00Z");
+
+function about(
+  state: AboutAddress["checklist"]["consoleAddress"]["state"],
+  extra: Partial<AboutAddress["checklist"]["consoleAddress"]> = {},
+  hostname: string | null = "nz.example.org",
+  value: string | null = "203.0.113.10",
+): AboutAddress {
+  return {
+    consoleUrl: hostname ? `https://${hostname}` : null,
+    serverIp: { address: value, corrected: false, detected: value, canCorrect: true },
+    platformDomain: null,
+    checklist: {
+      consoleAddress: {
+        state,
+        label: {
+          ready: "Ready",
+          dns: "DNS",
+          https_pending: "HTTPS pending",
+          needs_setup: "Needs setup",
+        }[state],
+        message: null,
+        link: "/dashboard/settings/domain",
+        ...extra,
+      },
+      managedZone: null,
+    },
+    publicDomain: {
+      hostname,
+      email: "ops@example.org",
+      canConfigure: true,
+      record: hostname ? { type: "A", name: hostname, value } : null,
+      note: "Ports 80 and 443 must be open on this server for HTTPS.",
+      changeNote: hostname
+        ? "Changing the console's address needs the migration steps in the install guide."
+        : null,
+    },
+  };
+}
+
+describe("Settings → Domain (spec 32.5)", () => {
+  test("without a hostname: needs setup, no record, no certificate", () => {
+    const view = consoleDomainView(about("needs_setup", {}, null), NOW);
+    expect(view).toMatchObject({
+      state: "needs_setup",
+      pill: { status: "idle", label: "Needs setup" },
+      hostname: null,
+      url: null,
+      record: null,
+      certificate: null,
+      checked: null,
+    });
+    expect(view.summary).toStartWith("The console has no public domain yet.");
+  });
+
+  test("waiting for DNS: the check's own words, the record, and when it was checked", () => {
+    const message =
+      "nz.example.org doesn't resolve yet. Add the A record pointing at 203.0.113.10; DNS changes can take a few minutes.";
+    const view = consoleDomainView(
+      about("dns", { message, checkedAt: "2026-11-29T11:57:00Z" }),
+      NOW,
+    );
+    expect(view.pill).toEqual({ status: "warn", label: "DNS" });
+    expect(view.summary).toBe(message);
+    expect(view.record).toEqual({ type: "A", name: "nz.example.org", value: "203.0.113.10" });
+    expect(view.certificate).toBe("Requested once DNS points here");
+    expect(view.checked).toBe("Checked 3 minutes ago");
+    expect(view.url).toBeNull();
+    expect(view.addressUnknown).toBeNull();
+  });
+
+  test("pointing here: the certificate is on its way, and warnings are kept", () => {
+    const warning = "An AAAA (IPv6) record points to 2001:db8::1.";
+    const view = consoleDomainView(about("https_pending", { warnings: [warning] }), NOW);
+    expect(view.pill).toEqual({ status: "run", label: "HTTPS pending" });
+    expect(view.summary).toContain("nz.example.org points at this server.");
+    expect(view.certificate).toBe("Requested from Let's Encrypt");
+    expect(view.warnings).toEqual([warning]);
+  });
+
+  test("ready: the address gets Copy and Visit, and the certificate its expiry day", () => {
+    const view = consoleDomainView(
+      about("ready", { certificateExpires: "2027-02-27T09:30:00.000Z" }),
+      NOW,
+    );
+    expect(view.pill).toEqual({ status: "ok", label: "Ready" });
+    expect(view.url).toBe("https://nz.example.org");
+    expect(view.certificate).toBe("Valid until Feb 27, 2027");
+    expect(certificateDate("2027-02-27T23:59:00.000Z")).toBe("Feb 27, 2027");
+  });
+
+  test("an unknown server address says where to correct it", () => {
+    const view = consoleDomainView(about("dns", {}, "nz.example.org", null), NOW);
+    expect(view.record?.value).toBeNull();
+    expect(view.addressUnknown).toBe(ADDRESS_UNKNOWN);
+    expect(view.summary).toBe("Add the record below so nz.example.org points at this server.");
+  });
+});

@@ -87,7 +87,7 @@ type Next =
 | `POST /auth/sign-in` | none | `{ email, password }` | `{ status: "signed_in", next }` + session cookie, or `{ status: "two_factor_required", expiresInSeconds: 600 }` + challenge cookie (no session) |
 | `POST /auth/two-factor` | challenge cookie | `{ code }` (6 digits or a backup code, dash optional) | `{ status: "signed_in", next }` + session cookie |
 | `POST /auth/sign-out` | optional | | `{ signedOut: true }`, cookie cleared |
-| `GET /auth/console-address` | none | | `{ httpsUrl: string \| null }`: the console's HTTPS address, which the console sends plain-HTTP visits to the server's IP address to (spec 4.1). `NEARZERO_CONSOLE_URL` when it is `https://`, else the public domain set under About Nearzero once the host's router holds a valid certificate for it, else null (nothing is redirected) |
+| `GET /auth/console-address` | none | | `{ httpsUrl: string \| null }`: the console's HTTPS address, which the console sends plain-HTTP visits to the server's IP address to (spec 4.1). `NEARZERO_CONSOLE_URL` when it is `https://`, else the public domain set in Settings → Domain once the host's router holds a valid certificate for it, else null (nothing is redirected) |
 
 Errors:
 - 400 with the page's words: "Enter your email address." / "Use a valid email address." / "Enter your password." / "Password must be at least 8 characters."

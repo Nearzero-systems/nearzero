@@ -1,6 +1,6 @@
 # Domains, hostnames, certificates and managed DNS API (M4)
 
-Endpoints for the Domains page, a service's Add domain dialog and Domains section, the server DNS card and About Nearzero's address. Implements spec 10 (all), 09 9.5, 06 6.7, 07 7.2, 18.2, 03 3.1 (platform domain, managed zone, install settings), 22.3, 23.9 and 24 (G7, P7).
+Endpoints for the Domains page, a service's Add domain dialog and Domains section, the server DNS card, and the console's address (About Nearzero and Settings → Domain). Implements spec 10 (all), 09 9.5, 06 6.7, 07 7.2, 18.2, 32.5, 03 3.1 (platform domain, managed zone, install settings), 22.3, 23.9 and 24 (G7, P7).
 
 Conventions (errors, JSON bodies, the session cookie, `Cache-Control: no-store`) are those of [`identity.md`](identity.md). Request schemas and the rules behind them (hostname checks, record checks, the HTTPS state machine, Retry refusals) are in `packages/shared/src/domains.ts`; the runner commands in `packages/shared/src/runner-domains.ts`.
 
@@ -159,17 +159,20 @@ Record rules: A is IPv4, AAAA IPv6; TXT at most 255 bytes per string; CAA as `fl
 
 Without a saved choice, an environment uses the workspace's first zone, else the platform domain.
 
-## About Nearzero: the console's address (spec 18.2, 10.9)
+## About Nearzero and Settings → Domain: the console's address (spec 18.2, 10.9, 32.5)
+
+About Nearzero shows the server IP and the public URL; Settings → Domain (instance administrators) sets up the console's own domain: the hostname, the record to add with "Check again", and the certificate.
 
 | Endpoint | Needs | Request | Response |
 | --- | --- | --- | --- |
-| `GET /about/address` | anyone | | `{ consoleUrl, serverIp: { address, corrected, detected, canCorrect }, platformDomain, checklist: { consoleAddress: { state: ready \| dns \| https_pending \| needs_setup, label (Ready / DNS / HTTPS pending / Needs setup), message, link }, managedZone }, publicDomain: { hostname, email, canConfigure, record, note: "Ports 80 and 443 must be open on this server for HTTPS.", changeNote } }` |
+| `GET /about/address` | anyone | | `{ consoleUrl, serverIp: { address, corrected, detected, canCorrect }, platformDomain, checklist: { consoleAddress: { state: ready \| dns \| https_pending \| needs_setup, label (Ready / DNS / HTTPS pending / Needs setup), message, warnings (what could still send Let's Encrypt elsewhere when it points here), certificateExpires (ISO, once a valid certificate covers the hostname), checkedAt, link: "/dashboard/settings/domain" }, managedZone }, publicDomain: { hostname, email, canConfigure, record, note: "Ports 80 and 443 must be open on this server for HTTPS.", changeNote } }`. DNS answers from the last 20 seconds are reused. |
+| `POST /about/address/check` | instance administrator | | "Check again": the same, with DNS asked now. |
 | `PUT /about/server-ip` | instance administrator | `{ ip }` | the same with `message`; a publicly routable IPv4 only. Managed records that pointed at the old address follow it; the host's runner reconnects to learn it. |
-| `PUT /about/public-domain` | instance administrator | `{ hostname, email }` | "Save and request HTTPS": the same with `message` naming the record to add. Writes the console's routes on the host (the console, and `/api/v1/runner/` straight to the API); HTTPS follows once DNS points here. Changing an existing console hostname is refused with the migration steps. |
+| `PUT /about/public-domain` | instance administrator | `{ hostname, email }` | "Save and request HTTPS": the same (DNS asked now) with `message` naming the record to add. Writes the console's routes on the host (the console, and `/api/v1/runner/` straight to the API); HTTPS follows once DNS points here. Changing an existing console hostname is refused with the migration steps (run the install command again with `NEARZERO_MANAGEMENT_HOSTNAME` and `NEARZERO_CONFIRM_ADDRESS_CHANGE=true`). |
 
 ## Runner commands
 
-`certificates.status` (the router's certificates — names and dates only — attempts, holds and back-off), `certificates.retry { hostname }` (holds it for 3 seconds, then releases it, so the router asks again), `certificates.contact { email }` (the contact email for new certificates: the one saved under About Nearzero, sent to every connected runner when it is saved and to each runner when it connects; the runner keeps it in `<state dir>/certificate-contact.json`, uses it over `NEARZERO_ACME_EMAIL` from its next start, and recreates the router when it changed), `certificates.uploads { certificates }` (exactly this set, written into the router folder; keys 0600), `dns.apply { corefile, zones }` (writes the DNS folder and keeps `nearzero1-dns` running, creating it when the install didn't; with no zones it stops it), `dns.status { zones }` (whether it runs, and the SOA serial each zone answers). See [`docs/runner-protocol.md`](../runner-protocol.md). Runner settings: `NEARZERO_DNS_DIR`, `NEARZERO_DNS_HOST_DIR`, `NEARZERO_DNS_IMAGE`, `NEARZERO_DNS_BIND_ADDRESS`, `NEARZERO_DNS_PORT`, `NEARZERO_DNS_NETWORK`, and for a private ACME server (tests) `NEARZERO_ACME_CA_SERVER` and `NEARZERO_ACME_CA_CERTIFICATES`.
+`certificates.status` (the router's certificates — names and dates only — attempts, holds and back-off), `certificates.retry { hostname }` (holds it for 3 seconds, then releases it, so the router asks again), `certificates.contact { email }` (the contact email for new certificates: the one saved in Settings → Domain, sent to every connected runner when it is saved and to each runner when it connects; the runner keeps it in `<state dir>/certificate-contact.json`, uses it over `NEARZERO_ACME_EMAIL` from its next start, and recreates the router when it changed), `certificates.uploads { certificates }` (exactly this set, written into the router folder; keys 0600), `dns.apply { corefile, zones }` (writes the DNS folder and keeps `nearzero1-dns` running, creating it when the install didn't; with no zones it stops it), `dns.status { zones }` (whether it runs, and the SOA serial each zone answers). See [`docs/runner-protocol.md`](../runner-protocol.md). Runner settings: `NEARZERO_DNS_DIR`, `NEARZERO_DNS_HOST_DIR`, `NEARZERO_DNS_IMAGE`, `NEARZERO_DNS_BIND_ADDRESS`, `NEARZERO_DNS_PORT`, `NEARZERO_DNS_NETWORK`, and for a private ACME server (tests) `NEARZERO_ACME_CA_SERVER` and `NEARZERO_ACME_CA_CERTIFICATES`.
 
 ## Audit events
 

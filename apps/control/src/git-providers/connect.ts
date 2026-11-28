@@ -518,7 +518,7 @@ export async function createOAuthProvider(
   if (!redirectUri) {
     throw new AppError(
       "conflict",
-      "This server has no console address yet, so there is no redirect URI to give GitLab or Gitea. Set the console's address under About Nearzero first.",
+      "This server has no console address yet, so there is no redirect URI to give GitLab or Gitea. Set the console's address in Settings → Domain first.",
     );
   }
   const secrets: OAuthSecrets = { clientSecret: fields.clientSecret };
@@ -570,7 +570,7 @@ export async function startAuthorization(
   if (!redirectUri) {
     throw new AppError(
       "conflict",
-      "This server has no console address yet. Set it under About Nearzero first.",
+      "This server has no console address yet. Set it in Settings → Domain first.",
     );
   }
   const state = await startFlow(services, actor, {

@@ -1,0 +1,193 @@
+---
+import LoadFailed from "../../../../components/settings/LoadFailed.astro";
+import NoAccess from "../../../../components/settings/NoAccess.astro";
+import Button from "../../../../components/ui/Button.astro";
+import CopyButton from "../../../../components/ui/CopyButton.astro";
+import Field from "../../../../components/ui/Field.astro";
+import FormError from "../../../../components/ui/FormError.astro";
+import StatusPill from "../../../../components/ui/StatusPill.astro";
+import UrlRow from "../../../../components/ui/UrlRow.astro";
+import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
+import { isApiError } from "../../../../lib/api-error.ts";
+import { consoleDomainView } from "../../../../lib/console-domain.ts";
+import type { AboutAddress } from "../../../../lib/data/index.ts";
+import { dashboardContext } from "../../../../lib/page.ts";
+import { settingsPath, settingsVisibility } from "../../../../lib/routes.ts";
+import { fullDate } from "../../../../lib/time.ts";
+
+// Settings → Domain (spec 32.5, 10.9): the console's own public domain with HTTPS, moved here
+// from About Nearzero's first-time setup checklist. The hostname, the DNS record to add with
+// Copy and "Check again" (client/console-domain.ts), the certificate, and "Save and request
+// HTTPS". For instance administrators; everyone else gets the hub's refusal.
+const ctx = await dashboardContext(Astro);
+if (ctx instanceof Response) return ctx;
+const visible = settingsVisibility(ctx.access).domain;
+let about: AboutAddress | null = null;
+let failure: string | null = null;
+if (visible) {
+  try {
+    about = await ctx.data.about();
+  } catch (error) {
+    if (!isApiError(error)) throw error;
+    if (error.code === "control_unreachable") return Astro.rewrite("/unavailable");
+    failure = error.message;
+  }
+}
+if (!visible) Astro.response.status = 403;
+const view = about ? consoleDomainView(about) : null;
+const canConfigure = about?.publicDomain.canConfigure ?? false;
+const aboutPath = settingsPath(ctx.workspace.slug, "about");
+---
+
+<SettingsLayout ctx={ctx} current="domain">
+  {
+    !visible ? (
+      <NoAccess workspace={ctx.workspace.slug} reason="Only Nearzero administrators can set up the console's domain." />
+    ) : !about || !view ? (
+      <LoadFailed detail={failure} />
+    ) : (
+      <div class="nz-console-domain" data-console-domain>
+        <p class="nz-dim nz-console-domain-intro">
+          The address people open the console at, with HTTPS. Point a hostname at this server and Nearzero gets a free
+          certificate from Let's Encrypt and renews it on its own.
+        </p>
+
+        <section class="nz-card nz-about-card" aria-labelledby="nz-console-domain-title" data-console-domain-state={view.state}>
+          <div class="nz-console-domain-head">
+            <h2 class="nz-about-heading" id="nz-console-domain-title">Console address</h2>
+            <StatusPill status={view.pill.status} label={view.pill.label} />
+          </div>
+          <p class="nz-dim nz-console-domain-summary" data-console-domain-summary>{view.summary}</p>
+
+          {
+            view.hostname && (
+              <dl class="nz-console-domain-facts">
+                <div class="nz-console-domain-fact">
+                  <dt class="nz-eyebrow">Hostname</dt>
+                  <dd>
+                    {view.url ? (
+                      <UrlRow url={view.url} />
+                    ) : (
+                      <span class="nz-url">
+                        <span class="nz-url-text nz-code" title={view.hostname}>{view.hostname}</span>
+                        <CopyButton text={view.hostname} what="hostname" />
+                      </span>
+                    )}
+                  </dd>
+                </div>
+                <div class="nz-console-domain-fact">
+                  <dt class="nz-eyebrow">Certificate</dt>
+                  <dd data-console-domain-certificate>
+                    {about.checklist.consoleAddress.certificateExpires ? (
+                      <span title={fullDate(new Date(about.checklist.consoleAddress.certificateExpires))}>{view.certificate}</span>
+                    ) : (
+                      view.certificate
+                    )}
+                  </dd>
+                </div>
+              </dl>
+            )
+          }
+
+          {
+            view.record && (
+              <div class="nz-console-domain-record" data-console-domain-record>
+                <p class="nz-label">DNS record</p>
+                <p class="nz-hint nz-console-domain-record-hint">
+                  {view.state === "ready"
+                    ? "The record this address uses. Keep it as it is."
+                    : "Add this record at your DNS provider, with the proxy off (DNS only). DNS changes can take a few minutes."}
+                </p>
+                <dl class="nz-record-fields">
+                  <div class="nz-record-field">
+                    <dt class="nz-eyebrow">Type</dt>
+                    <dd><span class="nz-code">{view.record.type}</span></dd>
+                  </div>
+                  <div class="nz-record-field">
+                    <dt class="nz-eyebrow">Name</dt>
+                    <dd>
+                      <span class="nz-code nz-record-value" title={view.record.name}>{view.record.name}</span>
+                      <CopyButton text={view.record.name} what="record name" />
+                    </dd>
+                  </div>
+                  <div class="nz-record-field">
+                    <dt class="nz-eyebrow">Value</dt>
+                    <dd>
+                      {view.record.value ? (
+                        <>
+                          <span class="nz-code nz-record-value">{view.record.value}</span>
+                          <CopyButton text={view.record.value} what="record value" />
+                        </>
+                      ) : (
+                        <span class="nz-dim">Unknown</span>
+                      )}
+                    </dd>
+                  </div>
+                </dl>
+                {view.addressUnknown && (
+                  <p class="nz-inline-note nz-warn-note">
+                    {view.addressUnknown} <a class="nz-text-link" href={aboutPath}>Open About Nearzero</a>
+                  </p>
+                )}
+                {view.warnings.map((warning) => (
+                  <p class="nz-inline-note nz-warn-note" data-console-domain-warning>{warning}</p>
+                ))}
+                <div class="nz-console-domain-check">
+                  {canConfigure && (
+                    <Button variant="outline" icon="refresh" data-console-domain-check>Check again</Button>
+                  )}
+                  <span class="nz-small nz-dim" data-console-domain-checked aria-live="polite">{view.checked ?? ""}</span>
+                </div>
+              </div>
+            )
+          }
+        </section>
+
+        {
+          canConfigure && (
+            <section class="nz-card nz-about-card" aria-labelledby="nz-console-domain-form-title">
+              <h2 class="nz-about-heading" id="nz-console-domain-form-title">
+                {view.hostname ? "Hostname and certificate email" : "Set up the console's domain"}
+              </h2>
+              <form method="post" class="nz-form nz-console-domain-form" data-api="PUT /about/public-domain" data-validate novalidate>
+                <FormError />
+                <div class="nz-form--grid">
+                  <Field
+                    id="nz-public-host"
+                    name="hostname"
+                    label="Hostname"
+                    placeholder="nearzero.example.com"
+                    autocomplete="off"
+                    spellcheck="false"
+                    value={about.publicDomain.hostname ?? ""}
+                    data-required="Enter the console's hostname, like nearzero.example.com."
+                  />
+                  <Field
+                    id="nz-public-email"
+                    name="email"
+                    type="email"
+                    label="Certificate email"
+                    placeholder="you@company.com"
+                    autocomplete="off"
+                    inputmode="email"
+                    value={about.publicDomain.email ?? ""}
+                    hint="Let's Encrypt writes here about certificates."
+                    data-required="Enter an email for HTTPS certificates."
+                    data-email="Enter a valid email address, like you@company.com."
+                  />
+                </div>
+                <p class="nz-hint">{about.publicDomain.note}</p>
+                {about.publicDomain.changeNote && (
+                  <p class="nz-inline-note nz-warn-note" data-console-domain-change-note>{about.publicDomain.changeNote}</p>
+                )}
+                <div class="nz-form-actions">
+                  <Button variant="primary" type="submit">Save and request HTTPS</Button>
+                </div>
+              </form>
+            </section>
+          )
+        }
+      </div>
+    )
+  }
+</SettingsLayout>
