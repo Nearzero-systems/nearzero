@@ -2,6 +2,7 @@ import { initAccessEditors } from "./access-editor.ts";
 import { initAgentHome } from "./agent.ts";
 import { initAnalytics } from "./analytics.ts";
 import { initApiForms } from "./api.ts";
+import { initAppAddress } from "./app-address.ts";
 import { initBackups } from "./backups.ts";
 import { initBell } from "./bell.ts";
 import { initCanvas } from "./canvas.ts";
@@ -33,7 +34,8 @@ import { initPrefetch } from "./prefetch.ts";
 import { initProfile } from "./profile.ts";
 import { initProjectsList } from "./projects.ts";
 import { initRouterFiles } from "./router-files.ts";
-import { initServerSetup } from "./server-setup.ts";
+import { initServerDialog } from "./server-dialog.ts";
+import { watchServersOnPage } from "./server-state.ts";
 import { initServiceDelete } from "./service-delete.ts";
 import { initServicesList } from "./services-list.ts";
 import { initSettingsPages } from "./settings-pages.ts";
@@ -94,7 +96,9 @@ initGitImport();
 initGitSource();
 initBackups();
 initCompose();
-initServerSetup();
+// The server dialog and the one live state of every server on the page (spec 32.1).
+initServerDialog();
+initAppAddress();
 // Tasks, Analytics, monitoring and notification channels (spec 12–15).
 initCharts();
 initTasks();
@@ -110,6 +114,7 @@ if (routed) {
 
 function onPage(): void {
   showPageToasts();
+  watchServersOnPage();
   openMarkedDialogs();
   scrollCurrentIntoView();
 }

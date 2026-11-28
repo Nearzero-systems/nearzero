@@ -302,8 +302,28 @@ export interface HostnameList {
   withoutDomain: { count: number; message: string | null; services: WithoutDomainService[] };
 }
 
+/** A server's automatic app addresses in plain words (spec 32.3, docs/api/domains.md). */
+export interface AppAddressView {
+  targetId: string;
+  server: string;
+  hostname: string;
+  status: "ready" | "waiting_dns" | "points_elsewhere" | "not_set_up" | "couldnt_check";
+  statusLabel: string;
+  sentence: string;
+  record: { type: "A"; name: string; value: string | null; fullName: string; zone: string };
+  recordFolded: boolean;
+  recordHint: string;
+  canCheck: boolean;
+  pointsTo: string[];
+  checkedAt: string | null;
+}
+
 export interface AutomaticRow {
   target: { id: string; name: string; host?: boolean };
+  /** The server's readiness, or "host" (spec 32.3). */
+  readiness: Readiness | "host";
+  /** The plain view; null only when there is no platform domain. */
+  address: AppAddressView | null;
   record: { type: string; name: string; value: string | null };
   badge: "points_here" | "points_elsewhere" | "not_set_up" | "couldnt_check";
   badgeLabel: string;
@@ -320,7 +340,10 @@ export interface AutomaticCard {
   domain: string;
   description: string;
   rows: AutomaticRow[];
-  aboutHttps: string | string[];
+  /** "Certificates are free, come from Let's Encrypt, and renew on their own." */
+  httpsHelp: string;
+  /** The docs' Domains and HTTPS page. */
+  learnMore: string;
 }
 
 export interface DnsZone {

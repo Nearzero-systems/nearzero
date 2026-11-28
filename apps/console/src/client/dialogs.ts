@@ -25,6 +25,8 @@ function outside(dialog: HTMLDialogElement, x: number, y: number): boolean {
 function tabbables(dialog: HTMLDialogElement): HTMLElement[] {
   return Array.from(dialog.querySelectorAll<HTMLElement>(TABBABLE)).filter(
     (element) =>
+      // A tab that isn't chosen (tabindex -1, the WAI-ARIA tabs pattern) is out of the Tab order.
+      element.tabIndex >= 0 &&
       !element.closest("[hidden]") &&
       !element.closest("[inert]") &&
       element.getClientRects().length > 0 &&

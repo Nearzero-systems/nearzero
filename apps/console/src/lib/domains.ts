@@ -1,15 +1,16 @@
 import type {
+  AppAddressView,
   DnsStatus,
   DomainsTab,
   HostnameEntry,
   HttpsState,
-  Readiness,
 } from "./data/operations-types.ts";
 import type { HostnameView } from "./data/types.ts";
 
 /**
- * Wording and small rules for the Domains page, a service's Add domain dialog, the Servers page
- * and the canvas's domain cards (spec 9.1, 10). Pure, so the unit tests cover them.
+ * Wording and small rules for the Domains page, a service's Add domain dialog, the app address
+ * lines (spec 32.3) and the canvas's domain cards (spec 10). Pure, so the unit tests cover them.
+ * A server's own status words live in lib/servers.ts.
  */
 
 export type Pill = "ok" | "run" | "warn" | "fail" | "idle";
@@ -62,22 +63,19 @@ export function badgePill(badge: string): Pill {
   return "idle";
 }
 
-export const READINESS: Record<Readiness, { pill: Pill; label: string }> = {
-  ready: { pill: "ok", label: "Ready" },
-  setup_needed: { pill: "idle", label: "Setup Needed" },
-  setup_running: { pill: "run", label: "Setup running" },
-  setup_failed: { pill: "fail", label: "Setup failed" },
-  inactive: { pill: "idle", label: "Inactive" },
-};
-
-export const READINESS_FILTERS: { value: string; label: string }[] = [
-  { value: "all", label: "All statuses" },
-  { value: "ready", label: "Ready" },
-  { value: "setup_needed", label: "Setup Needed" },
-  { value: "setup_running", label: "Setup running" },
-  { value: "setup_failed", label: "Setup failed" },
-  { value: "inactive", label: "Inactive" },
-];
+/** The pill of an app address's plain status (spec 32.3). */
+export function addressTone(status: AppAddressView["status"]): Pill {
+  switch (status) {
+    case "ready":
+      return "ok";
+    case "waiting_dns":
+      return "warn";
+    case "points_elsewhere":
+      return "fail";
+    default:
+      return "idle";
+  }
+}
 
 export const HOSTNAME_FILTERS = [
   { value: "all", label: "All hostnames" },

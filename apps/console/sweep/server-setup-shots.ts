@@ -1,8 +1,9 @@
 /**
- * Screenshots of the Server setup and Server details dialogs (M6, spec 09 9.3–9.5) in Dusk and
- * Light at 1440 and 375px, on a throwaway stack (control plane on 4211, console dev server on
- * 4510, database nz_m6_shots_*). Servers and their runs are written straight into the database,
- * so nothing is signed in to over SSH; a pretend runner connects for the ready server.
+ * Screenshots of the server dialog (M6, spec 09 9.3–9.5, 32.1) in Dusk and Light at 1440 and
+ * 375px, on a throwaway stack (control plane on 4211, console dev server on 4510, database
+ * nz_m6_shots_*). Servers and their runs are written straight into the database, so nothing is
+ * signed in to over SSH; a pretend runner connects for the ready server. A server setting up
+ * and one whose setup failed open on their Setup tab; the ready one on Overview, then Checks.
  *
  *   bun sweep/server-setup-shots.ts     (from apps/console)
  *
@@ -326,24 +327,22 @@ async function shot(
   theme: string,
   width: number,
 ): Promise<void> {
-  const dialogId = kind === "setup" ? "#nz-server-setup" : "#nz-server-details";
-  await page.evaluate(
-    ({ kind, serverId }) => {
-      document.dispatchEvent(
-        new CustomEvent(`nz:server-${kind}`, {
-          detail: { serverId, server: null },
-          cancelable: true,
-        }),
-      );
-    },
-    { kind, serverId },
-  );
+  const dialogId = "#nz-server-details";
+  await page.evaluate((serverId) => {
+    document.dispatchEvent(
+      new CustomEvent("nz:server-details", {
+        detail: { serverId, server: null },
+        cancelable: true,
+      }),
+    );
+  }, serverId);
   await page.waitForSelector(`${dialogId}[open]`, { timeout: 15_000 });
   if (kind === "setup")
     await page.waitForSelector(`${dialogId} [data-setup-log] .nz-log-line:not(.nz-dim)`, {
       timeout: 15_000,
     });
-  else await page.waitForSelector(`${dialogId} .nz-check-item`, { timeout: 15_000 });
+  else
+    await page.waitForSelector(`${dialogId} [data-sd-fields="connection"] dt`, { timeout: 15_000 });
   await page.waitForTimeout(2500);
   const box = await page.evaluate((selector) => {
     const dialog = document.querySelector(selector) as HTMLElement;
@@ -355,13 +354,10 @@ async function shot(
   }
   await page.screenshot({ path: join(OUT, `${name}-${theme}-${width}.png`) });
   if (kind === "details") {
-    await page.evaluate((selector) => {
-      const dialog = document.querySelector(selector) as HTMLElement;
-      dialog.scrollTop = dialog.scrollHeight;
-      (dialog.querySelector(".nz-dialog-body") as HTMLElement | null)?.scrollTo?.(0, 99_999);
-    }, dialogId);
+    await page.click(`${dialogId} [data-sd-tab="checks"]`);
+    await page.waitForSelector(`${dialogId} .nz-check-item`, { timeout: 15_000 });
     await page.waitForTimeout(400);
-    await page.screenshot({ path: join(OUT, `${name}-lower-${theme}-${width}.png`) });
+    await page.screenshot({ path: join(OUT, `${name}-checks-${theme}-${width}.png`) });
   }
   await page.keyboard.press("Escape");
   await page.waitForTimeout(300);

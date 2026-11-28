@@ -1,276 +1,173 @@
 /*
- * The server setup and details dialogs (spec 09 9.3–9.5): the header with its state badge, the
- * server's DNS card, the step progress, the failure with its next step, the live log, the
- * validation grid, the security audit and the cleanup switch. Flat, 1px lines, 6px corners,
- * tokens only, so Light, Dark and Dusk all follow; on phones every grid becomes one column and
- * DNS records read as stacked lines (spec 21.8).
+ * The server dialog (spec 09 9.3–9.5, 32.1; components/servers/ServerDialog.astro): its header
+ * with one status badge, the tab strip, the panels in titled groups (Overview, Checks,
+ * Security, DNS, Setup), the failure with its next step, the setup steps and live log, the
+ * validation grid and the security audit; and the app address lines it shares with the Domains
+ * page (spec 32.3). Flat, 1px lines, 6px corners, tokens only, so Light, Dark and Dusk all
+ * follow. On phones the dialog is a full-height sheet, its tabs scroll sideways, and every grid
+ * becomes one column (spec 21.8).
  */
 
 @layer components {
-  .nz-setup-dialog .nz-dialog-body,
-  .nz-details-dialog .nz-dialog-body {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-
-  .nz-setup-head {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 10px;
-    padding: 8px 10px;
-    border: 1px solid var(--nz-line);
-    border-radius: 6px;
-    background: var(--nz-muted);
-  }
-
-  .nz-setup-name {
-    margin: 0;
-    font-weight: 600;
-    overflow-wrap: anywhere;
-  }
-
-  .nz-setup-head .nz-pill {
-    flex: none;
-  }
-
+  /* Section headings other dialogs share (monitoring, the request drawer). */
   .nz-setup-heading {
     margin: 0;
     font-size: 13px;
     font-weight: 600;
   }
 
-  .nz-setup-notice {
-    margin: 0;
-    padding: 6px 10px;
-    border: 1px solid color-mix(in srgb, var(--nz-run-dot) 35%, transparent);
-    border-radius: 6px;
-    background: color-mix(in srgb, var(--nz-run-dot) 8%, transparent);
-    color: var(--nz-run);
-    font-size: 12.5px;
-  }
-
-  .nz-setup-notice[data-tone="ok"] {
-    border-color: color-mix(in srgb, var(--nz-ok-dot) 35%, transparent);
-    background: color-mix(in srgb, var(--nz-ok-dot) 8%, transparent);
-    color: var(--nz-ok);
-  }
-
-  .nz-setup-notice[hidden],
-  .nz-setup-failure[hidden],
-  .nz-setup-fix[hidden],
-  .nz-dns-steps[hidden] {
-    display: none;
-  }
-
-  .nz-setup-state {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 4px 10px;
-  }
-
-  .nz-setup-state-text {
-    font-size: 13px;
-    font-weight: 500;
-  }
-
-  .nz-setup-progress {
-    display: grid;
-    grid-template-columns: repeat(15, minmax(0, 1fr));
-    gap: 3px;
-  }
-
-  .nz-setup-progress > span {
-    height: 4px;
-    border-radius: 2px;
-    background: var(--nz-line);
-  }
-
-  .nz-setup-progress > span[data-state="running"] {
-    background: var(--nz-run-dot);
-  }
-
-  .nz-setup-progress > span[data-state="done"] {
-    background: var(--nz-ok-dot);
-  }
-
-  .nz-setup-progress > span[data-state="skipped"] {
-    background: color-mix(in srgb, var(--nz-ok-dot) 45%, var(--nz-line));
-  }
-
-  .nz-setup-progress > span[data-state="failed"] {
-    background: var(--nz-fail-dot);
-  }
-
-  .nz-setup-failure {
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    padding: 8px 10px;
-    border: 1px solid color-mix(in srgb, var(--nz-fail-dot) 35%, transparent);
-    border-radius: 6px;
-    background: color-mix(in srgb, var(--nz-fail-dot) 7%, transparent);
-    color: var(--nz-fail);
-    font-size: 12.5px;
-  }
-
-  .nz-setup-failure > svg {
-    flex: none;
-    margin-top: 2px;
-  }
-
-  .nz-setup-failure p {
-    margin: 0;
-    overflow-wrap: anywhere;
-  }
-
-  .nz-setup-hints {
-    margin: 0;
-    padding-left: 1.1rem;
-    color: var(--nz-text-dim);
-  }
-
-  .nz-setup-fix {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-  }
-
-  .nz-setup-fix-code {
-    flex: 1 1 auto;
-    min-width: 0;
-    padding: 4px 6px;
-    border: 1px solid var(--nz-line);
-    border-radius: 6px;
-    background: var(--nz-code);
-    color: var(--nz-text);
-    overflow-wrap: anywhere;
-  }
-
-  .nz-setup-log-head {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .nz-setup-log {
-    max-height: 18rem;
-    min-height: 9rem;
-  }
-
-  .nz-setup-log .nz-log-line[data-kind="step"] {
-    margin-top: 4px;
-    color: var(--nz-primary-text, var(--nz-text));
-    font-weight: 600;
-  }
-
-  .nz-setup-log .nz-log-line[data-kind="fail"] {
-    color: var(--nz-fail);
-  }
-
-  .nz-setup-log .nz-log-line[data-kind="ok"] {
-    color: var(--nz-ok);
-  }
-
-  .nz-setup-foot {
-    flex-wrap: wrap;
-  }
-
-  .nz-setup-foot [hidden] {
-    display: none;
-  }
-
-  /* ---------- The DNS card (spec 9.5) ---------- */
-  .nz-dns-card {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding: 10px;
-    border: 1px solid var(--nz-line);
-    border-radius: 6px;
-    background: var(--nz-raised);
-  }
-
-  .nz-dns-card-head {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 10px;
-  }
-
-  .nz-dns-card-head p {
-    margin: 2px 0 0;
-  }
-
-  .nz-dns-table {
-    display: flex;
-    flex-direction: column;
-    border: 1px solid var(--nz-line);
-    border-radius: 6px;
-    overflow: hidden;
-  }
-
-  .nz-dns-row {
-    display: grid;
-    grid-template-columns: 4.5rem minmax(0, 1.4fr) minmax(0, 1.2fr) 6.5rem;
-    align-items: center;
-    gap: 8px;
-    padding: 5px 8px;
-  }
-
-  .nz-dns-row + .nz-dns-row {
-    border-top: 1px solid var(--nz-line);
-  }
-
-  .nz-dns-row--head {
-    background: var(--nz-muted);
-    color: var(--nz-text-dim);
-    font-size: 11.5px;
-  }
-
-  .nz-dns-cell {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    min-width: 0;
-  }
-
-  .nz-dns-cell code {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-
-  .nz-dns-copy {
-    flex: none;
-  }
-
-  .nz-dns-steps summary {
-    cursor: pointer;
-    color: var(--nz-text-dim);
-  }
-
-  .nz-dns-steps ol {
-    margin: 6px 0 0;
-    padding-left: 1.2rem;
-  }
-
-  .nz-dns-foot {
+  .nz-details-section-head {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 6px 10px;
   }
 
-  .nz-dns-foot p,
-  .nz-dns-card .nz-hint {
+  /* ---------- The dialog: a fixed header and tabs, panels that scroll, a footer band ---------- */
+  .nz-dialog.nz-sd {
+    width: min(44rem, calc(100vw - 2rem));
+  }
+
+  .nz-sd .nz-dialog-body.nz-sd-body {
+    display: flex;
+    flex-direction: column;
+    height: min(44rem, calc(100dvh - 2rem - 2px));
+    padding: 0;
+    overflow: hidden;
+  }
+
+  .nz-sd-head {
+    display: flex;
+    flex: none;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px 10px;
+  }
+
+  .nz-sd-heading {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .nz-sd-name,
+  .nz-sd-target {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-sd-badge {
+    flex: none;
+    margin-top: 1px;
+  }
+
+  .nz-sd-tabs {
+    flex: none;
+    margin: 0 16px;
+  }
+
+  .nz-sd-panels {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .nz-sd-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px 16px 16px;
+  }
+
+  .nz-sd-panel:focus-visible {
+    outline: 2px solid var(--nz-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .nz-sd-panel[hidden] {
+    display: none;
+  }
+
+  .nz-sd .nz-dialog-body > .nz-dialog-foot.nz-sd-foot {
+    flex: none;
+    margin: 0;
+    padding: 10px 16px 12px;
+    border-top: 1px solid var(--nz-line);
+    background: var(--nz-dialog-foot);
+  }
+
+  /* Titled groups: a small heading over its fields, split by hairlines. */
+  .nz-sd-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .nz-sd-group + .nz-sd-group {
+    padding-top: 12px;
+    border-top: 1px solid var(--nz-line);
+  }
+
+  .nz-sd-group[hidden] {
+    display: none;
+  }
+
+  .nz-sd-group-head,
+  .nz-sd-panel-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 6px 12px;
+  }
+
+  .nz-sd-panel-head p {
+    margin: 2px 0 0;
+  }
+
+  .nz-sd-group-title {
+    margin: 0;
+    color: var(--nz-text);
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 600;
+  }
+
+  /* A switch heads its own group: no hairline above it. */
+  .nz-sd-group > .nz-switch-row {
+    padding: 0;
+    border-top: 0;
+  }
+
+  .nz-sd-group > .nz-switch-row + p:empty {
+    display: none;
+  }
+
+  .nz-sd-description {
+    margin: 0;
+    color: var(--nz-text-dim);
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+  }
+
+  .nz-sd-empty {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    color: var(--nz-text-dim);
+  }
+
+  .nz-sd-empty p {
     margin: 0;
   }
 
-  /* ---------- Details ---------- */
+  /* ---------- Overview fields ---------- */
   .nz-details-fields {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -284,41 +181,32 @@
 
   .nz-details-fields dt {
     color: var(--nz-text-dim);
-    font-size: 11.5px;
   }
 
   .nz-details-fields dd {
     display: flex;
     align-items: center;
     gap: 4px;
-    margin: 1px 0 0;
     min-width: 0;
+    margin: 1px 0 0;
     overflow-wrap: anywhere;
-    font-size: 13px;
+  }
+
+  .nz-details-fields dd > :first-child {
+    min-width: 0;
+  }
+
+  .nz-details-fields dd > .nz-btn {
+    flex: none;
   }
 
   .nz-details-fields .nz-details-wide {
     grid-column: 1 / -1;
   }
 
-  .nz-details-section {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding-top: 10px;
-    border-top: 1px solid var(--nz-line);
-  }
-
-  .nz-details-section-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px 10px;
-  }
-
+  /* ---------- Checks and Security ---------- */
   .nz-details-verdict {
     margin: 0;
-    font-size: 13px;
   }
 
   .nz-details-verdict[data-ok="true"] {
@@ -352,6 +240,10 @@
     min-width: 0;
   }
 
+  .nz-check-value {
+    overflow-wrap: anywhere;
+  }
+
   .nz-check-item .nz-pill {
     flex: none;
   }
@@ -376,6 +268,7 @@
 
   .nz-audit-item p {
     margin: 0;
+    overflow-wrap: anywhere;
   }
 
   .nz-audit-item .nz-pill {
@@ -384,49 +277,384 @@
     align-self: start;
   }
 
-  .nz-monitoring-placeholder {
+  /* ---------- Setup ---------- */
+  .nz-setup-notice {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
-    padding: 10px;
-    border: 1px dashed var(--nz-line-strong);
+    justify-content: space-between;
+    gap: 6px 10px;
+    padding: 6px 10px;
+    border: 1px solid color-mix(in srgb, var(--nz-run-dot) 35%, transparent);
     border-radius: 6px;
+    background: color-mix(in srgb, var(--nz-run-dot) 8%, transparent);
+    color: var(--nz-run);
+  }
+
+  .nz-setup-notice p {
+    margin: 0;
+    min-width: 0;
+  }
+
+  .nz-setup-notice[data-tone="ok"] {
+    border-color: color-mix(in srgb, var(--nz-ok-dot) 35%, transparent);
+    background: color-mix(in srgb, var(--nz-ok-dot) 8%, transparent);
+    color: var(--nz-ok);
+  }
+
+  .nz-setup-state {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px 10px;
+  }
+
+  .nz-setup-state-text {
+    font-weight: 500;
+  }
+
+  .nz-setup-failure {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 8px 10px;
+    border: 1px solid color-mix(in srgb, var(--nz-fail-dot) 35%, transparent);
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--nz-fail-dot) 7%, transparent);
+    color: var(--nz-fail);
+  }
+
+  .nz-setup-failure > svg {
+    flex: none;
+    margin-top: 1px;
+  }
+
+  .nz-setup-failure p {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-setup-hints {
+    margin: 0;
+    padding-left: 1.1rem;
     color: var(--nz-text-dim);
   }
 
-  .nz-monitoring-placeholder p {
+  .nz-setup-hints:empty {
+    display: none;
+  }
+
+  .nz-setup-fix {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .nz-setup-fix-code {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 4px 6px;
+    border: 1px solid var(--nz-line);
+    border-radius: 6px;
+    background: var(--nz-code);
+    color: var(--nz-text);
+    overflow-wrap: anywhere;
+  }
+
+  .nz-setup-fixes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .nz-setup-fixes:not(:has(> :not([hidden]))) {
+    display: none;
+  }
+
+  /* The fifteen steps: a dot and the step's title, two columns where there is room. */
+  .nz-setup-steps {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(8, auto);
+    grid-auto-flow: column;
+    gap: 4px 16px;
+    margin: 0;
+    padding: 8px 10px;
+    border: 1px solid var(--nz-line);
+    border-radius: 6px;
+    list-style: none;
+  }
+
+  .nz-setup-step {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    min-width: 0;
+    color: var(--nz-text-faint);
+  }
+
+  .nz-setup-step-title {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-setup-step-dot {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    margin-top: 4.5px;
+    border: 1px solid var(--nz-line-strong);
+    border-radius: 50%;
+  }
+
+  .nz-setup-step:is([data-state="done"], [data-state="skipped"], [data-state="running"]) {
+    color: var(--nz-text);
+  }
+
+  .nz-setup-step[data-state="done"] .nz-setup-step-dot {
+    border-color: var(--nz-ok-dot);
+    background: var(--nz-ok-dot);
+  }
+
+  .nz-setup-step[data-state="skipped"] .nz-setup-step-dot {
+    border-color: var(--nz-ok-dot);
+  }
+
+  .nz-setup-step[data-state="running"] .nz-setup-step-dot {
+    border-color: var(--nz-run-dot);
+    background: var(--nz-run-dot);
+  }
+
+  .nz-setup-step[data-state="failed"] {
+    color: var(--nz-fail);
+  }
+
+  .nz-setup-step[data-state="failed"] .nz-setup-step-dot {
+    border-color: var(--nz-fail-dot);
+    background: var(--nz-fail-dot);
+  }
+
+  .nz-setup-log-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nz-setup-log {
+    min-height: 9rem;
+    max-height: 18rem;
+  }
+
+  .nz-setup-log .nz-log-line[data-kind="step"] {
+    margin-top: 4px;
+    color: var(--nz-text);
+    font-weight: 600;
+  }
+
+  .nz-setup-log .nz-log-line[data-kind="fail"] {
+    color: var(--nz-fail);
+  }
+
+  .nz-setup-log .nz-log-line[data-kind="ok"] {
+    color: var(--nz-ok);
+  }
+
+  /* ---------- App address lines (spec 32.3), here and on the Domains page ---------- */
+  .nz-address {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .nz-address[hidden] {
+    display: none;
+  }
+
+  .nz-address-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    min-width: 0;
+  }
+
+  .nz-address-server {
+    min-width: 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-address-host {
+    min-width: 0;
+    color: var(--nz-text-dim);
+    overflow-wrap: anywhere;
+  }
+
+  .nz-address-badge {
+    flex: none;
+  }
+
+  .nz-address-sentence {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* "Show DNS record": a plain grey text button, its words in line with the sentence. */
+  .nz-address-fold > summary {
+    width: fit-content;
+    margin-left: -8px;
+    list-style: none;
+  }
+
+  .nz-address-fold > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .nz-address-fold .nz-address-hide,
+  .nz-address-fold[open] .nz-address-show {
+    display: none;
+  }
+
+  .nz-address-fold[open] .nz-address-hide {
+    display: inline;
+  }
+
+  /* Open with no way to fold it: something needs doing. */
+  .nz-address-fold[data-fixed] > summary {
+    display: none;
+  }
+
+  .nz-address-fold:not([data-fixed])[open] .nz-address-record {
+    margin-top: 6px;
+  }
+
+  .nz-address-record {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    padding: 8px 10px;
+    border: 1px solid var(--nz-line);
+    border-radius: 6px;
+    background: var(--nz-muted);
+  }
+
+  .nz-address-fields {
+    display: grid;
+    grid-template-columns: 4.5rem minmax(0, 1.2fr) minmax(0, 1fr);
+    gap: 6px 12px;
     margin: 0;
   }
 
+  .nz-address-field {
+    min-width: 0;
+  }
+
+  .nz-address-field dt {
+    color: var(--nz-text-dim);
+  }
+
+  .nz-address-field dd {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    margin: 1px 0 0;
+  }
+
+  .nz-address-field code {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-address-field .nz-btn {
+    flex: none;
+  }
+
+  .nz-address-record .nz-hint {
+    margin: 0;
+  }
+
+  .nz-address-steps summary {
+    width: fit-content;
+    color: var(--nz-text-dim);
+    cursor: pointer;
+  }
+
+  .nz-address-steps ol {
+    margin: 6px 0 0;
+    padding-left: 1.2rem;
+  }
+
+  .nz-address-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .nz-address-message:empty {
+    display: none;
+  }
+
+  /* ---------- Phones: a full-height sheet, one column (spec 21.8, 32.1) ---------- */
   @media (max-width: 639.98px) {
-    .nz-dns-row--head {
-      display: none;
+    .nz-dialog.nz-sd {
+      width: 100vw;
+      max-width: 100vw;
+      height: 100dvh;
+      max-height: 100dvh;
+      margin: 0;
+      border: 0;
+      border-radius: 0;
     }
 
-    .nz-dns-row {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 4px;
+    .nz-sd .nz-dialog-body.nz-sd-body {
+      height: 100dvh;
+      max-height: 100dvh;
+      border-radius: 0;
     }
 
-    .nz-dns-cell::before {
-      content: attr(data-label);
-      flex: none;
-      width: 3.5rem;
-      color: var(--nz-text-dim);
-      font-size: 11.5px;
+    .nz-sd-head {
+      padding: 12px 12px 10px;
+    }
+
+    .nz-sd-tabs {
+      margin: 0 12px;
+    }
+
+    .nz-sd-panel {
+      padding: 12px;
+    }
+
+    .nz-sd .nz-dialog-body > .nz-dialog-foot.nz-sd-foot {
+      padding: 10px 12px calc(12px + env(safe-area-inset-bottom, 0px));
     }
 
     .nz-details-fields,
-    .nz-check-grid {
+    .nz-check-grid,
+    .nz-setup-steps,
+    .nz-address-fields {
       grid-template-columns: minmax(0, 1fr);
     }
 
-    .nz-setup-head {
-      flex-direction: column;
+    .nz-setup-steps {
+      grid-template-rows: none;
+      grid-auto-flow: row;
     }
 
-    .nz-setup-foot > * {
-      flex: 1 1 100%;
+    /* Each field on its own line: its name, then its value and Copy. */
+    .nz-address-field {
+      display: grid;
+      grid-template-columns: 3.5rem minmax(0, 1fr);
+      align-items: center;
+      gap: 8px;
+    }
+
+    .nz-address-field dd {
+      margin: 0;
     }
   }
 }

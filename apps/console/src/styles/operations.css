@@ -735,16 +735,11 @@
     padding-top: 0;
   }
 
-  .nz-auto-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px 10px;
-  }
-
-  .nz-auto-head > :first-child {
-    flex: 1 1 12rem;
-    min-width: 0;
+  /* The one line about HTTPS under the rows (spec 32.3). */
+  .nz-auto-help {
+    margin: 10px 0 0;
+    padding-top: 10px;
+    border-top: 1px solid var(--nz-line);
   }
 
   /* ---------- About Nearzero (spec 18.2, 21.10) ---------- */
@@ -928,10 +923,6 @@
     }
   }
 
-  .nz-about-https {
-    margin-top: 8px;
-  }
-
   .nz-checked-at {
     flex: none;
   }
@@ -1062,6 +1053,11 @@
     color: var(--nz-run);
   }
 
+  .nz-server-state[data-status="warn"] {
+    background: var(--nz-pending-fill);
+    color: var(--nz-pending-text);
+  }
+
   .nz-server-state[data-status="fail"] {
     background: var(--nz-error-pill);
     color: var(--nz-error-pill-text);
@@ -1074,6 +1070,13 @@
 
   .nz-server-error {
     font-size: 12px;
+  }
+
+  /* The card's second line (address and services) shows on phones only (spec 32.2); wider
+     screens keep the one-line card and show them on hover (spec 21.10). */
+  .nz-server-meta {
+    display: none;
+    margin: 0;
   }
 
   /* Create Server and Edit server (spec 21.10): 512px, grey-filled fields, the IP address wide
@@ -1494,5 +1497,9 @@
 
   .nz-servers-body {
     padding: 12px;
+  }
+
+  .nz-server-meta {
+    display: block;
   }
 }

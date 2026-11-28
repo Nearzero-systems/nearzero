@@ -22,8 +22,8 @@ import { recordRow } from "./records.ts";
 import { showToast } from "./toasts.ts";
 
 /**
- * The Domains page in the browser (spec 10.3–10.8): the Automatic hostnames card's Check again
- * and Give N a hostname, the Hostnames tab's Refresh, row actions and Details, Connect a service,
+ * The Domains page in the browser (spec 10.3–10.8): the Automatic hostnames panel's Give N a
+ * hostname (its Check again is client/app-address.ts), the Hostnames tab's Refresh, row actions and Details, Connect a service,
  * the Add domain wizard (Hostname → Service → DNS → HTTPS, checking every 8 seconds), and the DNS
  * zones' Apply, Records and Connect a DNS zone. Every refusal shows the API's words.
  */
@@ -695,42 +695,16 @@ export function initDomainsPage(): void {
       openWizard(wizardOpener);
       return;
     }
-    const auto = target?.closest<HTMLElement>("[data-auto-action]");
+    // Give N a hostname (spec 10.2). Check again on these lines is client/app-address.ts.
+    const auto = target?.closest<HTMLElement>('[data-auto-action="give"]');
     if (auto) {
       event.preventDefault();
       const id = encodeURIComponent(auto.dataset.targetId ?? "");
-      const row = auto.closest<HTMLElement>("[data-auto-row]");
-      if (auto.dataset.autoAction === "check") {
-        void callApi<{
-          row: { badge: string; badgeLabel: string; subtitle: string };
-          message: string;
-        }>("POST", `/domains/targets/${id}/check`).then(
-          (answer) => {
-            const pill = row?.querySelector<HTMLElement>(".nz-pill");
-            if (pill) {
-              pill.textContent = answer.row.badgeLabel;
-              pill.dataset.status =
-                answer.row.badge === "points_here"
-                  ? "ok"
-                  : answer.row.badge === "points_elsewhere"
-                    ? "fail"
-                    : answer.row.badge === "not_set_up"
-                      ? "warn"
-                      : "idle";
-            }
-            const message = row?.querySelector<HTMLElement>("[data-auto-message]");
-            if (message) message.textContent = answer.message;
-            if (answer.row.badge === "points_here") void refreshPage();
-          },
-          (error) => showToast(asApiError(error).message, { tone: "error", persist: true }),
-        );
-      } else {
-        void act(`/domains/targets/${id}/give-hostnames`).then((answer) => {
-          const problems = (answer as { problems?: string[] } | null)?.problems ?? [];
-          for (const problem of problems) showToast(problem, { tone: "error", persist: true });
-          if (answer) void refreshPage();
-        });
-      }
+      void act(`/domains/targets/${id}/give-hostnames`).then((answer) => {
+        const problems = (answer as { problems?: string[] } | null)?.problems ?? [];
+        for (const problem of problems) showToast(problem, { tone: "error", persist: true });
+        if (answer) void refreshPage();
+      });
       return;
     }
     if (target?.closest("[data-hostnames-refresh]")) {
