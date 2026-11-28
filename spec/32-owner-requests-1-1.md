@@ -1,0 +1,91 @@
+# 32. Owner's requests for 1.1.0-dev (2026-11-29)
+
+The owner tested 1.0.0-dev on real servers and asked for the changes below. Each bullet is an acceptance line. The look rules of 21 still apply (21.2, 21.7, 21.9a, 21.9b, 21.10): Light default, 4px by 8px controls with 6px corners, no shadows, and instant under reduced motion. Version: **1.1.0-dev**.
+
+## 32.1 Server details dialog
+
+- **Header and tabs.** The dialog opens with a clear header: the server's name, its address and user, and one status badge (Ready, Setting up, Setup needed, Failed, Not reporting). Below the header are tabs:
+  - **Overview:** address, port, user, SSH key, host key fingerprint with copy, setup finished, runner and its version, description, and the app address card (32.3).
+  - **Checks:** the validation list and "Check again".
+  - **Security:** the security audit and "Run audit".
+  - **DNS:** the server's hostname record, in the plain form of 32.3.
+  - **Setup:** the last setup run's steps and log, and "Run setup again".
+- **Tab behavior.** Tabs switch without leaving the dialog, and the arrow keys move between them. The chosen tab stays chosen while the dialog is open. A server that needs setup opens on Setup, and any other opens on Overview.
+- **Grouped content.** Fields sit in titled groups rather than one long run of labels.
+- **Bug, fixed:** once setup finishes, the dialog, the Servers list and every other place that shows the server say Ready, with no reload. The owner saw "Setup needed" after closing the dialog of a server whose setup had finished.
+- **Phones.** At phone width the dialog is a full-height sheet. The tabs scroll sideways, fields stack in one column, the checks grid is one column, and nothing scrolls sideways or is clipped.
+
+## 32.2 Servers page on phones
+
+- At 375px wide:
+  - each server is a card that shows its name, address, status and the number of services;
+  - its actions sit in one menu;
+  - Add server and the SSH keys tab work fully;
+  - nothing is clipped or scrolls sideways.
+
+## 32.3 Automatic hostnames, in plain words
+
+The Domains page's automatic hostname panel and the server dialog's app address card say less, and say it more plainly.
+
+- **One line per server:** its name, the hostname its apps get (`*.nolimit.example.com`), and one plain status:
+  - **Ready:** "Apps on Nolimit get addresses like web.nolimit.example.com, with HTTPS."
+  - **Waiting for DNS:** "Add one DNS record so apps on Nolimit get their own address." It shows the record (type A, name, value, each with Copy) and "Check again".
+  - **Points elsewhere:** "*.nolimit.example.com points to 203.0.113.9, not to Nolimit (65.1.243.111). Change the record's value to 65.1.243.111." It also gets Copy and "Check again".
+  - **Not set up:** "This server needs setup before its apps get addresses."
+- **The record stays hidden when nothing needs doing.** When a server is Ready, its record sits behind "Show DNS record".
+- **Short help.** The long "About HTTPS" text becomes one sentence: "Certificates are free, come from Let's Encrypt, and renew on their own." A "Learn more" link opens the docs.
+- **Phones.** The panel works at phone width. The record's fields stack, and each keeps its Copy button.
+
+## 32.4 Sidebar icons animate
+
+- **What moves.** As in 0.1.79, each main sidebar icon plays a short animation of its own shape while the pointer is over its link, or while the link has keyboard focus, and stops when the pointer or focus leaves:
+  - Projects: the grid's squares pulse in turn.
+  - Deployments: the rocket lifts and settles.
+  - Tasks: the spinner turns.
+  - Analytics: the trend line draws itself.
+  - Servers: the stacked boxes bounce.
+  - Domains: the globe turns.
+  - Agent: its dot grid twinkles.
+- **How it moves.** Each animation runs 400 to 800 ms and stays subtle. The icon keeps its size and position, and the row doesn't move.
+- **Where it works.** It works in Light, Dark and Dusk, in the collapsed sidebar and in the phone menu.
+- **Reduced motion.** Under reduced motion there is no animation.
+- **Build it in 1.0's own code.** No icon library that the console doesn't already use. Spec 21.7 gains this row.
+
+## 32.5 About Nearzero and the console's own domain
+
+- About Nearzero no longer shows the first-time setup checklist.
+- Setting up the console's own public domain with HTTPS (as the checklist offered it) moves to **Settings → Domain**, a settings page of its own. It works exactly as before: the hostname, the DNS record to add with "Check again", and the result.
+- The Domains page's "More" menu links to Settings → Domain.
+
+## 32.6 Add user with policies in the same dialog
+
+- **Choosing policies.** The Add user dialog, in both "Send invitation" and "Set a password", lists the workspace's access policies to choose from, with more than one allowed.
+- **"New policy" in the dialog.** It opens an inline form with a name and the same grouped capabilities, with their one-line explanations, as the Access policies tab. Saving creates the policy, selects it for this person, and keeps the rest of the dialog as it was. Cancel discards only the new policy.
+- **Who can use it.** Only people allowed to manage policies see "New policy".
+- **Email field.** It refuses anything that isn't an email address, with the message under the field, before anything is sent.
+- **Phones.** At phone width the dialog is a full-height sheet, the capability groups fold, and every control is reachable without sideways scrolling.
+
+## 32.7 Resend in the keys section
+
+- The keys section (the panel with OpenRouter and Firecrawl) gains a **Resend** card: "Optional · Sends this workspace's invitation and notification email. Get a key at resend.com."
+- It has the key field, the From address, and the same Added / Not added state, Replace and Remove as the other keys.
+- It is the same setting as the workspace's email settings in Members, so saving in either place shows in both.
+- The rule that address-proving mail uses only the install's email settings (spec 31) is unchanged.
+
+## 32.8 Removing 0.1.x before installing 1.0
+
+The 0.1.80 bridge release will not be published, so the move from 0.1.x isn't available.
+
+- **The installer.** When it finds 0.1.x, it stops before changing anything. It says that moving from 0.1.x isn't available, and that 1.0 installs once 0.1.x is removed. It prints the removal command: the 1.0 uninstaller with `--remove-0.1.x`.
+- **The uninstaller.**
+  - **Asking first.** When it finds 0.1.x, it names what 0.1.x has on the server: its containers, Swarm services, volumes, networks and folders. It asks before removing them, warning that this deletes 0.1.x's data and apps.
+  - **Without asking.** `--remove-0.1.x` removes them without the question. `--yes` alone never removes 0.1.x.
+  - **What it removes.** It removes 0.1.x's control plane containers, its Swarm services (and leaves Swarm when Nearzero created it), its Compose project and its apps' Compose projects, its networks and volumes, `/opt/nearzero`, `/etc/nearzero`, and its `nearzero` command. It never removes anything outside those.
+  - **It points nowhere that doesn't exist.** It never prints an address that doesn't exist, such as `releases/0.1.80`.
+
+## 32.9 Phone width everywhere touched
+
+Every page and dialog changed by 32.1 to 32.7 works at 375px wide in Light, Dark and Dusk:
+- nothing scrolls sideways;
+- no text is clipped;
+- controls can be reached and pressed.

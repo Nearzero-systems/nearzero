@@ -47,6 +47,7 @@ Status: draft for the owner's review, written 2026-11-25 against the behavior of
 | 29a | [29a-bundle-records.md](29a-bundle-records.md) | The export bundle field by field: bytes, manifest, every record kind and its labels |
 | 30 | [30-parity-round-2.md](30-parity-round-2.md) | Parity round 2 (2026-11-27): every remaining gap with 0.1.79, as acceptance lines (30a to 30d) |
 | 31 | [31-parity-round-3.md](31-parity-round-3.md) | Parity round 3 (2026-11-28): round 2 gaps still broken and new gaps with 0.1.79, as acceptance lines (31a to 31d) |
+| 32 | [32-owner-requests-1-1.md](32-owner-requests-1-1.md) | The owner's requests for 1.1.0-dev (2026-11-29): server dialog tabs, plain hostnames, animated sidebar icons, Settings → Domain, policies in Add user, Resend key, removing 0.1.x, phone width |
 
 ## Changes from today's product at a glance
 
