@@ -1,11 +1,7 @@
 ---
-import {
-  CAPABILITIES,
-  CAPABILITIES_INTRO,
-  CAPABILITY_GROUPS,
-  CAPABILITY_KEYS,
-} from "@nearzero/shared";
+import { CAPABILITIES_INTRO } from "@nearzero/shared";
 import type { ProjectTree, ScopeOption } from "../../lib/data/index.ts";
+import CapabilityGroups from "./CapabilityGroups.astro";
 
 /**
  * What a policy or a member's direct grants allow (spec 04 4.7): capabilities by group, the
@@ -25,35 +21,13 @@ interface Props {
 }
 
 const { id, projects, servers, gitAccounts, capabilitiesTitle, holder } = Astro.props;
-const groups = CAPABILITY_GROUPS.map((group) => ({
-  group,
-  keys: CAPABILITY_KEYS.filter((key) => CAPABILITIES[key].group === group),
-}));
 ---
 
 <div class="nz-access" data-access-editor id={id}>
   <fieldset class="nz-access-section">
     <legend class="nz-subtitle">{capabilitiesTitle}</legend>
     <p class="nz-dim">{CAPABILITIES_INTRO[holder]}</p>
-    <div class="nz-capability-groups">
-      {
-        groups.map(({ group, keys }) => (
-          <div class="nz-capability-group">
-            <p class="nz-eyebrow">{group}</p>
-            {keys.map((key) => (
-              <label class="nz-check nz-check--hinted">
-                <input type="checkbox" data-capability value={key} />
-                <span class="nz-check-body">
-                  <span>{CAPABILITIES[key].label}</span>
-                  <span class="nz-from" data-from={`capability:${key}`} hidden></span>
-                  <span class="nz-check-hint">{CAPABILITIES[key].hint}</span>
-                </span>
-              </label>
-            ))}
-          </div>
-        ))
-      }
-    </div>
+    <CapabilityGroups from />
   </fieldset>
 
   <fieldset class="nz-access-section">

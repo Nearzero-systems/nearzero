@@ -1,5 +1,13 @@
 import type { Capability } from "@nearzero/shared";
 import { emptyScope, grantSources } from "../lib/access-tree.ts";
+import {
+  chosenCount,
+  FINISH_POLICY_FIRST,
+  keptPoliciesNote,
+  POLICY_NAME_REQUIRED,
+  policyIndex,
+  policyName,
+} from "../lib/add-user.ts";
 import { browserCopyEnvironment, COPIED_MESSAGE, copyText } from "../lib/copy-text.ts";
 import type { AccessScope, MemberAccess } from "../lib/data/types.ts";
 import { generatePassword } from "../lib/passwords.ts";
@@ -18,8 +26,9 @@ import { showToast } from "./toasts.ts";
 
 /**
  * Settings → Members & access (spec 04 4.7): the People filter, Add user (invite or set a
- * password) and its results, invitation links and resends, a member's access with "From
- * <policy>" marks, the policy dialog, and the invitation emails dialog.
+ * password, with policies and "New policy", spec 32.6) and its results, invitation links and
+ * resends, a member's access with "From <policy>" marks, the policy dialog, and the invitation
+ * emails dialog.
  */
 
 interface PolicyData {
@@ -205,12 +214,206 @@ function resetAddUser(root: HTMLElement): void {
   if (result) result.hidden = true;
   const password = root.querySelector<HTMLInputElement>("#nz-add-user-password");
   if (password) password.type = "password";
+  closeInlinePolicy(root, false);
+  createdHere.delete(root);
+  showKeptPolicies(root);
   syncAddUser(root);
+}
+
+// ---------- Add user: New policy (spec 32.6)
+
+/** Names of the policies made in this Add user dialog since it opened. */
+const createdHere = new WeakMap<HTMLElement, string[]>();
+
+function inlinePolicy(root: HTMLElement): HTMLElement | null {
+  return root.querySelector<HTMLElement>("[data-inline-policy]");
+}
+
+/** Open and on screen: not closed, and not hidden with the policies (an admin's role). */
+function inlinePolicyOpen(root: HTMLElement): boolean {
+  const box = inlinePolicy(root);
+  return box !== null && !box.hidden && box.closest("[hidden]") === null;
+}
+
+function updateChosenCount(fold: HTMLElement): void {
+  const count = fold.querySelectorAll("[data-capability]:checked").length;
+  const badge = fold.querySelector<HTMLElement>("[data-capability-count]");
+  if (!badge) return;
+  badge.textContent = chosenCount(count);
+  badge.hidden = count === 0;
+}
+
+function clearInlineErrors(box: HTMLElement): void {
+  const name = box.querySelector<HTMLInputElement>("[data-inline-policy-name]");
+  name?.removeAttribute("aria-invalid");
+  const slot = box.querySelector<HTMLElement>("[data-field-error]");
+  if (slot) {
+    slot.textContent = "";
+    slot.hidden = true;
+  }
+  const general = box.querySelector<HTMLElement>("[data-inline-policy-error]");
+  if (general) {
+    general.textContent = "";
+    general.hidden = true;
+  }
+}
+
+function inlineError(box: HTMLElement, message: string, field: boolean): void {
+  clearInlineErrors(box);
+  const name = box.querySelector<HTMLInputElement>("[data-inline-policy-name]");
+  if (field && name) {
+    const slot = box.querySelector<HTMLElement>("[data-field-error]");
+    name.setAttribute("aria-invalid", "true");
+    if (slot) {
+      slot.textContent = message;
+      slot.hidden = false;
+    }
+    name.focus();
+    return;
+  }
+  const general = box.querySelector<HTMLElement>("[data-inline-policy-error]");
+  if (general) {
+    general.textContent = message;
+    general.hidden = false;
+    general.scrollIntoView?.({ block: "nearest" });
+  }
+}
+
+function resetInlinePolicy(box: HTMLElement): void {
+  const name = box.querySelector<HTMLInputElement>("[data-inline-policy-name]");
+  if (name) name.value = "";
+  for (const input of box.querySelectorAll<HTMLInputElement>("[data-capability]")) {
+    input.checked = false;
+  }
+  for (const fold of box.querySelectorAll<HTMLElement>("[data-capability-fold]")) {
+    updateChosenCount(fold);
+  }
+  clearInlineErrors(box);
+}
+
+function setPolicyButton(root: HTMLElement, open: boolean): HTMLElement | null {
+  const actions = root.querySelector<HTMLElement>("[data-add-policy-actions]");
+  if (actions) actions.hidden = open;
+  const button = root.querySelector<HTMLElement>("[data-add-policy-new]");
+  button?.setAttribute("aria-expanded", open ? "true" : "false");
+  return button;
+}
+
+function openInlinePolicy(root: HTMLElement): void {
+  const box = inlinePolicy(root);
+  if (!box) return;
+  resetInlinePolicy(box);
+  box.hidden = false;
+  // The groups fold on phones and start open on wider screens.
+  const phone = window.matchMedia("(max-width: 639.98px)").matches;
+  for (const fold of box.querySelectorAll<HTMLDetailsElement>("[data-capability-fold]")) {
+    fold.open = !phone;
+  }
+  setPolicyButton(root, true);
+  box.querySelector<HTMLInputElement>("[data-inline-policy-name]")?.focus();
+}
+
+/** Cancel: the new policy is discarded; the rest of the dialog stays as it was. */
+function closeInlinePolicy(root: HTMLElement, focusButton: boolean): void {
+  const box = inlinePolicy(root);
+  if (!box || box.hidden) return;
+  resetInlinePolicy(box);
+  box.hidden = true;
+  const button = setPolicyButton(root, false);
+  if (focusButton) button?.focus();
+}
+
+/** Adds a just-made policy to the list, ticked, where the server would list it. */
+function addPolicyChoice(
+  root: HTMLElement,
+  policy: { id: string; name: string },
+): HTMLInputElement {
+  const list = root.querySelector<HTMLElement>("[data-add-policy-list]");
+  const input = document.createElement("input");
+  input.type = "checkbox";
+  input.name = "policyIds";
+  input.value = policy.id;
+  input.dataset.json = "list";
+  input.checked = true;
+  const label = document.createElement("label");
+  label.className = "nz-check";
+  const name = document.createElement("span");
+  name.textContent = policy.name;
+  label.append(input, name);
+  if (list) {
+    const rows = Array.from(list.querySelectorAll<HTMLElement>(":scope > label"));
+    const names = rows.map((row) => row.textContent?.trim() ?? "");
+    list.insertBefore(label, rows[policyIndex(names, policy.name)] ?? null);
+  }
+  const empty = root.querySelector<HTMLElement>("[data-add-policy-empty]");
+  if (empty) empty.hidden = true;
+  return input;
+}
+
+function showKeptPolicies(root: HTMLElement): void {
+  const note = root.querySelector<HTMLElement>("[data-add-policy-kept]");
+  if (!note) return;
+  const text = keptPoliciesNote(createdHere.get(root) ?? []);
+  note.textContent = text ?? "";
+  note.hidden = text === null;
+}
+
+async function saveInlinePolicy(root: HTMLElement, form: HTMLFormElement): Promise<void> {
+  const box = inlinePolicy(root);
+  if (!box) return;
+  const nameInput = box.querySelector<HTMLInputElement>("[data-inline-policy-name]");
+  const name = policyName(nameInput?.value ?? "");
+  if (!name) {
+    inlineError(box, POLICY_NAME_REQUIRED, true);
+    return;
+  }
+  clearInlineErrors(box);
+  // The Access policies tab's own route and rules: a name and capabilities, reaching nothing
+  // until projects, servers and Git accounts are chosen there.
+  const capabilities = Array.from(box.querySelectorAll<HTMLInputElement>("[data-capability]"))
+    .filter((input) => input.checked)
+    .map((input) => input.value);
+  form.setAttribute("data-busy", "");
+  const save = document.querySelector<HTMLElement>(`button[type="submit"][form="${form.id}"]`);
+  save?.setAttribute("aria-disabled", "true");
+  try {
+    const { policy } = await callApi<{ policy: { id: string; name: string } }>(
+      "POST",
+      "/workspace/policies",
+      { name, capabilities },
+    );
+    const choice = addPolicyChoice(root, policy);
+    createdHere.set(root, [...(createdHere.get(root) ?? []), policy.name]);
+    // The page's lists (Access policies, a member's access) catch up when the dialog closes.
+    root.closest("dialog")?.setAttribute("data-refresh-on-close", "");
+    closeInlinePolicy(root, false);
+    choice.focus();
+    showToast(`Policy created: ${policy.name}`, { tone: "success" });
+  } catch (error) {
+    const problem = asApiError(error);
+    const field = problem.fields.name;
+    inlineError(box, field ?? problem.message, field !== undefined);
+  } finally {
+    form.removeAttribute("data-busy");
+    save?.removeAttribute("aria-disabled");
+  }
 }
 
 async function submitAddUser(form: HTMLFormElement): Promise<void> {
   const root = addRoot();
   if (!root) return;
+  // Making a policy and adding the person are two steps: one at a time.
+  const box = inlinePolicy(root);
+  if (box && inlinePolicyOpen(root)) {
+    inlineError(box, FINISH_POLICY_FIRST, false);
+    box.querySelector<HTMLInputElement>("[data-inline-policy-name]")?.focus();
+    for (const button of form.querySelectorAll('button[type="submit"]'))
+      button.removeAttribute("aria-disabled");
+    return;
+  }
+  // The note about kept policies belongs to a failed try; a new one starts without it.
+  const note = root.querySelector<HTMLElement>("[data-add-policy-kept]");
+  if (note) note.hidden = true;
   const body = formBody(form) as {
     mode?: string;
     email: string;
@@ -257,6 +460,8 @@ async function submitAddUser(form: HTMLFormElement): Promise<void> {
     });
   } catch (error) {
     showErrors(form, asApiError(error));
+    // A policy made here was saved on its own, so it stays; the dialog says so (spec 32.6).
+    showKeptPolicies(root);
   } finally {
     form.removeAttribute("data-busy");
     for (const button of form.querySelectorAll('button[type="submit"]'))
@@ -439,6 +644,9 @@ export function initMembers(): void {
     if (input.matches("[data-add-mode], [data-add-role]")) {
       const root = addRoot();
       if (root) syncAddUser(root);
+    } else if (input.matches("[data-capability-fold] [data-capability]")) {
+      const fold = input.closest<HTMLElement>("[data-capability-fold]");
+      if (fold) updateChosenCount(fold);
     } else if (input.matches("[data-access-policy]")) {
       const form = input.closest<HTMLFormElement>("form");
       if (form) updateSources(form);
@@ -490,6 +698,16 @@ export function initMembers(): void {
       }
       return;
     }
+    if (target.closest("[data-add-policy-new]")) {
+      const root = addRoot();
+      if (root) openInlinePolicy(root);
+      return;
+    }
+    if (target.closest("[data-inline-policy-cancel]")) {
+      const root = addRoot();
+      if (root) closeInlinePolicy(root, true);
+      return;
+    }
     if (target.closest("[data-add-another]")) {
       const root = addRoot();
       if (root) {
@@ -530,6 +748,10 @@ export function initMembers(): void {
     if (form.matches("[data-add-user-form]")) {
       event.preventDefault();
       if (!form.hasAttribute("data-busy")) void submitAddUser(form);
+    } else if (form.matches("[data-inline-policy-form]")) {
+      event.preventDefault();
+      const root = addRoot();
+      if (root && !form.hasAttribute("data-busy")) void saveInlinePolicy(root, form);
     } else if (form.matches("[data-member-access-form]")) {
       event.preventDefault();
       if (!form.hasAttribute("data-busy")) void saveMemberAccess(form);
@@ -538,6 +760,22 @@ export function initMembers(): void {
       if (!form.hasAttribute("data-busy")) void savePolicy(form);
     }
   });
+
+  // Escape inside New policy closes only the new policy, as its Cancel does (spec 32.6).
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      const target = event.target as Element | null;
+      if (!target?.closest?.("[data-inline-policy]")) return;
+      const root = addRoot();
+      if (!root || !inlinePolicyOpen(root)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeInlinePolicy(root, true);
+    },
+    true,
+  );
 
   // The email dialog, and API keys' Resend card (the same setting, spec 32.7): a saved setting
   // whose test failed is still saved, but says so.

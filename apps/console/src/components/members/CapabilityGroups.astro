@@ -1,0 +1,59 @@
+---
+import { CAPABILITIES, CAPABILITY_GROUPS, CAPABILITY_KEYS } from "@nearzero/shared";
+import Icon from "../ui/Icon.astro";
+
+/**
+ * The capability catalog by group, each capability with its one-line explanation (spec 04 4.7,
+ * 31a G1-05, the G1-06 names). The policy and member access dialogs (AccessEditor) and Add
+ * user's New policy (spec 32.6) all draw it from here, so the groups, names and explanations
+ * never differ. Checkboxes carry `data-capability` with the capability's key.
+ * - `from`: the member access dialog's "From <policy>" slots.
+ * - `fold`: each group is a fold with a count of what is ticked in it (Add user, where the
+ *   groups fold at phone width; client/members.ts opens them on wider screens).
+ * - `form`: ties the checkboxes to a form elsewhere in the dialog (HTML's form attribute), for a
+ *   form shown inside another form.
+ */
+interface Props {
+  from?: boolean;
+  fold?: boolean;
+  form?: string;
+}
+
+const { from = false, fold = false, form } = Astro.props;
+const groups = CAPABILITY_GROUPS.map((group) => ({
+  group,
+  keys: CAPABILITY_KEYS.filter((key) => CAPABILITIES[key].group === group),
+}));
+---
+
+<div class:list={["nz-capability-groups", fold && "nz-capability-groups--folds"]} data-capability-groups>
+  {
+    groups.map(({ group, keys }) => {
+      const rows = keys.map((key) => (
+        <label class="nz-check nz-check--hinted">
+          <input type="checkbox" data-capability value={key} form={form} />
+          <span class="nz-check-body">
+            <span>{CAPABILITIES[key].label}</span>
+            {from && <span class="nz-from" data-from={`capability:${key}`} hidden />}
+            <span class="nz-check-hint">{CAPABILITIES[key].hint}</span>
+          </span>
+        </label>
+      ));
+      return fold ? (
+        <details class="nz-capability-group nz-capability-fold" data-capability-fold>
+          <summary class="nz-capability-fold-head">
+            <Icon name="chevron-right" class="nz-capability-fold-chevron" size={14} />
+            <span class="nz-capability-fold-title">{group}</span>
+            <span class="nz-capability-fold-count" data-capability-count hidden />
+          </summary>
+          <div class="nz-capability-fold-body">{rows}</div>
+        </details>
+      ) : (
+        <div class="nz-capability-group">
+          <p class="nz-eyebrow">{group}</p>
+          {rows}
+        </div>
+      );
+    })
+  }
+</div>

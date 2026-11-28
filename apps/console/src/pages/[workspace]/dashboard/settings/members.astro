@@ -103,6 +103,7 @@ const policyData = loaded
             gitAccounts={loaded.gitAccounts}
             emailOn={loaded.email.on}
             canAddWithPassword={access.can.addWithPassword && loaded.email.canAddWithPassword}
+            canManagePolicies={access.can.managePolicies}
             canSetEmail={loaded.members.canSetEmail}
           />
           <PolicyDialogs projects={loaded.projects} servers={loaded.servers} gitAccounts={loaded.gitAccounts} />

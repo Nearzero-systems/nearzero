@@ -1,4 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import {
+  chosenCount,
+  FINISH_POLICY_FIRST,
+  keptPoliciesNote,
+  POLICY_NAME_REQUIRED,
+  policyIndex,
+  policyName,
+} from "../src/lib/add-user.ts";
 import { ADDRESS_UNKNOWN, certificateDate, consoleDomainView } from "../src/lib/console-domain.ts";
 import type { AboutAddress, EmailSettings } from "../src/lib/data/index.ts";
 import { RESEND_CARD, resendCardView } from "../src/lib/resend-card.ts";
@@ -196,5 +204,37 @@ describe("the Resend card in API keys (spec 32.7)", () => {
       "Sends this workspace's invitation and notification email. Get a key at",
     );
     expect(RESEND_CARD.need).toBe("Optional");
+  });
+});
+
+describe("Add user's New policy (spec 32.6)", () => {
+  test("a new policy's name is stored as the Access policies tab stores it", () => {
+    expect(policyName("  Release   managers ")).toBe("Release managers");
+    expect(policyName("   ")).toBe("");
+    expect(POLICY_NAME_REQUIRED).toBe("Enter a name for the policy.");
+  });
+
+  test("when the invitation fails, the dialog says the new policies stay", () => {
+    expect(keptPoliciesNote([])).toBeNull();
+    expect(keptPoliciesNote(["QA"])).toBe(
+      'The policy "QA" was created and stays in Access policies.',
+    );
+    expect(keptPoliciesNote(["QA", "Ops", "Night shift"])).toBe(
+      'The policies "QA", "Ops" and "Night shift" were created and stay in Access policies.',
+    );
+    expect(FINISH_POLICY_FIRST).toBe("Save the new policy or cancel it first.");
+  });
+
+  test("a folded group counts what is ticked in it", () => {
+    expect(chosenCount(0)).toBe("");
+    expect(chosenCount(2)).toBe("2 chosen");
+  });
+
+  test("a new policy joins the list where the server would list it", () => {
+    const names = ["Developers", "release managers", "Support"];
+    expect(policyIndex(names, "QA")).toBe(1);
+    expect(policyIndex(names, "admins")).toBe(0);
+    expect(policyIndex(names, "Zebra")).toBe(3);
+    expect(policyIndex([], "Any")).toBe(0);
   });
 });
