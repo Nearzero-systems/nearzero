@@ -1,4 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -314,10 +315,29 @@ describe("uninstall.sh", () => {
     expect(result.out).toContain("Run the uninstaller as root:");
   });
 
-  test("refuses unknown options", async () => {
+  test("refuses unknown options, naming the two it has", async () => {
     const result = await run(PATHS.uninstall, ["--force"]);
     expect(result.code).toBe(1);
-    expect(result.out).toContain("Unknown option: --force");
+    expect(result.out).toContain(
+      "Unknown option: --force. The options are --yes and --remove-0.1.x.",
+    );
+    // The old spelling of the 0.1.x option isn't guessed at.
+    const near = await run(PATHS.uninstall, ["--remove-0.1"]);
+    expect(near.out).toContain("Unknown option: --remove-0.1.");
+  });
+
+  test("--help names --yes and --remove-0.1.x, and that --yes never removes 0.1.x", async () => {
+    const result = await run(PATHS.uninstall, ["--help"]);
+    expect(result.code).toBe(0);
+    expect(result.out).toContain(
+      "Usage: curl -fsSL https://cdn.nearzero.dev/uninstall.sh | sudo bash [-s -- [--yes] [--remove-0.1.x]]",
+    );
+    expect(result.out).toContain(
+      "--yes           Remove Nearzero without the question. Never removes Nearzero 0.1.x.",
+    );
+    expect(result.out).toContain(
+      "--remove-0.1.x  Remove Nearzero 0.1.x, when it is on the server, without its question.",
+    );
   });
 });
 
@@ -332,6 +352,7 @@ async function uninstallWith(
 ): Promise<{ code: number; out: string }> {
   const source = (await Bun.file(PATHS.uninstall).text()).replace(/\nmain "\$@"\n$/, "\n");
   const paths = `
+NZU_DEFAULT_DIR=${root}/opt/nearzero
 NZU_DIR=${root}/opt/nearzero
 NZU_ETC=${root}/etc/nearzero
 NZU_BIN=${root}/usr/local/bin/nearzero
@@ -502,49 +523,20 @@ if kill -0 "$pid" 2>/dev/null; then echo still-running; else echo stopped; fi`,
     }
   });
 
-  test("R4-02: with Nearzero 0.1.x still on the server, nothing is removed and it says what to run", async () => {
+  test("R4-02: during a move from 0.1.x that isn't finalized, nothing is removed and it says what to run", async () => {
     const root = await pretendServer();
     try {
-      // A 0.1.x control plane, its container without 1.0's labels.
-      const running = await uninstallWith(
-        root,
-        `docker() {
-  case "$1" in
-    info) return 0 ;;
-    ps) printf 'nearzero-api||\nnearzero-control|true|control\n' ;;
-    service) return 1 ;;
-  esac
-}
-main --yes`,
-      );
-      expect(running.code).toBe(1);
-      expect(running.out).toContain(
-        "Nearzero 0.1.x is still on this server: the container nearzero-api. This uninstaller removes only 1.0, so nothing was removed.",
-      );
-      // R4-02: the address the final 0.1.x release publishes its uninstaller at, with its checksum.
-      expect(running.out).toContain(
-        "Remove 0.1.x with its own uninstaller first: curl -fsSL https://cdn.nearzero.dev/releases/0.1.80/uninstall.sh | sudo bash",
-      );
-      expect(running.out).toContain(
-        "That uninstaller's SHA-256 checksum is published beside it: https://cdn.nearzero.dev/releases/0.1.80/uninstall.sh.sha256",
-      );
-      // A move that isn't finalized.
       await Bun.$`mkdir -p ${root}/opt/nearzero/migration`.quiet();
       await Bun.write(join(root, "opt/nearzero/migration/state"), "moved 2026-11-27\n");
-      const moving = await uninstallWith(root, `${NO_DOCKER}\nmain --yes`);
-      expect(moving.code).toBe(1);
-      expect(moving.out).toContain("a move from 0.1.x that is not finalized (moved)");
-      expect(moving.out).toContain("sudo nearzero migrate finalize");
-      // C2-19: after a rollback the server runs 0.1.x again, so it is named with its own
-      // uninstaller, not the move commands that can't run any more.
-      await Bun.write(join(root, "opt/nearzero/migration/state"), "rolled-back 2026-11-27\n");
-      const back = await uninstallWith(root, `${NO_DOCKER}\nmain --yes`);
-      expect(back.code).toBe(1);
-      expect(back.out).toContain(
-        "Nearzero 0.1.x is still on this server: Nearzero 0.1.x, which this server went back to with migrate rollback.",
-      );
-      expect(back.out).toContain("https://cdn.nearzero.dev/releases/0.1.80/uninstall.sh");
-      expect(back.out).not.toContain("migrate finalize");
+      for (const flags of ["--yes", "--remove-0.1.x --yes"]) {
+        const moving = await uninstallWith(root, `${NO_DOCKER}\nmain ${flags}`);
+        expect(moving.code).toBe(1);
+        expect(moving.out).toContain(
+          "A move from Nearzero 0.1.x on this server isn't finalized (moved), so nothing was removed.",
+        );
+        expect(moving.out).toContain("sudo nearzero migrate finalize");
+        expect(moving.out).toContain("sudo nearzero migrate rollback");
+      }
       expect(await Bun.file(join(root, "opt/nearzero/.env")).exists()).toBe(true);
       expect(await Bun.file(join(root, "var/lib/nearzero-runner/credential")).exists()).toBe(true);
     } finally {
@@ -598,6 +590,289 @@ main --yes`,
       expect(relative.code).toBe(1);
       expect(relative.out).toContain("NEARZERO_INSTALL_DIR must be a plain absolute folder path");
       expect(await Bun.file(join(root, "opt/nearzero/.env")).exists()).toBe(true);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+/** A stand-in Docker for a server still running Nearzero 0.1.x (support/legacy-docker.sh). */
+const LEGACY_DOCKER = readFileSync(join(import.meta.dir, "support", "legacy-docker.sh"), "utf8");
+
+/** A 0.1.x server: its settings, its apps' Compose folder, its command, and someone else's folder. */
+async function pretendLegacyServer(): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), "nz1-legacy-"));
+  await Bun.$`mkdir -p ${root}/opt/nearzero ${root}/etc/nearzero/compose/blog ${root}/usr/local/bin ${root}/srv/mine`.quiet();
+  await Bun.write(
+    join(root, "opt/nearzero/.env"),
+    "NEARZERO_VERSION=0.1.80\nNEARZERO_PUBLIC_IP=192.0.3.10\n",
+  );
+  await Bun.write(join(root, "etc/nearzero/compose/blog/docker-compose.yml"), "services: {}\n");
+  await Bun.write(join(root, "usr/local/bin/nearzero"), "#!/usr/bin/env bash\necho 0.1.x\n");
+  await Bun.write(join(root, "srv/mine/notes.txt"), "mine\n");
+  return root;
+}
+
+/** The tables for one such server: 0.1.x's parts, 1.0's old DNS container, and the person's own. */
+function legacyWorld(root: string, extra = ""): string {
+  const anon = "a".repeat(64);
+  return `${LEGACY_DOCKER}
+SWARM="active|true"
+NODES="n1"
+CONFIGS=""
+CONTAINERS="c1|nearzero-api|nearzero|${root}/opt/nearzero|||||
+c2|nearzero-traefik|||||||
+c3|nearzero-postgres|||||||nearzero_nearzero-postgres
+c4|blog-web-1|blog|${root}/etc/nearzero/compose/blog|||||blog_data,shared-data
+c5|nearzero-dns|nearzero|${root}/opt/nearzero|||nearzero1||
+c6|shop-web.1.x1||||||s1|shop-web-data,${anon}
+c7|mine|mine|${root}/srv/mine|||||mine_data,shared-data
+c8|sneaky|sneaky|${root}/etc/nearzero/compose/../../../srv/mine|||||sneaky_data
+c9|nearzero-redis|||1||||"
+SERVICES="s1|shop-web|||net1|shop-web-data|
+s2|nearzero_api|nearzero||||"
+NETWORKS="nearzero-network|net1|swarm||
+nearzero-traefik-control|net2|local||
+nearzero_default|net3|local|nearzero|
+blog_default|net4|local|blog|
+mine_default|net5|local|mine|
+nearzero-internal|net6|local||1"
+${extra}`;
+}
+
+describe("uninstall.sh and Nearzero 0.1.x (spec 32.8)", () => {
+  test("names what 0.1.x has, read from the server, and without a terminal removes nothing", async () => {
+    const root = await pretendLegacyServer();
+    try {
+      const result = await uninstallWith(
+        root,
+        `${legacyWorld(root)}\ntrap "calls 'rm|leave'" EXIT\nmain`,
+      );
+      expect(result.code).toBe(1);
+      expect(result.out).toContain("Nearzero 0.1.x is on this server. It has:");
+      expect(result.out).toContain(
+        "  Containers: nearzero-api, nearzero-traefik, nearzero-postgres, blog-web-1\n",
+      );
+      expect(result.out).toContain("  Swarm services: shop-web, nearzero_api\n");
+      expect(result.out).toContain(
+        "  Volumes: shop-web-data, nearzero_nearzero-postgres, blog_data, shared-data, aaaaaaaaaaaa… (unnamed)\n",
+      );
+      expect(result.out).toContain(
+        "  Networks: nearzero-network, nearzero-traefik-control, nearzero_default, blog_default\n",
+      );
+      expect(result.out).toContain(`  Folders: ${root}/opt/nearzero, ${root}/etc/nearzero\n`);
+      expect(result.out).toContain(`  Command: ${root}/usr/local/bin/nearzero\n`);
+      expect(result.out).toContain(
+        "  Swarm: this server leaves the Swarm, which holds nothing else.",
+      );
+      expect(result.out).toContain("No terminal to confirm on, so nothing was removed.");
+      expect(result.out).toContain(
+        "To remove Nearzero 0.1.x and everything it deployed on this server, which deletes its data and apps, run:",
+      );
+      expect(result.out).toContain(
+        "  curl -fsSL https://cdn.nearzero.dev/uninstall.sh | sudo bash -s -- --remove-0.1.x",
+      );
+      // Nothing removed: no Docker call that removes, and every file still there.
+      expect(result.out).not.toMatch(/^(service rm|rm |swarm leave|volume rm|network rm)/m);
+      for (const path of [
+        "opt/nearzero/.env",
+        "etc/nearzero/compose/blog/docker-compose.yml",
+        "usr/local/bin/nearzero",
+      ]) {
+        expect(await Bun.file(join(root, path)).exists()).toBe(true);
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("--yes alone never removes 0.1.x, and NEARZERO_UNINSTALL_YES doesn't either", async () => {
+    const root = await pretendLegacyServer();
+    try {
+      for (const [script, env] of [
+        ["main --yes", {}],
+        ["main", { NEARZERO_UNINSTALL_YES: "true" }],
+      ] as const) {
+        const result = await uninstallWith(
+          root,
+          `${legacyWorld(root)}\ntrap "calls 'rm|leave'" EXIT\n${script}`,
+          env,
+        );
+        expect(result.code).toBe(1);
+        expect(result.out).toContain("Nearzero 0.1.x is on this server. It has:");
+        expect(result.out).toContain("--yes never removes Nearzero 0.1.x, so nothing was removed.");
+        expect(result.out).toContain("sudo bash -s -- --remove-0.1.x");
+        expect(result.out).not.toMatch(/^(service rm|rm |swarm leave|volume rm|network rm)/m);
+      }
+      expect(await Bun.file(join(root, "opt/nearzero/.env")).exists()).toBe(true);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("--remove-0.1.x removes exactly 0.1.x's parts, keeps everything else, and says how to install 1.0", async () => {
+    const root = await pretendLegacyServer();
+    try {
+      const result = await uninstallWith(
+        root,
+        `${legacyWorld(root)}\ntrap "calls 'rm|leave'" EXIT\nmain --remove-0.1.x`,
+      );
+      expect(result.code).toBe(0);
+      const removals = result.out
+        .split("\n")
+        .filter((line) => /^(service rm|rm |swarm leave|volume rm|network rm)/.test(line));
+      expect(removals).toEqual([
+        "service rm s1 s2",
+        "rm --force --volumes c1 c2 c3 c4",
+        "swarm leave --force",
+        "volume rm shop-web-data",
+        "volume rm nearzero_nearzero-postgres",
+        "volume rm blog_data",
+        `volume rm ${"a".repeat(64)}`,
+        "network rm nearzero-traefik-control",
+        "network rm nearzero_default",
+        "network rm blog_default",
+      ]);
+      // The person's own container, volume, network and folder stay; so do 1.0's (old or new),
+      // and a project whose folder only looks like it's under /etc/nearzero/compose.
+      for (const kept of [
+        "c5",
+        "c7",
+        "c8",
+        "c9",
+        "mine_data",
+        "sneaky_data",
+        "mine_default",
+        "nearzero-internal",
+      ]) {
+        expect(removals.join("\n")).not.toContain(kept);
+      }
+      expect(result.out).toContain("Kept:\n  the volume shared-data, used by mine");
+      expect(await Bun.file(join(root, "srv/mine/notes.txt")).text()).toBe("mine\n");
+      for (const path of ["opt/nearzero", "etc/nearzero", "usr/local/bin/nearzero"]) {
+        expect((await Bun.$`test -e ${join(root, path)}`.nothrow().quiet()).exitCode).not.toBe(0);
+      }
+      expect(result.out).toContain("✓ Removed Nearzero 0.1.x");
+      expect(result.out).toContain(
+        "Install Nearzero 1.0 with: curl -fsSL https://cdn.nearzero.dev/install.sh | sudo bash",
+      );
+      expect(result.out).not.toContain("releases/");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("the Swarm stays when it holds something else, has other servers, or this server is a worker", async () => {
+    for (const [extra, note] of [
+      [
+        'SERVICES="$SERVICES\ns3|mine-api|||net9||"',
+        "This server stays in its Swarm, which holds services, configs or secrets that aren't Nearzero 0.1.x's.",
+      ],
+      [
+        'CONFIGS="cfg-mine"',
+        "which holds services, configs or secrets that aren't Nearzero 0.1.x's.",
+      ],
+      ['NODES="n1 n2"', "This server stays in its Swarm, which has other servers in it."],
+      [
+        'SWARM="active|false"',
+        "This server is a worker in a Swarm, which it stays in: Swarm services are removed on the Swarm's manager.",
+      ],
+    ] as const) {
+      const root = await pretendLegacyServer();
+      try {
+        const result = await uninstallWith(
+          root,
+          `${legacyWorld(root, extra)}\ntrap "calls 'rm|leave'" EXIT\nmain --remove-0.1.x`,
+        );
+        expect(result.code).toBe(0);
+        expect(result.out).toContain(note);
+        expect(result.out).not.toContain("swarm leave");
+        expect(result.out).not.toContain("mine-api");
+        expect(result.out).not.toMatch(/^service rm .*s3/m);
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    }
+  });
+
+  test("a 0.1.x container that won't go keeps 0.1.x's files, named", async () => {
+    const root = await pretendLegacyServer();
+    try {
+      const result = await uninstallWith(
+        root,
+        `${legacyWorld(root)}\nforget() { local x; for x in "$@"; do [ "$x" = c3 ] || : >"$NZ1_STATE/gone.$x"; done; }\nmain --remove-0.1.x`,
+      );
+      expect(result.code).toBe(1);
+      expect(result.out).toContain(
+        "Some of Nearzero 0.1.x's containers or Swarm services couldn't be removed, so its files were kept: nearzero-postgres.",
+      );
+      expect(await Bun.file(join(root, "opt/nearzero/.env")).exists()).toBe(true);
+      expect(result.out).not.toContain("✓ Removed Nearzero 0.1.x");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("with 1.0 on the server too, --remove-0.1.x --yes removes 0.1.x, then 1.0", async () => {
+    const root = await pretendLegacyServer();
+    try {
+      // 1.0's runner on this server, set up from Nearzero: its folder and files are 1.0's.
+      await Bun.write(join(root, "etc/nearzero/runner.env"), "NEARZERO_RUNNER_TOKEN=x\n");
+      await Bun.$`mkdir -p ${root}/var/lib/nearzero-runner`.quiet();
+      await Bun.write(join(root, "usr/local/bin/nearzero-runner"), "binary");
+      const result = await uninstallWith(
+        root,
+        `${legacyWorld(root)}\nnzu_stop_runner() { rm -f "$NZU_RUNNER_BIN"; }\nmain --remove-0.1.x --yes`,
+      );
+      expect(result.code).toBe(0);
+      // 1.0's folder isn't counted as 0.1.x's, and 1.0 goes next.
+      expect(result.out).toContain(`  Folders: ${root}/opt/nearzero\n`);
+      expect(result.out).toContain("✓ Removed Nearzero 0.1.x");
+      expect(result.out).toContain("Nearzero 1.0 is on this server too.");
+      expect(result.out).toContain("✓ Removed Nearzero\n");
+      expect(
+        (await Bun.$`test -e ${join(root, "etc/nearzero")}`.nothrow().quiet()).exitCode,
+      ).not.toBe(0);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("--remove-0.1.x on a server without 0.1.x says so and goes on with 1.0's own question", async () => {
+    const root = await pretendServer();
+    try {
+      const result = await uninstallWith(root, `${NO_DOCKER}\nmain --remove-0.1.x`);
+      expect(result.code).toBe(1);
+      expect(result.out).toContain("Nearzero 0.1.x isn't on this server.");
+      expect(result.out).toContain("No terminal to confirm on, so nothing was removed.");
+      expect(await Bun.file(join(root, "opt/nearzero/.env")).exists()).toBe(true);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a 1.0 install's folder is never taken for 0.1.x's, the way the installer tells them apart", async () => {
+    const root = await pretendServer();
+    try {
+      const result = await uninstallWith(
+        root,
+        [
+          NO_DOCKER,
+          "nzu_legacy_settings && echo legacy || echo current",
+          'printf "NEARZERO_VERSION=0.1.80\\n" > "$NZU_DIR/.env"; nzu_legacy_settings && echo legacy || echo current',
+          // Releases before the final one wrote no version: a 0.1.x control plane decides.
+          'printf "NEARZERO_PLATFORM_DOMAIN=x.example.com\\n" > "$NZU_DIR/.env"; nzu_legacy_settings && echo legacy || echo current',
+          "nzu_legacy_plane_named() { return 0; }; nzu_legacy_settings && echo legacy || echo current",
+          'printf "NEARZERO_EDITION=1\\n" > "$NZU_DIR/.env"; nzu_legacy_settings && echo legacy || echo current',
+        ].join("\n"),
+      );
+      expect(result.out.split("\n").filter(Boolean)).toEqual([
+        "current",
+        "legacy",
+        "current",
+        "legacy",
+        "current",
+      ]);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

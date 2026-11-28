@@ -1,5 +1,7 @@
 # 29. Moving a 0.1.x install to 1.0
 
+> **Not available (spec 32.8, 2026-11-29).** The final 0.1.x release that would write the export (0.1.80) will not be published, so nothing can be moved. The installer stops when it finds 0.1.x and prints 1.0's uninstaller with `--remove-0.1.x`, which removes 0.1.x (spec 03 3.3); 1.0 then installs fresh. The rest of this file describes the import side as built, for reference; no address of a 0.1.x release is printed anywhere.
+
 This file is the contract for decision D3 ([25-open-decisions.md](25-open-decisions.md)). A final 0.1.x release writes an **export bundle**; 1.0 reads it. The bundle is described in 1.0's own concepts ([02-concepts.md](02-concepts.md)), so the 1.0 importer never needs to know how 0.1.x stored anything.
 
 ## 29.1 What changes from D3 as first written
@@ -12,7 +14,7 @@ This file is the contract for decision D3 ([25-open-decisions.md](25-open-decisi
 2. Run the 1.0 install command. The installer finds the 0.1.x install and:
    - It is a 0.1.x install when `/opt/nearzero/.env` has `NEARZERO_VERSION` starting with `0.1.`, or, for installs older than the final 0.1.x release (which don't write that line), when `/opt/nearzero/.env` exists without a 1.0 marker and a 0.1.x control-plane container is running or present. 1.0 writes its own marker (`NEARZERO_EDITION=1`) so it never mistakes itself for 0.1.x.
    Then the installer:
-   - if the 0.1.x version is older than the final release, stops: "This server runs Nearzero <version>. Update it to <final version> first: <command>. Then run this install command again." The command is `curl -fsSL https://cdn.nearzero.dev/releases/0.1.80/install.sh | sudo bash`, the final 0.1.x installer at the versioned address 0.1.x publishes it at, and the next line names its checksum, `https://cdn.nearzero.dev/releases/0.1.80/install.sh.sha256` (spec 31 "0.1.x's own scripts": 1.0 owns the root `install.sh` and `uninstall.sh`; the final 0.1.x release publishes both of its scripts under `releases/0.1.80/`, each with a `.sha256`);
+   - if the 0.1.x version is older than the final release, stops and says to update to the final 0.1.x release first (superseded by 32.8: the installer now stops on every 0.1.x release, and prints no 0.1.x address, since the final release isn't published);
    - otherwise explains what will happen and asks: "Move this install to Nearzero 1.0? Your apps restart once, briefly; data, addresses and passwords are kept. [y/N]".
 3. It runs `nearzero export` (from the final 0.1.x release) to a file in `/opt/nearzero/migration/`, encrypted with a passphrase it generates and shows once ("Keep this passphrase: you need it to undo the move."), or one given with `NEARZERO_MIGRATION_PASSPHRASE`.
 4. It runs `nearzero import --dry-run <bundle>` with the new 1.0 control plane stopped against a fresh database, and prints the report (29.5). The person confirms.

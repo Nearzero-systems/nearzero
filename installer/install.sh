@@ -40,11 +40,8 @@ NZ_COMMAND_PATH="/usr/local/bin/nearzero"
 # sudo's secure_path leaves /usr/local/bin out on the RHEL family and Amazon Linux, so the
 # command is also linked here, and every printed `sudo nearzero …` works there too (B2-11).
 NZ_COMMAND_LINK="/usr/bin/nearzero"
-# The final 0.1.x release: the only one with `nearzero export` (spec 29.2a). Older ones update first.
-NZ_LEGACY_FINAL_VERSION="0.1.80"
-# Where 0.1.x publishes its versioned installer and uninstaller, each with a .sha256 beside it
-# (spec 31 "0.1.x's own scripts", 31d G4-02, R4-02): 1.0 owns the root addresses.
-NZ_LEGACY_RELEASE_URL="https://cdn.nearzero.dev/releases/$NZ_LEGACY_FINAL_VERSION"
+# 1.0's uninstaller, which removes Nearzero 0.1.x with --remove-0.1.x (spec 32.8).
+NZ_UNINSTALL_COMMAND="curl -fsSL https://cdn.nearzero.dev/uninstall.sh | sudo bash"
 NZ_LOG_TAIL_LINES=25
 NZ_START_LOG_LINES=60
 
@@ -66,12 +63,10 @@ NEARZERO_MIGRATION_ATTEMPT NEARZERO_RUNNER_LINK_PORT NEARZERO_RUNNER_LINK_BIND_A
 
 # Settings read from the environment for this run only; never written to disk.
 NZ_RUN_KEYS="NEARZERO_ADMIN_EMAIL NEARZERO_ADMIN_PASSWORD NEARZERO_VERBOSE NEARZERO_DRY_RUN
-NEARZERO_UNATTENDED NEARZERO_INSTALL_DIR NEARZERO_CONFIRM_ADDRESS_CHANGE REDIS_URL
-NEARZERO_MIGRATE NEARZERO_MIGRATION_PASSPHRASE"
+NEARZERO_UNATTENDED NEARZERO_INSTALL_DIR NEARZERO_CONFIRM_ADDRESS_CHANGE REDIS_URL"
 
 # 0.1.x setting names 1.0 reads as the 1.0 setting they stand for (spec 03 3.5), as OLD=NEW pairs.
-# The 1.0 name wins when both are given. The same table renames them in a 0.1.x settings file on
-# a move (NZ_SETTING_RENAMES), and apps/control/src/migration/install.ts keeps a copy.
+# The 1.0 name wins when both are given. apps/control/src/migration/install.ts keeps a copy.
 NZ_SETTING_ALIASES="NEARZERO_NONINTERACTIVE=NEARZERO_UNATTENDED
 NEARZERO_STARTUP_TIMEOUT_SECONDS=NEARZERO_STARTUP_TIMEOUT NEARZERO_PLATFORM_PORT=NEARZERO_API_PORT
 CONSOLE_URL=NEARZERO_CONSOLE_URL PUBLIC_BACKEND_URL=NEARZERO_CONSOLE_URL BETTER_AUTH_URL=NEARZERO_CONSOLE_URL
@@ -426,8 +421,7 @@ nz_read_environment() {
   for key in $NZ_KNOWN_KEYS $NZ_RUN_KEYS; do
     value="${!key}"
     [ -n "$value" ] || continue
-    if [ "$key" != NEARZERO_ADMIN_PASSWORD ] && [ "$key" != NEARZERO_MIGRATION_PASSPHRASE ] &&
-      ! nz_value_is_plain "$value"; then
+    if [ "$key" != NEARZERO_ADMIN_PASSWORD ] && ! nz_value_is_plain "$value"; then
       NZ_PROBLEMS="$NZ_PROBLEMS
   - $key contains a space, a quote, #, \$ or a backslash. Remove it; percent-encode them inside URLs."
       continue
@@ -709,7 +703,7 @@ nz_object_labels() {
 # install made before that label existed) dev.nearzero.managed=true.
 nz_object_is_ours() {
   case " $1 " in *" dev.nearzero.edition=1 "*) return 0 ;; esac
-  [ "$NZ_HAVE_SAVED" = 1 ] && [ "$NZ_MIGRATING" != 1 ] &&
+  [ "$NZ_HAVE_SAVED" = 1 ] &&
     case " $1 " in *" dev.nearzero.managed=true "*) return 0 ;; esac
   return 1
 }
@@ -750,7 +744,6 @@ nz_check_name_collisions() {
 # old database, which then refuses them, so the run stops before anything is written or started.
 nz_check_data_without_settings() {
   [ "$NZ_HAVE_SAVED" = 1 ] && return 0
-  [ "$NZ_MIGRATING" = 1 ] && return 0
   [ "$NZ_DRY_RUN" = 1 ] && [ "$(uname -s)" != Linux ] && return 0
   local found=""
   if nz_has docker && nz_docker_running; then
@@ -785,9 +778,9 @@ nz_ensure_shared_objects() {
 
 # Rerunning a 1.0 install made before its names were its own: its containers in the old project
 # (nearzero) go, so the new ones don't run beside them on the same volumes. Only containers that
-# carry 1.0's component label, and never while moving from 0.1.x.
+# carry 1.0's component label.
 nz_retire_old_names() {
-  [ "$NZ_HAVE_SAVED" = 1 ] && [ "$NZ_MIGRATING" != 1 ] || return 0
+  [ "$NZ_HAVE_SAVED" = 1 ] || return 0
   local id labels
   # shellcheck disable=SC2046
   for id in $(printf '%s\n' $(docker ps -aq --filter "label=com.docker.compose.project=nearzero" --filter "label=dev.nearzero.managed=true" 2>/dev/null) \
@@ -1157,8 +1150,6 @@ nz_decide_account() {
   NZ_ADMIN_EMAIL="$NZ_ENV_NEARZERO_ADMIN_EMAIL"
   NZ_ADMIN_PASSWORD="$NZ_ENV_NEARZERO_ADMIN_PASSWORD"
   nz_probe_owner
-  # A move brings its accounts along, so no admin account is asked for.
-  [ "$NZ_MIGRATING" = 1 ] && NZ_ADMIN_EMAIL="" && NZ_ADMIN_PASSWORD="" && NZ_OWNER_STATE="exists"
   # At a terminal the account is asked for, with the email offered when only it was given
   # (G4-22): a password is generated only without a terminal, by spec 3.1's unattended rules.
   if [ -z "$NZ_ADMIN_PASSWORD" ] && [ "$NZ_INTERACTIVE" = 1 ] && [ "$NZ_OWNER_STATE" != exists ] &&
@@ -1399,11 +1390,8 @@ REDIS_URL isn't needed: Nearzero 1.0 keeps its jobs in PostgreSQL, so it was lef
   NZ_FINAL_NEARZERO_VERSION="$NZ_VERSION"
   # 1.0's marker, so a later run never takes this install for 0.1.x (spec 29.2 step 2).
   NZ_FINAL_NEARZERO_EDITION=1
-  # A move from 0.1.x labels what this attempt creates, so rollback removes exactly that.
+  # The move attempt's label (spec 29.5) stays empty: moving from 0.1.x isn't available (32.8).
   NZ_FINAL_NEARZERO_MIGRATION_ATTEMPT=""
-  if [ "$NZ_MIGRATING" = 1 ]; then
-    NZ_FINAL_NEARZERO_MIGRATION_ATTEMPT="move-$(date -u +%Y%m%dT%H%M%SZ)"
-  fi
   # The host's time zone for its runner (spec 08 8.3, 12.2): given, saved, or this system's.
   NZ_FINAL_NEARZERO_TIME_ZONE=$(nz_pick NEARZERO_TIME_ZONE)
   [ -n "$NZ_FINAL_NEARZERO_TIME_ZONE" ] || NZ_FINAL_NEARZERO_TIME_ZONE=$(nz_host_time_zone)
@@ -2291,43 +2279,15 @@ nz_runner_link_note() {
   return 0
 }
 
-# --- Moving a 0.1.x install (spec 29, decision D3) ----------------------------------------------
+# --- Nearzero 0.1.x on this server (spec 32.8) ------------------------------------------------
 #
-# A 0.1.x install keeps its settings in the same $NZ_DIR/.env. When this installer finds one, it
-# runs the final 0.1.x release's `nearzero export` (spec 29.2a), checks the export with a dry-run
-# import against a fresh database and shows the report, stops the 0.1.x control plane (apps keep
-# running), sets its files aside under $NZ_DIR/migration/0.1, installs 1.0, imports, and follows
-# the move of every service onto the 1.0 runner. `sudo nearzero migrate rollback` brings 0.1.x
-# back until `sudo nearzero migrate finalize` deletes its data.
+# A 0.1.x install keeps its settings in the same $NZ_DIR/.env. Moving it to 1.0 isn't available
+# (the 0.1.x release that would export it isn't published), so when this installer finds one it
+# stops before asking, writing or starting anything, and prints the command that removes it:
+# 1.0's uninstaller with --remove-0.1.x, which names what 0.1.x has on the server and asks
+# before deleting it. Nearzero 1.0 installs once 0.1.x is gone.
 
-NZ_MIGRATING=0
 NZ_LEGACY_VERSION=""
-NZ_MIGRATION_DIR=""
-NZ_MIGRATION_BUNDLE=""
-NZ_MIGRATION_PASSPHRASE=""
-NZ_MIGRATION_PASSPHRASE_SHOWN=0
-NZ_MIGRATION_PULLED=0
-NZ_MIGRATION_FAILED=0
-# Settings the 0.1.x settings file holds that 1.0 reads under the same name (spec 03 3.1: the
-# public settings keep their names). Internal ones (database, secrets, images) are made fresh.
-NZ_LEGACY_CARRIED_KEYS="NEARZERO_PUBLIC_IP NEARZERO_MANAGEMENT_BIND_ADDRESS NEARZERO_CONSOLE_PORT
-NEARZERO_API_PORT NEARZERO_HTTP_PORT NEARZERO_HTTPS_PORT NEARZERO_PLATFORM_DOMAIN
-NEARZERO_MANAGEMENT_HOSTNAME NEARZERO_ACME_EMAIL NEARZERO_MANAGED_DNS_ZONE NEARZERO_MANAGED_DNS_SOA_EMAIL
-NEARZERO_SSH_STRICT_HOST_KEY_CHECKING NEARZERO_METRICS_RETENTION_DAYS NEARZERO_TIME_ZONE
-NEARZERO_TRUSTED_PROXIES NEARZERO_CONSOLE_URL NEARZERO_EMAIL_FROM NEARZERO_RESEND_API_KEY NEARZERO_SMTP_URL
-NEARZERO_DNS_BIND_ADDRESS NEARZERO_DNS_PORT NEARZERO_TRUSTED_ORIGINS NEARZERO_REGISTRATION_MODE
-NEARZERO_HEROKU_BUILDER_IMAGE NEARZERO_PAKETO_BUILDER_IMAGE NEARZERO_RAILPACK_FRONTEND_IMAGE
-NEARZERO_STATIC_NGINX_IMAGE NEARZERO_METRICS_REFRESH_SECONDS"
-# 0.1.x setting names 1.0 reads under a 1.0 name, as OLD=NEW pairs (spec 03 3.5): the aliases
-# above (apps/control/src/migration/install.ts keeps the same table).
-NZ_SETTING_RENAMES="$NZ_SETTING_ALIASES"
-
-# An older 0.1.x moves to the final 0.1.x release first, with that release's own installer, from
-# the versioned address 0.1.x publishes it at (G4-02).
-nz_stop_legacy_update() {
-  nz_stop "This server runs Nearzero $1. Update it to $NZ_LEGACY_FINAL_VERSION first: curl -fsSL $NZ_LEGACY_RELEASE_URL/install.sh | sudo bash. Then run this install command again." \
-    "That installer's SHA-256 checksum is published beside it: $NZ_LEGACY_RELEASE_URL/install.sh.sha256"
-}
 
 # The 0.1.x version its settings file names, or nothing.
 nz_legacy_version_of() {
@@ -2367,11 +2327,20 @@ nz_legacy_control_plane_present() {
   return 1
 }
 
-# Finds a 0.1.x install and checks it is on the final 0.1.x release (spec 29.2 step 2).
-nz_migration_detect() {
-  NZ_MIGRATION_DIR="$NZ_DIR/migration"
+# The uninstaller's command line for removing 0.1.x, with the install folder when it isn't the
+# default one (the uninstaller finds 0.1.x's settings there).
+nz_legacy_removal_command() {
+  if [ "$NZ_DIR" = "$NZ_DEFAULT_DIR" ]; then
+    printf '%s -s -- --remove-0.1.x' "$NZ_UNINSTALL_COMMAND"
+  else
+    printf '%s NEARZERO_INSTALL_DIR=%s bash -s -- --remove-0.1.x' "${NZ_UNINSTALL_COMMAND% bash}" "$NZ_DIR"
+  fi
+}
+
+# Finds a 0.1.x install (spec 29.2 step 2) and stops there (spec 32.8), dry runs included.
+nz_legacy_detect() {
   # A move that stopped half way is undone before anything else runs.
-  case "$(cut -d' ' -f1 "$NZ_MIGRATION_DIR/state" 2>/dev/null)" in
+  case "$(cut -d' ' -f1 "$NZ_DIR/migration/state" 2>/dev/null)" in
     moving)
       nz_stop "A move from Nearzero 0.1.x on this server didn't finish." \
         "Go back to 0.1.x with: sudo nearzero migrate rollback. Then run this install command again."
@@ -2379,381 +2348,10 @@ nz_migration_detect() {
   esac
   nz_is_legacy_settings "$NZ_ENV_FILE" || return 0
   NZ_LEGACY_VERSION=$(nz_legacy_version_of "$NZ_ENV_FILE")
-  local shown="${NZ_LEGACY_VERSION:-an older 0.1.x release}"
-  if [ -n "$NZ_LEGACY_VERSION" ] && nz_version_newer "$NZ_LEGACY_FINAL_VERSION" "$NZ_LEGACY_VERSION"; then
-    nz_stop_legacy_update "$shown"
-  fi
-  [ "$NZ_DRY_RUN" = 1 ] && { NZ_MIGRATING=1; return 0; }
-  # Only the final 0.1.x release has the export command (spec 29.2a).
-  local format
-  format=$("$NZ_COMMAND_PATH" export --version 2>/dev/null | tail -n 1)
-  if [ "$format" != 1 ]; then
-    nz_stop_legacy_update "$shown"
-  fi
-  NZ_MIGRATING=1
-}
-
-# 1.0 reads the 0.1.x public settings it shares, under their 1.0 names.
-nz_read_legacy_settings() {
-  local key value pair old new
-  for key in $NZ_LEGACY_CARRIED_KEYS; do
-    value=$(sed -n "s/^[[:space:]]*$key=//p" "$NZ_ENV_FILE" 2>/dev/null | tail -n 1 | tr -d '\r')
-    [ -n "$value" ] || continue
-    nz_value_is_plain "$value" || continue
-    nz_set "NZ_SAVED_$key" "$value"
-  done
-  for pair in $NZ_SETTING_RENAMES; do
-    old="${pair%%=*}" new="${pair#*=}"
-    value=$(sed -n "s/^[[:space:]]*$old=//p" "$NZ_ENV_FILE" 2>/dev/null | tail -n 1 | tr -d '\r')
-    [ -n "$value" ] && nz_value_is_plain "$value" && [ -z "$(nz_get "NZ_SAVED_$new")" ] &&
-      nz_set "NZ_SAVED_$new" "$value"
-  done
-}
-
-# Explains the move and asks (spec 29.2 step 2), or checks the unattended settings.
-nz_migration_confirm() {
-  local passphrase="$NZ_ENV_NEARZERO_MIGRATION_PASSPHRASE"
-  if [ -n "$passphrase" ] && [ "${#passphrase}" -lt 16 ]; then
-    nz_stop "NEARZERO_MIGRATION_PASSPHRASE must be at least 16 characters."
-  fi
-  NZ_MIGRATION_PASSPHRASE="$passphrase"
-  if [ "$NZ_INTERACTIVE" = 0 ]; then
-    if [ "$(nz_lower "$NZ_ENV_NEARZERO_MIGRATE")" != yes ] || [ -z "$passphrase" ]; then
-      nz_stop "This server runs Nearzero ${NZ_LEGACY_VERSION:-0.1.x}. To move it to Nearzero 1.0 without a terminal, set NEARZERO_MIGRATE=yes and NEARZERO_MIGRATION_PASSPHRASE (at least 16 characters), then run the install command again."
-    fi
-    return 0
-  fi
-  nz_say ""
-  nz_say "This server runs Nearzero ${NZ_LEGACY_VERSION:-0.1.x}. This install command moves it to Nearzero 1.0:"
-  nz_say "  1. It exports accounts, workspaces, projects and settings to a file encrypted with a passphrase."
-  nz_say "  2. It checks the export and shows what will move. Nothing changes before you confirm."
-  nz_say "  3. It stops the 0.1.x console and API (your apps keep running), installs 1.0 and imports."
-  nz_say "  4. It redeploys each app and database on 1.0 with its data, addresses and certificates."
-  nz_say "The 0.1.x data stays on this server, stopped, until you run: sudo nearzero migrate finalize"
-  while :; do
-    nz_ask "Move this install to Nearzero 1.0? Your apps restart once, briefly; data, addresses and passwords are kept. [y/N] "
-    case "$(nz_lower "$NZ_ANSWER")" in
-      y | yes) return 0 ;;
-      "" | n | no)
-        nz_say "Nothing was changed. This server still runs Nearzero ${NZ_LEGACY_VERSION:-0.1.x}."
-        exit 1
-        ;;
-      *) nz_say "Answer y or n." ;;
-    esac
-  done
-}
-
-# Stops, starts again or removes a 0.1.x workload: a Swarm service (scaled to zero and back to its
-# earlier replica count), a container, or a Compose project. Volumes are never removed here.
-# The lines of control-plane.txt that name a workload ("volume", "project", "folder" and "port"
-# lines are read on their own).
-nz_is_workload_kind() {
-  case "$1" in container | swarm-service | swarm-stack | compose-project) return 0 ;; esac
-  return 1
-}
-
-# A Swarm service's published ports as "published:target:protocol:mode" words (spec 29.5). Swarm
-# holds them even at zero replicas, so stopping lets go of them (kept in the label
-# dev.nearzero.migration.ports, which the runner reads and writes too) and starting adds them back.
-nz_swarm_ports() {
-  docker service inspect --format '{{range .Spec.EndpointSpec.Ports}}{{.PublishedPort}}:{{.TargetPort}}:{{.Protocol}}:{{.PublishMode}} {{end}}' "$1" 2>/dev/null
-}
-
-nz_swarm_stop() {
-  local name="$1" mode="$2" ports word rest args=()
-  ports=$(nz_swarm_ports "$name")
-  ports="${ports% }"
-  [ "$mode" = 0 ] && [ -z "$ports" ] && return 0
-  [ "$mode" != 0 ] && args+=(--label-add "dev.nearzero.migration.replicas=$mode")
-  if [ -n "$ports" ]; then
-    args+=(--label-add "dev.nearzero.migration.ports=$ports")
-    for word in $ports; do
-      rest="${word#*:}"
-      args+=(--publish-rm "${rest%%:*}/$(printf '%s' "$rest" | cut -d: -f2)")
-    done
-  fi
-  docker service update --detach "${args[@]}" --replicas 0 "$name" >/dev/null
-}
-
-nz_swarm_start() {
-  local name="$1" mode="$2" wanted kept word pub tgt proto pm args=()
-  wanted=$(docker service inspect --format '{{index .Spec.Labels "dev.nearzero.migration.replicas"}}' "$name")
-  case "$wanted" in '' | *[!0-9]*) wanted="" ;; esac
-  kept=$(docker service inspect --format '{{index .Spec.Labels "dev.nearzero.migration.ports"}}' "$name")
-  if [ -n "$wanted" ]; then
-    args+=(--label-rm dev.nearzero.migration.replicas --replicas "$wanted")
-  elif [ "$mode" = 0 ]; then
-    args+=(--replicas 1)
-  fi
-  if [ -n "$kept" ]; then
-    args+=(--label-rm dev.nearzero.migration.ports)
-    for word in $kept; do
-      case "$word" in *[!0-9a-z:]* | *:*:*:*:*) continue ;; esac
-      IFS=: read -r pub tgt proto pm <<<"$word"
-      args+=(--publish-add "published=$pub,target=$tgt,protocol=$proto,mode=$pm")
-    done
-  fi
-  [ "${#args[@]}" -gt 0 ] || return 0
-  docker service update --detach "${args[@]}" "$name" >/dev/null
-}
-
-nz_legacy_workload() {
-  local action="$1" kind="$2" name="$3" mode ids id
-  case "$name" in *[!A-Za-z0-9_.-]* | "") return 1 ;; esac
-  case "$kind" in
-    swarm-stack)
-      for ids in $(docker service ls -q --filter "label=com.docker.stack.namespace=$name" 2>/dev/null); do
-        nz_legacy_workload "$action" swarm-service "$ids" || return 1
-      done
-      ;;
-    swarm-service)
-      docker service inspect "$name" >/dev/null 2>&1 || return 0
-      mode=$(docker service inspect --format '{{if .Spec.Mode.Replicated}}{{.Spec.Mode.Replicated.Replicas}}{{else}}global{{end}}' "$name")
-      case "$action" in
-        stop)
-          [ "$mode" = global ] && return 1
-          nz_swarm_stop "$name" "$mode"
-          ;;
-        start) nz_swarm_start "$name" "$mode" ;;
-        remove) docker service rm "$name" >/dev/null ;;
-      esac
-      ;;
-    container)
-      docker inspect "$name" >/dev/null 2>&1 || return 0
-      # 1.0's own containers are never treated as 0.1.x's (spec 29.5).
-      [ "$(docker inspect --format '{{index .Config.Labels "dev.nearzero.edition"}}' "$name" 2>/dev/null)" = 1 ] && return 0
-      case "$action" in
-        stop) docker stop -t 30 "$name" >/dev/null ;;
-        start) docker start "$name" >/dev/null ;;
-        remove) docker rm -fv "$name" >/dev/null ;;
-      esac
-      ;;
-    compose-project)
-      # The project's 0.1.x containers only, one by one.
-      ids=""
-      for id in $(docker ps -aq --filter "label=com.docker.compose.project=$name"); do
-        [ "$(docker inspect --format '{{index .Config.Labels "dev.nearzero.edition"}}' "$id" 2>/dev/null)" = 1 ] ||
-          ids="$ids $id"
-      done
-      [ -n "$ids" ] || return 0
-      # shellcheck disable=SC2086
-      case "$action" in
-        stop) docker stop -t 30 $ids >/dev/null ;;
-        start) docker start $ids >/dev/null ;;
-        remove) docker rm -fv $ids >/dev/null ;;
-      esac
-      ;;
-    *) return 1 ;;
-  esac
-}
-
-# Runs the 1.0 command line on a temporary database: the dry-run import (spec 29.2 step 4) and the
-# list of the 0.1.x control plane's workloads. Secrets reach containers through the environment.
-nz_migration_check() {
-  local net="nearzero-migration-check" db="nearzero-migration-db" password secret ready=0
-  password=$(nz_random_hex 16)
-  secret=$(nz_random_hex 32)
-  docker rm -fv "$db" >/dev/null 2>&1
-  docker network rm "$net" >/dev/null 2>&1
-  nz_run docker network create --label dev.nearzero.managed=true --label dev.nearzero.edition=1 "$net" || return 1
-  if ! POSTGRES_PASSWORD="$password" docker run -d --name "$db" --network "$net" \
-    --label dev.nearzero.managed=true --label dev.nearzero.edition=1 \
-    -e POSTGRES_USER=nearzero -e POSTGRES_DB=nearzero \
-    -e POSTGRES_PASSWORD "$NZ_FINAL_NEARZERO_POSTGRES_IMAGE" >>"$NZ_LOG" 2>&1; then
-    docker network rm "$net" >/dev/null 2>&1
-    return 1
-  fi
-  for _ in $(seq 1 90); do
-    if docker exec "$db" pg_isready -U nearzero -d nearzero >/dev/null 2>&1; then
-      ready=1
-      break
-    fi
-    sleep 2
-  done
-  local status=1
-  if [ "$ready" = 1 ]; then
-    # The database answers before its first start is over; wait for it to accept a query.
-    sleep 3
-    NZ_MIGRATION_REPORT=$(DATABASE_URL="postgres://nearzero:$password@$db:5432/nearzero" \
-      NEARZERO_AUTH_SECRET="$secret" NEARZERO_MIGRATION_PASSPHRASE="$NZ_MIGRATION_PASSPHRASE" \
-      NEARZERO_PLATFORM_DOMAIN="$NZ_FINAL_NEARZERO_PLATFORM_DOMAIN" \
-      NEARZERO_MANAGEMENT_HOSTNAME="$NZ_FINAL_NEARZERO_MANAGEMENT_HOSTNAME" \
-      NEARZERO_PUBLIC_IP="$NZ_PUBLIC_IP" \
-      docker run --rm -i --network "$net" --entrypoint nearzero-control \
-      -e DATABASE_URL -e NEARZERO_AUTH_SECRET -e NEARZERO_MIGRATION_PASSPHRASE \
-      -e NEARZERO_PLATFORM_DOMAIN -e NEARZERO_MANAGEMENT_HOSTNAME -e NEARZERO_PUBLIC_IP \
-      "$NZ_FINAL_NEARZERO_IMAGE" import --dry-run - <"$NZ_MIGRATION_BUNDLE" 2>&1)
-    status=$?
-    if [ "$status" = 0 ]; then
-      DATABASE_URL="postgres://nearzero:$password@$db:5432/nearzero" NEARZERO_AUTH_SECRET="$secret" \
-        NEARZERO_MIGRATION_PASSPHRASE="$NZ_MIGRATION_PASSPHRASE" \
-        docker run --rm -i --network "$net" --entrypoint nearzero-control \
-        -e DATABASE_URL -e NEARZERO_AUTH_SECRET -e NEARZERO_MIGRATION_PASSPHRASE \
-        "$NZ_FINAL_NEARZERO_IMAGE" migrate control-plane - <"$NZ_MIGRATION_BUNDLE" \
-        >"$NZ_MIGRATION_DIR/control-plane.txt" 2>>"$NZ_LOG" || status=$?
-    fi
-  else
-    NZ_MIGRATION_REPORT="The temporary database for the check didn't start."
-  fi
-  docker rm -fv "$db" >/dev/null 2>&1
-  docker network rm "$net" >/dev/null 2>&1
-  return "$status"
-}
-
-# Exports, checks, confirms, stops the 0.1.x control plane and sets its files aside (spec 29.2
-# steps 3 to 5). Runs after the questions and before 1.0's files are written.
-nz_migration_prepare() {
-  (umask 077 && mkdir -p "$NZ_MIGRATION_DIR") && chmod 0700 "$NZ_MIGRATION_DIR" ||
-    nz_fail "Couldn't create $NZ_MIGRATION_DIR."
-  # What this attempt creates carries its name, so rollback removes exactly that (spec 29.5).
-  printf '%s\n' "$NZ_FINAL_NEARZERO_MIGRATION_ATTEMPT" >"$NZ_MIGRATION_DIR/attempt"
-  if [ -z "$NZ_MIGRATION_PASSPHRASE" ]; then
-    NZ_MIGRATION_PASSPHRASE="$(nz_random_password)$(nz_random_password)"
-    NZ_MIGRATION_PASSPHRASE_SHOWN=1
-  fi
-
-  nz_step_start "Exporting Nearzero ${NZ_LEGACY_VERSION:-0.1.x}"
-  local output status line
-  output=$(NEARZERO_MIGRATION_PASSPHRASE="$NZ_MIGRATION_PASSPHRASE" "$NZ_COMMAND_PATH" export </dev/null 2>&1)
-  status=$?
-  output="${output//"$NZ_MIGRATION_PASSPHRASE"/********}"
-  nz_log "$output"
-  if [ "$status" = 2 ]; then
-    nz_step_fail
-    nz_stop_legacy_update "${NZ_LEGACY_VERSION:-0.1.x}"
-  fi
-  line=$(printf '%s\n' "$output" | grep '^NEARZERO_EXPORT_OK ' | tail -n 1)
-  [ "$status" = 0 ] && [ -n "$line" ] || nz_fail "The 0.1.x export failed:" "$(printf '%s\n' "$output" | tail -n 5 | sed 's/^/  /')"
-  NZ_MIGRATION_BUNDLE=$(printf '%s' "$line" | cut -d' ' -f2)
-  local expected actual
-  expected=$(printf '%s' "$line" | cut -d' ' -f3)
-  actual=$(sha256sum "$NZ_MIGRATION_BUNDLE" 2>/dev/null | cut -d' ' -f1)
-  [ -n "$actual" ] && [ "$actual" = "$expected" ] ||
-    nz_fail "The export at $NZ_MIGRATION_BUNDLE doesn't match the checksum the export printed."
-  nz_step_done "Exported Nearzero ${NZ_LEGACY_VERSION:-0.1.x} to $NZ_MIGRATION_BUNDLE"
-  if [ "$NZ_MIGRATION_PASSPHRASE_SHOWN" = 1 ]; then
-    nz_say ""
-    nz_say "Keep this passphrase: you need it to undo the move."
-    printf '  %s\n' "$NZ_MIGRATION_PASSPHRASE"
-    nz_say ""
-  fi
-
-  nz_ensure_docker
-  nz_pull_images
-  NZ_MIGRATION_PULLED=1
-
-  nz_step_start "Checking the export"
-  NZ_MIGRATION_REPORT=""
-  nz_migration_check || nz_fail "The export can't be imported:" "$(printf '%s\n' "$NZ_MIGRATION_REPORT" | tail -n 8 | sed 's/^/  /')"
-  nz_step_done "Checked the export"
-  nz_say ""
-  printf '%s\n' "$NZ_MIGRATION_REPORT" | sed 's/^/  /'
-  nz_say ""
-  if [ "$NZ_INTERACTIVE" = 1 ]; then
-    while :; do
-      nz_ask "Continue with the move? [y/N] "
-      case "$(nz_lower "$NZ_ANSWER")" in
-        y | yes) break ;;
-        "" | n | no)
-          nz_say "Nothing was changed. Nearzero ${NZ_LEGACY_VERSION:-0.1.x} keeps running; the export stays in $NZ_MIGRATION_BUNDLE."
-          exit 1
-          ;;
-        *) nz_say "Answer y or n." ;;
-      esac
-    done
-  fi
-
-  nz_step_start "Stopping the 0.1.x console and API"
-  local kind name
-  while read -r kind name; do
-    nz_is_workload_kind "$kind" && [ -n "$name" ] || continue
-    nz_legacy_workload stop "$kind" "$name" >>"$NZ_LOG" 2>&1 ||
-      nz_migration_undo "Couldn't stop $name of the 0.1.x control plane."
-  done <"$NZ_MIGRATION_DIR/control-plane.txt"
-  # Its files are set aside, never deleted, so rollback finds them as they were.
-  mkdir -p "$NZ_MIGRATION_DIR/0.1/files" && chmod 0700 "$NZ_MIGRATION_DIR/0.1" || nz_migration_undo "Couldn't create $NZ_MIGRATION_DIR/0.1."
-  printf '%s\n' "${NZ_LEGACY_VERSION:-0.1.x}" >"$NZ_MIGRATION_DIR/0.1/version"
-  cp -p "$NZ_COMMAND_PATH" "$NZ_MIGRATION_DIR/0.1/nearzero" 2>/dev/null
-  local path
-  for path in compose.yml router dns; do
-    [ -e "$NZ_DIR/$path" ] && mv -f "$NZ_DIR/$path" "$NZ_MIGRATION_DIR/0.1/files/"
-  done
-  mv -f "$NZ_ENV_FILE" "$NZ_MIGRATION_DIR/0.1/env" || nz_migration_undo "Couldn't set $NZ_ENV_FILE aside."
-  printf 'moving %s\n' "$NZ_MIGRATION_BUNDLE" >"$NZ_MIGRATION_DIR/state"
-  nz_step_done "Stopped the 0.1.x console and API; your apps keep running"
-
-  nz_migration_ports_free
-}
-
-# The ports the 0.1.x control plane held are free once it stopped; what still holds one is named,
-# as on a first install (C2-21), with the ports this install uses.
-nz_migration_ports_free() {
-  local port shown="" holders
-  if [ -n "$(nz_listeners)" ]; then
-    for port in "$NZ_FINAL_NEARZERO_HTTP_PORT" "$NZ_FINAL_NEARZERO_HTTPS_PORT" \
-      "$NZ_FINAL_NEARZERO_CONSOLE_PORT" "$NZ_FINAL_NEARZERO_API_PORT" "$NZ_FINAL_NEARZERO_RUNNER_LINK_PORT"; do
-      nz_port_busy "$port" tcp || continue
-      holders=$(nz_port_holders "$port" tcp)
-      shown="${shown:+$shown, }$port${holders:+ ($holders)}"
-    done
-  fi
-  [ -z "$shown" ] || nz_migration_undo "Nearzero 1.0 needs TCP ports $NZ_FINAL_NEARZERO_HTTP_PORT, $NZ_FINAL_NEARZERO_HTTPS_PORT, $NZ_FINAL_NEARZERO_CONSOLE_PORT, $NZ_FINAL_NEARZERO_API_PORT and $NZ_FINAL_NEARZERO_RUNNER_LINK_PORT, and these are still in use after 0.1.x stopped: $shown. Stop what uses them (see: ss -ltnp)."
-}
-
-# Puts the 0.1.x install back as it was before nz_migration_prepare changed anything, then stops.
-nz_migration_undo() {
-  local kind name
-  [ -f "$NZ_MIGRATION_DIR/0.1/env" ] && [ ! -f "$NZ_ENV_FILE" ] && mv -f "$NZ_MIGRATION_DIR/0.1/env" "$NZ_ENV_FILE"
-  if [ -d "$NZ_MIGRATION_DIR/0.1/files" ]; then
-    for name in compose.yml router dns; do
-      [ -e "$NZ_MIGRATION_DIR/0.1/files/$name" ] && [ ! -e "$NZ_DIR/$name" ] && mv -f "$NZ_MIGRATION_DIR/0.1/files/$name" "$NZ_DIR/"
-    done
-  fi
-  while read -r kind name; do
-    nz_is_workload_kind "$kind" && [ -n "$name" ] || continue
-    nz_legacy_workload start "$kind" "$name" >>"$NZ_LOG" 2>&1
-  done <"$NZ_MIGRATION_DIR/control-plane.txt"
-  rm -f "$NZ_MIGRATION_DIR/state"
-  nz_fail "$1" "Nearzero ${NZ_LEGACY_VERSION:-0.1.x} was started again as it was."
-}
-
-# Imports into the running 1.0 control plane and follows the move (spec 29.2 step 5).
-nz_migration_import() {
-  nz_step_start "Importing Nearzero ${NZ_LEGACY_VERSION:-0.1.x}"
-  local output status
-  output=$(NEARZERO_MIGRATION_PASSPHRASE="$NZ_MIGRATION_PASSPHRASE" docker exec -i \
-    -e NEARZERO_MIGRATION_PASSPHRASE nearzero-control nearzero-control import --in-place - \
-    <"$NZ_MIGRATION_BUNDLE" 2>&1)
-  status=$?
-  nz_log "$output"
-  if [ "$status" != 0 ]; then
-    nz_step_fail
-    printf '%s\n' "$output" | tail -n 8 | sed 's/^/  /' >&2
-    nz_say ""
-    nz_say "Nothing was imported. Go back to Nearzero ${NZ_LEGACY_VERSION:-0.1.x} with: sudo nearzero migrate rollback"
-    exit 1
-  fi
-  nz_step_done "Imported Nearzero ${NZ_LEGACY_VERSION:-0.1.x}"
-  printf 'imported %s\n' "$NZ_MIGRATION_BUNDLE" >"$NZ_MIGRATION_DIR/state"
-  nz_say ""
-  nz_say "Moving your apps and databases onto Nearzero 1.0, one at a time:"
-  # One line per service as it finishes ("web on prod-1: moved").
-  docker exec nearzero-control nearzero-control migrate status --wait 2>>"$NZ_LOG" | sed 's/^/  /'
-  status=${PIPESTATUS[0]}
-  [ "$status" = 0 ] || NZ_MIGRATION_FAILED=1
-  printf 'moved %s\n' "$NZ_MIGRATION_BUNDLE" >"$NZ_MIGRATION_DIR/state"
-  NZ_OWNER_STATE="imported"
-}
-
-nz_migration_summary() {
-  nz_say ""
-  nz_say "Moved from Nearzero ${NZ_LEGACY_VERSION:-0.1.x}. Everyone signs in with their old password."
-  if [ "$NZ_MIGRATION_FAILED" = 1 ]; then
-    nz_say "Some services didn't move and keep running on 0.1.x. See them with: sudo nearzero migrate status"
-    nz_say "Fix the cause, then run: sudo nearzero migrate retry"
-  fi
-  nz_say "Go back to 0.1.x: sudo nearzero migrate rollback"
-  nz_say "When everything works, delete the 0.1.x data: sudo nearzero migrate finalize"
+  nz_stop "This server runs Nearzero ${NZ_LEGACY_VERSION:-0.1.x}. Moving it to Nearzero 1.0 isn't available, so nothing was changed." \
+    "Nearzero 1.0 installs once 0.1.x is removed. This command removes 0.1.x and everything it deployed on this server, which deletes its data and apps:" \
+    "  $(nz_legacy_removal_command)" \
+    "Then run this install command again."
 }
 
 # --- Dry run -----------------------------------------------------------------------------------
@@ -2779,9 +2377,7 @@ nz_dry_run_report() {
   fi
   nz_images_for_profiles
   nz_say "Images: $NZ_IMAGES"
-  if [ "$NZ_MIGRATING" = 1 ]; then
-    nz_say "Accounts: from the 0.1.x export"
-  elif [ -n "$NZ_ADMIN_EMAIL" ]; then
+  if [ -n "$NZ_ADMIN_EMAIL" ]; then
     if [ "$NZ_PASSWORD_GENERATED" = 1 ]; then
       nz_say "Admin account: $NZ_ADMIN_EMAIL with a generated password"
     else
@@ -2881,13 +2477,9 @@ main() {
   nz_say "Self-hosted Platform as a Service · Community Edition"
   [ -z "$NZ_IGNORED_NOTE" ] || nz_say "$NZ_IGNORED_NOTE"
 
-  # A 0.1.x install in the same folder moves to 1.0 (spec 29); its settings file isn't 1.0's.
-  nz_migration_detect
-  if [ "$NZ_MIGRATING" = 1 ]; then
-    nz_read_legacy_settings
-  else
-    nz_read_saved_settings "$NZ_ENV_FILE"
-  fi
+  # A 0.1.x install in the same folder stops the run before anything else (spec 32.8).
+  nz_legacy_detect
+  nz_read_saved_settings "$NZ_ENV_FILE"
   # 1.0's data without its settings file: stop before any question, file or container.
   nz_check_data_without_settings
   nz_check_settings
@@ -2895,19 +2487,16 @@ main() {
   nz_decide_mode
   nz_decide_public_ip
   [ "$NZ_HAVE_SAVED" = 1 ] && nz_say "Found Nearzero in $NZ_DIR: this run upgrades it and keeps its settings."
-  [ "$NZ_MIGRATING" = 1 ] && [ "$NZ_DRY_RUN" = 0 ] && nz_migration_confirm
 
   # Questions first: nothing is downloaded or changed before they are answered.
   nz_decide_account
   nz_offer_domain
   nz_decide_settings
-  # Moving from 0.1.x: its control plane holds the ports until it stops (nz_migration_prepare).
-  [ "$NZ_MIGRATING" = 1 ] || nz_check_ports
+  nz_check_ports
   nz_check_name_collisions
 
   if [ "$NZ_DRY_RUN" = 1 ]; then
     nz_dry_run_report
-    [ "$NZ_MIGRATING" = 1 ] && nz_say "Nearzero ${NZ_LEGACY_VERSION:-0.1.x} was found: a real run would export it, check the export, and move it to 1.0."
     exit 0
   fi
 
@@ -2917,11 +2506,6 @@ main() {
   (umask 077 && touch "$NZ_LOG") && chmod 0600 "$NZ_LOG" || nz_stop "Couldn't write $NZ_LOG."
   nz_log ""
   nz_log "=== Nearzero installer $NZ_VERSION, $(date -u '+%Y-%m-%d %H:%M:%S UTC'), ${NZ_OS_NAME:-unknown system}, $NZ_ARCH"
-  if [ "$NZ_MIGRATING" = 1 ]; then
-    nz_migration_prepare
-    # From here on `sudo nearzero migrate rollback` can undo the move, whatever happens next.
-    nz_install_command || nz_fail "Couldn't install the nearzero command at $NZ_COMMAND_PATH."
-  fi
 
   nz_step_start "Saving the configuration"
   nz_write_env_file || nz_fail "Couldn't write $NZ_ENV_FILE."
@@ -2931,18 +2515,12 @@ main() {
   nz_step_done "Saved the configuration in $NZ_DIR"
 
   nz_ensure_docker
-  [ "$NZ_MIGRATION_PULLED" = 1 ] || nz_pull_images
+  nz_pull_images
   nz_start
   nz_install_command || nz_fail "Couldn't install the nearzero command at $NZ_COMMAND_PATH."
-  if [ "$NZ_MIGRATING" = 1 ]; then
-    nz_migration_import
-  else
-    nz_owner_step
-  fi
+  nz_owner_step
   nz_summary
-  [ "$NZ_MIGRATING" = 1 ] && nz_migration_summary
   NZ_ADMIN_PASSWORD=""
-  NZ_MIGRATION_PASSPHRASE=""
 }
 
 nz_write_compose_file() {
@@ -3910,7 +3488,7 @@ nzc_migration_state() {
   cut -d' ' -f1 "$NZC_MIGRATION/state" 2>/dev/null
 }
 
-# Applies one action to a 0.1.x workload (the installer's nz_legacy_workload, same rules).
+# Applies one action to a 0.1.x workload.
 # The lines of control-plane.txt that name a workload ("volume", "project", "folder" and "port"
 # lines are read on their own).
 nzc_is_workload_kind() {

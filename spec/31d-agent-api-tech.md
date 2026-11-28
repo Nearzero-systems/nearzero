@@ -106,6 +106,8 @@ Found in this area but already reported by another round 3 reviewer, so not repe
 
 ### Still broken: R4-02 · P1 · The 0.1.x uninstaller the message points to doesn't exist
 
+> **Superseded by 32.8 (2026-11-29).** The final 0.1.x release isn't published. 1.0's uninstaller removes 0.1.x itself (`--remove-0.1.x`, spec 03 3.3) and prints no 0.1.x address; the addresses below are this report's history, not addresses to print.
+
 **0.1.x**: 0.1.x publishes its uninstaller only at the root address `https://cdn.nearzero.dev/uninstall.sh`, never under a version. The final 0.1.x release does the same. Versioned files exist only for the installer, at `https://cdn.nearzero.dev/releases/<version>/install.sh` (with `.sha256`).
 
 **1.0 now**
@@ -462,6 +464,8 @@ R3-37 (G3) lists the other field differences. This adds the two fields every 0.1
 ## New gaps: the installer, the `nearzero` command and settings
 
 ### G4-02 · P1 · The installer tells older 0.1.x servers to run an address 0.1.x never publishes
+
+> **Superseded by 32.8 (2026-11-29).** The final 0.1.x release isn't published, so there is nothing to update to: the installer stops on every 0.1.x release and prints 1.0's uninstaller with `--remove-0.1.x`. The addresses below are this report's history, not addresses to print.
 
 **0.1.x**: 0.1.x's release process, including the final release, publishes versioned installers only at `https://cdn.nearzero.dev/releases/<version>/install.sh` (with `.sha256`).
 
