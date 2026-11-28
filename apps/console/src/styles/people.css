@@ -794,10 +794,11 @@
       border-radius: 0;
     }
 
+    /* Sticky inside the body's 16px bottom padding, so it meets the screen's bottom edge. */
     .nz-add-user-dialog [data-add-user-form] > .nz-dialog-foot:last-child,
     .nz-add-user-dialog [data-add-result] > .nz-dialog-foot:last-child {
       position: sticky;
-      bottom: 0;
+      bottom: -16px;
       z-index: 1;
     }
 
