@@ -259,8 +259,9 @@ NZU_LEGACY_SWARM_NOTE=""
 #   those of Compose projects working in a folder under $NZU_ETC/compose/ (its apps' stacks).
 #   1.0's carry dev.nearzero.edition=1; 1.0 installs made before that label carry the component
 #   or DNS-owner label (the installer's nz_retire_old_names), so those are never taken either;
-# - on a Swarm manager, the services in 0.1.x's stack (nearzero) or on its network
-#   nearzero-network, without 1.0's label;
+# - on a Swarm manager, the services in 0.1.x's stack (nearzero), on its network
+#   nearzero-network, or with one of its container names (it can run its database and Redis as
+#   services), without 1.0's label;
 # - the volumes those containers, services and the services' tasks here use, without 1.0's label;
 # - 0.1.x's networks, and the Compose networks of the projects above, without 1.0's label;
 # - $NZU_DIR when it holds 0.1.x's settings; $NZU_ETC and the nearzero command when 0.1.x is here
@@ -313,6 +314,7 @@ nzu_legacy_inventory() {
           [ "$edition" = 1 ] && continue
           hit=0
           [ "$stack" = "$NZU_LEGACY_PROJECT" ] && hit=1
+          case " $NZU_LEGACY_CONTAINER_NAMES " in *" $name "*) hit=1 ;; esac
           case " $targets " in
             *" nearzero-network "*) hit=1 ;;
             *" ${network:-none} "*) [ -n "$network" ] && hit=1 ;;

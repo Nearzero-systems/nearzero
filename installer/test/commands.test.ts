@@ -630,7 +630,8 @@ c7|mine|mine|${root}/srv/mine|||||mine_data,shared-data
 c8|sneaky|sneaky|${root}/etc/nearzero/compose/../../../srv/mine|||||sneaky_data
 c9|nearzero-redis|||1||||"
 SERVICES="s1|shop-web|||net1|shop-web-data|
-s2|nearzero_api|nearzero||||"
+s2|nearzero_api|nearzero||||
+s4|nearzero-redis||||nearzero-redis-data|"
 NETWORKS="nearzero-network|net1|swarm||
 nearzero-traefik-control|net2|local||
 nearzero_default|net3|local|nearzero|
@@ -641,6 +642,9 @@ ${extra}`;
 }
 
 describe("uninstall.sh and Nearzero 0.1.x (spec 32.8)", () => {
+  // Each case runs the whole uninstaller in bash a few times; a busy machine needs more than 5s.
+  setDefaultTimeout(60_000);
+
   test("names what 0.1.x has, read from the server, and without a terminal removes nothing", async () => {
     const root = await pretendLegacyServer();
     try {
@@ -653,9 +657,9 @@ describe("uninstall.sh and Nearzero 0.1.x (spec 32.8)", () => {
       expect(result.out).toContain(
         "  Containers: nearzero-api, nearzero-traefik, nearzero-postgres, blog-web-1\n",
       );
-      expect(result.out).toContain("  Swarm services: shop-web, nearzero_api\n");
+      expect(result.out).toContain("  Swarm services: shop-web, nearzero_api, nearzero-redis\n");
       expect(result.out).toContain(
-        "  Volumes: shop-web-data, nearzero_nearzero-postgres, blog_data, shared-data, aaaaaaaaaaaa… (unnamed)\n",
+        "  Volumes: shop-web-data, nearzero-redis-data, nearzero_nearzero-postgres, blog_data, shared-data, aaaaaaaaaaaa… (unnamed)\n",
       );
       expect(result.out).toContain(
         "  Networks: nearzero-network, nearzero-traefik-control, nearzero_default, blog_default\n",
@@ -722,10 +726,11 @@ describe("uninstall.sh and Nearzero 0.1.x (spec 32.8)", () => {
         .split("\n")
         .filter((line) => /^(service rm|rm |swarm leave|volume rm|network rm)/.test(line));
       expect(removals).toEqual([
-        "service rm s1 s2",
+        "service rm s1 s2 s4",
         "rm --force --volumes c1 c2 c3 c4",
         "swarm leave --force",
         "volume rm shop-web-data",
+        "volume rm nearzero-redis-data",
         "volume rm nearzero_nearzero-postgres",
         "volume rm blog_data",
         `volume rm ${"a".repeat(64)}`,
