@@ -180,6 +180,12 @@ export async function menuProblems(page: Page): Promise<string[]> {
   return problems;
 }
 
+/**
+ * Menus checked per page (and per phone sheet), in page order: the header's switchers and bell
+ * come first; past these, a list's row menus are the same menu again.
+ */
+const MAX_MENUS = 8;
+
 async function menusIn(page: Page, scope: string | null): Promise<string[]> {
   const problems: string[] = [];
   const targets = await page.evaluate((scope) => {
@@ -201,7 +207,7 @@ async function menusIn(page: Page, scope: string | null): Promise<string[]> {
       .map((button) => button.getAttribute("popovertarget") ?? "")
       .filter((id, index, all) => id && all.indexOf(id) === index);
   }, scope);
-  for (const id of targets) {
+  for (const id of targets.slice(0, MAX_MENUS)) {
     const trigger = page
       .locator(`${scope ? `${scope} ` : ""}[popovertarget="${id}"]:visible`)
       .first();
