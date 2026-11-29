@@ -21,6 +21,7 @@ import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
  *   sideways scrolling, clipped text and controls that can't be reached or pressed.
  *
  *   bun test e2e/round-u2.e2e.ts      (builds the console and runs the production build)
+ *   E2E_SKIP_BUILD=1 bun test …       (runs the build already in dist/, after `bun run build`)
  *
  * Needs the development PostgreSQL; uses ports 4184 and 4484 (or NEARZERO_TEST_CONTROL_PORT and
  * NEARZERO_TEST_CONSOLE_PORT) and databases nz_u2_… (or NEARZERO_TEST_DATABASE_PREFIX). Resend
@@ -256,7 +257,7 @@ async function phoneProblems(page: Page, root: string): Promise<string[]> {
 
 beforeAll(async () => {
   await mkdir(SHOTS, { recursive: true });
-  if (process.env.E2E_CONSOLE !== "dev") {
+  if (process.env.E2E_CONSOLE !== "dev" && process.env.E2E_SKIP_BUILD !== "1") {
     await $`bun run build`.cwd(CONSOLE_ROOT).quiet();
   }
   resend = startResend();
