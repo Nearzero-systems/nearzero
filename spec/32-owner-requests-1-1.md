@@ -215,3 +215,29 @@ The owner's Deployments page showed long commit messages under each service, lik
 - **The table fits the page.** Every column is visible with no sideways scrolling at desktop widths, and Status is never clipped. Service gets the remaining width, and the other columns keep their natural width.
 - **Narrow widths.** At tablet and phone widths the table becomes stacked rows, as the other lists do at phone width (21.8). Each row shows the service, its one-line description, and its status and time.
 - **The same rule everywhere.** It applies wherever a deployment's description shows in a list: the service's Deployments tab, the bell and the Agent's deploy summaries.
+
+## 32.19 Analytics request log: long paths don't spill into other columns (added 2026-11-29)
+
+In the owner's request log, a long path (an mp3 file name of about 150 characters) ran over the Status, Duration and Client columns and printed on top of them.
+
+- **One line, ellipsis.** The Request cell is one line, cut with an ellipsis at its column's width. The hostname stays visible, and the path is cut from the middle of its own text so the file name's end stays readable: `sp.example.in/assets/aistudio/Tum_Prem_Ho…Records_dOA98jg.mp3`.
+- **Full text on demand.** The full request shows on hover and keyboard focus, and in the request's detail when the row is opened. Copy copies the full URL.
+- **No overlap.** No cell's text ever draws over another cell. The table fits the page with every column visible, and stacks at phone width (21.8).
+- **The same rule for other long values:** user agents, referrers and long hostnames.
+
+## 32.20 Countries for request traffic, with no third party (added 2026-11-29)
+
+- **Lookups never leave the server.** Each request in Analytics gets its client's country from a table that ships inside Nearzero. No address is ever sent anywhere to look it up, and no outside service, account or key is needed.
+- **The data.** The table is built at release time from the five regional internet registries' public delegation files (AFRINIC, APNIC, ARIN, LACNIC, RIPE NCC). They list which country each IPv4 and IPv6 block is registered to.
+  - The build records the files' dates.
+  - The table is refreshed with every release.
+  - Its license and source are listed in THIRD_PARTY_NOTICES (32.16).
+- **What people see:**
+  - a Country column in the request log, with a flag and the country's name, and the code on hover;
+  - a country filter;
+  - a "Top countries" card beside the existing top cards, with requests and errors per country.
+
+  Private, loopback and other non-public addresses show "Private". Addresses in no block show "Unknown".
+- **Saved with the request.** The country is worked out when the request is recorded and saved with it, so old records keep the country they had. Records from before this change show "—".
+- **Honest about accuracy.** A short note on the card says: "Countries come from where each address block is registered, so VPNs, cloud networks and some mobile networks may show another country."
+- **Fast and small.** A lookup is fast enough for every request (a binary search over sorted ranges). The table adds no more than a few megabytes to the image.
