@@ -133,3 +133,42 @@ The owner's access dialog listed "Servers: No servers yet. Servers you add appea
 
 - "Setup is already running…" shows only while a setup run is in progress on that server. Once a run stops, fails or finishes, the banner goes away at once, with no reload.
 - The owner saw it beside "Setup stopped." and "Failed".
+
+## 32.13 Give access to specific things, and show only what's given (added 2026-11-29)
+
+The owner wants to give each member exactly the things they may use. A member must not even see anything they weren't given. This extends 32.11 from servers to everything.
+
+- **Every kind of thing can be given one by one.** The access dialog, for a member and for a policy, lists each kind with "All, including new ones" or a choice of specific items:
+  - projects, environments and services (as now);
+  - servers, including the Nearzero host when the workspace may use it (32.11);
+  - Git accounts (as now);
+  - backup destinations;
+  - notification channels;
+  - DNS zones;
+  - SSH keys.
+
+  Capabilities still decide what they may do with what they're given. Giving one thing never gives the things inside or beside it unless the dialog says so: "A ticked project with nothing ticked inside it covers everything in it" stays the one stated exception. The dialog says this in one sentence per kind.
+- **Seeing is access.** What a member wasn't given never appears anywhere for them:
+  - in lists, pickers, counts and totals;
+  - in search, switchers, breadcrumbs and the bell;
+  - on the pages:
+    - Deployments: only their services' deploys.
+    - Tasks: only tasks on things they were given.
+    - Analytics: only traffic to their services.
+    - Monitoring: only their servers and services.
+    - Domains: only hostnames of their services, and their DNS zones.
+    - Backups: only their destinations and their services' backups.
+    - Notifications: only their channels.
+  - in error messages.
+
+  A sidebar item with nothing in it for them is hidden, and its page answers the standard no-access page when opened directly.
+- **Direct addresses and the API** answer 404 for anything not given, as if it didn't exist, never 403 with its name.
+- **The Agent** sees and acts within the same limits: its lists, pickers, guided flows, answers and summaries only include what was given, and it never names the rest.
+- **A new member starts with nothing.** Owners and admins see everything, as now.
+- **Making no mistakes is part of the acceptance.** One test matrix covers every kind of thing in this list on every surface:
+  - the console lists, pickers, counts and pages;
+  - the API, list and by id;
+  - search and the bell;
+  - the Agent's lists and actions.
+
+  Each case runs for a member given one item of that kind. They see and use exactly that item and nothing else of that kind. The matrix fails if any surface shows, counts or names an item not given.
