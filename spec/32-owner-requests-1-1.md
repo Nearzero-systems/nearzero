@@ -172,3 +172,35 @@ The owner wants to give each member exactly the things they may use. A member mu
   - the Agent's lists and actions.
 
   Each case runs for a member given one item of that kind. They see and use exactly that item and nothing else of that kind. The matrix fails if any surface shows, counts or names an item not given.
+
+## 32.14 Setup checks that the server can reach Nearzero, first (carried over)
+
+This is the part of the earlier quick fix that was set aside on 2026-11-28.
+
+- **The check comes first.** Before setup installs or uploads anything, it checks from the server that the address the runner will use is reachable: a TCP connect with a short timeout, using tools every supported system has.
+- **When it fails,** setup stops at once and uploads nothing. The message names the address and explains the cause by its kind:
+  - **loopback:** "127.0.0.1 is this server itself…";
+  - **private or shared:** the server must be on the same network;
+  - **public:** a firewall or security group must allow the port.
+
+  Each message ends with what to do.
+- **A reachable loopback address is allowed,** for example through a tunnel.
+- **Add server and the setup dialog** show "Servers reach Nearzero at <address>", with a warning when that address is loopback, private or link-local.
+
+## 32.15 Leftovers from round 3 (carried over)
+
+- **Shared volumes (31b G2-08):** a volume shared by two apps can be backed up by someone who may back up every service that uses it.
+- **Replaced containers (31b G2-06):** when Nearzero replaces an unhealthy container, the service's Logs tab shows a line saying when and why, as the deploy log does.
+- **Node retry (30b R2-08):** a build that fails on its Node version is retried once with the next supported Node major version, and the log says so.
+
+## 32.16 Third-party notices (carried over)
+
+- **What's covered.** The image and each GitHub release carry `THIRD_PARTY_NOTICES`. It lists every bundled npm package and the bundled Railpack, Nixpacks and pack binaries, each with its license text.
+- **Where it lives.** The file is at `/app/THIRD_PARTY_NOTICES` in the image, `LICENSE` and `NOTICE` sit beside it, and the release attaches it.
+- **Kept current.** A script makes the file from the lockfile and the pinned builder versions. CI fails when it's out of date.
+
+## 32.17 Repository basics (carried over)
+
+- **SECURITY.md:** how to report a vulnerability privately (GitHub's private vulnerability reporting), and which versions get fixes.
+- **The GitHub repository** has a description, the website link and topics.
+- **Pre-releases:** a `-dev` or other pre-release version is published as a GitHub pre-release, never marked "Latest".
