@@ -1568,12 +1568,24 @@ async function main(): Promise<void> {
     sessions.lee = people.lee;
     // SWEEP_MATCH=backups sweeps only the routes whose address contains it.
     const match = process.env.SWEEP_MATCH;
-    host = await connectFakeHost(stack.controlUrl, handoff);
-    const operations = await seedOperations(BASE, people.projects, host);
+    // SWEEP_NO_OPS=1 leaves out the operations seed (deploys through a pretend runner) and its
+    // pages, sweeping Deployments, Domains and Servers empty instead: for a machine too busy for
+    // the seed.
+    const noOps = process.env.SWEEP_NO_OPS === "1";
+    host = noOps ? null : await connectFakeHost(stack.controlUrl, handoff);
+    const operations = host ? await seedOperations(BASE, people.projects, host) : null;
     // SWEEP_OPS_ONLY=1 sweeps only the operations pages (deploys, domains, servers, About).
-    const all = process.env.SWEEP_OPS_ONLY
+    const opsRoutes = operations
       ? operationsRoutes(people.projects, operations)
-      : [...mainRoutes(people), ...operationsRoutes(people.projects, operations)];
+      : (["owner", "member"] as const).flatMap((as) =>
+          ["deployments", "domains", "servers"].map((page) => ({
+            path: `${W}/${page}`,
+            as,
+            // Deployments keeps a live stream open (see Route.live).
+            live: page === "deployments",
+          })),
+        );
+    const all = process.env.SWEEP_OPS_ONLY ? opsRoutes : [...mainRoutes(people), ...opsRoutes];
     const routes = all.filter((route) => !match || route.path.includes(match));
     await warm(browser, routes);
     if (only !== "behaviors") await sweepAll(browser, routes);
