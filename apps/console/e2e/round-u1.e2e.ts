@@ -111,6 +111,11 @@ const steps = (states: string[]) =>
     Array.from({ length: 15 }, (_, index) => ({ state: states[index] ?? "waiting", note: null })),
   );
 
+/** Progress lines for a slow machine (U1_DEBUG=1). */
+function mark(step: string): void {
+  if (process.env.U1_DEBUG) console.log(`${new Date().toISOString()} ${step}`);
+}
+
 beforeAll(async () => {
   await mkdir(SHOTS, { recursive: true });
   if (process.env.E2E_CONSOLE !== "dev") {
@@ -120,6 +125,7 @@ beforeAll(async () => {
       .quiet();
   }
   dns = await FakeDns.start();
+  mark("dns started");
   dns.set("e2e.test", "NS", ["ns1.e2e.test", "ns2.e2e.test"]);
   dns.set(`*.${DOMAIN}`, "A", [HOST_IP]);
   const handoff = await handoffFolder("u1");
@@ -138,8 +144,10 @@ beforeAll(async () => {
     },
   });
   base = `${stack.consoleUrl}/acme/dashboard`;
+  mark("stack up");
   await stack.createOwner(OWNER.email, OWNER.password);
   host = await connectFakeHost(stack.controlUrl, handoff);
+  mark("host runner connected");
   api = await ApiSession.signIn(stack.consoleUrl, OWNER.email, OWNER.password);
   await api.call("POST", "/onboarding/workspace", { name: "Maya Lopez", workspaceName: "Acme" });
   await api.call("POST", "/onboarding/skip-invitations");
@@ -163,12 +171,14 @@ beforeAll(async () => {
     });
     ids[which] = created.server.id;
   }
+  mark("servers added");
   // Edge and Mirror are set up (they joined); their records point here and elsewhere.
   for (const which of ["edge", "mirror"] as ServerKey[]) {
     await joinServer(ids[which]);
     await until(`${which} to be ready`, async () => (await readiness(ids[which])) === "ready");
   }
   dns.set(`*.edge.${DOMAIN}`, "A", [SERVERS.edge.address]);
+  mark("servers joined");
   dns.set(`*.mirror.${DOMAIN}`, "A", ["203.0.113.9"]);
 
   db = new SQL(stack.env.DATABASE_URL as string);
@@ -180,6 +190,7 @@ beforeAll(async () => {
     { name: "nz_theme", value: "light", url: stack.consoleUrl },
   ]);
   page = await context.newPage();
+  mark("browser ready");
   page.setDefaultTimeout(20_000);
   watch(page);
 }, 600_000);
