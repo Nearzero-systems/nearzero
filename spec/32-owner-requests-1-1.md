@@ -89,3 +89,47 @@ Every page and dialog changed by 32.1 to 32.7 works at 375px wide in Light, Dark
 - nothing scrolls sideways;
 - no text is clipped;
 - controls can be reached and pressed.
+
+## 32.10 One uninstall removes everything (added 2026-11-29)
+
+The owner removed the platform, then set up another server, and setup stopped at step 3: 0.1.x's router container `nearzero-traefik` still held port 443 there. Removing Nearzero has to leave nothing behind, with one command.
+
+- **On the Nearzero host:**
+  - `curl -fsSL https://cdn.nearzero.dev/uninstall.sh | sudo bash` removes everything 1.0 created on the host: its containers, all of its volumes (data included), its networks, the images it pulled or built, its files and folders, and the runner.
+  - The question before it starts says plainly that the data is deleted, and points to `sudo nearzero backup-db` first.
+- **On every server the platform manages:**
+  - Before removing the control plane, the uninstaller lists the servers with a connected runner and asks to remove Nearzero from them too. That covers their apps, databases, router, DNS server, volumes, files and the runner itself.
+  - With yes (or `--yes`), each runner tears down what Nearzero created on its server, and the uninstaller waits for each one's result.
+  - `--keep-servers` skips this.
+  - A server that is offline or fails is named, with the one command to run on it: the same uninstaller.
+- **0.1.x leftovers on a server:**
+  - When 1.0's setup finds 0.1.x parts on a server, it stops at that step with a plain message: "This server still has Nearzero 0.1.x (nearzero-traefik, …)". It offers "Remove 0.1.x from this server", which lists what will go and asks first, then continues setup. 0.1.x parts are things like its router `nearzero-traefik` holding 80/443, its socket proxy, its DNS server, a Swarm membership, or its folders.
+  - The same removal is `--remove-0.1.x` on that server (32.8).
+- **Acceptance:**
+  1. Install, add a server, and deploy an app with a database and a volume on both.
+  2. Run the one uninstall command on the host.
+  3. Check both servers: `docker ps -a`, `docker volume ls`, `docker network ls` and the Nearzero folders show nothing of Nearzero's.
+  4. A fresh install then succeeds on the same machines with no manual step.
+
+## 32.11 Members get the servers they're given, and the Agent respects it
+
+The owner's access dialog listed "Servers: No servers yet. Servers you add appear here." while the workspace had two servers. This is a bug, and the owner wants to choose servers per member.
+
+- **The dialog lists the servers.** The access dialog, for a member and for a policy, lists every server in the workspace, plus the Nearzero host when the workspace may use it. Ticking servers gives exactly those. "All servers, including new ones" still works.
+- **A member sees and uses only their servers.** That holds in the Servers page, every server picker (new service, deploy target, tasks, backups), Monitoring, the Domains page's server rows, and Analytics.
+  - Opening another server's address or API route answers like an unknown server (404).
+  - A server with no access never shows up in counts, names or error messages.
+- **The Agent stays inside the same limits.**
+  - Its server list, server picker, guided flows and every server action include only the member's servers.
+  - A request that names another server is refused: "You don't have access to that server."
+  - Shared chats follow the viewer's access, as now.
+- **Acceptance:**
+  - A member given only Nolimit sees only Nolimit everywhere above, and deploys only there.
+  - Their Agent offers only Nolimit and refuses "deploy to Superblocks".
+  - Their API calls to Superblocks get 404.
+  - The owner still sees both.
+
+## 32.12 The setup dialog's banner tells the truth
+
+- "Setup is already running…" shows only while a setup run is in progress on that server. Once a run stops, fails or finishes, the banner goes away at once, with no reload.
+- The owner saw it beside "Setup stopped." and "Failed".
