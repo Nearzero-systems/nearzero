@@ -204,3 +204,14 @@ This is the part of the earlier quick fix that was set aside on 2026-11-28.
 - **SECURITY.md:** how to report a vulnerability privately (GitHub's private vulnerability reporting), and which versions get fixes.
 - **The GitHub repository** has a description, the website link and topics.
 - **Pre-releases:** a `-dev` or other pre-release version is published as a GitHub pre-release, never marked "Latest".
+
+## 32.18 Deployments list: long descriptions don't push the table (added 2026-11-29)
+
+The owner's Deployments page showed long commit messages under each service, like "fix(seo): update social preview title, description & OG image for WhatsApp links · e7a3c0e · push". They widened the Service column so much that the Status column was cut off at the right edge ("Activ", "Previ").
+
+- **One line, ellipsis.** The description line under each service (commit message, short commit and trigger) is one line, cut with an ellipsis at the column's width.
+  - The full text shows on hover and keyboard focus, and in the deployment's own detail page.
+  - The short commit and the trigger ("push", "redeploy") stay visible after the cut message, never cut themselves.
+- **The table fits the page.** Every column is visible with no sideways scrolling at desktop widths, and Status is never clipped. Service gets the remaining width, and the other columns keep their natural width.
+- **Narrow widths.** At tablet and phone widths the table becomes stacked rows, as the other lists do at phone width (21.8). Each row shows the service, its one-line description, and its status and time.
+- **The same rule everywhere.** It applies wherever a deployment's description shows in a list: the service's Deployments tab, the bell and the Agent's deploy summaries.
