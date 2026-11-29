@@ -50,13 +50,19 @@ function rdata(type: RecordType, value: string): number[] {
   return encodeName(value);
 }
 
+/** The one thing kept from the socket: its port and a way to close it. */
+interface Listening {
+  port: number;
+  close(): void;
+}
+
 export class FakeDns {
   readonly #records = new Map<string, string[]>();
-  readonly #socket: Awaited<ReturnType<typeof Bun.udpSocket>>;
+  readonly #socket: Listening;
   /** Questions asked, newest last ("A *.x" form), for a test that wants to see them. */
   readonly asked: string[] = [];
 
-  private constructor(socket: Awaited<ReturnType<typeof Bun.udpSocket>>) {
+  private constructor(socket: Listening) {
     this.#socket = socket;
   }
 

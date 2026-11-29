@@ -549,7 +549,7 @@ describe("spec 32.3: automatic hostnames in plain words", () => {
       ["type", "A"],
       ["name", "*.nolimit.apps"],
       ["value", SERVERS.nolimit.address],
-    ]) {
+    ] as const) {
       expect(await line("nolimit").locator(`[data-address-field="${key}"]`).textContent()).toBe(
         value,
       );
