@@ -14,6 +14,7 @@ import { type CommandContext, CommandError } from "../commands.ts";
 import { DockerError } from "../docker/client.ts";
 import { runCommand } from "../exec/command.ts";
 import { firewallHandlers } from "../firewall/handlers.ts";
+import { SETUP_ADDED_BLOCK } from "./setup-added.ts";
 
 /**
  * `server.uninstall` (spec 32.10): the runner removes what Nearzero created on its server, then
@@ -29,8 +30,11 @@ import { firewallHandlers } from "../firewall/handlers.ts";
  *   build cache records it recorded its builds making, each unless something else uses it;
  * - the firewall rules it added for published ports (firewall.json), by syncing with nothing
  *   published;
- * - after it answered, its service and files (FILES below), by a short script it starts outside
- *   its own service, so stopping the service doesn't stop the removal.
+ * - after it answered, its service and files (FILES below), and what server setup added that
+ *   doesn't carry Nearzero's name (the firewall rules for 80 and 443 it opened, the Docker CLI
+ *   plugins it installed, as setup listed them), its SSH configuration backup and Nearzero's
+ *   Docker daemon log (spec 32.23b), by a short script it starts outside its own service, so
+ *   stopping the service doesn't stop the removal.
  *
  * The router stops being kept first, so it isn't put back while this runs. The Nearzero host's
  * runner refuses: the uninstaller on the host removes it with everything else.
@@ -92,6 +96,7 @@ for pid in $(cat ${pidFile} 2>/dev/null) ${Math.floor(options.runnerPid)}; do
   while kill -0 "$pid" 2>/dev/null && [ "$n" -lt 15 ]; do sleep 1; n=$((n + 1)); done
   kill -9 "$pid" 2>/dev/null
 done
+${SETUP_ADDED_BLOCK}nzu_remove_setup_added
 rm -rf ${folders.join(" ")}
 rm -f ${files.join(" ")}
 rm -f "$0"

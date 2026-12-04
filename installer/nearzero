@@ -46,15 +46,6 @@ Commands:
   backup-db [file]       Save the bundled database to a file (default: $NZC_DIR/nearzero-db-<time>.sql)
   restore-db <file>      Replace the bundled database with a file made by backup-db. Asks first;
                          add --yes to skip the question.
-  import [--dry-run] <file>
-                         Import a 0.1.x export made on another server (moving to a new machine).
-                         Asks for its passphrase, or reads NEARZERO_MIGRATION_PASSPHRASE.
-  migrate status         Show how the move from 0.1.x stands, one line per service
-  migrate retry          Try the services that failed to move again
-  migrate rollback       Go back to 0.1.x, from its untouched data (until finalize). Asks first;
-                         add --yes to skip the question.
-  migrate finalize       Delete the 0.1.x data once everything works on 1.0. Asks you to type
-                         "delete" first; add --yes to skip the question.
   runner-link status     Show the runner link certificate's fingerprint, the next one while it
                          is being replaced, and the servers that don't hold the next one yet
   runner-link rotate     Make a new runner link certificate. Within a minute every connected
@@ -632,51 +623,14 @@ nzc_restore_db() {
 
 # --- Moving from 0.1.x (spec 29) ----------------------------------------------------------------
 #
-# The installer moves a 0.1.x install in place and keeps its data under $NZC_MIGRATION/0.1 until
-# `migrate finalize`. import reads an export made elsewhere (moving to a new machine). The
-# control plane does the work; this command adds what only the host can: stopping and starting
-# control planes, and deleting the old data after a typed confirmation.
+# Moving from 0.1.x isn't available (spec 32.8): the help lists none of this, `export` says there
+# is nothing to export and `import` that moving isn't available. The migrate commands stay for an
+# install a move was started on before, which keeps 0.1.x's data under $NZC_MIGRATION/0.1 until
+# `migrate finalize` (or goes back with `migrate rollback`). The control plane does the work;
+# this command adds what only the host can: stopping and starting control planes, and deleting
+# the old data after a typed confirmation.
 
 NZC_MIGRATION="$NZC_DIR/migration"
-
-# The export's passphrase into NZC_PASSPHRASE: from NEARZERO_MIGRATION_PASSPHRASE, or asked.
-nzc_passphrase() {
-  NZC_PASSPHRASE="${NEARZERO_MIGRATION_PASSPHRASE:-}"
-  [ -n "$NZC_PASSPHRASE" ] && return 0
-  nzc_has_terminal || nzc_die "Set NEARZERO_MIGRATION_PASSPHRASE to the export's passphrase, or run this on a terminal."
-  local saved
-  saved=$(stty -g </dev/tty 2>/dev/null)
-  stty -echo </dev/tty 2>/dev/null
-  printf 'Passphrase: ' >/dev/tty
-  IFS= read -r NZC_PASSPHRASE </dev/tty || NZC_PASSPHRASE=""
-  stty "$saved" </dev/tty 2>/dev/null
-  printf '\n' >/dev/tty
-  [ -n "$NZC_PASSPHRASE" ] || nzc_die "No passphrase was given, so nothing was imported."
-}
-
-nzc_import() {
-  local file="" dry="" argument
-  for argument in "$@"; do
-    case "$argument" in
-      --dry-run) dry="--dry-run" ;;
-      -*) nzc_die "Unknown option: $argument. Run: sudo nearzero import [--dry-run] <file>" ;;
-      *) file="$argument" ;;
-    esac
-  done
-  [ -n "$file" ] || nzc_die "Name the export file: sudo nearzero import [--dry-run] <file>"
-  [ -f "$file" ] && [ -r "$file" ] || nzc_die "Can't read $file."
-  nzc_require_running
-  nzc_passphrase
-  # The export goes in on standard input and the passphrase through the environment, so neither
-  # is ever an argument.
-  if [ -n "$dry" ]; then
-    NEARZERO_MIGRATION_PASSPHRASE="$NZC_PASSPHRASE" docker exec -i -e NEARZERO_MIGRATION_PASSPHRASE \
-      nearzero-control nearzero-control import --dry-run - <"$file"
-  else
-    NEARZERO_MIGRATION_PASSPHRASE="$NZC_PASSPHRASE" docker exec -i -e NEARZERO_MIGRATION_PASSPHRASE \
-      nearzero-control nearzero-control import --wait - <"$file"
-  fi
-}
 
 nzc_migration_state() {
   cut -d' ' -f1 "$NZC_MIGRATION/state" 2>/dev/null
@@ -1049,7 +1003,7 @@ nzc_wait_legacy_back() {
     [ -n "$project" ] && ids=$(docker ps -q --filter "label=com.docker.compose.project=$project" 2>/dev/null)
     while read -r kind name; do
       case "$kind" in
-        container) nzc_running "$name" && ids="$ids $(docker inspect --format '{{.Id}}' "$name" 2>/dev/null)" ;;
+        container) nzc_running "$name" && ids="$ids $(docker inspect --format '{{.ID}}' "$name" 2>/dev/null)" ;;
         swarm-service) ids="$ids $(docker ps -q --filter "label=com.docker.swarm.service.name=$name" 2>/dev/null)" ;;
       esac
     done < <(grep -E '^(container|swarm-service) ' "$plane" 2>/dev/null)
@@ -1183,10 +1137,13 @@ nzc_main() {
       return 0
       ;;
     export)
-      nzc_die "This server runs Nearzero 1.0, so there is nothing to export. To move a 0.1.x server here," \
-        "run sudo nearzero export on it, copy the file here, then run: sudo nearzero import <file>"
+      nzc_die "This server runs Nearzero 1.0, so there is nothing to export."
       ;;
-    status | logs | audit | restart | update | create-owner | reset-password | set-email | reset-2fa | backup-db | restore-db | import | migrate | runner-link) ;;
+    import)
+      # Spec 32.8: nothing is read or imported, and no service is placed anywhere.
+      nzc_die "Moving from Nearzero 0.1.x isn't available, so nothing was imported."
+      ;;
+    status | logs | audit | restart | update | create-owner | reset-password | set-email | reset-2fa | backup-db | restore-db | migrate | runner-link) ;;
     *)
       nzc_err "Unknown command: $command" ""
       nzc_usage >&2
@@ -1219,7 +1176,6 @@ nzc_main() {
     reset-2fa) nzc_reset_2fa "$@" ;;
     backup-db) nzc_backup_db "$1" ;;
     restore-db) nzc_restore_db "$@" ;;
-    import) nzc_import "$@" ;;
     migrate) nzc_migrate "$@" ;;
     runner-link) nzc_runner_link "$@" ;;
   esac

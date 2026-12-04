@@ -1,8 +1,17 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { EMBEDS, PATHS, readEmbedded, readSources } from "../scripts/files.ts";
+import {
+  COPIES,
+  EMBEDS,
+  PATHS,
+  REGIONS,
+  readEmbedded,
+  readRegion,
+  readSources,
+} from "../scripts/files.ts";
 import { runBash } from "./support/bash.ts";
 
 /**
@@ -81,6 +90,31 @@ describe("the embedded files", () => {
     const sources = await readSources();
     for (const { delimiter, source } of EMBEDS) {
       expect(readEmbedded(install, delimiter)).toBe(sources[source]);
+    }
+  });
+
+  test("install.sh carries the uninstaller's own 0.1.x inventory, so both find 0.1.x alike (32.23b)", async () => {
+    const install = await Bun.file(PATHS.install).text();
+    const sources = await readSources();
+    for (const { marker, source } of REGIONS) {
+      const region = readRegion(install, marker);
+      expect(region).toBe(readRegion(sources[source], marker));
+      expect(region).toContain("nzu_legacy_inventory() {");
+    }
+  });
+
+  test("the runner carries the uninstaller's own block that removes what setup added (32.23b)", async () => {
+    const sources = await readSources();
+    for (const { marker, source, path } of COPIES) {
+      const region = readRegion(await Bun.file(path).text(), marker);
+      expect(region).toBe(readRegion(sources[source], marker));
+      expect(region).toContain("nzu_remove_setup_added() {");
+    }
+  });
+
+  test("Docker templates name the typed answers' fields: .ID, never .Id (32.23b)", async () => {
+    for (const path of [PATHS.install, PATHS.uninstall, PATHS.command]) {
+      expect(await Bun.file(path).text()).not.toMatch(/\{\{[^}]*\.Id\b/);
     }
   });
 
@@ -620,16 +654,16 @@ describe("finding a 0.1.x install (spec 29.2, 32.8)", () => {
     const run = await callFunction(
       [
         // No 0.1.x control plane on this machine, unless a line below says there is one.
-        'nz_legacy_control_plane_present() { [ "$PLANE" = 1 ]; }',
-        'f=$(mktemp); printf "NEARZERO_VERSION=1.0.0\\nCOMPOSE_PROFILES=database\\n" > "$f"',
-        'nz_is_legacy_settings "$f" && echo legacy || echo current',
-        'printf "NEARZERO_VERSION=0.1.80\\n" > "$f"; nz_is_legacy_settings "$f" && echo legacy || echo current',
+        'nzu_legacy_plane_named() { [ "$PLANE" = 1 ]; }',
+        'd=$(mktemp -d); printf "NEARZERO_VERSION=1.0.0\\nCOMPOSE_PROFILES=database\\n" > "$d/.env"',
+        'nzu_legacy_settings "$d" && echo legacy || echo current',
+        'printf "NEARZERO_VERSION=0.1.80\\n" > "$d/.env"; nzu_legacy_settings "$d" && echo legacy || echo current',
         // Releases before the final one write no version: a 0.1.x control plane decides.
-        'printf "NEARZERO_PLATFORM_DOMAIN=x.example.com\\n" > "$f"; nz_is_legacy_settings "$f" && echo legacy || echo current',
-        'PLANE=1; nz_is_legacy_settings "$f" && echo legacy || echo current',
+        'printf "NEARZERO_PLATFORM_DOMAIN=x.example.com\\n" > "$d/.env"; nzu_legacy_settings "$d" && echo legacy || echo current',
+        'PLANE=1; nzu_legacy_settings "$d" && echo legacy || echo current',
         // 1.0's own marker is never taken for 0.1.x, even beside a 0.1.x container.
-        'printf "NEARZERO_EDITION=1\\nNEARZERO_PLATFORM_DOMAIN=x.example.com\\n" > "$f"; nz_is_legacy_settings "$f" && echo legacy || echo current',
-        'rm -f "$f"',
+        'printf "NEARZERO_EDITION=1\\nNEARZERO_PLATFORM_DOMAIN=x.example.com\\n" > "$d/.env"; nzu_legacy_settings "$d" && echo legacy || echo current',
+        'rm -rf "$d"',
       ].join("\n"),
     );
     expect(run.out.split("\n").filter(Boolean)).toEqual([
@@ -641,19 +675,83 @@ describe("finding a 0.1.x install (spec 29.2, 32.8)", () => {
     ]);
   });
 
-  test("a 0.1.x control plane is a nearzero… container or service without 1.0's labels", async () => {
-    const run = await callFunction(
+  /**
+   * nz_legacy_detect on a server with no 0.1.x settings file: the uninstaller's own inventory
+   * reads its containers, Swarm services and folders (support/legacy-docker.sh stands in for
+   * Docker), so the installer stops on exactly what the uninstaller would remove.
+   */
+  async function detect(root: string, world: string, setup = ""): Promise<Run> {
+    const docker = readFileSync(join(import.meta.dir, "support", "legacy-docker.sh"), "utf8");
+    return callFunction(
       [
+        docker,
+        'SWARM="inactive|false"; NODES=""; CONFIGS=""; CONTAINERS=""; SERVICES=""; NETWORKS=""; VOLUMES=""',
+        world,
         "nz_has() { return 0; }",
-        'docker() { case "$1 $2" in "ps -a") printf "%s\\n" "$CONTAINERS" ;; "service ls") printf "%s\\n" "$SERVICES" ;; esac; }',
-        'CONTAINERS="nearzero-control||control"; SERVICES=""; nz_legacy_control_plane_present && echo yes || echo no',
-        'CONTAINERS="nearzero-restore-1|true|"; nz_legacy_control_plane_present && echo yes || echo no',
-        'CONTAINERS="web-app||"; nz_legacy_control_plane_present && echo yes || echo no',
-        'CONTAINERS="nearzero-console||"; nz_legacy_control_plane_present && echo yes || echo no',
-        'CONTAINERS=""; SERVICES="nearzero_api"; nz_legacy_control_plane_present && echo yes || echo no',
+        "nzu_has() { return 0; }",
+        "nz_step_fail() { :; }",
+        "nz_log() { :; }",
+        `NZ_DIR=${root}/opt/nearzero; NZ_ENV_FILE=$NZ_DIR/.env; NZ_DRY_RUN=0`,
+        `NZU_DEFAULT_DIR=${root}/opt/nearzero; NZU_ETC=${root}/etc/nearzero; NZU_BIN=${root}/usr/local/bin/nearzero; NZU_RUNNER_BIN=${root}/usr/local/bin/nearzero-runner`,
+        setup,
+        "nz_legacy_detect 2>&1; echo clear",
       ].join("\n"),
     );
-    expect(run.out.split("\n").filter(Boolean)).toEqual(["no", "no", "no", "yes", "yes"]);
+  }
+
+  test("0.1.x is found by its containers, Swarm services and folders, not only its settings (32.23b)", async () => {
+    const root = await mkdtemp(join(dir, "legacy-bare-"));
+    try {
+      await mkdir(join(root, "opt/nearzero"), { recursive: true });
+      const containers = await detect(root, 'CONTAINERS="c2|nearzero-traefik|||||||"');
+      expect(containers.code).toBe(1);
+      expect(containers.out).toContain(
+        "This server runs Nearzero 0.1.x. Moving it to Nearzero 1.0 isn't available, so nothing was changed.",
+      );
+      expect(containers.out).toContain("  Containers: nearzero-traefik\n");
+      expect(containers.out).toContain(
+        `  curl -fsSL https://cdn.nearzero.dev/uninstall.sh | sudo NEARZERO_INSTALL_DIR=${root}/opt/nearzero bash -s -- --remove-0.1.x\n`,
+      );
+      expect(containers.out).not.toContain("clear");
+
+      const services = await detect(
+        root,
+        'SWARM="active|true"; NODES="n1"; SERVICES="s2|nearzero_api|nearzero||||"',
+      );
+      expect(services.code).toBe(1);
+      expect(services.out).toContain("  Swarm services: nearzero_api\n");
+
+      const stacks = await detect(root, "", `mkdir -p ${root}/etc/nearzero/compose/blog`);
+      expect(stacks.code).toBe(1);
+      expect(stacks.out).toContain(`  Folders: ${root}/etc/nearzero\n`);
+      await rm(join(root, "etc"), { recursive: true, force: true });
+
+      // 1.0's own containers and the person's are never 0.1.x's.
+      const clear = await detect(
+        root,
+        `CONTAINERS="c9|nearzero1-control|nearzero1||1|control||
+c7|mine|mine|/srv/mine|||||"`,
+      );
+      expect(clear.code).toBe(0);
+      expect(clear.out.trim()).toBe("clear");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a dry run on a computer that isn't Linux reads only files; on Linux it asks Docker too", async () => {
+    const root = await mkdtemp(join(dir, "legacy-dry-"));
+    try {
+      await mkdir(join(root, "opt/nearzero"), { recursive: true });
+      const world = 'CONTAINERS="c2|nearzero-traefik|||||||"';
+      const mac = await detect(root, world, "NZ_DRY_RUN=1; uname() { echo Darwin; }");
+      expect(mac.out.trim()).toBe("clear");
+      const linux = await detect(root, world, "NZ_DRY_RUN=1; uname() { echo Linux; }");
+      expect(linux.code).toBe(1);
+      expect(linux.out).toContain("  Containers: nearzero-traefik\n");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   test("1.0 writes its marker, NEARZERO_EDITION=1", async () => {

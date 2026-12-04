@@ -2281,41 +2281,44 @@ nz_runner_link_note() {
 
 # --- Nearzero 0.1.x on this server (spec 32.8) ------------------------------------------------
 #
-# A 0.1.x install keeps its settings in the same $NZ_DIR/.env. Moving it to 1.0 isn't available
-# (the 0.1.x release that would export it isn't published), so when this installer finds one it
-# stops before asking, writing or starting anything, and prints the command that removes it:
-# 1.0's uninstaller with --remove-0.1.x, which names what 0.1.x has on the server and asks
-# before deleting it. Nearzero 1.0 installs once 0.1.x is gone.
+# Moving a 0.1.x install to 1.0 isn't available (the 0.1.x release that would export it isn't
+# published), so when this installer finds 0.1.x on the server it stops before asking, writing or
+# starting anything, names what 0.1.x has here and prints the command that removes it: 1.0's
+# uninstaller with --remove-0.1.x, which names the same parts and asks before deleting them.
+# Nearzero 1.0 installs once 0.1.x is gone.
+#
+# It finds 0.1.x the way the uninstaller does (spec 32.23b), with the uninstaller's own code,
+# copied below from installer/uninstall.sh by installer/scripts/embed.ts: by its folders, its
+# containers and Swarm services, its volumes and networks, not only by $NZ_DIR/.env.
 
-NZ_LEGACY_VERSION=""
+# >>> NEARZERO_LEGACY_INVENTORY
+# Finding Nearzero 0.1.x on a server (spec 32.8, 32.23b). install.sh carries this block as it is
+# (installer/scripts/embed.ts), so the installer finds 0.1.x exactly the way the uninstaller does.
 
-# The 0.1.x version its settings file names, or nothing.
-nz_legacy_version_of() {
-  sed -n 's/^[[:space:]]*NEARZERO_VERSION=//p' "$1" 2>/dev/null | tail -n 1 | tr -d '\r"'"'"
-}
+NZU_DEFAULT_DIR="/opt/nearzero"
+NZU_DIR="$NZU_DEFAULT_DIR"
+NZU_ETC="/etc/nearzero"
+NZU_BIN="/usr/local/bin/nearzero"
+NZU_RUNNER_BIN="/usr/local/bin/nearzero-runner"
+# Nearzero 0.1.x's own names on a server (spec 32.8): its control plane's Compose project and
+# the containers it runs by name, and its networks (the apps' shared network and the router's).
+# Its apps' Compose projects work in folders under $NZU_ETC/compose/.
+NZU_LEGACY_PROJECT="nearzero"
+NZU_LEGACY_CONTAINER_NAMES="nearzero-traefik nearzero-docker-proxy nearzero-monitoring nearzero-dns nearzero-postgres nearzero-redis"
+NZU_LEGACY_NETWORK_NAMES="nearzero-network nearzero-traefik-control"
+# 1 reads only files, never Docker (the installer's dry run away from a Linux server).
+NZU_LEGACY_FILES_ONLY=""
 
-# True when a settings file belongs to a 0.1.x install (spec 29.2 step 2): its version is
-# 0.1.something; or, for releases before the final one (which don't write a version), it has no
-# 1.0 marker (NEARZERO_EDITION=1, which every 1.0 install writes) and a 0.1.x control-plane
-# container is running or present.
-nz_is_legacy_settings() {
-  local file="$1" version
-  [ -f "$file" ] || return 1
-  version=$(nz_legacy_version_of "$file")
-  case "$version" in
-    0.1.*) return 0 ;;
-    "") ;;
-    *) return 1 ;;
-  esac
-  grep -q '^[[:space:]]*NEARZERO_EDITION=1[[:space:]]*$' "$file" 2>/dev/null && return 1
-  nz_legacy_control_plane_present
-}
+nzu_say() { printf '%s\n' "$*"; }
 
-# A container or Swarm service named nearzero… that isn't one of 1.0's own: 1.0's containers,
-# and every container its runner creates, carry the dev.nearzero.managed or
-# dev.nearzero.component label.
-nz_legacy_control_plane_present() {
-  nz_has docker || return 1
+nzu_has() { command -v "$1" >/dev/null 2>&1; }
+
+nzu_docker() { nzu_has docker && docker info >/dev/null 2>&1; }
+
+# A container or Swarm service named nearzero… without 1.0's labels: for a settings file from
+# before 0.1.x's final release, which wrote no version.
+nzu_legacy_plane_named() {
+  [ "$NZU_LEGACY_FILES_ONLY" != 1 ] && nzu_has docker || return 1
   local name managed component
   while IFS='|' read -r name managed component; do
     case "$name" in nearzero*) ;; *) continue ;; esac
@@ -2325,6 +2328,392 @@ nz_legacy_control_plane_present() {
     case "$name" in nearzero*) return 0 ;; esac
   done < <(docker service ls --format '{{.Name}}' 2>/dev/null)
   return 1
+}
+
+# Whether a folder ($NZU_DIR when none is named) holds 0.1.x's settings, told apart from 1.0's
+# (spec 29.2 step 2): the version is 0.1.something; or, for releases before the final one (which
+# wrote no version), there is no 1.0 marker (NEARZERO_EDITION=1, which every 1.0 install writes)
+# and a 0.1.x control plane is present.
+nzu_legacy_settings() {
+  local file="${1:-$NZU_DIR}/.env" version
+  [ -f "$file" ] || return 1
+  version=$(sed -n 's/^[[:space:]]*NEARZERO_VERSION=//p' "$file" 2>/dev/null | tail -n 1 | tr -d '\r"'"'")
+  case "$version" in
+    0.1.*) return 0 ;;
+    "") ;;
+    *) return 1 ;;
+  esac
+  grep -q '^[[:space:]]*NEARZERO_EDITION=1[[:space:]]*$' "$file" 2>/dev/null && return 1
+  nzu_legacy_plane_named
+}
+
+# A path with no . or .. part, so a prefix test on it means what it says.
+nzu_plain_path() {
+  case "$1/" in
+    /[!/]*) ;;
+    *) return 1 ;;
+  esac
+  case "$1/" in
+    */./* | */../* | *//*) return 1 ;;
+  esac
+  return 0
+}
+
+# Adds a word to a space-separated list once.
+nzu_add() {
+  local list="$1" word="$2"
+  [ -n "$word" ] || {
+    printf '%s' "$list"
+    return 0
+  }
+  case " $list " in
+    *" $word "*) printf '%s' "$list" ;;
+    *) printf '%s' "${list:+$list }$word" ;;
+  esac
+}
+
+# Adds a path to a list of plain paths; one with a space or a . or .. part is left out.
+nzu_add_path() {
+  case "$2" in *[[:space:]]*) printf '%s' "$1" && return 0 ;; esac
+  if nzu_plain_path "$2"; then nzu_add "$1" "${2%/}"; else printf '%s' "$1"; fi
+}
+
+# Whether a folder holds 0.1.x's files (spec 32.23b): never one holding 1.0's (its compose file
+# or its settings); one whose settings file is 0.1.x's, whose Compose file runs 0.1.x's router,
+# or that a 0.1.x container or service worked in, read its Compose file from or mounted.
+nzu_legacy_folder() {
+  local folder="$1" path file
+  [ -d "$folder" ] || return 1
+  grep -qx 'name: nearzero1' "$folder/compose.yml" 2>/dev/null && return 1
+  grep -q '^[[:space:]]*NEARZERO_EDITION=1[[:space:]]*$' "$folder/.env" 2>/dev/null && return 1
+  nzu_legacy_settings "$folder" && return 0
+  for file in docker-compose.yml docker-compose.yaml compose.yml compose.yaml; do
+    grep -Eq "^[[:space:]]*container_name:[[:space:]]*[\"']?nearzero-(traefik|docker-proxy|monitoring)[\"']?[[:space:]]*$" \
+      "$folder/$file" 2>/dev/null && return 0
+  done
+  for path in $NZU_LEGACY_PATHS; do
+    case "$path/" in "$folder/"*) return 0 ;; esac
+  done
+  return 1
+}
+
+# The Compose project names of the apps' stack folders under $NZU_ETC/compose/, as Compose names
+# a project after its folder.
+nzu_legacy_folder_projects() {
+  local stack name
+  for stack in "$NZU_ETC"/compose/*/; do
+    [ -d "$stack" ] || continue
+    stack="${stack%/}"
+    name=$(printf '%s' "${stack##*/}" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')
+    case "$name" in [a-z0-9]*) printf '%s\n' "$name" ;; esac
+  done
+}
+
+# The whole ids of a Swarm's services, configs or secrets (never shortened).
+nzu_swarm_ids() {
+  local ids
+  ids=$(docker "$1" ls -q 2>/dev/null) || return 0
+  [ -n "$ids" ] || return 0
+  # shellcheck disable=SC2086
+  docker "$1" inspect --format '{{.ID}}' $ids 2>/dev/null
+}
+
+# How many other servers of this server's Swarm are up (one that left it shows as down).
+nzu_swarm_peers() {
+  docker node ls --format '{{.Self}}|{{.Status}}' 2>/dev/null | grep -v '^true|' | grep -vci '|down$'
+}
+
+NZU_LEGACY_FOUND=""
+NZU_LEGACY_CONTAINERS=""
+NZU_LEGACY_CONTAINER_LABELS=""
+NZU_LEGACY_SERVICES=""
+NZU_LEGACY_SERVICE_LABELS=""
+# 0.1.x's Swarm tasks on this server (on a worker, all that shows of its services here).
+NZU_LEGACY_TASKS=""
+NZU_LEGACY_PROJECTS=""
+NZU_LEGACY_STACKS=""
+NZU_LEGACY_VOLUMES=""
+NZU_LEGACY_NETWORKS=""
+NZU_LEGACY_FOLDERS=""
+NZU_LEGACY_COMMAND=""
+# Folders 0.1.x's containers and services worked in, read their Compose files from or mounted.
+NZU_LEGACY_PATHS=""
+# leave or stay (with NZU_LEGACY_SWARM_NOTE saying why), or nothing outside a Swarm; the role is
+# manager or worker.
+NZU_LEGACY_SWARM=""
+NZU_LEGACY_SWARM_NOTE=""
+NZU_LEGACY_SWARM_ROLE=""
+
+# Reads what Nearzero 0.1.x has on this server into the NZU_LEGACY_ lists:
+# - containers without 1.0's labels in 0.1.x's Compose project or with its container names, and
+#   those of Compose projects working in a folder under $NZU_ETC/compose/ (its apps' stacks).
+#   1.0's carry dev.nearzero.edition=1; 1.0 installs made before that label carry the component
+#   or DNS-owner label (the installer's nz_retire_old_names), so those are never taken either;
+# - on a Swarm manager, the services in 0.1.x's stack (nearzero), on its network
+#   nearzero-network, or with one of its container names (it can run its database and Redis as
+#   services), without 1.0's label; on a worker, the tasks of such services running here;
+# - the volumes those containers, services and tasks use, and the volumes Compose or Swarm made
+#   for 0.1.x's projects and stacks that nothing uses any more, without 1.0's label;
+# - 0.1.x's networks, and the Compose networks of the projects above, without 1.0's label;
+# - $NZU_DIR (and /opt/nearzero) when it holds 0.1.x's files and nothing of 1.0's;
+#   $NZU_ETC/compose (its apps' stacks), all of $NZU_ETC when it holds nothing of 1.0's (1.0's
+#   server setup writes runner.env and its runner), and the nearzero command when it isn't 1.0's
+#   (1.0's names its folder on an NZC_DIR line);
+# - whether this server leaves its Swarm: when the Swarm only ever held 0.1.x's things. A
+#   manager leaves when no other server is up in it and no other service, config or secret is in
+#   it; a worker leaves when 0.1.x's tasks, network or stack volumes show it joined for 0.1.x and
+#   nothing else of the Swarm runs here.
+# NZU_LEGACY_FOUND is set when any of these is on the server.
+nzu_legacy_inventory() {
+  NZU_LEGACY_FOUND="" NZU_LEGACY_CONTAINERS="" NZU_LEGACY_CONTAINER_LABELS="" NZU_LEGACY_SERVICES=""
+  NZU_LEGACY_SERVICE_LABELS="" NZU_LEGACY_TASKS="" NZU_LEGACY_PROJECTS="" NZU_LEGACY_STACKS=""
+  NZU_LEGACY_VOLUMES="" NZU_LEGACY_NETWORKS="" NZU_LEGACY_FOLDERS="" NZU_LEGACY_COMMAND=""
+  NZU_LEGACY_PATHS="" NZU_LEGACY_SWARM="" NZU_LEGACY_SWARM_NOTE="" NZU_LEGACY_SWARM_ROLE=""
+  local id name project folder files edition component owner service stack networks hit file
+  local swarm manager=0 worker=0 others="" foreign="" network targets ids task volume kind source
+  local scope other used evidence=""
+  if [ "$NZU_LEGACY_FILES_ONLY" != 1 ] && nzu_docker; then
+    swarm=$(docker info --format '{{.Swarm.LocalNodeState}}|{{.Swarm.ControlAvailable}}' 2>/dev/null)
+    case "$swarm" in
+      active\|true) manager=1 NZU_LEGACY_SWARM_ROLE=manager ;;
+      active\|*) worker=1 NZU_LEGACY_SWARM_ROLE=worker ;;
+    esac
+    while IFS='|' read -r id name project folder files edition component owner service stack networks; do
+      [ -n "$id" ] || continue
+      if [ "$edition" = 1 ] || [ -n "$component$owner" ]; then
+        foreign=$(nzu_add "$foreign" "$project")
+        continue
+      fi
+      if [ -n "$service" ]; then
+        # A Swarm task: 0.1.x's when its service is in 0.1.x's stack, has one of its names or
+        # is on its network. On a manager its service is read below.
+        hit=0
+        [ "$stack" = "$NZU_LEGACY_PROJECT" ] && hit=1
+        case " $NZU_LEGACY_CONTAINER_NAMES " in *" $service "*) hit=1 ;; esac
+        case ",$networks," in *",nearzero-network,"*) hit=1 ;; esac
+        if [ "$hit" = 1 ]; then
+          NZU_LEGACY_TASKS=$(nzu_add "$NZU_LEGACY_TASKS" "$id")
+          NZU_LEGACY_STACKS=$(nzu_add "$NZU_LEGACY_STACKS" "$stack")
+          [ "$manager" = 1 ] || NZU_LEGACY_CONTAINER_LABELS=$(nzu_add "$NZU_LEGACY_CONTAINER_LABELS" "$name")
+        else
+          others=1
+        fi
+        continue
+      fi
+      hit=0
+      [ "$project" = "$NZU_LEGACY_PROJECT" ] && hit=1
+      case " $NZU_LEGACY_CONTAINER_NAMES " in *" $name "*) hit=1 ;; esac
+      case "$folder" in
+        "$NZU_ETC/compose/"?*)
+          if nzu_plain_path "$folder" && [ -n "$project" ]; then
+            hit=1
+            NZU_LEGACY_PROJECTS=$(nzu_add "$NZU_LEGACY_PROJECTS" "$project")
+          fi
+          ;;
+      esac
+      if [ "$hit" = 0 ]; then
+        foreign=$(nzu_add "$foreign" "$project")
+        continue
+      fi
+      NZU_LEGACY_CONTAINERS=$(nzu_add "$NZU_LEGACY_CONTAINERS" "$id")
+      NZU_LEGACY_CONTAINER_LABELS=$(nzu_add "$NZU_LEGACY_CONTAINER_LABELS" "$name")
+      NZU_LEGACY_PATHS=$(nzu_add_path "$NZU_LEGACY_PATHS" "$folder")
+      for file in ${files//,/ }; do
+        NZU_LEGACY_PATHS=$(nzu_add_path "$NZU_LEGACY_PATHS" "${file%/*}")
+      done
+    done < <(docker ps -a --format '{{.ID}}|{{.Names}}|{{.Label "com.docker.compose.project"}}|{{.Label "com.docker.compose.project.working_dir"}}|{{.Label "com.docker.compose.project.config_files"}}|{{.Label "dev.nearzero.edition"}}|{{.Label "dev.nearzero.component"}}|{{.Label "dev.nearzero.dns-owner"}}|{{.Label "com.docker.swarm.service.name"}}|{{.Label "com.docker.stack.namespace"}}|{{.Networks}}' 2>/dev/null)
+
+    if [ "$manager" = 1 ]; then
+      network=$(docker network inspect --format '{{.ID}}' nearzero-network 2>/dev/null)
+      ids=$(docker service ls -q 2>/dev/null)
+      if [ -n "$ids" ]; then
+        # shellcheck disable=SC2086
+        while IFS='|' read -r id name stack edition targets; do
+          [ -n "$id" ] || continue
+          [ "$edition" = 1 ] && continue
+          hit=0
+          [ "$stack" = "$NZU_LEGACY_PROJECT" ] && hit=1
+          case " $NZU_LEGACY_CONTAINER_NAMES " in *" $name "*) hit=1 ;; esac
+          case " $targets " in
+            *" nearzero-network "*) hit=1 ;;
+            *" ${network:-none} "*) [ -n "$network" ] && hit=1 ;;
+          esac
+          [ "$hit" = 1 ] || continue
+          NZU_LEGACY_SERVICES=$(nzu_add "$NZU_LEGACY_SERVICES" "$id")
+          NZU_LEGACY_SERVICE_LABELS=$(nzu_add "$NZU_LEGACY_SERVICE_LABELS" "$name")
+          NZU_LEGACY_STACKS=$(nzu_add "$NZU_LEGACY_STACKS" "$stack")
+        done < <(docker service inspect --format '{{.ID}}|{{.Spec.Name}}|{{index .Spec.Labels "com.docker.stack.namespace"}}|{{index .Spec.Labels "dev.nearzero.edition"}}|{{range .Spec.TaskTemplate.Networks}}{{.Target}} {{end}}' $ids 2>/dev/null)
+      fi
+    fi
+
+    # The volumes they use (the containers', the services' own mounts and their tasks'), and the
+    # folders they mount.
+    ids="$NZU_LEGACY_CONTAINERS $NZU_LEGACY_TASKS"
+    for id in $NZU_LEGACY_SERVICES; do
+      for task in $(docker ps -aq --filter "label=com.docker.swarm.service.id=$id" 2>/dev/null); do
+        ids=$(nzu_add "$ids" "$task")
+      done
+      while IFS='|' read -r kind source; do
+        case "$kind" in
+          volume) NZU_LEGACY_VOLUMES=$(nzu_add "$NZU_LEGACY_VOLUMES" "$source") ;;
+          bind) NZU_LEGACY_PATHS=$(nzu_add_path "$NZU_LEGACY_PATHS" "$source") ;;
+        esac
+      done < <(docker service inspect --format '{{range .Spec.TaskTemplate.ContainerSpec.Mounts}}{{.Type}}|{{.Source}}{{println}}{{end}}' "$id" 2>/dev/null)
+    done
+    for id in $ids; do
+      while IFS='|' read -r kind name source; do
+        case "$kind" in
+          volume) NZU_LEGACY_VOLUMES=$(nzu_add "$NZU_LEGACY_VOLUMES" "$name") ;;
+          bind) NZU_LEGACY_PATHS=$(nzu_add_path "$NZU_LEGACY_PATHS" "$source") ;;
+        esac
+      done < <(docker inspect --format '{{range .Mounts}}{{.Type}}|{{.Name}}|{{.Source}}{{println}}{{end}}' "$id" 2>/dev/null)
+    done
+    # And those nothing uses any more (spec 32.23b): the volumes Compose made for 0.1.x's control
+    # plane and its apps' projects (a project someone else's container uses too is left out), and
+    # those Swarm made for its stacks.
+    for project in $NZU_LEGACY_PROJECT $NZU_LEGACY_PROJECTS $(nzu_legacy_folder_projects); do
+      case " $foreign " in *" $project "*) continue ;; esac
+      for volume in $(docker volume ls -q --filter "label=com.docker.compose.project=$project" 2>/dev/null); do
+        NZU_LEGACY_VOLUMES=$(nzu_add "$NZU_LEGACY_VOLUMES" "$volume")
+      done
+    done
+    for stack in $NZU_LEGACY_PROJECT $NZU_LEGACY_STACKS; do
+      for volume in $(docker volume ls -q --filter "label=com.docker.stack.namespace=$stack" 2>/dev/null); do
+        NZU_LEGACY_VOLUMES=$(nzu_add "$NZU_LEGACY_VOLUMES" "$volume")
+        evidence=1
+      done
+    done
+    used=""
+    for volume in $NZU_LEGACY_VOLUMES; do
+      case "$(docker volume inspect --format '{{index .Labels "dev.nearzero.edition"}}|{{index .Labels "dev.nearzero.managed"}}' "$volume" 2>/dev/null)" in
+        1\|* | *\|true) continue ;;
+      esac
+      used=$(nzu_add "$used" "$volume")
+    done
+    NZU_LEGACY_VOLUMES="$used"
+
+    # Its networks, and the Compose networks of its projects. A worker can't remove the Swarm's
+    # networks: they go when it leaves the Swarm.
+    for name in $NZU_LEGACY_NETWORK_NAMES \
+      $(for project in $NZU_LEGACY_PROJECT $NZU_LEGACY_PROJECTS; do
+        docker network ls --filter "label=com.docker.compose.project=$project" --format '{{.Name}}' 2>/dev/null
+      done); do
+      docker network inspect "$name" >/dev/null 2>&1 || continue
+      [ "$(docker network inspect --format '{{index .Labels "dev.nearzero.edition"}}' "$name" 2>/dev/null)" = 1 ] && continue
+      if [ "$worker" = 1 ] && [ "$(docker network inspect --format '{{.Scope}}' "$name" 2>/dev/null)" = swarm ]; then
+        evidence=1
+        continue
+      fi
+      NZU_LEGACY_NETWORKS=$(nzu_add "$NZU_LEGACY_NETWORKS" "$name")
+    done
+
+    # A manager leaves the Swarm only when it is 0.1.x's (its services or its swarm network are in
+    # it) and holds nothing else: no other server is up in it, and no other service, config or
+    # secret is in it.
+    if [ "$manager" = 1 ]; then
+      scope=$(docker network inspect --format '{{.Scope}}' nearzero-network 2>/dev/null)
+      if [ -z "$NZU_LEGACY_SERVICES" ] && [ "$scope" != swarm ]; then
+        NZU_LEGACY_SWARM=stay
+        NZU_LEGACY_SWARM_NOTE="This server stays in its Swarm: nothing of Nearzero 0.1.x's is in it."
+      elif [ "$(nzu_swarm_peers)" != 0 ]; then
+        NZU_LEGACY_SWARM=stay
+        NZU_LEGACY_SWARM_NOTE="This server stays in its Swarm, which has other servers in it."
+      else
+        other=""
+        # `ls -q` shortens ids on some Docker versions; inspect gives them whole, as compared.
+        for id in $(nzu_swarm_ids service); do
+          case " $NZU_LEGACY_SERVICES " in *" $id "*) ;; *) other=1 ;; esac
+        done
+        used=""
+        for id in $NZU_LEGACY_SERVICES; do
+          used="$used $(docker service inspect --format '{{range .Spec.TaskTemplate.ContainerSpec.Configs}}{{.ConfigID}} {{end}}{{range .Spec.TaskTemplate.ContainerSpec.Secrets}}{{.SecretID}} {{end}}' "$id" 2>/dev/null)"
+        done
+        for id in $(nzu_swarm_ids config) $(nzu_swarm_ids secret); do
+          case " $used " in *" $id "*) ;; *) other=1 ;; esac
+        done
+        if [ -n "$other" ]; then
+          NZU_LEGACY_SWARM=stay
+          NZU_LEGACY_SWARM_NOTE="This server stays in its Swarm, which holds services, configs or secrets that aren't Nearzero 0.1.x's."
+        else
+          NZU_LEGACY_SWARM=leave
+        fi
+      fi
+    elif [ "$worker" = 1 ]; then
+      [ -z "$NZU_LEGACY_TASKS" ] || evidence=1
+      if [ -n "$others" ]; then
+        NZU_LEGACY_SWARM=stay
+        NZU_LEGACY_SWARM_NOTE="This server stays in its Swarm, which runs services here that aren't Nearzero 0.1.x's: 0.1.x's Swarm services are removed on the Swarm's manager."
+      elif [ -n "$evidence" ]; then
+        NZU_LEGACY_SWARM=leave
+      else
+        NZU_LEGACY_SWARM=stay
+        NZU_LEGACY_SWARM_NOTE="This server stays in its Swarm: nothing of Nearzero 0.1.x's runs in it here. If it joined the Swarm only for 0.1.x, leave it with: docker swarm leave"
+      fi
+    fi
+  fi
+
+  [ -n "$NZU_LEGACY_CONTAINERS$NZU_LEGACY_SERVICES$NZU_LEGACY_TASKS$NZU_LEGACY_VOLUMES$NZU_LEGACY_NETWORKS$evidence" ] &&
+    NZU_LEGACY_FOUND=1
+  for folder in "$NZU_DIR" "$NZU_DEFAULT_DIR"; do
+    case " $NZU_LEGACY_FOLDERS " in *" $folder "*) continue ;; esac
+    nzu_legacy_folder "$folder" || continue
+    NZU_LEGACY_FOUND=1
+    NZU_LEGACY_FOLDERS=$(nzu_add "$NZU_LEGACY_FOLDERS" "$folder")
+  done
+  # Its apps' stacks on a server.
+  [ -d "$NZU_ETC/compose" ] && NZU_LEGACY_FOUND=1
+  [ -n "$NZU_LEGACY_FOUND" ] || return 0
+  if [ -d "$NZU_ETC" ] && [ ! -e "$NZU_ETC/runner.env" ] && [ ! -e "$NZU_RUNNER_BIN" ]; then
+    NZU_LEGACY_FOLDERS=$(nzu_add "$NZU_LEGACY_FOLDERS" "$NZU_ETC")
+  elif [ -d "$NZU_ETC/compose" ]; then
+    NZU_LEGACY_FOLDERS=$(nzu_add "$NZU_LEGACY_FOLDERS" "$NZU_ETC/compose")
+  fi
+  if [ -f "$NZU_BIN" ] && ! grep -q '^NZC_DIR=' "$NZU_BIN" 2>/dev/null; then
+    NZU_LEGACY_COMMAND="$NZU_BIN"
+  fi
+  [ "$NZU_LEGACY_SWARM" = leave ] || [ -n "$NZU_LEGACY_SERVICES$NZU_LEGACY_TASKS" ] || [ "$worker" = 1 ] ||
+    { NZU_LEGACY_SWARM="" && NZU_LEGACY_SWARM_NOTE=""; }
+  return 0
+}
+
+# A list's words joined with commas; unnamed volumes (64 hex digits) by the start of their id.
+nzu_join() {
+  local word out=""
+  for word in "$@"; do
+    case "$word" in
+      [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]*)
+        [ "${#word}" = 64 ] && word="${word:0:12}… (unnamed)"
+        ;;
+    esac
+    out="${out:+$out, }$word"
+  done
+  printf '%s' "$out"
+}
+
+# What Nearzero 0.1.x has on this server, one line each ("Containers: …").
+nzu_legacy_lines() {
+  # shellcheck disable=SC2086
+  {
+    [ -z "$NZU_LEGACY_CONTAINER_LABELS" ] || nzu_say "Containers: $(nzu_join $NZU_LEGACY_CONTAINER_LABELS)"
+    [ -z "$NZU_LEGACY_SERVICE_LABELS" ] || nzu_say "Swarm services: $(nzu_join $NZU_LEGACY_SERVICE_LABELS)"
+    [ -z "$NZU_LEGACY_VOLUMES" ] || nzu_say "Volumes: $(nzu_join $NZU_LEGACY_VOLUMES)"
+    [ -z "$NZU_LEGACY_NETWORKS" ] || nzu_say "Networks: $(nzu_join $NZU_LEGACY_NETWORKS)"
+    [ -z "$NZU_LEGACY_FOLDERS" ] || nzu_say "Folders: $(nzu_join $NZU_LEGACY_FOLDERS)"
+    [ -z "$NZU_LEGACY_COMMAND" ] || nzu_say "Command: $NZU_LEGACY_COMMAND"
+  }
+  case "$NZU_LEGACY_SWARM:$NZU_LEGACY_SWARM_ROLE" in
+    leave:manager) nzu_say "Swarm: this server leaves the Swarm, which holds nothing else. Docker's docker_gwbridge network goes with it." ;;
+    leave:worker) nzu_say "Swarm: this server leaves the Swarm it joined for Nearzero 0.1.x, which runs nothing else here. Docker's docker_gwbridge network goes with it." ;;
+    stay:*) nzu_say "$NZU_LEGACY_SWARM_NOTE" ;;
+  esac
+}
+# <<< NEARZERO_LEGACY_INVENTORY
+
+NZ_LEGACY_VERSION=""
+
+# The 0.1.x version its settings file names, or nothing.
+nz_legacy_version_of() {
+  sed -n 's/^[[:space:]]*NEARZERO_VERSION=//p' "$1" 2>/dev/null | tail -n 1 | tr -d '\r"'"'"
 }
 
 # The uninstaller's command line for removing 0.1.x, with the install folder when it isn't the
@@ -2337,7 +2726,8 @@ nz_legacy_removal_command() {
   fi
 }
 
-# Finds a 0.1.x install (spec 29.2 step 2) and stops there (spec 32.8), dry runs included.
+# Finds a 0.1.x install (spec 29.2 step 2, 32.23b) and stops there (spec 32.8), dry runs included.
+# A dry run away from a Linux server (a laptop checking settings) reads only the install folder.
 nz_legacy_detect() {
   # A move that stopped half way is undone before anything else runs.
   case "$(cut -d' ' -f1 "$NZ_DIR/migration/state" 2>/dev/null)" in
@@ -2346,9 +2736,19 @@ nz_legacy_detect() {
         "Go back to 0.1.x with: sudo nearzero migrate rollback. Then run this install command again."
       ;;
   esac
-  nz_is_legacy_settings "$NZ_ENV_FILE" || return 0
+  NZU_DIR="$NZ_DIR"
+  NZU_LEGACY_FILES_ONLY=""
+  [ "$NZ_DRY_RUN" = 1 ] && [ "$(uname -s)" != Linux ] && NZU_LEGACY_FILES_ONLY=1
+  nzu_legacy_inventory
+  [ -n "$NZU_LEGACY_FOUND" ] || return 0
   NZ_LEGACY_VERSION=$(nz_legacy_version_of "$NZ_ENV_FILE")
+  case "$NZ_LEGACY_VERSION" in 0.1.*) ;; *) NZ_LEGACY_VERSION="" ;; esac
+  local line found=()
+  while IFS= read -r line; do
+    found+=("  $line")
+  done < <(nzu_legacy_lines)
   nz_stop "This server runs Nearzero ${NZ_LEGACY_VERSION:-0.1.x}. Moving it to Nearzero 1.0 isn't available, so nothing was changed." \
+    "Nearzero 0.1.x has on this server:" "${found[@]}" \
     "Nearzero 1.0 installs once 0.1.x is removed. This command removes 0.1.x and everything it deployed on this server, which deletes its data and apps:" \
     "  $(nz_legacy_removal_command)" \
     "Then run this install command again."
@@ -2426,7 +2826,8 @@ nz_require_root() {
       # shellcheck disable=SC2016
       printf '#!/usr/bin/env bash\nrm -f -- "$0"\nset -o pipefail\n'
       # shellcheck disable=SC2046
-      declare -p $(compgen -v | grep '^NZ_[A-Z0-9_]*$' | grep -v '^NZ_\(ENV\|SAVED\|FINAL\|LINE\)_')
+      # The 0.1.x inventory's settings (NZU_, embedded from uninstall.sh) go along too.
+      declare -p $(compgen -v | grep -E '^NZU?_[A-Z0-9_]*$' | grep -v '^NZ_\(ENV\|SAVED\|FINAL\|LINE\)_')
       declare -f
       # shellcheck disable=SC2016
       printf 'main "$@"\n'
@@ -2852,15 +3253,6 @@ Commands:
   backup-db [file]       Save the bundled database to a file (default: $NZC_DIR/nearzero-db-<time>.sql)
   restore-db <file>      Replace the bundled database with a file made by backup-db. Asks first;
                          add --yes to skip the question.
-  import [--dry-run] <file>
-                         Import a 0.1.x export made on another server (moving to a new machine).
-                         Asks for its passphrase, or reads NEARZERO_MIGRATION_PASSPHRASE.
-  migrate status         Show how the move from 0.1.x stands, one line per service
-  migrate retry          Try the services that failed to move again
-  migrate rollback       Go back to 0.1.x, from its untouched data (until finalize). Asks first;
-                         add --yes to skip the question.
-  migrate finalize       Delete the 0.1.x data once everything works on 1.0. Asks you to type
-                         "delete" first; add --yes to skip the question.
   runner-link status     Show the runner link certificate's fingerprint, the next one while it
                          is being replaced, and the servers that don't hold the next one yet
   runner-link rotate     Make a new runner link certificate. Within a minute every connected
@@ -3438,51 +3830,14 @@ nzc_restore_db() {
 
 # --- Moving from 0.1.x (spec 29) ----------------------------------------------------------------
 #
-# The installer moves a 0.1.x install in place and keeps its data under $NZC_MIGRATION/0.1 until
-# `migrate finalize`. import reads an export made elsewhere (moving to a new machine). The
-# control plane does the work; this command adds what only the host can: stopping and starting
-# control planes, and deleting the old data after a typed confirmation.
+# Moving from 0.1.x isn't available (spec 32.8): the help lists none of this, `export` says there
+# is nothing to export and `import` that moving isn't available. The migrate commands stay for an
+# install a move was started on before, which keeps 0.1.x's data under $NZC_MIGRATION/0.1 until
+# `migrate finalize` (or goes back with `migrate rollback`). The control plane does the work;
+# this command adds what only the host can: stopping and starting control planes, and deleting
+# the old data after a typed confirmation.
 
 NZC_MIGRATION="$NZC_DIR/migration"
-
-# The export's passphrase into NZC_PASSPHRASE: from NEARZERO_MIGRATION_PASSPHRASE, or asked.
-nzc_passphrase() {
-  NZC_PASSPHRASE="${NEARZERO_MIGRATION_PASSPHRASE:-}"
-  [ -n "$NZC_PASSPHRASE" ] && return 0
-  nzc_has_terminal || nzc_die "Set NEARZERO_MIGRATION_PASSPHRASE to the export's passphrase, or run this on a terminal."
-  local saved
-  saved=$(stty -g </dev/tty 2>/dev/null)
-  stty -echo </dev/tty 2>/dev/null
-  printf 'Passphrase: ' >/dev/tty
-  IFS= read -r NZC_PASSPHRASE </dev/tty || NZC_PASSPHRASE=""
-  stty "$saved" </dev/tty 2>/dev/null
-  printf '\n' >/dev/tty
-  [ -n "$NZC_PASSPHRASE" ] || nzc_die "No passphrase was given, so nothing was imported."
-}
-
-nzc_import() {
-  local file="" dry="" argument
-  for argument in "$@"; do
-    case "$argument" in
-      --dry-run) dry="--dry-run" ;;
-      -*) nzc_die "Unknown option: $argument. Run: sudo nearzero import [--dry-run] <file>" ;;
-      *) file="$argument" ;;
-    esac
-  done
-  [ -n "$file" ] || nzc_die "Name the export file: sudo nearzero import [--dry-run] <file>"
-  [ -f "$file" ] && [ -r "$file" ] || nzc_die "Can't read $file."
-  nzc_require_running
-  nzc_passphrase
-  # The export goes in on standard input and the passphrase through the environment, so neither
-  # is ever an argument.
-  if [ -n "$dry" ]; then
-    NEARZERO_MIGRATION_PASSPHRASE="$NZC_PASSPHRASE" docker exec -i -e NEARZERO_MIGRATION_PASSPHRASE \
-      nearzero-control nearzero-control import --dry-run - <"$file"
-  else
-    NEARZERO_MIGRATION_PASSPHRASE="$NZC_PASSPHRASE" docker exec -i -e NEARZERO_MIGRATION_PASSPHRASE \
-      nearzero-control nearzero-control import --wait - <"$file"
-  fi
-}
 
 nzc_migration_state() {
   cut -d' ' -f1 "$NZC_MIGRATION/state" 2>/dev/null
@@ -3855,7 +4210,7 @@ nzc_wait_legacy_back() {
     [ -n "$project" ] && ids=$(docker ps -q --filter "label=com.docker.compose.project=$project" 2>/dev/null)
     while read -r kind name; do
       case "$kind" in
-        container) nzc_running "$name" && ids="$ids $(docker inspect --format '{{.Id}}' "$name" 2>/dev/null)" ;;
+        container) nzc_running "$name" && ids="$ids $(docker inspect --format '{{.ID}}' "$name" 2>/dev/null)" ;;
         swarm-service) ids="$ids $(docker ps -q --filter "label=com.docker.swarm.service.name=$name" 2>/dev/null)" ;;
       esac
     done < <(grep -E '^(container|swarm-service) ' "$plane" 2>/dev/null)
@@ -3989,10 +4344,13 @@ nzc_main() {
       return 0
       ;;
     export)
-      nzc_die "This server runs Nearzero 1.0, so there is nothing to export. To move a 0.1.x server here," \
-        "run sudo nearzero export on it, copy the file here, then run: sudo nearzero import <file>"
+      nzc_die "This server runs Nearzero 1.0, so there is nothing to export."
       ;;
-    status | logs | audit | restart | update | create-owner | reset-password | set-email | reset-2fa | backup-db | restore-db | import | migrate | runner-link) ;;
+    import)
+      # Spec 32.8: nothing is read or imported, and no service is placed anywhere.
+      nzc_die "Moving from Nearzero 0.1.x isn't available, so nothing was imported."
+      ;;
+    status | logs | audit | restart | update | create-owner | reset-password | set-email | reset-2fa | backup-db | restore-db | migrate | runner-link) ;;
     *)
       nzc_err "Unknown command: $command" ""
       nzc_usage >&2
@@ -4025,7 +4383,6 @@ nzc_main() {
     reset-2fa) nzc_reset_2fa "$@" ;;
     backup-db) nzc_backup_db "$1" ;;
     restore-db) nzc_restore_db "$@" ;;
-    import) nzc_import "$@" ;;
     migrate) nzc_migrate "$@" ;;
     runner-link) nzc_runner_link "$@" ;;
   esac

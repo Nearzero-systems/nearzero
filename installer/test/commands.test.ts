@@ -42,11 +42,6 @@ describe("the nearzero command", () => {
       "reset-2fa",
       "backup-db",
       "restore-db",
-      "import [--dry-run] <file>",
-      "migrate status",
-      "migrate retry",
-      "migrate rollback",
-      "migrate finalize",
       "runner-link status",
       "runner-link rotate",
       "runner-link switch [--force]",
@@ -56,6 +51,9 @@ describe("the nearzero command", () => {
       expect(result.out).toContain(`  ${command}`);
     }
     expect(result.out).toContain("It never moves to a");
+    // The move from 0.1.x isn't offered (spec 32.8, 32.23b).
+    expect(result.out).not.toMatch(/^ {2}(import|migrate|export)\b/m);
+    expect(result.out).not.toMatch(/import|migrate|export|move from|moving/i);
   });
 
   test("an unknown command prints usage and exits 1", async () => {
@@ -65,14 +63,22 @@ describe("the nearzero command", () => {
     expect(result.out).toContain("Usage: sudo nearzero [command]");
   });
 
-  test("export says it runs on 0.1.x; import and migrate need root (spec 29)", async () => {
+  test("export describes no move, and import says moving from 0.1.x isn't available (32.23b)", async () => {
     const exported = await run(PATHS.command, ["export"]);
     expect(exported.code).toBe(1);
-    expect(exported.out).toContain("This server runs Nearzero 1.0, so there is nothing to export.");
-    expect(exported.out).toContain("then run: sudo nearzero import <file>");
+    expect(exported.out.trim()).toBe(
+      "This server runs Nearzero 1.0, so there is nothing to export.",
+    );
+    // Before anything else, root or not: nothing is read, imported or placed.
+    for (const command of [["import"], ["import", "x.nzx"], ["import", "--dry-run", "x.nzx"]]) {
+      const result = await run(PATHS.command, command);
+      expect(result.code).toBe(1);
+      expect(result.out.trim()).toBe(
+        "Moving from Nearzero 0.1.x isn't available, so nothing was imported.",
+      );
+    }
     if (!asRoot) {
       for (const command of [
-        ["import", "x.nzx"],
         ["migrate", "status"],
         ["migrate", "rollback"],
       ]) {
@@ -326,7 +332,7 @@ describe("uninstall.sh", () => {
     expect(near.out).toContain("Unknown option: --remove-0.1.");
   });
 
-  test("--help names --yes, --remove-0.1.x and --keep-servers, and that --yes never removes 0.1.x", async () => {
+  test("--help names --yes, --remove-0.1.x and --keep-servers; --yes says it reaches every connected server (32.23b)", async () => {
     const result = await run(PATHS.uninstall, ["--help"]);
     expect(result.code).toBe(0);
     expect(result.out).toContain(
@@ -336,7 +342,11 @@ describe("uninstall.sh", () => {
       "--keep-servers  Leave Nearzero on the servers it manages (on the Nearzero host).",
     );
     expect(result.out).toContain(
-      "--yes           Remove Nearzero without the question. Never removes Nearzero 0.1.x.",
+      [
+        "  --yes           Remove Nearzero without the questions. On the Nearzero host this also removes",
+        "                  Nearzero from every connected server it manages, unless --keep-servers is",
+        "                  given. Never removes Nearzero 0.1.x.",
+      ].join("\n"),
     );
     expect(result.out).toContain(
       "--remove-0.1.x  Remove Nearzero 0.1.x, when it is on the server, without its question.",
@@ -367,6 +377,10 @@ NZU_LIB_DIR=${root}/usr/local/lib/nearzero
 NZU_RUNNER_LOG=${root}/var/log/nearzero-runner.log
 NZU_RUNNER_PID=${root}/run/nearzero-runner.pid
 NZU_KEEP_DIR=${root}/var/backups/nearzero
+NZU_SETUP_ADDED=${root}/var/lib/nearzero/setup-added
+NZU_SSHD_CONFIG=${root}/etc/ssh/sshd_config
+NZU_DOCKERD_LOG=${root}/var/log/nearzero-dockerd.log
+NZU_CLI_PLUGINS=${root}/usr/local/lib/docker/cli-plugins
 id() { echo 0; }
 `;
   const run = await runBash(`${source}\n${paths}\n${script}`, {
@@ -390,6 +404,18 @@ async function pretendServer(): Promise<string> {
 }
 
 const NO_DOCKER = `nzu_has() { [ "$1" != docker ] && command -v "$1" >/dev/null 2>&1; }`;
+
+/** Whether text holds a character a terminal acts on: C0 (but tab and newline), DEL, C1, RLO. */
+function hasControl(text: string): boolean {
+  return [...text].some((character) => {
+    const code = character.codePointAt(0) ?? 0;
+    return (
+      (code < 0x20 && code !== 0x09 && code !== 0x0a) ||
+      (code >= 0x7f && code < 0xa0) ||
+      code === 0x202e
+    );
+  });
+}
 
 describe("uninstall.sh: Compose stacks' networks and the build cache (C2-13, spec 32.10)", () => {
   /** A stand-in Docker with one Nearzero stack (web), the person's own stack (mine), and cache. */
@@ -575,24 +601,153 @@ nzu_ids() { :; }`;
     }
   });
 
-  test("a control plane that isn't running is said so; a server set up from Nearzero asks nothing", async () => {
+  /**
+   * The control plane stopped (32.23b): its database container is running, stopped, gone (only
+   * Compose can start it), or can't be read. Names carry a terminal escape and a bell.
+   */
+  const DOWN = (database: "running" | "stopped" | "gone" | "broken") => `${CONTROL("false")}
+NZ1_DB_UP=${database === "running" ? 1 : 0}
+docker() {
+  printf '%s\\n' "docker $*" >>"$NZ1_CALLS"
+  case "$*" in
+    "info") return 0 ;;
+    "inspect --format {{.State.Running}} nearzero-control") echo false ;;
+    "inspect --format {{.State.Running}} nearzero1-postgres") if [ "$NZ1_DB_UP" = 1 ]; then echo true; else echo false; fi ;;
+    "inspect --type container nearzero1-postgres") ${database === "gone" ? "return 1" : "return 0"} ;;
+    "start nearzero1-postgres") NZ1_DB_UP=1 ;;
+    "compose "*" --profile database up --detach --no-deps postgres") NZ1_DB_UP=1 ;;
+    "exec nearzero1-postgres pg_isready -q -U nearzero -d nearzero") [ "$NZ1_DB_UP" = 1 ] ;;
+    "exec nearzero1-postgres psql "*)
+      ${database === "broken" ? "return 2" : ""}
+      printf 'edge-1\\t203.0.113.20\\n'
+      printf 'evil\\033[2J\\007name\\t203.0.113.21\\033]0;x\\n' ;;
+    "stop nearzero1-postgres") NZ1_DB_UP=0 ;;
+    "network inspect "* | "volume inspect "* | "inspect "*) return 1 ;;
+  esac
+  return 0
+}
+sleep() { :; }`;
+
+  test("a control plane that isn't running: its servers are read from its database and named with the command (32.23b)", async () => {
+    for (const database of ["running", "stopped", "gone"] as const) {
+      const root = await host();
+      try {
+        const result = await uninstallWith(
+          root,
+          `${DOWN(database)}\nmain --yes\necho "---"; cat "$NZ1_CALLS"`,
+        );
+        expect(result.code).toBe(0);
+        const [out = "", calls = ""] = result.out.split("---\n");
+        expect(out).toContain(
+          [
+            "Nearzero's control plane isn't running, so it can't remove Nearzero from the servers it manages:",
+            "  edge-1 (203.0.113.20)",
+            "  evil [2J name (203.0.113.21 ]0;x)",
+            "To remove Nearzero from one, run this on that server: curl -fsSL https://cdn.nearzero.dev/uninstall.sh | sudo bash",
+          ].join("\n"),
+        );
+        // Named again at the end, after the host is gone; no control character reaches the terminal.
+        expect(out).toContain(
+          "Nearzero is still on these servers:\n  edge-1 (203.0.113.20)\n  evil [2J name (203.0.113.21 ]0;x)\n",
+        );
+        expect(hasControl(out)).toBe(false);
+        expect(out).toContain("✓ Removed Nearzero\n");
+        // The database is read before anything is removed, started alone when it must be.
+        expect(calls).toContain("-c select regexp_replace(s.name");
+        if (database === "stopped") expect(calls).toContain("docker start nearzero1-postgres\n");
+        if (database === "gone") {
+          expect(calls).toContain(
+            `docker compose --project-directory ${root}/opt/nearzero --file ${root}/opt/nearzero/compose.yml --env-file ${root}/opt/nearzero/.env --profile database up --detach --no-deps postgres\n`,
+          );
+        }
+        if (database === "running") expect(calls).not.toMatch(/docker (start|compose)/);
+        expect(calls).not.toContain("servers-uninstall run");
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    }
+  });
+
+  test("when its database can't be read either, it says so and asks; --yes goes on (32.23b)", async () => {
     const root = await host();
     try {
-      const stopped = await uninstallWith(root, `${CONTROL("false")}\nmain --yes`);
-      expect(stopped.code).toBe(0);
-      expect(stopped.out).toContain(
-        "  any server Nearzero manages: its control plane isn't running, so they couldn't be listed or reached\n",
+      const yes = await uninstallWith(root, `${DOWN("broken")}\nmain --yes`);
+      expect(yes.code).toBe(0);
+      expect(yes.out).toContain(
+        [
+          "Nearzero's control plane isn't running and its database couldn't be read, so the servers it",
+          "manages couldn't be listed, and Nearzero stays on them. To remove it from one, run this on",
+          "that server: curl -fsSL https://cdn.nearzero.dev/uninstall.sh | sudo bash",
+          "Going on with --yes.",
+        ].join("\n"),
       );
-      // Not a Nearzero host: no compose file and no control container.
-      const server = await pretendServer();
+      expect(yes.out).toContain(
+        "Nearzero is still on these servers:\n  any server Nearzero manages: they couldn't be listed, since its control plane isn't running and its database couldn't be read\n",
+      );
+      // Without --yes the question is asked; with no terminal to answer on, nothing is removed and
+      // the database it started is stopped again.
+      const again = await host();
+      const asked = await uninstallWith(
+        again,
+        `${DOWN("broken")}\nNZ1_DB_UP=0\nnzu_servers_step 0 0; echo "exit $?"`,
+      );
+      expect(asked.code).toBe(1);
+      expect(asked.out).toContain("Nothing was removed.");
+      const calls = await uninstallWith(
+        again,
+        `${DOWN("broken")}\n(nzu_servers_step 0 0) >/dev/null 2>&1; cat "$NZ1_CALLS"`,
+      );
+      expect(calls.out).toContain("docker start nearzero1-postgres\n");
+      expect(calls.out).toContain("docker stop nearzero1-postgres\n");
+      expect(await Bun.file(join(again, "opt/nearzero/.env")).exists()).toBe(true);
+      await rm(again, { recursive: true, force: true });
+      // --keep-servers asks nothing.
+      const third = await host();
+      const kept = await uninstallWith(third, `${DOWN("broken")}\nmain --yes --keep-servers`);
+      await rm(third, { recursive: true, force: true });
+      expect(kept.out).not.toContain("Going on with --yes.");
+      expect(kept.out).toContain("  any server Nearzero manages: they couldn't be listed");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a server set up from Nearzero isn't a host: it asks nothing about servers", async () => {
+    const server = await pretendServer();
+    try {
       const quiet = await uninstallWith(
         server,
         `${CONTROL()}\ndocker() { printf '%s\\n' "docker $*" >>"$NZ1_CALLS"; case "$*" in info) return 0 ;; *inspect*) return 1 ;; esac; return 0; }\nmain --yes\necho "---"; cat "$NZ1_CALLS"`,
       );
       expect(quiet.code).toBe(0);
       expect(quiet.out).not.toContain("servers-uninstall");
+      expect(quiet.out).not.toContain("psql");
       expect(quiet.out).not.toContain("Nearzero is still on these servers");
+    } finally {
       await rm(server, { recursive: true, force: true });
+    }
+  });
+
+  test("names and messages from the control plane lose their control characters (32.23b)", async () => {
+    const root = await host();
+    try {
+      const result = await uninstallWith(
+        root,
+        `${CONTROL()}
+nzu_control() {
+  case "$*" in
+    "servers-uninstall list") printf 'server\\tconnected\\tweb\\033[31m-1\\t203.0.113.10\\n' ;;
+    "servers-uninstall run") printf 'result\\tfailed\\tweb\\033[31m-1\\t203.0.113.10\\tDocker\\033]8;;http://x\\007 said \\342\\200\\256no\\n' ;;
+  esac
+}
+nzu_control_running() { return 0; }
+main --yes`,
+      );
+      expect(result.out).toContain("  web [31m-1 (203.0.113.10)\n");
+      expect(result.out).toContain(
+        "Nearzero couldn't be removed from web [31m-1 (203.0.113.10): Docker ]8;;http://x  said no",
+      );
+      expect(hasControl(result.out)).toBe(false);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -764,6 +919,184 @@ if kill -0 "$pid" 2>/dev/null; then echo still-running; else echo stopped; fi`,
   });
 });
 
+describe("uninstall.sh and what server setup added (spec 32.23b)", () => {
+  /** ufw, firewall-cmd and iptables stand-ins: each call is written to $NZ1_FW. */
+  const FIREWALLS = `NZ1_FW=$(mktemp)
+ufw() { printf '%s\\n' "ufw $*" >>"$NZ1_FW"; }
+firewall-cmd() { printf '%s\\n' "firewall-cmd $*" >>"$NZ1_FW"; }
+iptables() { printf '%s\\n' "iptables $*" >>"$NZ1_FW"; }`;
+
+  /** A server set up from Nearzero, with what setup added and some of the person's own. */
+  async function setUpServer(record: string[]): Promise<string> {
+    const root = await mkdtemp(join(tmpdir(), "nz1-setup-added-"));
+    await Bun.$`mkdir -p ${root}/etc/nearzero ${root}/var/lib/nearzero/setup ${root}/var/lib/nearzero-runner ${root}/usr/local/bin ${root}/usr/local/lib/docker/cli-plugins ${root}/etc/ssh ${root}/var/log`.quiet();
+    await Bun.write(join(root, "etc/nearzero/runner.env"), "NEARZERO_CONTROL_URL=https://x\n");
+    await Bun.write(join(root, "usr/local/bin/nearzero-runner"), "binary");
+    await Bun.write(join(root, "var/lib/nearzero/setup-added"), `${record.join("\n")}\n`);
+    for (const plugin of ["docker-compose", "docker-buildx", "docker-scan"]) {
+      await Bun.write(join(root, "usr/local/lib/docker/cli-plugins", plugin), "plugin");
+    }
+    await Bun.write(join(root, "etc/ssh/sshd_config"), "PasswordAuthentication no\n");
+    await Bun.write(
+      join(root, "etc/ssh/sshd_config.nearzero-backup"),
+      "PasswordAuthentication yes\n",
+    );
+    await Bun.write(join(root, "etc/ssh/sshd_config.nearzero-new"), "half written\n");
+    await Bun.write(join(root, "var/log/nearzero-dockerd.log"), "dockerd\n");
+    await Bun.write(join(root, "var/log/dockerd.log"), "theirs\n");
+    return root;
+  }
+  const exists = async (path: string) =>
+    (await Bun.$`test -e ${path}`.nothrow().quiet()).exitCode === 0;
+
+  test("the rules, plugins and folders setup listed as its own go, its backup and log too; nothing else", async () => {
+    const root = await setUpServer([
+      "firewall ufw 443/tcp",
+      "firewall ufw 443/udp",
+      "firewall firewalld 80/tcp",
+      "firewall iptables 443/tcp",
+      "cli-plugin docker-compose",
+      "folder /usr/local/lib/docker/cli-plugins",
+      // Not setup's to remove, whatever the list says.
+      "firewall ufw 22/tcp",
+      "firewall ufw 443/tcp extra",
+      "firewall nft 443/tcp",
+      "cli-plugin docker-scan",
+      "cli-plugin ../../../bin/sh",
+      "folder /etc",
+    ]);
+    try {
+      const result = await uninstallWith(
+        root,
+        `${NO_DOCKER}\n${FIREWALLS}\nmain --yes\necho "---"; cat "$NZ1_FW"`,
+      );
+      expect(result.code).toBe(0);
+      const [out = "", calls = ""] = result.out.split("---\n");
+      expect(calls.trim().split("\n")).toEqual([
+        "ufw delete allow 443/tcp",
+        "ufw delete allow 443/udp",
+        "firewall-cmd --permanent --remove-port=80/tcp",
+        "iptables -D INPUT -p tcp --dport 443 -j ACCEPT",
+        "firewall-cmd --reload",
+      ]);
+      expect(out).toContain(
+        [
+          "Removed what server setup added here:",
+          "  the ufw rule allowing 443/tcp",
+          "  the ufw rule allowing 443/udp",
+          "  the firewalld rule allowing 80/tcp",
+          "  the iptables rule allowing 443/tcp",
+          "  the Docker CLI plugin docker-compose",
+          `  the SSH configuration backup (${root}/etc/ssh/sshd_config.nearzero-backup)`,
+          `  Nearzero's Docker daemon log (${root}/var/log/nearzero-dockerd.log)`,
+          "  (from the running iptables rules: if you saved them with your distribution's tool, save them again)",
+        ].join("\n"),
+      );
+      expect(out).toContain("Left in place: Docker and the Docker group");
+      for (const gone of [
+        "usr/local/lib/docker/cli-plugins/docker-compose",
+        "etc/ssh/sshd_config.nearzero-backup",
+        "etc/ssh/sshd_config.nearzero-new",
+        "var/log/nearzero-dockerd.log",
+        "var/lib/nearzero",
+      ]) {
+        expect(await exists(join(root, gone))).toBe(false);
+      }
+      // The person's plugins, SSH settings and logs stay, so the plugins' folder does too.
+      for (const kept of [
+        "usr/local/lib/docker/cli-plugins/docker-buildx",
+        "usr/local/lib/docker/cli-plugins/docker-scan",
+        "etc/ssh/sshd_config",
+        "var/log/dockerd.log",
+      ]) {
+        expect(await exists(join(root, kept))).toBe(true);
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("the folders setup made for the plugins go once they are empty, and only those", async () => {
+    const root = await setUpServer([]);
+    try {
+      await Bun.$`rm -f ${root}/usr/local/lib/docker/cli-plugins/docker-buildx ${root}/usr/local/lib/docker/cli-plugins/docker-scan`.quiet();
+      await Bun.write(
+        join(root, "var/lib/nearzero/setup-added"),
+        `folder ${root}/usr/local/lib/docker\nfolder ${root}/usr/local/lib/docker/cli-plugins\ncli-plugin docker-compose\n`,
+      );
+      const result = await uninstallWith(root, `${NO_DOCKER}\n${FIREWALLS}\nmain --yes`);
+      expect(result.code).toBe(0);
+      expect(await exists(join(root, "usr/local/lib/docker"))).toBe(false);
+      expect(await exists(join(root, "usr/local/lib"))).toBe(true);
+      // Without the list (a server set up before it was kept), no rule, plugin or folder goes.
+      const before = await setUpServer([]);
+      await Bun.$`rm -f ${before}/var/lib/nearzero/setup-added`.quiet();
+      const old = await uninstallWith(
+        before,
+        `${NO_DOCKER}\n${FIREWALLS}\nmain --yes\necho "---"; cat "$NZ1_FW"`,
+      );
+      expect(old.out.split("---\n")[1]).toBe("");
+      expect(await exists(join(before, "usr/local/lib/docker/cli-plugins/docker-compose"))).toBe(
+        true,
+      );
+      expect(await exists(join(before, "etc/ssh/sshd_config.nearzero-backup"))).toBe(false);
+      await rm(before, { recursive: true, force: true });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("/var/lib/nearzero alone, after a setup that stopped early, is found and removed", async () => {
+    const root = await mkdtemp(join(tmpdir(), "nz1-early-"));
+    try {
+      await Bun.$`mkdir -p ${root}/var/lib/nearzero/setup`.quiet();
+      await Bun.write(join(root, "var/lib/nearzero/setup/step"), "3\n");
+      await Bun.write(join(root, "var/lib/nearzero/setup-added"), "firewall ufw 443/tcp\n");
+      const result = await uninstallWith(
+        root,
+        `${NO_DOCKER}\n${FIREWALLS}\nmain --yes\necho "---"; cat "$NZ1_FW"`,
+      );
+      expect(result.code).toBe(0);
+      expect(result.out).toContain("✓ Removed Nearzero\n");
+      expect(result.out).toContain("ufw delete allow 443/tcp");
+      expect(await exists(join(root, "var/lib/nearzero"))).toBe(false);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("the block the runner carries is plain sh and writes nothing", async () => {
+    const source = await Bun.file(PATHS.uninstall).text();
+    const start = source.indexOf("# >>> NEARZERO_SETUP_ADDED\n");
+    const end = source.indexOf("# <<< NEARZERO_SETUP_ADDED\n");
+    expect(start).toBeGreaterThan(-1);
+    const block = source.slice(start, end);
+    const code = block.replace(/^\s*#.*$/gm, "");
+    expect(code).not.toMatch(/^\s*local\s|\[\[|\$'|<<<|\bprintf\b|\becho\b/m);
+    const parsed = Bun.spawnSync(["sh", "-n"], { stdin: new TextEncoder().encode(block) });
+    expect(parsed.exitCode).toBe(0);
+  });
+});
+
+describe("uninstall.sh's terminal output (spec 32.23b)", () => {
+  test("control characters, C1 codes and direction marks are taken out; other text stays", async () => {
+    const root = await pretendServer();
+    try {
+      const result = await uninstallWith(
+        root,
+        [
+          NO_DOCKER,
+          `nzu_clean $'a\\e[31mb\\x07c\\x7f\\xc2\\x9bd\\xe2\\x80\\xaee\\xe2\\x81\\xa6f\\xd8\\x9cg\\tg\\r\\n'; echo "|"`,
+          `nzu_clean 'café Zürich-1 東京 (203.0.113.9)'; echo "|"`,
+        ].join("\n"),
+      );
+      expect(result.out).toBe("a [31mb c defg g  |\ncafé Zürich-1 東京 (203.0.113.9)|\n");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
 /** A stand-in Docker for a server still running Nearzero 0.1.x (support/legacy-docker.sh). */
 const LEGACY_DOCKER = readFileSync(join(import.meta.dir, "support", "legacy-docker.sh"), "utf8");
 
@@ -836,7 +1169,7 @@ describe("uninstall.sh and Nearzero 0.1.x (spec 32.8)", () => {
       expect(result.out).toContain(`  Folders: ${root}/opt/nearzero, ${root}/etc/nearzero\n`);
       expect(result.out).toContain(`  Command: ${root}/usr/local/bin/nearzero\n`);
       expect(result.out).toContain(
-        "  Swarm: this server leaves the Swarm, which holds nothing else.",
+        "  Swarm: this server leaves the Swarm, which holds nothing else. Docker's docker_gwbridge network goes with it.\n",
       );
       expect(result.out).toContain("No terminal to confirm on, so nothing was removed.");
       expect(result.out).toContain(
@@ -949,9 +1282,15 @@ describe("uninstall.sh and Nearzero 0.1.x (spec 32.8)", () => {
         "which holds services, configs or secrets that aren't Nearzero 0.1.x's.",
       ],
       ['NODES="n1 n2"', "This server stays in its Swarm, which has other servers in it."],
+      // A worker running another service's task stays, and so does one where nothing of 0.1.x's
+      // runs in the Swarm (32.23b).
       [
-        'SWARM="active|false"',
-        "This server is a worker in a Swarm, which it stays in: Swarm services are removed on the Swarm's manager.",
+        'SWARM="active|false"\nCONTAINERS="$CONTAINERS\nc10|other.1.y||||||s9"\nSERVICES="$SERVICES\ns9|other|||net9||"',
+        "This server stays in its Swarm, which runs services here that aren't Nearzero 0.1.x's: 0.1.x's Swarm services are removed on the Swarm's manager.",
+      ],
+      [
+        'SWARM="active|false"\nCONTAINERS="c2|nearzero-traefik|||||||"\nNETWORKS="docker_gwbridge|net7|local||"',
+        "This server stays in its Swarm: nothing of Nearzero 0.1.x's runs in it here. If it joined the Swarm only for 0.1.x, leave it with: docker swarm leave",
       ],
     ] as const) {
       const root = await pretendLegacyServer();
@@ -962,11 +1301,159 @@ describe("uninstall.sh and Nearzero 0.1.x (spec 32.8)", () => {
         );
         expect(result.code).toBe(0);
         expect(result.out).toContain(note);
-        expect(result.out).not.toContain("swarm leave");
+        expect(result.out).not.toMatch(/^swarm leave/m);
         expect(result.out).not.toContain("network rm docker_gwbridge");
         expect(result.out).not.toContain("mine-api");
         expect(result.out).not.toMatch(/^service rm .*s3/m);
       } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    }
+  });
+
+  test("a worker that joined the Swarm for 0.1.x leaves it, and only then docker_gwbridge goes (32.23b)", async () => {
+    const root = await pretendLegacyServer();
+    try {
+      const result = await uninstallWith(
+        root,
+        `${legacyWorld(root, 'SWARM="active|false"')}\ntrap "calls 'rm|leave'" EXIT\nmain --remove-0.1.x`,
+      );
+      expect(result.code).toBe(0);
+      expect(result.out).toContain(
+        "  Swarm: this server leaves the Swarm it joined for Nearzero 0.1.x, which runs nothing else here. Docker's docker_gwbridge network goes with it.\n",
+      );
+      const removals = result.out
+        .split("\n")
+        .filter((line) => /^(service rm|rm |swarm leave|volume rm|network rm)/.test(line));
+      // A worker removes no Swarm service (the manager does); leaving takes 0.1.x's task
+      // (shop-web.1.x1) and the Swarm's networks with it, then the bridge Docker made for it goes.
+      expect(removals.filter((line) => line.startsWith("service rm"))).toEqual([]);
+      const leave = removals.indexOf("swarm leave --force");
+      expect(leave).toBeGreaterThan(-1);
+      expect(removals.indexOf("network rm docker_gwbridge")).toBe(leave + 1);
+      expect(removals).toContain("volume rm shop-web-data");
+      expect(removals).not.toContain("network rm nearzero-network");
+      expect(result.out).toContain("✓ Removed Nearzero 0.1.x");
+      // Afterwards nothing of 0.1.x's is found, so server setup doesn't stop on it again.
+      const after = await uninstallWith(
+        root,
+        `${legacyWorld(root, 'SWARM="inactive|false"\nCONTAINERS="c7|mine|mine|/srv/mine|||||mine_data"\nSERVICES=""\nNETWORKS="mine_default|net5|local|mine|"')}\nmain --list-0.1.x`,
+      );
+      expect(after.out).toBe("legacy=none\n");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a manager whose other servers have all left (Down) leaves the Swarm", async () => {
+    const root = await pretendLegacyServer();
+    try {
+      const result = await uninstallWith(
+        root,
+        `${legacyWorld(root, 'NODES="n1 n2:Down n3:Down"')}\ntrap "calls 'rm|leave'" EXIT\nmain --remove-0.1.x`,
+      );
+      expect(result.code).toBe(0);
+      expect(result.out).toMatch(/^swarm leave --force$/m);
+      expect(result.out).toMatch(/^network rm docker_gwbridge$/m);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("0.1.x's volumes go even when no container uses them; nobody else's (32.23b)", async () => {
+    const root = await pretendLegacyServer();
+    try {
+      // A stack folder whose containers are gone: only its folder names its project.
+      await Bun.$`mkdir -p ${root}/etc/nearzero/compose/Shop`.quiet();
+      const world = legacyWorld(
+        root,
+        `SWARM="inactive|false"
+CONTAINERS="c1|nearzero-api|nearzero|${root}/opt/nearzero|||||
+c4|blog-web-1|blog|${root}/etc/nearzero/compose/blog|||||blog_data
+c7|mine|mine|${root}/srv/mine|||||mine_data"
+SERVICES=""
+NETWORKS="nearzero_default|net3|local|nearzero|
+mine_default|net5|local|mine|"
+VOLUMES="nearzero_pgdata|nearzero|||
+nearzero_api-data||nearzero||
+blog_cache|blog|||
+shop_files|shop|||
+mine_old|mine|||
+nearzero_new|nearzero||1|
+nearzero_runner|nearzero|||true"`,
+      );
+      const result = await uninstallWith(
+        root,
+        `${world}\ntrap "calls 'volume rm'" EXIT\nmain --remove-0.1.x`,
+      );
+      expect(result.code).toBe(0);
+      expect(result.out).toContain(
+        "  Volumes: blog_data, nearzero_pgdata, blog_cache, shop_files, nearzero_api-data\n",
+      );
+      const removed = result.out
+        .split("\n")
+        .filter((line) => line.startsWith("volume rm "))
+        .map((line) => line.slice(10))
+        .sort();
+      expect(removed).toEqual([
+        "blog_cache",
+        "blog_data",
+        "nearzero_api-data",
+        "nearzero_pgdata",
+        "shop_files",
+      ]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("/opt/nearzero goes only when it holds 0.1.x's files, even without its settings (32.23b)", async () => {
+    const server = async (files: Record<string, string>) => {
+      const root = await mkdtemp(join(tmpdir(), "nz1-optdir-"));
+      await Bun.$`mkdir -p ${root}/opt/nearzero`.quiet();
+      for (const [path, text] of Object.entries(files)) {
+        await Bun.write(join(root, "opt/nearzero", path), text);
+      }
+      return root;
+    };
+    // 0.1.x's own Compose file, which runs its router, with no .env.
+    const compose = await server({
+      "docker-compose.yml": "services:\n  traefik:\n    container_name: nearzero-traefik\n",
+      "acme.json": "{}",
+    });
+    // A 0.1.x container worked there (its Compose labels say so), with no .env.
+    const worked = await server({ "data/db.sqlite": "x" });
+    // Someone's own folder of that name: nothing of 0.1.x's.
+    const mine = await server({ "notes.txt": "mine\n" });
+    // 1.0's settings file and compose file: never 0.1.x's.
+    const current = await server({
+      ".env": "NEARZERO_VERSION=1.0.0\nNEARZERO_EDITION=1\n",
+      "compose.yml": "name: nearzero1\n",
+    });
+    try {
+      const empty = `${LEGACY_DOCKER}\nSWARM="inactive|false"\nNODES=""\nCONFIGS=""\nSERVICES=""\nNETWORKS=""`;
+      const first = await uninstallWith(compose, `${empty}\nCONTAINERS=""\nmain --remove-0.1.x`);
+      expect(first.out).toContain(`  Folders: ${compose}/opt/nearzero\n`);
+      expect(await Bun.file(join(compose, "opt/nearzero/acme.json")).exists()).toBe(false);
+
+      const second = await uninstallWith(
+        worked,
+        `${empty}\nCONTAINERS="c1|nearzero-api|nearzero|${worked}/opt/nearzero/data|||||"\nmain --remove-0.1.x`,
+      );
+      expect(second.out).toContain(`  Folders: ${worked}/opt/nearzero\n`);
+      expect(await Bun.file(join(worked, "opt/nearzero/data/db.sqlite")).exists()).toBe(false);
+
+      const third = await uninstallWith(mine, `${empty}\nCONTAINERS=""\nmain --remove-0.1.x`);
+      expect(third.out).toBe("Nearzero isn't installed on this server, so nothing was removed.\n");
+      expect(await Bun.file(join(mine, "opt/nearzero/notes.txt")).text()).toBe("mine\n");
+
+      const fourth = await uninstallWith(
+        current,
+        `${empty}\nCONTAINERS=""\nnzu_legacy_inventory; echo "found=$NZU_LEGACY_FOUND folders=$NZU_LEGACY_FOLDERS"`,
+      );
+      expect(fourth.out.trim()).toBe("found= folders=");
+    } finally {
+      for (const root of [compose, worked, mine, current]) {
         await rm(root, { recursive: true, force: true });
       }
     }
@@ -1002,8 +1489,10 @@ describe("uninstall.sh and Nearzero 0.1.x (spec 32.8)", () => {
         `${legacyWorld(root)}\nnzu_stop_runner() { rm -f "$NZU_RUNNER_BIN"; }\nmain --remove-0.1.x --yes`,
       );
       expect(result.code).toBe(0);
-      // 1.0's folder isn't counted as 0.1.x's, and 1.0 goes next.
-      expect(result.out).toContain(`  Folders: ${root}/opt/nearzero\n`);
+      // 1.0's folder isn't counted as 0.1.x's (only 0.1.x's stacks in it are), and 1.0 goes next.
+      expect(result.out).toContain(
+        `  Folders: ${root}/opt/nearzero, ${root}/etc/nearzero/compose\n`,
+      );
       expect(result.out).toContain("✓ Removed Nearzero 0.1.x");
       expect(result.out).toContain("Nearzero 1.0 is on this server too.");
       expect(result.out).toContain("✓ Removed Nearzero\n");
@@ -1057,7 +1546,7 @@ describe("uninstall.sh and Nearzero 0.1.x (spec 32.8)", () => {
         "legacy_line=Containers: nearzero-api, nearzero-traefik, nearzero-postgres, blog-web-1",
       );
       expect(lines).toContain(
-        "legacy_line=Swarm: this server leaves the Swarm, which holds nothing else.",
+        "legacy_line=Swarm: this server leaves the Swarm, which holds nothing else. Docker's docker_gwbridge network goes with it.",
       );
       expect(result.out.split("---\n")[1]?.trim()).toBe("0");
       expect(await Bun.file(join(root, "opt/nearzero/.env")).exists()).toBe(true);

@@ -20,6 +20,7 @@ import {
   type UninstallDeps,
   uninstallServer,
 } from "../src/uninstall/handlers.ts";
+import { SETUP_ADDED_BLOCK, scriptBlock } from "../src/uninstall/setup-added.ts";
 
 /**
  * `server.uninstall` (spec 32.10) against a pretend Docker: it removes what carries Nearzero's
@@ -349,6 +350,27 @@ describe("server.uninstall (spec 32.10)", () => {
         expect(path === '"$0"' || path.includes("nearzero")).toBe(true);
       }
     }
+  });
+
+  test("it removes what setup added as the uninstaller does, before the list of it goes (32.23b)", async () => {
+    const uninstaller = await readFile(
+      join(import.meta.dir, "..", "..", "installer", "uninstall.sh"),
+      "utf8",
+    );
+    // The runner's copy (setup-added.sh) is the uninstaller's block, word for word; when it
+    // isn't, run bun installer/scripts/embed.ts.
+    const block = scriptBlock(uninstaller, "NEARZERO_SETUP_ADDED");
+    expect(SETUP_ADDED_BLOCK).toBe(block);
+    expect(block).toContain("nzu_remove_setup_added() {");
+    const script = removalScript({ delaySeconds: 0, runnerPid: 0 });
+    expect(script).toContain(block);
+    const call = script.indexOf("\nnzu_remove_setup_added\n");
+    expect(call).toBeGreaterThan(script.indexOf(block));
+    expect(call).toBeLessThan(script.indexOf("\nrm -rf "));
+    // It writes nothing: the script's output goes nowhere, and the uninstaller prints the list.
+    expect(block).not.toMatch(/\bprintf\b|\becho\b/);
+    const parsed = Bun.spawnSync(["sh", "-n"], { stdin: new TextEncoder().encode(script) });
+    expect(parsed.exitCode).toBe(0);
   });
 
   test("the command is in the runner's table, so the control plane can send it", () => {

@@ -49,9 +49,13 @@ export interface ManagedServer {
   connected: boolean;
 }
 
-/** Tabs and line breaks would break the uninstaller's lines. */
-function field(text: string): string {
-  return text.replace(/[\t\r\n]+/g, " ").trim();
+/**
+ * Tabs and line breaks would break the uninstaller's lines, and the uninstaller prints these
+ * fields in a terminal, where an escape sequence or a direction mark in a server's name or a
+ * runner's message would act (spec 32.23b): every control character goes.
+ */
+export function field(text: string): string {
+  return text.replace(/[\p{Cc}\p{Bidi_Control}]+/gu, " ").trim();
 }
 
 /**

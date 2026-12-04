@@ -1,10 +1,13 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { join } from "node:path";
+import { sql } from "kysely";
 import { runCommand } from "../src/cli/commands.ts";
 import { createJobCatalog } from "../src/jobs/catalog.ts";
 import { JobQueue } from "../src/jobs/queue.ts";
 import { JobWorker } from "../src/jobs/worker.ts";
 import { silentLogger } from "../src/log.ts";
 import {
+  field,
   managedServers,
   serversUninstallCommand,
   UNINSTALL_SERVERS_JOB,
@@ -218,6 +221,39 @@ describe("servers-uninstall (spec 32.10)", () => {
     expect(io.output.find((line) => line.includes("web-1"))).toBe(
       "result\tfailed\tweb-1\t198.51.100.41\tit didn't answer in time, so it may be partly removed",
     );
+  });
+
+  test("names, addresses and messages lose their control characters, for the terminal (32.23b)", () => {
+    expect(field("web\u001b[2J-1\u0007\tbox\r\n")).toBe("web [2J-1 box");
+    expect(field("\u202eevil\u2066name\u0085")).toBe("evil name");
+    expect(field("db-1")).toBe("db-1");
+  });
+
+  test("the uninstaller's own query, for when the control plane is down, lists the same servers (32.23b)", async () => {
+    const uninstaller = await Bun.file(
+      join(import.meta.dir, "..", "..", "..", "installer", "uninstall.sh"),
+    ).text();
+    const query = /^NZU_SERVERS_SQL="([^"]+)"$/m.exec(uninstaller)?.[1];
+    expect(query).toBeDefined();
+    await h.test.db
+      .updateTable("server")
+      .set({ name: "old\u001b]0;owned\u0007-1" })
+      .where("id", "=", ids.old ?? "")
+      .execute();
+    try {
+      const rows = await sql.raw<{ name: string; address: string }>(query ?? "").execute(h.test.db);
+      const servers = await managedServers(h.test.db);
+      expect(rows.rows.map((row) => [row.name, row.address])).toEqual(
+        servers.map((server) => [server.name, server.address]),
+      );
+      expect(rows.rows.map((row) => row.name)).toEqual(["db-1", "old ]0;owned -1", "web-1"]);
+    } finally {
+      await h.test.db
+        .updateTable("server")
+        .set({ name: "old-1" })
+        .where("id", "=", ids.old ?? "")
+        .execute();
+    }
   });
 
   test("anything else prints its usage", async () => {
