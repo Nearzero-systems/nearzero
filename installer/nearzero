@@ -682,7 +682,7 @@ nzc_migration_state() {
   cut -d' ' -f1 "$NZC_MIGRATION/state" 2>/dev/null
 }
 
-# Applies one action to a 0.1.x workload (the installer's nz_legacy_workload, same rules).
+# Applies one action to a 0.1.x workload.
 # The lines of control-plane.txt that name a workload ("volume", "project", "folder" and "port"
 # lines are read on their own).
 nzc_is_workload_kind() {

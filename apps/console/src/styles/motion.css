@@ -557,6 +557,222 @@ html[data-navigating] [data-shell] {
   }
 }
 
+/* ---------- Sidebar icons: a short play of their own shape (spec 32.4) ----------
+   Each main sidebar icon moves its own parts for 400 to 800ms while its link is under the
+   pointer or has keyboard focus, and stops when that ends. The link in that state names the
+   animations as custom properties, which its icon's parts read; every other link leaves them
+   unset, so its parts' animation is none and nothing runs while idle. The links are the
+   sidebar's, the rail's and the phone sheet's alike (components/shell/NavList.astro). The parts
+   move inside the icon's own box, so the icon keeps its size and place and the row never moves;
+   overflow is visible so a part that lifts isn't clipped at the box's edge. A pointer resting
+   where a page or the phone sheet appears under it plays nothing until it moves
+   (data-pointer-rest, client/motion.ts and client/dialogs.ts), nor does focus given quietly
+   after a click (data-quiet-focus). Under reduced motion there is none (the unlayered block at
+   the end). */
+@keyframes nz-icon-pulse {
+  50% {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+}
+
+@keyframes nz-icon-lift {
+  0%,
+  100% {
+    transform: none;
+  }
+  40% {
+    transform: translate(1.25px, -1.25px);
+  }
+  70% {
+    transform: translate(-0.25px, 0.25px);
+  }
+}
+
+@keyframes nz-icon-trail {
+  40% {
+    opacity: 0.2;
+  }
+}
+
+@keyframes nz-icon-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* The paths carry pathLength="1" (lib/icons.ts): drawn from hidden (just past its end, so no
+   round cap shows) to whole. */
+@keyframes nz-icon-draw {
+  from {
+    stroke-dasharray: 1 2;
+    stroke-dashoffset: 1.01;
+  }
+  to {
+    stroke-dasharray: 1 2;
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes nz-icon-bounce {
+  0%,
+  100% {
+    transform: none;
+  }
+  40% {
+    transform: translateY(-1.75px);
+  }
+  70% {
+    transform: translateY(0.4px);
+  }
+}
+
+@keyframes nz-icon-globe {
+  50% {
+    transform: scaleX(0.12);
+  }
+}
+
+@keyframes nz-icon-dim {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+@keyframes nz-icon-brighten {
+  50% {
+    opacity: 1;
+  }
+}
+
+@layer components {
+  .nz-nav-item:hover:not([data-pointer-rest] *),
+  .nz-nav-item:focus-visible:not([data-quiet-focus]) {
+    --nz-icon-pulse: nz-icon-pulse;
+    --nz-icon-lift: nz-icon-lift;
+    --nz-icon-trail: nz-icon-trail;
+    --nz-icon-turn: nz-icon-turn;
+    --nz-icon-draw: nz-icon-draw;
+    --nz-icon-bounce: nz-icon-bounce;
+    --nz-icon-globe: nz-icon-globe;
+    --nz-icon-dim: nz-icon-dim;
+    --nz-icon-brighten: nz-icon-brighten;
+  }
+
+  .nz-nav-icon {
+    overflow: visible;
+  }
+
+  .nz-nav-icon * {
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+
+  /* Projects: the grid's squares pulse in turn, clockwise from the top left (650ms). */
+  .nz-nav-icon--projects rect {
+    animation: var(--nz-icon-pulse, none) 320ms ease-in-out;
+  }
+
+  .nz-nav-icon--projects rect:nth-child(2) {
+    animation-delay: 110ms;
+  }
+
+  .nz-nav-icon--projects rect:nth-child(4) {
+    animation-delay: 220ms;
+  }
+
+  .nz-nav-icon--projects rect:nth-child(3) {
+    animation-delay: 330ms;
+  }
+
+  /* Deployments: the rocket lifts toward its nose and settles while its trail fades (640ms). */
+  .nz-nav-icon--deployments > * {
+    animation: var(--nz-icon-lift, none) 640ms ease-out;
+  }
+
+  .nz-nav-icon--deployments > :last-child {
+    animation-name: var(--nz-icon-trail, none);
+  }
+
+  /* Tasks: the spinner turns once (700ms). */
+  .nz-nav-icon--tasks path {
+    animation: var(--nz-icon-turn, none) 700ms ease-in-out;
+  }
+
+  /* Analytics: the trend line draws itself from its start, then its arrowhead (620ms). */
+  .nz-nav-icon--analytics path:first-child {
+    animation: var(--nz-icon-draw, none) 460ms ease-out;
+  }
+
+  .nz-nav-icon--analytics path:last-child {
+    animation: var(--nz-icon-draw, none) 260ms ease-out 360ms backwards;
+  }
+
+  /* Servers: the stacked circles bounce, top first (600ms). */
+  .nz-nav-icon--servers circle {
+    animation: var(--nz-icon-bounce, none) 380ms ease-out;
+  }
+
+  .nz-nav-icon--servers circle:nth-child(2) {
+    animation-delay: 110ms;
+  }
+
+  .nz-nav-icon--servers circle:nth-child(3) {
+    animation-delay: 220ms;
+  }
+
+  /* Domains: the globe turns, its meridian narrowing to its edge and back (720ms). Its stroke
+     keeps its width while it narrows: the same 1.8 units as the rest of the 16px icon drawn from
+     22 units (shell.css), held in CSS pixels. */
+  .nz-nav-icon--domains path:last-child {
+    vector-effect: non-scaling-stroke;
+    stroke-width: calc(1.8px * 16 / 22);
+    animation: var(--nz-icon-globe, none) 720ms ease-in-out;
+  }
+
+  /* Agent: its dot grid twinkles, bright dots dimming and faint ones lighting, in a scattered
+     order (700ms). */
+  .nz-nav-icon--agent circle {
+    animation: var(--nz-icon-dim, none) 300ms ease-in-out;
+  }
+
+  .nz-nav-icon--agent circle[opacity] {
+    animation-name: var(--nz-icon-brighten, none);
+  }
+
+  .nz-nav-icon--agent circle:nth-child(6) {
+    animation-delay: 50ms;
+  }
+
+  .nz-nav-icon--agent circle:nth-child(8) {
+    animation-delay: 100ms;
+  }
+
+  .nz-nav-icon--agent circle:nth-child(3) {
+    animation-delay: 150ms;
+  }
+
+  .nz-nav-icon--agent circle:nth-child(5) {
+    animation-delay: 200ms;
+  }
+
+  .nz-nav-icon--agent circle:nth-child(7) {
+    animation-delay: 250ms;
+  }
+
+  .nz-nav-icon--agent circle:nth-child(2) {
+    animation-delay: 300ms;
+  }
+
+  .nz-nav-icon--agent circle:nth-child(9) {
+    animation-delay: 350ms;
+  }
+
+  .nz-nav-icon--agent circle:nth-child(4) {
+    animation-delay: 400ms;
+  }
+}
+
 /* Collapsible sections (<details>) open and close by their height where the browser can animate
    to the content's natural height; elsewhere they open at once. In the components layer too,
    kept apart because older browsers drop a rule naming a pseudo-element they don't know. */
@@ -627,7 +843,8 @@ html[data-navigating] [data-shell] {
   .nz-toast,
   .nz-moon,
   .nz-session-working,
-  .nz-pill[data-status="run"]::before {
+  .nz-pill[data-status="run"]::before,
+  .nz-nav-icon * {
     animation: none;
   }
 

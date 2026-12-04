@@ -11,6 +11,8 @@
  * - a field or button that isn't 4px by 8px with 6px corners, or is taller than its own content,
  *   and any shadow, at rest, focused or under the pointer (spec 21.9a; see controls.ts);
  * - Dusk-only fonts downloaded outside Dusk;
+ * - at 375 and 768px: text its box cuts off, a control something else covers, and any dialog or
+ *   menu that doesn't fit the window, scrolls sideways or leaves a button out of reach (phone.ts);
  * - a title not "<Page> · Nearzero" ("Nearzero" on the home), a missing or multi-sentence
  *   description, robots meta, icon or manifest link, a theme-color that isn't the theme's page
  *   token, link-preview tags anywhere but the public pages, or an error page without the mark
@@ -41,6 +43,7 @@ import { shadowsMidway } from "../test-support/motion-probe.ts";
 import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
 import { controlProblems, hoverProblems, metadataProblems } from "./controls.ts";
 import { operationsRoutes, seedOperations } from "./operations.ts";
+import { menuProblems, phoneProblems } from "./phone.ts";
 import { OWNER_EMAIL, PASSWORD, type People, Seeder } from "./seed.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
@@ -65,6 +68,10 @@ const VIEWPORTS = ALL_VIEWPORTS.filter(
     process.env.SWEEP_WIDTHS.split(",").includes(String(viewport.width)),
 );
 const CONTRAST_FLOOR = 2.6;
+// SWEEP_PHONE=1 keeps only the page-wide scroll and header checks and the phone checks
+// (phone.ts) for each page, leaving out contrast, controls, metadata and the server's HTML: a
+// quicker pass while working on phone layouts, with SWEEP_WIDTHS=375,768.
+const PHONE_ONLY = process.env.SWEEP_PHONE === "1";
 
 /** Who a route is loaded as: a role's session cookie, or nobody. */
 type As = "owner" | "ownerSide" | "member" | "lee" | "anon";
@@ -128,6 +135,7 @@ function mainRoutes(people: People): Route[] {
     { path: service(ids.database, "variables"), as: "owner" },
     { path: service(ids.database, "backups"), as: "owner", shot: "m5/database-backups" },
     { path: service(ids.database, "settings"), as: "owner" },
+    { path: service(ids.database, "logs"), as: "owner", live: true },
     { path: service(ids.redis, "backups"), as: "owner", shot: "m5/redis-backups" },
     { path: service(ids.compose), as: "owner" },
     { path: `${dev}/overview`, as: "member" },
@@ -148,6 +156,8 @@ function mainRoutes(people: People): Route[] {
     { path: `${W}/settings/api-keys`, as: "owner" },
     { path: `${W}/settings/backups`, as: "owner", shot: "m5/settings-backups" },
     { path: `${W}/settings/channels`, as: "owner" },
+    { path: `${W}/settings/git-providers`, as: "owner" },
+    { path: `${W}/settings/router-files`, as: "owner" },
     { path: `${W}/no-such-page`, as: "owner", status: 404 },
     { path: "/no-such-page", as: "owner", status: 404, mark: true },
     { path: "/no-such-page", as: "anon", status: 404, mark: true },
@@ -157,6 +167,8 @@ function mainRoutes(people: People): Route[] {
     { path: `${W}/agent`, as: "member" },
     { path: `${W}/projects`, as: "member" },
     { path: `${W}/profile`, as: "member" },
+    { path: `${W}/tasks`, as: "member" },
+    { path: `${W}/settings/git-providers`, as: "member" },
     { path: `${W}/settings`, as: "member" },
     { path: `${W}/settings/members`, as: "member", status: 403 },
     { path: `${W}/settings/agent-policies`, as: "member", status: 403 },
@@ -482,16 +494,18 @@ async function sweepRoute(
   const cookie = Object.entries({ nz_theme: theme, ...extra })
     .map(([name, value]) => `${name}=${value}`)
     .join("; ");
-  const html = await serverHtml(route.path, cookie, route.crash);
+  const html = PHONE_ONLY ? null : await serverHtml(route.path, cookie, route.crash);
   const expected = theme;
-  if (html === "") {
+  if (html === null) {
+    // SWEEP_PHONE: the first paint's theme isn't checked.
+  } else if (html === "") {
     // Not the theme's fault: say so, so a slow dev server isn't read as a flash (W3's report).
     fail(where, "the server's own HTML didn't arrive within two tries of 15 seconds");
   } else if (!new RegExp(`<html[^>]*data-theme="${expected}"`).test(html)) {
     fail(where, `the server didn't render data-theme="${expected}" (the first paint would flash)`);
   }
   await page.waitForTimeout(220);
-  const args = { contrast: theme !== "light", floor: CONTRAST_FLOOR };
+  const args = { contrast: theme !== "light" && !PHONE_ONLY, floor: CONTRAST_FLOOR };
   // The dev server can reload a page once while it optimizes dependencies; check it again.
   const result = await page.evaluate(inspectPage, args).catch(async (error: Error) => {
     if (!error.message.includes("Execution context was destroyed")) throw error;
@@ -500,6 +514,14 @@ async function sweepRoute(
   });
   if (result.theme !== expected) fail(where, `rendered in ${result.theme}, expected ${expected}`);
   for (const problem of result.problems) fail(where, problem);
+  if (PHONE_ONLY) {
+    if (viewport.width < 1024 && !route.crash && route.status === undefined) {
+      for (const problem of await page.evaluate(phoneProblems)) fail(where, problem);
+      for (const problem of await menuProblems(page)) fail(where, problem);
+    }
+    await context.close();
+    return;
+  }
   // Spec 21.9b: titles, description, robots, icon and manifest links, theme-color, link
   // previews on public pages only, and the mark on the error pages.
   const meta = await page.evaluate(metadataProblems, {
@@ -536,6 +558,13 @@ async function sweepRoute(
     await page.screenshot({
       path: resolve(ARTIFACTS, `${route.shot}-${theme}-${viewport.width}.png`),
     });
+  }
+  // Phone and tablet widths (spec 21.8, 32.9): clipped text, covered controls, and every dialog
+  // and menu fitting the window with its buttons in reach (see phone.ts). Last, after the
+  // screenshot, since it opens and closes things.
+  if (viewport.width < 1024 && !route.crash && route.status === undefined) {
+    for (const problem of await page.evaluate(phoneProblems)) fail(where, problem);
+    for (const problem of await menuProblems(page)) fail(where, problem);
   }
   await context.close();
 }
@@ -1539,12 +1568,24 @@ async function main(): Promise<void> {
     sessions.lee = people.lee;
     // SWEEP_MATCH=backups sweeps only the routes whose address contains it.
     const match = process.env.SWEEP_MATCH;
-    host = await connectFakeHost(stack.controlUrl, handoff);
-    const operations = await seedOperations(BASE, people.projects, host);
+    // SWEEP_NO_OPS=1 leaves out the operations seed (deploys through a pretend runner) and its
+    // pages, sweeping Deployments, Domains and Servers empty instead: for a machine too busy for
+    // the seed.
+    const noOps = process.env.SWEEP_NO_OPS === "1";
+    host = noOps ? null : await connectFakeHost(stack.controlUrl, handoff);
+    const operations = host ? await seedOperations(BASE, people.projects, host) : null;
     // SWEEP_OPS_ONLY=1 sweeps only the operations pages (deploys, domains, servers, About).
-    const all = process.env.SWEEP_OPS_ONLY
+    const opsRoutes = operations
       ? operationsRoutes(people.projects, operations)
-      : [...mainRoutes(people), ...operationsRoutes(people.projects, operations)];
+      : (["owner", "member"] as const).flatMap((as) =>
+          ["deployments", "domains", "servers"].map((page) => ({
+            path: `${W}/${page}`,
+            as,
+            // Deployments keeps a live stream open (see Route.live).
+            live: page === "deployments",
+          })),
+        );
+    const all = process.env.SWEEP_OPS_ONLY ? opsRoutes : [...mainRoutes(people), ...opsRoutes];
     const routes = all.filter((route) => !match || route.path.includes(match));
     await warm(browser, routes);
     if (only !== "behaviors") await sweepAll(browser, routes);

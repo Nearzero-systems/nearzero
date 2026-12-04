@@ -12,10 +12,11 @@
  * - a long code card (folded) and a shared session seen read-only by a member;
  * - under 720px, the sessions slide-over opened.
  * It fails on a script or console error, a 5xx, horizontal page scroll, a clipped header, a
- * control narrower than its label, text under 2.6:1 contrast or a large light surface in Dark and
- * Dusk, Dusk-only fonts outside Dusk, a secret in an address, or missing page metadata (the
- * home's "Nearzero" title, description, robots, icon and manifest links, theme-color; spec
- * 21.9b). Screenshots (Dusk and Light, 375 and 1440) go to test-artifacts/m11b/.
+ * control narrower than its label, at 375 and 768px text cut off, a covered control or a dialog
+ * or menu that doesn't fit the window (phone.ts), text under 2.6:1 contrast or a large light
+ * surface in Dark and Dusk, Dusk-only fonts outside Dusk, a secret in an address, or missing
+ * page metadata (the home's "Nearzero" title, description, robots, icon and manifest links,
+ * theme-color; spec 21.9b). Screenshots (Dusk and Light, 375 and 1440) go to test-artifacts/m11b/.
  *
  * Usage: bun ./sweep/agent.ts (from apps/console). E2E_CONSOLE=built uses the production build.
  */
@@ -27,6 +28,7 @@ import { type AgentStack, startAgentStack } from "../test-support/agent-stack.ts
 import { settled, shadowsMidway } from "../test-support/motion-probe.ts";
 import type { ApiSession } from "../test-support/stack.ts";
 import { controlProblems, hoverProblems, metadataProblems } from "./controls.ts";
+import { menuProblems, phoneProblems } from "./phone.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const SHOTS = resolve(ROOT, "test-artifacts", "m11b");
@@ -265,6 +267,12 @@ async function sweep(
             }
             if (viewport.width === 1440) {
               for (const problem of await hoverProblems(page)) fail(current, problem);
+            }
+            // Phone and tablet widths (spec 21.8): clipped text, covered controls, and the
+            // page's dialogs and menus fitting the window (phone.ts).
+            if (viewport.width < 1024) {
+              for (const problem of await page.evaluate(phoneProblems)) fail(current, problem);
+              for (const problem of await menuProblems(page)) fail(current, problem);
             }
             if (result.low.ratio < lowest.ratio)
               lowest = { ratio: result.low.ratio, where: `${current} ${result.low.what}` };

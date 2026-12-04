@@ -3,7 +3,6 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { VERSION } from "@nearzero/shared";
 import { $ } from "bun";
-import { createBundle } from "../../apps/control/src/migration/bundle.ts";
 import {
   HOST,
   inHost,
@@ -28,8 +27,10 @@ import {
  * the real install.sh there with `cat install.sh | bash`, typing answers only once each prompt
  * shows. Scenarios, in order: an interactive install without a domain, the nearzero command,
  * an interactive rerun that upgrades in place, uninstall, an unattended install with only an
- * email, a final uninstall, and moving a stand-in 0.1.x install to 1.0, back, and again
- * (spec 29). Logs go to e2e/.work/, which never reaches an image.
+ * email, a final uninstall, and a stand-in 0.1.x server beside someone else's things: the
+ * installer stops on it, the uninstaller names it, asks, and with --remove-0.1.x removes only
+ * 0.1.x's parts, and then 1.0 installs (spec 32.8). Logs go to e2e/.work/, which never reaches
+ * an image.
  */
 
 const ROOT = resolve(import.meta.dir, "..", "..");
@@ -853,599 +854,232 @@ describe("an unattended install with only an email", () => {
   }, 300_000);
 });
 
-describe("moving a 0.1.x install (spec 29)", () => {
-  // A stand-in for a 0.1.x server: its settings file, a final-release `nearzero` command whose
-  // export writes a bundle made here (spec 29.2a), a control plane holding the console's port, and
-  // an app with data in a volume. The bundle is written from spec 29.3 and 29.4 alone.
-  const LEGACY_OWNER = "owner@legacy.example.com";
-  const LEGACY_PASSWORD = "legacy-Password-123";
-  const PASSPHRASE = "install-suite passphrase 2026";
-  const APP_IMAGE = "localhost:5000/nz1/legacy-app:1";
-  // The stand-in 0.1.x control plane: a container named nearzero… without 1.0's labels.
-  const CONSOLE = "nearzero-legacy-console";
-  const DEPLOY_TOKEN = "legacy-deploy-token-0123456789abcdef";
-  // Moved databases with data, on their exact public ports (spec 29.5), from the outer Docker.
-  const PG_IMAGE = "localhost:5000/nz1/postgres:16-alpine";
-  const REDIS_IMAGE = "localhost:5000/nz1/redis:7-alpine";
-  // The app's volume isn't named after the app: the move must mount it as it is.
-  const APP_VOLUME = "web-move-html";
-  // Like 0.1.x's own database volume: no 1.0 label, so rollback never removes it.
-  const LEGACY_DB_VOLUME = "nearzero_nearzero-postgres";
-  // A Compose stack keeps its project name when moved, so its 0.1.x and 1.0 containers share it.
-  const STACK = "stack-aaaaaa";
-  // 0.1.x's own files for the stack, which rollback brings its copy back from (spec 29.5).
-  const STACK_FOLDER = "/root/nz1/stack";
-  // 0.1.x keeps a stack's env file outside its folder, under its own data folders (29a.9).
-  const STACK_ENV = "/opt/nearzero/secrets/compose-env/stack-aaaaaa.env";
-  const STUB = `#!/usr/bin/env bash
-# A stand-in for the final 0.1.x release's nearzero command (spec 29.2a), for the install suite.
-case "\${1:-}" in
-  export)
-    shift
-    if [ "\${1:-}" = --version ]; then echo 1; exit 0; fi
-    out=""
-    while [ $# -gt 0 ]; do case "$1" in --out) out="$2"; shift 2 ;; *) shift ;; esac; done
-    [ "\${#NEARZERO_MIGRATION_PASSPHRASE}" -ge 16 ] || { echo "The passphrase must be at least 16 characters." >&2; exit 1; }
-    [ "$NEARZERO_MIGRATION_PASSPHRASE" = "$(cat /root/nz1/legacy/passphrase)" ] || { echo "Not the fixture's passphrase." >&2; exit 1; }
-    mkdir -p -m 0700 /opt/nearzero/migration
-    out="\${out:-/opt/nearzero/migration/nearzero-export-$(date -u +%Y%m%dT%H%M%SZ).nzx}"
-    install -m 0600 /root/nz1/legacy/fixture.nzx "$out"
-    echo "Exported to $out."
-    echo "NEARZERO_EXPORT_OK $out $(sha256sum "$out" | cut -d' ' -f1)"
-    ;;
-  *) echo "Nearzero 0.1.80 (stand-in)" ;;
-esac
-`;
+describe("removing Nearzero 0.1.x before installing 1.0 (spec 32.8)", () => {
+  // A stand-in 0.1.x server, from 32.8's list of what 0.1.x has: its control plane's Compose
+  // project (nearzero) and named containers on its networks, its database's and Redis's data,
+  // Swarm services on its network (in a Swarm it set up) and in its stack, an app's Compose
+  // project under /etc/nearzero/compose/, its settings, its folders and its command. Beside it,
+  // things that aren't 0.1.x's: the registry and nz1-unrelated from the start of the suite, a
+  // Compose project of the person's own sharing one volume with 0.1.x's app, and a container
+  // merely named like Nearzero's.
+  const IMAGE_HERE = REGISTRY_IMAGE;
+  const LEGACY_CONTAINERS = [
+    "nearzero-api",
+    "nearzero-traefik",
+    "nearzero-docker-proxy",
+    "nearzero-monitoring",
+    "nearzero-dns",
+    "nearzero-postgres",
+    "nearzero-redis",
+    "blog-web-1",
+  ];
+  const LEGACY_SERVICES = ["shop-web", "nearzero_api"];
+  const LEGACY_VOLUMES = ["nearzero_nearzero-postgres", "shop-web-data", "blog_data"];
+  const LEGACY_NETWORKS = [
+    "nearzero-network",
+    "nearzero-traefik-control",
+    "nearzero_default",
+    "blog_default",
+  ];
+  const run = (name: string, flags: string) =>
+    `docker run -d --name ${name} --restart unless-stopped ${flags} ${IMAGE_HERE} >/dev/null`;
 
-  /** The settings file and command of a 0.1.x server; releases before the final one write no version. */
-  async function legacyServer(version: string | null, command = STUB): Promise<void> {
-    const line = version ? `NEARZERO_VERSION=${version}\\n` : "";
-    await mustInHost(
-      `mkdir -p /opt/nearzero && printf '${line}NEARZERO_PUBLIC_IP=${PUBLIC_IP}\\n' > /opt/nearzero/.env && chmod 0600 /opt/nearzero/.env`,
-    );
-    await mustInHost("cat > /usr/local/bin/nearzero && chmod 0755 /usr/local/bin/nearzero", {
-      stdin: command,
-    });
+  async function names(command: string): Promise<string[]> {
+    return (await mustInHost(command)).split("\n").filter(Boolean).sort();
   }
 
-  async function running(name: string): Promise<boolean> {
-    return (
-      (await inHost(`docker inspect --format '{{.State.Running}}' ${name}`)).out.trim() === "true"
-    );
-  }
-
-  async function moveUnattended(name: string): Promise<string> {
-    const result = await inHost("cat /root/nz1/install.sh | bash", {
-      env: {
-        NEARZERO_IMAGE: HOST_IMAGE,
-        NEARZERO_MIGRATE: "yes",
-        NEARZERO_MIGRATION_PASSPHRASE: PASSPHRASE,
-      },
-    });
-    await log(name, result.out);
-    if (result.code !== 0) throw new Error(`The move failed:\n${result.out}`);
-    return result.out;
-  }
-
-  test("prepares a 0.1.x server and refuses one older than the final release", async () => {
-    const bcrypt = await Bun.password.hash(LEGACY_PASSWORD, { algorithm: "bcrypt", cost: 4 });
-    const bundle = await createBundle(
-      {
-        sourceVersion: "0.1.80",
-        installId: "legacy-install-0001",
-        records: {
-          "people.jsonl": [
-            {
-              ref: "per_lee",
-              email: LEGACY_OWNER,
-              emailVerified: true,
-              firstName: "Lee",
-              lastName: "",
-              password: {
-                algorithm: "bcrypt",
-                encoded: bcrypt,
-                params: { variant: "2b", cost: 4 },
-              },
-              twoFactor: null,
-              avatar: null,
-              otherSignIns: [],
-              banned: false,
-              createdAt: null,
-            },
-          ],
-          "workspaces.jsonl": [
-            {
-              ref: "wsp_legacy",
-              name: "Legacy",
-              slug: "legacy",
-              oldSlugs: [],
-              ownerRef: "per_lee",
-              personal: false,
-              firstWorkspace: true,
-              hostsAllowed: true,
-              agentPolicies: {},
-            },
-          ],
-          "memberships.jsonl": [
-            {
-              ref: "mem_lee",
-              personRef: "per_lee",
-              workspaceRef: "wsp_legacy",
-              role: "Owner",
-              capabilities: [],
-              policyRefs: [],
-              defaultWorkspace: true,
-            },
-          ],
-          "projects.jsonl": [
-            {
-              ref: "prj_shop",
-              workspaceRef: "wsp_legacy",
-              name: "Shop",
-              legacyConsolePath: "/dashboard/project/old-shop",
-            },
-          ],
-          "environments.jsonl": [
-            {
-              ref: "env_prod",
-              projectRef: "prj_shop",
-              name: "production",
-              default: true,
-              sharedVariables: "",
-            },
-          ],
-          "services.jsonl": [
-            {
-              ref: "svc_web",
-              environmentRef: "env_prod",
-              copyGroupRef: "grp_web",
-              kind: "Application",
-              name: "web",
-              appName: "web-aaaaaa",
-              place: { host: true },
-              variables: "",
-              settings: {
-                source: { type: "Container image", image: APP_IMAGE },
-                webhookToken: DEPLOY_TOKEN,
-                mounts: [
-                  { type: "Volume", containerPath: "/var/lib/registry", volume: APP_VOLUME },
-                ],
-              },
-              volumes: [APP_VOLUME],
-              legacy: { kind: "container", name: "legacy-web" },
-              servicePort: 5000,
-              legacyConsolePath: "/legacy/project/old-shop/services/application/old-web",
-            },
-            {
-              ref: "svc_pg",
-              environmentRef: "env_prod",
-              copyGroupRef: "grp_pg",
-              kind: "Postgres",
-              name: "pg",
-              appName: "pg-aaaaaa",
-              place: { host: true },
-              variables: "",
-              settings: {
-                image: PG_IMAGE,
-                credentials: { database: "shop", user: "app", password: "pg-pass-123" },
-                publicPort: 5433,
-              },
-              volumes: ["nearzero_shop-pg"],
-              legacy: { kind: "container", name: "legacy-pg" },
-            },
-            {
-              ref: "svc_cache",
-              environmentRef: "env_prod",
-              copyGroupRef: "grp_cache",
-              kind: "Redis",
-              name: "cache",
-              appName: "cache-aaaaaa",
-              place: { host: true },
-              variables: "",
-              settings: {
-                image: REDIS_IMAGE,
-                credentials: { password: "re-pass-123" },
-                publicPort: 6380,
-                persistence: "Snapshot",
-              },
-              volumes: ["nearzero_shop-redis"],
-              legacy: { kind: "container", name: "legacy-redis" },
-            },
-            {
-              ref: "svc_stack",
-              environmentRef: "env_prod",
-              copyGroupRef: "grp_stack",
-              kind: "Compose",
-              name: "stack",
-              appName: STACK,
-              place: { host: true },
-              variables: "",
-              settings: {
-                source: { type: "Pasted Compose file" },
-                format: "Compose",
-                composeFile: `services:\n  web:\n    image: ${APP_IMAGE}\n    volumes:\n      - data:/var/lib/registry\nvolumes:\n  data: {}\n`,
-                randomizeNames: false,
-              },
-              volumes: [`${STACK}_data`],
-              legacy: {
-                kind: "compose-project",
-                name: STACK,
-                folder: STACK_FOLDER,
-                composeFiles: ["stack.prod.yml"],
-                envFile: STACK_ENV,
-              },
-            },
-          ],
-          "deployments.jsonl": [
-            ...(["pg", "cache", "stack"] as const).map((name, index) => ({
-              ref: `dep_${name}`,
-              serviceRef: `svc_${name}`,
-              status: "Running",
-              title: "Deploy",
-              createdAt: `2026-05-0${index + 1}T00:00:00.000Z`,
-              finishedAt: `2026-05-0${index + 1}T00:00:00.000Z`,
-              log: "",
-              logTruncated: false,
-              logMissing: true,
-            })),
-            {
-              ref: "dep_web",
-              serviceRef: "svc_web",
-              status: "Running",
-              title: "Deploy",
-              createdAt: "2026-06-01T00:00:00.000Z",
-              finishedAt: "2026-06-01T00:00:00.000Z",
-              log: "",
-              logTruncated: false,
-              logMissing: true,
-            },
-          ],
-        },
-        extra: {
-          "install.json": {
-            sourceVersion: "0.1.80",
-            publicIp: PUBLIC_IP,
-            controlPlane: [{ kind: "container", name: CONSOLE }],
-            controlPlaneDetails: { folder: "/opt/nearzero", ports: [4321] },
-            controlPlaneVolumes: ["legacy-console-data", LEGACY_DB_VOLUME],
-            legacyWebhookPaths: { deploy: "/api/deploy/{token}", github: "/api/deploy/github" },
-          },
-        },
-      },
-      PASSPHRASE,
-    );
-    await writeFile(join(WORK, "legacy.nzx"), bundle);
-    await mustInHost("mkdir -p /root/nz1/legacy && chmod 0700 /root/nz1/legacy");
-    await $`docker cp ${join(WORK, "legacy.nzx")} ${HOST}:/root/nz1/legacy/fixture.nzx`.quiet();
-    await mustInHost("cat > /root/nz1/legacy/passphrase", { stdin: PASSPHRASE });
-    // The app's image, its data, the running app and the control plane on the console's port.
+  test("a stand-in 0.1.x server and someone else's things on it", async () => {
+    await mustInHost("docker swarm init --advertise-addr eth0 >/dev/null");
     await mustInHost(
-      `docker tag ${REGISTRY_IMAGE} ${APP_IMAGE} && docker push -q ${APP_IMAGE} >/dev/null`,
+      [
+        "docker network create -d overlay --attachable nearzero-network >/dev/null",
+        "docker network create nearzero-traefik-control >/dev/null",
+        "docker network create --label com.docker.compose.project=nearzero --label com.docker.compose.network=default nearzero_default >/dev/null",
+        "docker network create --label com.docker.compose.project=blog --label com.docker.compose.network=default blog_default >/dev/null",
+        "docker volume create --label com.docker.compose.project=nearzero nearzero_nearzero-postgres >/dev/null",
+        "docker volume create nz1-u3-shared >/dev/null",
+      ].join(" && "),
     );
+    const project = (name: string, folder: string) =>
+      `--label com.docker.compose.project=${name} --label com.docker.compose.project.working_dir=${folder}`;
     await mustInHost(
-      `docker volume create ${APP_VOLUME} >/dev/null && docker run --rm -v ${APP_VOLUME}:/data --entrypoint sh ${REGISTRY_IMAGE} -c 'echo kept > /data/marker'`,
+      [
+        run("nearzero-api", `${project("nearzero", "/opt/nearzero")} --network nearzero_default`),
+        // The router holds port 80, as 0.1.x's does: 1.0 can only install once it's gone.
+        run("nearzero-traefik", "--network nearzero-traefik-control -p 80:5000"),
+        "docker network connect nearzero-network nearzero-traefik",
+        run("nearzero-docker-proxy", "--network nearzero-traefik-control"),
+        run("nearzero-monitoring", "--network nearzero-network"),
+        run("nearzero-dns", ""),
+        run(
+          "nearzero-postgres",
+          "-v nearzero_nearzero-postgres:/var/lib/registry --network nearzero_default",
+        ),
+        run("nearzero-redis", "-v /data"),
+        "mkdir -p /etc/nearzero/compose/blog /opt/nearzero /srv/mine",
+        "printf 'services: {}\\n' > /etc/nearzero/compose/blog/docker-compose.yml",
+        run(
+          "blog-web-1",
+          `${project("blog", "/etc/nearzero/compose/blog")} -v blog_data:/var/lib/registry -v nz1-u3-shared:/shared --network blog_default`,
+        ),
+        "docker network connect nearzero-network blog-web-1",
+        // The person's own: a Compose project elsewhere sharing one volume, and a lookalike name.
+        run(
+          "nz1-u3-mine",
+          `${project("mine", "/srv/mine")} -v nz1-u3-mine-data:/var/lib/registry -v nz1-u3-shared:/shared`,
+        ),
+        run("nearzero-notes", ""),
+        "printf 'mine\\n' > /srv/mine/notes.txt",
+        "docker service create --detach --no-resolve-image --name shop-web --network nearzero-network --mount type=volume,source=shop-web-data,target=/var/lib/registry " +
+          `${IMAGE_HERE} >/dev/null`,
+        "docker service create --detach --no-resolve-image --name nearzero_api --label com.docker.stack.namespace=nearzero " +
+          `${IMAGE_HERE} >/dev/null`,
+        // 0.1.x's settings (its version names it), and its command, which names no folder.
+        "printf 'NEARZERO_VERSION=0.1.80\\nNEARZERO_PUBLIC_IP=192.0.3.10\\n' > /opt/nearzero/.env",
+        "printf '#!/usr/bin/env bash\\necho Nearzero 0.1.80\\n' > /usr/local/bin/nearzero && chmod 0755 /usr/local/bin/nearzero",
+      ].join(" && "),
     );
-    await mustInHost(
-      `docker run -d --name legacy-web -v ${APP_VOLUME}:/var/lib/registry ${REGISTRY_IMAGE} >/dev/null`,
-    );
-    // The control plane, with its database's volume beside it (no 1.0 label).
-    await mustInHost(
-      `docker volume create ${LEGACY_DB_VOLUME} >/dev/null && docker run --rm -v ${LEGACY_DB_VOLUME}:/data --entrypoint sh ${REGISTRY_IMAGE} -c 'echo legacy-db > /data/marker'`,
-    );
-    await mustInHost(
-      `docker run -d --name ${CONSOLE} -p 4321:5000 -v legacy-console-data:/var/lib/registry -v ${LEGACY_DB_VOLUME}:/legacy-db ${REGISTRY_IMAGE} >/dev/null`,
-    );
-    // The stack as 0.1.x's Compose project runs it, with its data in the project's volume.
-    await mustInHost(
-      `docker volume create ${STACK}_data >/dev/null && docker run --rm -v ${STACK}_data:/data --entrypoint sh ${REGISTRY_IMAGE} -c 'echo stack-kept > /data/marker'`,
-    );
-    // 0.1.x runs it from its own files (not Compose's default names), with its env file.
-    await mustInHost(`mkdir -p ${STACK_FOLDER}`);
-    await mustInHost(`cat > ${STACK_FOLDER}/stack.prod.yml`, {
-      stdin: `services:\n  web:\n    image: localhost:5000/nz1/legacy-app:\${STACK_TAG}\n    environment:\n      STACK_GREETING: \${STACK_GREETING}\n    volumes:\n      - data:/var/lib/registry\nvolumes:\n  data: {}\n`,
-    });
-    await mustInHost(
-      `mkdir -p $(dirname ${STACK_ENV}) && printf 'STACK_TAG=1\\nSTACK_GREETING=hello-from-0.1\\n' > ${STACK_ENV}`,
-    );
-    await mustInHost(
-      `/root/compose-from-image --project-directory ${STACK_FOLDER} -p ${STACK} -f ${STACK_FOLDER}/stack.prod.yml --env-file ${STACK_ENV} up -d`,
-    );
-    // Postgres and Redis as 0.1.x runs them: their data in volumes, on public ports outside the
-    // range 1.0 picks new ones from; Redis writes only snapshots.
-    await pushToHostRegistry("postgres:16-alpine", PG_IMAGE);
-    await pushToHostRegistry("redis:7-alpine", REDIS_IMAGE);
-    await mustInHost(
-      `docker run -d --name legacy-pg -p 5433:5432 -e POSTGRES_USER=app -e POSTGRES_PASSWORD=pg-pass-123 -e POSTGRES_DB=shop -v nearzero_shop-pg:/var/lib/postgresql/data ${PG_IMAGE} >/dev/null`,
-    );
-    await mustInHost(
-      // Postgres restarts once after its first start, so the write is retried until it lands.
-      `ok=0; for i in $(seq 1 120); do docker exec legacy-pg psql -U app -d shop -qc "create table if not exists marker (v text); delete from marker; insert into marker values ('kept');" >/dev/null 2>&1 && ok=1 && break; sleep 1; done; [ "$ok" = 1 ]`,
-    );
-    await mustInHost(
-      `docker run -d --name legacy-redis -p 6380:6379 -v nearzero_shop-redis:/data ${REDIS_IMAGE} redis-server --requirepass re-pass-123 >/dev/null`,
-    );
-    await mustInHost(
-      `for i in $(seq 1 30); do docker exec legacy-redis redis-cli -a re-pass-123 --no-auth-warning ping | grep -q PONG && break; sleep 1; done; docker exec legacy-redis redis-cli -a re-pass-123 --no-auth-warning set marker kept >/dev/null && docker exec legacy-redis redis-cli -a re-pass-123 --no-auth-warning save >/dev/null`,
-    );
-
-    // A release before the final one writes no version; its 0.1.x control plane gives it away.
-    await legacyServer(null, '#!/usr/bin/env bash\necho "Unknown command: $1" >&2; exit 1\n');
-    const unversioned = await inHost("cat /root/nz1/install.sh | bash", {
-      env: { NEARZERO_IMAGE: HOST_IMAGE },
-    });
-    expect(unversioned.code).toBe(1);
-    expect(unversioned.out).toContain(
-      "This server runs Nearzero an older 0.1.x release. Update it to 0.1.80 first:",
-    );
-    await legacyServer("0.1.70");
-    const old = await inHost("cat /root/nz1/install.sh | bash", {
-      env: { NEARZERO_IMAGE: HOST_IMAGE },
-    });
-    expect(old.code).toBe(1);
-    expect(old.out).toContain(
-      "This server runs Nearzero 0.1.70. Update it to 0.1.80 first: curl -fsSL https://cdn.nearzero.dev/releases/0.1.80/install.sh | sudo bash. Then run this install command again.",
-    );
-    await legacyServer("0.1.80");
-    const unattended = await inHost("cat /root/nz1/install.sh | bash", {
-      env: { NEARZERO_IMAGE: HOST_IMAGE },
-    });
-    expect(unattended.code).toBe(1);
-    expect(unattended.out).toContain("set NEARZERO_MIGRATE=yes and NEARZERO_MIGRATION_PASSPHRASE");
-    // On a terminal it explains and asks first; "n" changes nothing.
-    const session = new TerminalSession("cat /root/nz1/install.sh | bash", {
-      NEARZERO_IMAGE: HOST_IMAGE,
-    });
-    await session.expect(
-      "This server runs Nearzero 0.1.80. This install command moves it to Nearzero 1.0:",
-    );
-    await session.expect(
-      "Move this install to Nearzero 1.0? Your apps restart once, briefly; data, addresses and passwords are kept. [y/N] ",
-    );
-    session.type("n");
-    expect(await session.exit(120_000)).toBe(1);
-    expect(session.output).toContain(
-      "Nothing was changed. This server still runs Nearzero 0.1.80.",
-    );
-    expect(await running(CONSOLE)).toBe(true);
-    expect((await inHost("ls /opt/nearzero/migration")).code).not.toBe(0);
-  }, 900_000);
-
-  test("exports, checks, stops the 0.1.x control plane, installs 1.0, imports and moves the app", async () => {
-    const out = await moveUnattended("5-migration");
-    expect(out).toContain("✓ Exported Nearzero 0.1.80 to /opt/nearzero/migration/nearzero-export-");
-    expect(out).toContain("✓ Checked the export");
-    expect(out).toContain("Dry run of the import from Nearzero 0.1.80. Nothing was changed.");
-    expect(out).toContain(
-      "4 services will be redeployed on the 1.0 runner, oldest deployed first.",
-    );
-    expect(out).toContain(
-      `The 0.1.x control plane (in /opt/nearzero, holding port 4321): container ${CONSOLE} stops when the move starts, and rollback starts it again.`,
-    );
-    expect(out).toContain("✓ Stopped the 0.1.x console and API; your apps keep running");
-    expect(out).toContain("✓ Nearzero is running");
-    expect(out).toContain("✓ Imported Nearzero 0.1.80");
-    expect(out).toContain("web on the Nearzero host: moved");
-    expect(out).toContain("Moved from Nearzero 0.1.80. Everyone signs in with their old password.");
-    expect(out).toContain("Go back to 0.1.x: sudo nearzero migrate rollback");
-    // The passphrase was given, so it is never printed.
-    expect(out).not.toContain(PASSPHRASE);
-  }, 1_800_000);
-
-  test("the app runs on 1.0 with its data; the old one and the old control plane are stopped", async () => {
-    expect(await running(CONSOLE)).toBe(false);
-    expect(await running("legacy-web")).toBe(false);
-    const moved = (
-      await mustInHost("docker ps -q --filter label=dev.nearzero.service --filter name=web-aaaaaa-")
-    ).trim();
-    expect(moved).not.toBe("");
-    // The volume the bundle names, not a new one (spec 29.5 "Volumes").
-    expect(
-      await mustInHost(`docker inspect --format '{{range .Mounts}}{{.Name}} {{end}}' ${moved}`),
-    ).toContain(APP_VOLUME);
-    expect(await mustInHost(`docker exec ${moved} cat /var/lib/registry/marker`)).toBe("kept\n");
-    expect(await passwordWorks(LEGACY_OWNER, LEGACY_PASSWORD)).toBe(true);
-    const status = await mustInHost("nearzero migrate status");
-    expect(status).toContain("4 of 4 services moved.");
-    expect(status).toContain("web on the Nearzero host: moved");
-    expect(status).toContain("pg on the Nearzero host: moved");
-    expect(status).toContain("cache on the Nearzero host: moved");
-    // The databases answer on their exact public ports with the data they had.
-    expect(await running("legacy-pg")).toBe(false);
-    expect(await running("legacy-redis")).toBe(false);
-    const pg = (
-      await mustInHost("docker ps -q --filter label=dev.nearzero.service --filter name=pg-aaaaaa-")
-    ).trim();
-    const redis = (
-      await mustInHost(
-        "docker ps -q --filter label=dev.nearzero.service --filter name=cache-aaaaaa-",
+    // The Swarm service's task is running here, with its volume.
+    for (let i = 0; i < 60; i++) {
+      if (
+        (
+          await inHost("docker ps -q --filter label=com.docker.swarm.service.name=shop-web")
+        ).out.trim()
       )
-    ).trim();
-    expect(await mustInHost(`docker port ${pg} 5432/tcp`)).toContain(":5433");
-    expect(await mustInHost(`docker port ${redis} 6379/tcp`)).toContain(":6380");
-    expect(
-      await mustInHost(`docker exec ${pg} psql -U app -d shop -tAc "select v from marker"`),
-    ).toBe("kept\n");
-    expect(
-      await mustInHost(
-        `docker exec ${redis} redis-cli -a re-pass-123 --no-auth-warning get marker`,
-      ),
-    ).toBe("kept\n");
-    // It loaded the snapshot, then turned on its own append-only persistence from it.
-    let appendonly = "";
-    for (let i = 0; i < 30 && !appendonly.includes("yes"); i++) {
-      appendonly = await mustInHost(
-        `docker exec ${redis} redis-cli -a re-pass-123 --no-auth-warning config get appendonly`,
-      );
-      if (!appendonly.includes("yes")) await Bun.sleep(1000);
-    }
-    expect(appendonly).toContain("yes");
-    // 1.0's control plane has names and labels of its own; 0.1.x's database volume is untouched.
-    expect(await running("nearzero1-postgres")).toBe(true);
-    expect(
-      await mustInHost(
-        "docker inspect --format '{{index .Config.Labels \"dev.nearzero.edition\"}}' nearzero-control",
-      ),
-    ).toBe("1\n");
-    expect(
-      await mustInHost(
-        `docker run --rm -v ${LEGACY_DB_VOLUME}:/data --entrypoint cat ${REGISTRY_IMAGE} /data/marker`,
-      ),
-    ).toBe("legacy-db\n");
-    expect(await mustInHost("cat /opt/nearzero/migration/0.1/env")).toContain(
-      "NEARZERO_VERSION=0.1.80",
-    );
-    expect(await mustInHost("grep NEARZERO_VERSION /opt/nearzero/.env")).toContain(
-      `NEARZERO_VERSION=${VERSION}`,
-    );
-    // 1.0's marker, so a later run never takes this install for 0.1.x.
-    expect(await mustInHost("grep NEARZERO_EDITION /opt/nearzero/.env")).toBe(
-      "NEARZERO_EDITION=1\n",
-    );
-  });
-
-  test("the 0.1.x webhook and console addresses keep working through the console", async () => {
-    const post = (path: string) =>
-      inHost(
-        `curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' --data '{}' http://127.0.0.1:4321${path}`,
-      );
-    expect(["200", "202"]).toContain((await post(`/api/deploy/${DEPLOY_TOKEN}`)).out.trim());
-    expect((await post("/api/deploy/not-the-token-0123456789")).out.trim()).toBe("401");
-    expect((await post("/api/somewhere-else")).out.trim()).toBe("404");
-    // The webhook's deploy ends before the next step goes back to 0.1.x.
-    let pending = "1";
-    for (let i = 0; i < 90 && pending !== "0"; i++) {
-      pending = (
-        await inHost(
-          `docker exec nearzero1-postgres psql -U nearzero -d nearzero -tAc "select count(*) from deployment where status in ('queued', 'building')"`,
-        )
-      ).out.trim();
-      if (pending !== "0") await Bun.sleep(2000);
-    }
-    expect(pending).toBe("0");
-    // Signed out, an old console address asks for sign-in and comes back to it.
-    const old = "/legacy/project/old-shop/services/application/old-web";
-    const signedOut = await mustInHost(
-      `curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' http://127.0.0.1:4321${old}`,
-    );
-    expect(signedOut).toBe(`302 http://127.0.0.1:4321/sign-in?next=${encodeURIComponent(old)}`);
-  }, 300_000);
-
-  test("rollback brings 0.1.x back from its untouched data", async () => {
-    const result = await inHost("nearzero migrate rollback --yes");
-    await log("5-rollback", result.out);
-    expect(result.code).toBe(0);
-    expect(result.out).toContain("Nearzero 0.1.80 is back. The move to 1.0 was undone.");
-    expect(await running(CONSOLE)).toBe(true);
-    expect(await running("legacy-web")).toBe(true);
-    expect(await running("legacy-pg")).toBe(true);
-    expect(await running("legacy-redis")).toBe(true);
-    // Only what carries 1.0's label went: every volume the bundle names is still there.
-    for (const volume of [
-      APP_VOLUME,
-      LEGACY_DB_VOLUME,
-      "nearzero_shop-pg",
-      "nearzero_shop-redis",
-      "legacy-console-data",
-    ]) {
-      expect((await inHost(`docker volume inspect ${volume}`)).code).toBe(0);
-    }
-    expect(
-      await mustInHost(
-        `docker run --rm -v ${LEGACY_DB_VOLUME}:/data --entrypoint cat ${REGISTRY_IMAGE} /data/marker`,
-      ),
-    ).toBe("legacy-db\n");
-    expect((await mustInHost("docker ps -aq --filter label=dev.nearzero.edition=1")).trim()).toBe(
-      "",
-    );
-    expect((await inHost("docker volume inspect nearzero-postgres-data")).code).not.toBe(0);
-    for (let i = 0; i < 30; i++) {
-      if ((await inHost("docker exec legacy-pg pg_isready -U app -d shop -q")).code === 0) break;
+        break;
       await Bun.sleep(1000);
     }
-    expect(
-      await mustInHost(`docker exec legacy-pg psql -U app -d shop -tAc "select v from marker"`),
-    ).toBe("kept\n");
-    expect(
-      await mustInHost(
-        "docker exec legacy-redis redis-cli -a re-pass-123 --no-auth-warning get marker",
-      ),
-    ).toBe("kept\n");
-    // The stack's 0.1.x copy is back from its own files (1.0's deploy replaced its containers),
-    // with the same data.
-    const legacyStack = (
-      await mustInHost(
-        `docker ps -q --filter label=com.docker.compose.project=${STACK} --filter status=running`,
-      )
-    ).trim();
-    expect(legacyStack).not.toBe("");
-    const legacyStackId = legacyStack.split("\n")[0] as string;
-    expect(
-      await mustInHost(
-        `docker inspect --format '{{index .Config.Labels "dev.nearzero.edition"}}|{{index .Config.Labels "com.docker.compose.project.config_files"}}' ${legacyStackId}`,
-      ),
-    ).toBe(`|${STACK_FOLDER}/stack.prod.yml\n`);
-    expect(await mustInHost(`docker exec ${legacyStackId} cat /var/lib/registry/marker`)).toBe(
-      "stack-kept\n",
+    expect(await names("docker volume ls -q")).toEqual(
+      expect.arrayContaining([
+        ...LEGACY_VOLUMES,
+        "nz1-u3-shared",
+        "nz1-u3-mine-data",
+        "nz1-unrelated-data",
+      ]),
     );
-    // It read its variables from the env file 0.1.x keeps outside the stack's folder.
-    expect(
-      await mustInHost(
-        `docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' ${legacyStackId}`,
-      ),
-    ).toContain("STACK_GREETING=hello-from-0.1");
-    expect(await running("nearzero-control")).toBe(false);
-    expect((await mustInHost("docker ps -aq --filter label=dev.nearzero.service")).trim()).toBe("");
-    expect(await mustInHost("grep NEARZERO_VERSION /opt/nearzero/.env")).toBe(
-      "NEARZERO_VERSION=0.1.80\n",
-    );
-    expect(await mustInHost("nearzero")).toContain("(stand-in)");
-    expect(await mustInHost("docker exec legacy-web cat /var/lib/registry/marker")).toBe("kept\n");
   }, 300_000);
 
-  test("moving again, then finalize deletes the 0.1.x data and rollback is refused", async () => {
-    const out = await moveUnattended("5-migration-again");
-    expect(out).toContain("web on the Nearzero host: moved");
-    const noTerminal = await inHost("nearzero migrate finalize");
-    expect(noTerminal.code).toBe(1);
-    expect(noTerminal.out).toContain("No terminal to confirm on, so nothing was deleted.");
-    const result = await inHost("nearzero migrate finalize --yes");
-    await log("5-finalize", result.out);
-    expect(result.code).toBe(0);
+  test("the installer stops before changing anything and prints the removal command", async () => {
+    const before = await names("docker ps -aq");
+    const result = await inHost("cat /root/nz1/install.sh | bash", {
+      env: { NEARZERO_ADMIN_EMAIL: OWNER, NEARZERO_IMAGE: HOST_IMAGE },
+    });
+    await log("5-legacy-install-stops", result.out);
+    expect(result.code).toBe(1);
     expect(result.out).toContain(
-      "Finalized: the 0.1.x data is deleted. Nearzero 1.0 keeps running.",
+      "This server runs Nearzero 0.1.80. Moving it to Nearzero 1.0 isn't available, so nothing was changed.",
     );
-    expect((await inHost(`docker inspect ${CONSOLE}`)).code).not.toBe(0);
-    expect((await inHost("docker volume inspect legacy-console-data")).code).not.toBe(0);
-    // The stopped 0.1.x workloads are gone by the time it says so (spec 29.5 "Finalize").
-    for (const name of ["legacy-web", "legacy-pg", "legacy-redis"]) {
-      expect((await inHost(`docker inspect ${name}`)).code).not.toBe(0);
-    }
-    expect((await inHost(`docker volume inspect ${LEGACY_DB_VOLUME}`)).code).not.toBe(0);
-    // The moved stack shares its Compose project name with 0.1.x's: it still runs, with its data,
-    // and the status says so (spec 29.5 "Finalize").
-    const stack = (
-      await mustInHost(
-        `docker ps -q --filter label=com.docker.compose.project=${STACK} --filter label=dev.nearzero.edition=1 --filter status=running`,
-      )
-    ).trim();
-    expect(stack).not.toBe("");
-    expect(
-      await mustInHost(`docker exec ${stack.split("\n")[0]} cat /var/lib/registry/marker`),
-    ).toBe("stack-kept\n");
-    const after = await mustInHost("nearzero migrate status");
-    expect(after).toContain("stack on the Nearzero host: moved");
-    expect(after).not.toContain("nothing of it is running");
-    // Their data stays: the 1.0 services use it.
-    for (const volume of [APP_VOLUME, "nearzero_shop-pg", "nearzero_shop-redis", `${STACK}_data`]) {
-      expect((await inHost(`docker volume inspect ${volume}`)).code).toBe(0);
-    }
-    const refused = await inHost("nearzero migrate rollback --yes");
-    expect(refused.code).toBe(1);
-    expect(refused.out).toContain(
-      "The move is finalized: the 0.1.x data is deleted, so it can't be rolled back.",
+    expect(result.out).toContain(
+      "  curl -fsSL https://cdn.nearzero.dev/uninstall.sh | sudo bash -s -- --remove-0.1.x",
     );
-    const removed = await inHost("bash /root/nz1/uninstall.sh --yes");
-    expect(removed.code).toBe(0);
+    expect(result.out).not.toContain("releases/");
+    expect(await names("docker ps -aq")).toEqual(before);
+    expect(await mustInHost("cat /opt/nearzero/.env")).toBe(
+      "NEARZERO_VERSION=0.1.80\nNEARZERO_PUBLIC_IP=192.0.3.10\n",
+    );
     expect(await nothingLabeledLeft()).toBe("");
+  }, 300_000);
+
+  test("the uninstaller names what 0.1.x has and asks; no, or --yes alone, removes nothing", async () => {
+    const before = await names("docker ps -aq");
+    const session = new TerminalSession("cat /root/nz1/uninstall.sh | bash");
+    await session.expect("Nearzero 0.1.x is on this server. It has:");
+    await session.expect("Remove Nearzero 0.1.x? [y/N] ");
+    session.type("n");
+    expect(await session.exit(120_000)).toBe(1);
+    await log("5-legacy-uninstall-asked", session.output);
+    const said = session.output;
+    for (const name of [
+      ...LEGACY_CONTAINERS,
+      ...LEGACY_SERVICES,
+      ...LEGACY_VOLUMES,
+      ...LEGACY_NETWORKS,
+    ]) {
+      expect(said).toContain(name);
+    }
+    expect(said).toContain("  Folders: /opt/nearzero, /etc/nearzero");
+    expect(said).toContain("  Command: /usr/local/bin/nearzero");
+    expect(said).toContain("  Swarm: this server leaves the Swarm, which holds nothing else.");
+    expect(said).toContain("This deletes Nearzero 0.1.x's data and apps");
+    expect(said).toContain("Nothing was removed.");
+    for (const other of [
+      "nz1-registry",
+      "nz1-unrelated",
+      "nz1-u3-mine",
+      "nearzero-notes",
+      "nz1-u3-mine-data",
+    ]) {
+      expect(said).not.toContain(other);
+    }
+    const yes = await inHost("bash /root/nz1/uninstall.sh --yes");
+    expect(yes.code).toBe(1);
+    expect(yes.out).toContain("--yes never removes Nearzero 0.1.x, so nothing was removed.");
+    expect(await names("docker ps -aq")).toEqual(before);
+    expect((await inHost("test -f /opt/nearzero/.env")).code).toBe(0);
+  }, 300_000);
+
+  test("--remove-0.1.x removes 0.1.x's parts and keeps everything else", async () => {
+    const result = await inHost("cat /root/nz1/uninstall.sh | bash -s -- --remove-0.1.x");
+    await log("5-legacy-removed", result.out);
+    expect(result.code).toBe(0);
+    expect(result.out).toContain("✓ Removed Nearzero 0.1.x");
+    expect(result.out).toContain("Kept:\n  the volume nz1-u3-shared, used by nz1-u3-mine");
+    expect(result.out).toContain(
+      "Install Nearzero 1.0 with: curl -fsSL https://cdn.nearzero.dev/install.sh | sudo bash",
+    );
+    expect(result.out).not.toContain("releases/");
+    // 0.1.x's parts are gone, and so is the Swarm it set up.
+    const containers = await names("docker ps -a --format '{{.Names}}'");
+    for (const name of LEGACY_CONTAINERS) expect(containers).not.toContain(name);
+    expect(containers.filter((name) => name.startsWith("shop-web."))).toEqual([]);
+    const volumes = await names("docker volume ls -q");
+    for (const name of LEGACY_VOLUMES) expect(volumes).not.toContain(name);
+    const networks = await names("docker network ls --format '{{.Name}}'");
+    for (const name of LEGACY_NETWORKS) expect(networks).not.toContain(name);
+    expect((await mustInHost("docker info --format '{{.Swarm.LocalNodeState}}'")).trim()).toBe(
+      "inactive",
+    );
+    expect(
+      (await inHost("ls -d /opt/nearzero /etc/nearzero /usr/local/bin/nearzero")).code,
+    ).not.toBe(0);
+    // Everything else stays: the registry, the suite's unrelated container and its data, the
+    // person's own project with its volumes and folder, and the lookalike.
+    expect(await mustInHost("docker inspect --format '{{.State.Running}}' nz1-registry")).toBe(
+      "true\n",
+    );
+    for (const name of ["nz1-unrelated", "nz1-u3-mine", "nearzero-notes"]) {
+      expect(containers).toContain(name);
+    }
+    for (const name of ["nz1-unrelated-data", "nz1-u3-mine-data", "nz1-u3-shared"]) {
+      expect(volumes).toContain(name);
+    }
+    expect(
+      await mustInHost(
+        `docker run --rm -v nz1-unrelated-data:/data --entrypoint cat ${REGISTRY_IMAGE} /data/marker`,
+      ),
+    ).toBe("keep\n");
+    expect(await mustInHost("cat /srv/mine/notes.txt")).toBe("mine\n");
+    // Nothing of 0.1.x's is left for a second run to find.
+    const again = await inHost("bash /root/nz1/uninstall.sh --remove-0.1.x");
+    expect(again.out).toContain("Nearzero isn't installed on this server, so nothing was removed.");
+  }, 600_000);
+
+  test("then Nearzero 1.0 installs", async () => {
+    const result = await inHost("cat /root/nz1/install.sh | bash", {
+      env: { NEARZERO_ADMIN_EMAIL: OWNER, NEARZERO_IMAGE: HOST_IMAGE },
+    });
+    await log("5-install-after-legacy", result.out);
+    expect(result.code).toBe(0);
+    expect(result.out).toContain("✓ Created your admin account");
+    const password =
+      /Password\s+([A-Za-z0-9]{24}) \(shown once; change it after you sign in\)/.exec(
+        result.out,
+      )?.[1] ?? "";
+    expect(await passwordWorks(OWNER, password)).toBe(true);
+    expect(await mustInHost("docker inspect --format '{{.State.Running}}' nearzero-control")).toBe(
+      "true\n",
+    );
+    // The person's things are still there beside 1.0.
+    expect((await inHost("docker inspect nz1-u3-mine nearzero-notes nz1-unrelated")).code).toBe(0);
   }, 1_800_000);
 });

@@ -38,9 +38,7 @@ The rules of [30](30-parity-round-2.md) apply here too:
     - A move is followed only to an `https://` address that is the console's own domain with a publicly valid certificate, or to the pinned TLS port with its fingerprint.
   - The Nearzero host's own runner keeps its internal address on the host's private network.
 - **Cron syntax** (31c G3-14): take the first option. Tasks and backup schedules accept "L", "nL", "#" and "?" as 0.1.x did, and moved tasks and schedules that use them keep their rhythm. Spec 12.2 lists the accepted syntax.
-- **0.1.x's own scripts** (31d R4-02, G4-02):
-  - 1.0 prints `https://cdn.nearzero.dev/releases/0.1.80/install.sh` and `https://cdn.nearzero.dev/releases/0.1.80/uninstall.sh` for 0.1.x's installer and uninstaller, each with a `.sha256` beside it.
-  - The final 0.1.x release publishes both files there. That part belongs to the 0.1.x side and is done there.
+- **0.1.x's own scripts** (31d R4-02, G4-02). Superseded by 32.8: the final 0.1.x release isn't published, so 1.0 prints no address of 0.1.x's. The installer stops on 0.1.x, and 1.0's uninstaller removes 0.1.x itself with `--remove-0.1.x` (spec 03 3.3).
 - **Job lanes** (31d R4-03; tightens the round 2 decision): every kind of long work has its own lane, so no kind can use up the workers another kind needs. The kinds are backups and restores, task runs, server setups, and deletes. Follow R4-03's acceptance lines.
 - **Long actions** (31d G4-13): for every console action whose control plane route can run past 30 seconds, the console waits at least as long as that route's own limit. Examples are Test connection, the restore file list, Check again, the audit, large Analytics reads and Delete all request logs. The 30-second message stays only for routes that end within 30 seconds.
 - **The per-server deploy limit** (31b G2-05; refines the round 2 job-lane decision): only builds count toward the one-at-a-time limit per server. Reload, database deploys, image-only deploys, and Make public or Make private start at once.

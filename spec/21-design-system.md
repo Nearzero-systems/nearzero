@@ -143,9 +143,20 @@ Rule: serif only for big headlines. Body and small text stay in Geist.
   - **Expandable parts** (the Agent's steps and folded results, collapsible sections, settings groups): open and close by animating their height over 180ms.
   - **Tabs**: the active tab's underline or highlight slides to the new tab over 180ms.
   - **Hover, press and focus**: color, background and border changes ease over 120ms. Pressing a button nudges it to 98% while held.
+  - **Sidebar icons** (owner's request, spec 32.4): each main sidebar icon plays a short animation of its own parts while its link is under the pointer or has keyboard focus, and stops when the pointer or focus leaves. It plays once per hover or focus, in the open sidebar, the rail and the phone sheet alike, in every theme. Its parts move inside the icon's box (transform, opacity, and for the trend line its stroke being drawn), so the icon keeps its size and place and the row never moves. A pointer resting where a page or the phone sheet appears under it plays nothing until it moves, and focus given quietly after a click plays nothing.
+
+    | Icon | Animation | Length |
+    | --- | --- | --- |
+    | Agent | its dot grid twinkles: bright dots dim and faint ones light, in a scattered order | 700ms |
+    | Projects | the grid's squares pulse in turn, clockwise from the top left | 650ms |
+    | Deployments | the rocket lifts toward its nose and settles while its trail fades | 640ms |
+    | Tasks | the spinner turns once | 700ms |
+    | Analytics | the trend line draws itself, then its arrowhead | 620ms |
+    | Servers | the stacked circles bounce in turn, top first | 600ms |
+    | Domains | the globe turns: its meridian narrows to its edge and back | 720ms |
   - Every animation can be interrupted: reopening mid-close never jumps, and fast repeated clicks never queue up animations.
-- Under reduced motion, every animation above is off (content just appears).
-- **Acceptance**: a test reads the computed transition and animation durations of the sidebar, the navigation sheet, a menu, a dialog, a toast, an Agent step and a tab strip, finds the durations above, and finds 0 for all of them under reduced motion. The sweep finds no console error and no shadow while any of them is mid-animation.
+- Under reduced motion, every animation above is off (content just appears), the sidebar icons included.
+- **Acceptance**: a test reads the computed transition and animation durations of the sidebar, the navigation sheet, a menu, a dialog, a toast, an Agent step and a tab strip, finds the durations above, and finds 0 for all of them under reduced motion. The sweep finds no console error and no shadow while any of them is mid-animation. For the sidebar icons, the same test hovers and keyboard-focuses each link in the open sidebar (Light), the rail (Dark) and the phone sheet (Dusk), finds its icon playing for 400 to 800ms with the icon's and row's boxes unchanged midway, finds it stopped once the pointer or focus leaves, and finds none playing under reduced motion.
 
 ## 21.8 Phone layout
 

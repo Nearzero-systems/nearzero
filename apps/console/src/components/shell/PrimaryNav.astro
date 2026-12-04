@@ -9,7 +9,8 @@ import UserMenu from "./UserMenu.astro";
 /**
  * The primary sidebar (272px with its hairline, spec 21.10). On the Agent and project pages it
  * collapses to a 52px icon rail from a 20px round button on its right edge; its state comes from
- * the server so the first paint is already right (spec 21.6).
+ * the server so the first paint is already right (spec 21.6). It starts with data-pointer-rest:
+ * its icons play under the pointer only once the pointer moves (client/motion.ts, spec 32.4).
  */
 interface Props {
   viewer: Viewer;
@@ -26,7 +27,7 @@ const state = railState ?? "open";
 const toggleLabel = state === "open" ? "Collapse sidebar" : "Expand sidebar";
 ---
 
-<nav class="nz-nav" aria-label="Main" data-primary-nav data-state={state}>
+<nav class="nz-nav" aria-label="Main" data-primary-nav data-state={state} data-pointer-rest>
   <div class="nz-nav-scroll">
     <NavList workspace={workspace.slug} active={active} analytics={viewer.isInstanceAdmin} tasks={tasks} />
   </div>

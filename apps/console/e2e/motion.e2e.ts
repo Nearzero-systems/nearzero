@@ -24,8 +24,13 @@ import {
  * - collapsing and expanding the sidebar keeps the person's choice (rendered on first paint),
  *   and fast clicks never queue up animations;
  * - keyboard focus and Escape work in menus and dialogs while they animate, and reopening one
- *   that is still closing turns it back from where it is.
- * Frames of the sidebar, a menu, a dialog and the phone sheet go to test-artifacts/motion/.
+ *   that is still closing turns it back from where it is;
+ * - each main sidebar icon plays its own 400 to 800ms animation while its link is hovered or has
+ *   keyboard focus, and stops when that ends: in the open sidebar (Light), the rail (Dark) and
+ *   the phone sheet (Dusk), with the icon's and the row's boxes unchanged midway, no replay
+ *   under a pointer resting where a page appears, and none under reduced motion (spec 32.4).
+ * Frames of the sidebar, a menu, a dialog, the phone sheet and the sidebar icons go to
+ * test-artifacts/motion/.
  *
  *   bun test e2e/motion.e2e.ts             (builds the console and runs the production build)
  *   E2E_CONSOLE=dev bun test e2e/...       (uses the dev server instead)
@@ -126,6 +131,146 @@ async function frames(page: Page, name: string, clip?: { width: number; height: 
     });
   }
   await thaw(page);
+}
+
+/** The main sidebar's icons, by the icon name NavList gives each (spec 32.4). */
+const NAV_ICONS = [
+  "agent",
+  "projects",
+  "deployments",
+  "tasks",
+  "analytics",
+  "servers",
+  "domains",
+] as const;
+type NavIcon = (typeof NAV_ICONS)[number];
+
+interface IconMotion {
+  /** Animations on the icon and its parts. */
+  count: number;
+  names: string[];
+  /** When the last of them ends (delay plus duration), in milliseconds. */
+  end: number;
+}
+
+/** The animations running on one sidebar icon inside `scope` (the sidebar or the phone sheet). */
+function iconMotion(page: Page, scope: string, icon: NavIcon): Promise<IconMotion> {
+  return page.evaluate(
+    ({ scope, icon }) => {
+      const svg = document.querySelector(`${scope} .nz-nav-icon--${icon}`);
+      if (!svg) throw new Error(`No ${icon} icon in ${scope}.`);
+      const animations = svg.getAnimations({ subtree: true });
+      const names = new Set<string>();
+      let end = 0;
+      for (const animation of animations) {
+        names.add((animation as CSSAnimation).animationName ?? "script");
+        end = Math.max(end, Number(animation.effect?.getComputedTiming().endTime ?? 0));
+      }
+      return { count: animations.length, names: [...names].sort(), end };
+    },
+    { scope, icon },
+  );
+}
+
+/** The boxes of an icon and of its link (the row), rounded to a tenth of a pixel. */
+function iconBoxes(page: Page, scope: string, icon: NavIcon): Promise<string> {
+  return page.evaluate(
+    ({ scope, icon }) => {
+      const svg = document.querySelector(`${scope} .nz-nav-icon--${icon}`);
+      const row = svg?.closest("a");
+      const box = (element: Element | null | undefined) => {
+        const rect = element?.getBoundingClientRect();
+        return rect
+          ? [rect.left, rect.top, rect.width, rect.height].map((n) => n.toFixed(1)).join(",")
+          : "missing";
+      };
+      return `icon ${box(svg)} row ${box(row)}`;
+    },
+    { scope, icon },
+  );
+}
+
+/** Moves keyboard focus with Tab until the link holding the icon has it. */
+async function tabTo(page: Page, scope: string, icon: NavIcon): Promise<void> {
+  for (let i = 0; i < 80; i++) {
+    const there = await page.evaluate(
+      ({ scope, icon }) =>
+        document.activeElement?.matches(`${scope} a:has(.nz-nav-icon--${icon})`) ?? false,
+      { scope, icon },
+    );
+    if (there) return;
+    await page.keyboard.press("Tab");
+  }
+  throw new Error(`Tab never reached the ${icon} link in ${scope}.`);
+}
+
+/**
+ * Checks every icon in `scope`: hovering its link plays its own animation (400 to 800ms in all,
+ * the icon and the row keeping their boxes midway) and moving away stops it; so does keyboard
+ * focus and Tab moving on. `away` is a point over nothing that plays. Returns what was wrong.
+ */
+async function checkIcons(
+  page: Page,
+  scope: string,
+  away: { x: number; y: number },
+  label: string,
+): Promise<string[]> {
+  const wrong: string[] = [];
+  const present: NavIcon[] = [];
+  for (const icon of NAV_ICONS) {
+    if ((await page.locator(`${scope} .nz-nav-icon--${icon}`).count()) > 0) present.push(icon);
+  }
+  if (present.length !== NAV_ICONS.length) {
+    wrong.push(`${label}: icons shown ${present.join(", ")}`);
+  }
+  for (const icon of present) {
+    const link = page.locator(`${scope} a:has(.nz-nav-icon--${icon})`);
+    // Nothing focused and the pointer away: the link starts from rest.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.mouse.move(away.x, away.y);
+    await settle(page);
+    if ((await iconMotion(page, scope, icon)).count !== 0) wrong.push(`${label} ${icon}: idle`);
+    const rest = await iconBoxes(page, scope, icon);
+    await link.hover();
+    const hovered = await iconMotion(page, scope, icon);
+    if (hovered.count === 0) wrong.push(`${label} ${icon}: nothing on hover`);
+    if (!hovered.names.every((name) => name.startsWith("nz-icon-"))) {
+      wrong.push(`${label} ${icon}: ${hovered.names.join(", ")}`);
+    }
+    if (hovered.end < 400 || hovered.end > 800) wrong.push(`${label} ${icon}: ${hovered.end}ms`);
+    await freeze(page, 0.5);
+    const midway = await iconBoxes(page, scope, icon);
+    if (icon === "projects" || icon === "servers") {
+      await page.screenshot({
+        path: resolve(FRAMES, `icon-${label.replace(/\W+/g, "-")}-${icon}-50.png`),
+        clip: await link
+          .boundingBox()
+          .then((box) =>
+            box
+              ? { x: box.x - 4, y: box.y - 4, width: box.width + 8, height: box.height + 8 }
+              : undefined,
+          ),
+      });
+    }
+    await thaw(page);
+    if (midway !== rest) wrong.push(`${label} ${icon}: moved from ${rest} to ${midway}`);
+    await page.mouse.move(away.x, away.y);
+    if ((await iconMotion(page, scope, icon)).count !== 0) {
+      wrong.push(`${label} ${icon}: still playing after the pointer left`);
+    }
+
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await tabTo(page, scope, icon);
+    const focused = await iconMotion(page, scope, icon);
+    if (focused.count === 0) wrong.push(`${label} ${icon}: nothing on keyboard focus`);
+    if (focused.end < 400 || focused.end > 800) wrong.push(`${label} ${icon}: ${focused.end}ms`);
+    await page.keyboard.press("Tab");
+    if ((await iconMotion(page, scope, icon)).count !== 0) {
+      wrong.push(`${label} ${icon}: still playing after focus left`);
+    }
+    await settle(page);
+  }
+  return wrong;
 }
 
 async function sendAndWait(text: string): Promise<string> {
@@ -368,6 +513,103 @@ describe("interface motion (spec 21.7)", () => {
     await phone.context.close();
     expect(problems).toEqual([]);
   }, 180_000);
+
+  test("sidebar icons play on hover and keyboard focus and stop after: sidebar, rail and phone sheet (spec 32.4)", async () => {
+    const wrong: string[] = [];
+
+    // The open sidebar, in Light.
+    const light = await newPage();
+    await open(light.page, agentPath);
+    wrong.push(
+      ...(await checkIcons(light.page, "[data-primary-nav]", { x: 900, y: 600 }, "light sidebar")),
+    );
+    // A click that navigates leaves the pointer resting on the new page's link: nothing replays
+    // until it moves, and then it plays.
+    const projects = light.page.locator("[data-primary-nav] a:has(.nz-nav-icon--projects)");
+    await projects.hover();
+    await projects.click();
+    await light.page.waitForURL(/\/projects$/);
+    await light.page.waitForFunction(() =>
+      document.querySelector("[data-primary-nav] a[aria-current='page'] .nz-nav-icon--projects"),
+    );
+    expect(await iconMotion(light.page, "[data-primary-nav]", "projects")).toMatchObject({
+      count: 0,
+    });
+    await settle(light.page);
+    const box = await projects.boundingBox();
+    if (box) await light.page.mouse.move(box.x + box.width / 2 + 3, box.y + box.height / 2);
+    expect((await iconMotion(light.page, "[data-primary-nav]", "projects")).count).toBeGreaterThan(
+      0,
+    );
+    await light.context.close();
+
+    // The rail, in Dark.
+    const dark = await newPage({ theme: "dark" });
+    await open(dark.page, agentPath);
+    await dark.page.locator("[data-nav-toggle]").click();
+    await settle(dark.page);
+    expect(await dark.page.getAttribute("[data-primary-nav]", "data-state")).toBe("closed");
+    wrong.push(
+      ...(await checkIcons(dark.page, "[data-primary-nav]", { x: 900, y: 600 }, "dark rail")),
+    );
+    // Back open for the next test's first paint.
+    await dark.page.locator("[data-nav-toggle]").click();
+    await settle(dark.page);
+    await dark.context.close();
+
+    // The phone sheet, in Dusk.
+    const phone = await newPage({ width: 375, theme: "dusk" });
+    await open(phone.page, agentPath);
+    await phone.page.getByRole("button", { name: "Open menu" }).click();
+    await settle(phone.page);
+    // Beside the 232px sheet: the backdrop, over nothing that plays.
+    wrong.push(
+      ...(await checkIcons(phone.page, "#nz-nav-sheet", { x: 300, y: 700 }, "dusk phone sheet")),
+    );
+    await phone.context.close();
+
+    expect(wrong).toEqual([]);
+    expect(problems).toEqual([]);
+  }, 180_000);
+
+  test("sidebar icons: under reduced motion none plays, on hover or keyboard focus (spec 32.4)", async () => {
+    const wrong: string[] = [];
+    for (const [theme, width, scope] of [
+      ["light", 1440, "[data-primary-nav]"],
+      ["dusk", 375, "#nz-nav-sheet"],
+    ] as const) {
+      const { context, page } = await newPage({ reduced: true, theme, width });
+      await open(page, agentPath);
+      if (width < 700) await page.getByRole("button", { name: "Open menu" }).click();
+      for (const icon of NAV_ICONS) {
+        const link = page.locator(`${scope} a:has(.nz-nav-icon--${icon})`);
+        if ((await link.count()) === 0) {
+          wrong.push(`${theme}: no ${icon}`);
+          continue;
+        }
+        await link.hover();
+        const hovered = await iconMotion(page, scope, icon);
+        if (hovered.count !== 0)
+          wrong.push(`${theme} ${icon}: ${hovered.names.join(", ")} on hover`);
+        await tabTo(page, scope, icon);
+        const focused = await iconMotion(page, scope, icon);
+        if (focused.count !== 0)
+          wrong.push(`${theme} ${icon}: ${focused.names.join(", ")} on focus`);
+        const name = await page.evaluate(
+          ({ scope, icon }) => {
+            const part = document.querySelector(`${scope} .nz-nav-icon--${icon} *`);
+            return part ? getComputedStyle(part).animationName : "missing";
+          },
+          { scope, icon },
+        );
+        if (name !== "none") wrong.push(`${theme} ${icon}: animation-name ${name}`);
+      }
+      expect(await finiteAnimations(page)).toEqual([]);
+      await context.close();
+    }
+    expect(wrong).toEqual([]);
+    expect(problems).toEqual([]);
+  }, 120_000);
 
   test("collapsing and expanding the sidebar keeps the person's choice; fast clicks never queue", async () => {
     const { context, page } = await newPage({ theme: "dark" });

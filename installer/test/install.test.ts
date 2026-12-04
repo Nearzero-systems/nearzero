@@ -418,7 +418,7 @@ docker() {
   printf '%s\n' "docker $*" >> "$CALLS"
   return 0
 }
-NZ_ENV_FILE=/opt/nearzero/.env; NZ_DRY_RUN=0; NZ_MIGRATING=0; CALLS=$(mktemp)`;
+NZ_ENV_FILE=/opt/nearzero/.env; NZ_DRY_RUN=0; CALLS=$(mktemp)`;
   const message =
     "Found Nearzero's data (nearzero-postgres-data) but not its settings file /opt/nearzero/.env. Put the settings file back and run this command again, or run the uninstall command to remove the old data and start fresh.";
 
@@ -447,11 +447,10 @@ nz_check_data_without_settings 2>&1`,
     );
   });
 
-  test("a settings file, a move from 0.1.x, no data, or someone else's volume of that name pass", async () => {
+  test("a settings file, no data, or someone else's volume of that name pass", async () => {
     const volume = 'VOLUMES="nearzero-postgres-data=dev.nearzero.edition=1 "';
     for (const [setup, why] of [
       [`NZ_HAVE_SAVED=1; ${volume}`, "settings saved"],
-      [`NZ_HAVE_SAVED=0; NZ_MIGRATING=1; ${volume}`, "moving from 0.1.x"],
       ["NZ_HAVE_SAVED=0", "no data"],
       // Not 1.0's (no label): the name check that follows names it instead.
       ['NZ_HAVE_SAVED=0; VOLUMES="nearzero-postgres-data=com.example=1 "', "unlabelled"],
@@ -548,34 +547,73 @@ describe("the control plane's JSON answers", () => {
   });
 });
 
-describe("finding a 0.1.x install (spec 29.2)", () => {
+describe("finding a 0.1.x install (spec 29.2, 32.8)", () => {
   const LEGACY = (version: string) =>
     `NEARZERO_VERSION=${version}\nNEARZERO_PUBLIC_IP=192.0.3.10\nNEARZERO_PLATFORM_DOMAIN=apps.example.com\nREDIS_URL=redis://redis:6379\n`;
 
-  test("one older than the final 0.1.x release stops with the update command", async () => {
-    const run = await dryRun({}, LEGACY("0.1.70"));
-    expect(run.code).toBe(1);
-    expect(run.out).toContain(
-      "This server runs Nearzero 0.1.70. Update it to 0.1.80 first: curl -fsSL https://cdn.nearzero.dev/releases/0.1.80/install.sh | sudo bash. Then run this install command again.",
-    );
-    // G4-02: the versioned address 0.1.x publishes, with its checksum beside it; never /v0.1.80/.
-    expect(run.out).toContain(
-      "That installer's SHA-256 checksum is published beside it: https://cdn.nearzero.dev/releases/0.1.80/install.sh.sha256",
-    );
-    expect(run.out).not.toContain("cdn.nearzero.dev/v0.1");
+  test("any 0.1.x release stops the run, saying 1.0 installs once 0.1.x is removed and how", async () => {
+    for (const version of ["0.1.70", "0.1.80"]) {
+      const installDir = await mkdtemp(join(dir, "legacy-"));
+      await writeFile(join(installDir, ".env"), LEGACY(version));
+      const run = await dryRun({ NEARZERO_INSTALL_DIR: installDir });
+      expect(run.code).toBe(1);
+      expect(run.out).toContain(
+        `This server runs Nearzero ${version}. Moving it to Nearzero 1.0 isn't available, so nothing was changed.`,
+      );
+      expect(run.out).toContain(
+        "Nearzero 1.0 installs once 0.1.x is removed. This command removes 0.1.x and everything it deployed on this server, which deletes its data and apps:",
+      );
+      // Installed in another folder, the uninstaller is told where (0.1.x's command doesn't say).
+      expect(run.out).toContain(
+        `  curl -fsSL https://cdn.nearzero.dev/uninstall.sh | sudo NEARZERO_INSTALL_DIR=${installDir} bash -s -- --remove-0.1.x`,
+      );
+      expect(run.out).toContain("Then run this install command again.");
+      // It stops before any plan, question or change, and points nowhere that doesn't exist.
+      expect(run.out).not.toContain("Dry run: nothing was changed. This run would write");
+      expect(run.out).not.toContain("releases/");
+      expect(run.out).not.toContain("Update it to");
+      expect(await Bun.file(join(installDir, ".env")).text()).toBe(LEGACY(version));
+    }
   });
 
-  test("the final release is found, its public settings carried, and nothing changes in a dry run", async () => {
-    const run = await dryRun({}, LEGACY("0.1.80"));
-    expect(run.code).toBe(0);
-    expect(run.out).toContain("NEARZERO_PLATFORM_DOMAIN=apps.example.com");
-    // Its internal settings are made fresh for 1.0; the 0.1.x ones stay in its own file.
-    expect(run.out).not.toContain("REDIS_URL");
-    expect(run.out).toContain("NEARZERO_AUTH_SECRET=(generated)");
-    expect(run.out).toContain(
-      "Nearzero 0.1.80 was found: a real run would export it, check the export, and move it to 1.0.",
+  test("in the default folder the command is the uninstaller's own with --remove-0.1.x", async () => {
+    const run = await callFunction(
+      [
+        "NZ_DIR=/opt/nearzero; nz_legacy_removal_command; echo",
+        "NZ_DIR=/srv/nearzero; nz_legacy_removal_command; echo",
+      ].join("\n"),
     );
-    expect(run.out).toContain("Accounts: from the 0.1.x export");
+    expect(run.out.split("\n").filter(Boolean)).toEqual([
+      "curl -fsSL https://cdn.nearzero.dev/uninstall.sh | sudo bash -s -- --remove-0.1.x",
+      "curl -fsSL https://cdn.nearzero.dev/uninstall.sh | sudo NEARZERO_INSTALL_DIR=/srv/nearzero bash -s -- --remove-0.1.x",
+    ]);
+  });
+
+  test("the stop comes before reading settings, any question, file or container", async () => {
+    const source = await Bun.file(PATHS.install).text();
+    const main = source.slice(source.indexOf("\nmain() {"));
+    const detect = main.indexOf("nz_legacy_detect");
+    expect(detect).toBeGreaterThan(0);
+    for (const later of [
+      "nz_read_saved_settings",
+      "nz_open_terminal",
+      "nz_decide_account",
+      "nz_offer_domain",
+      "nz_dry_run_report",
+      "nz_write_env_file",
+      "nz_start",
+    ]) {
+      expect(main.indexOf(later)).toBeGreaterThan(detect);
+    }
+  });
+
+  test("neither script prints an address that doesn't exist (spec 32.8)", async () => {
+    for (const path of [PATHS.install, PATHS.uninstall]) {
+      const text = await Bun.file(path).text();
+      expect(text).not.toContain("cdn.nearzero.dev/releases");
+      expect(text).not.toContain("0.1.80");
+      expect(text).not.toMatch(/cdn\.nearzero\.dev\/v0\./);
+    }
   });
 
   test("a 1.0 settings file is an upgrade, not a move", async () => {
@@ -622,38 +660,6 @@ describe("finding a 0.1.x install (spec 29.2)", () => {
     const run = await dryRun({});
     expect(run.code).toBe(0);
     expect(run.out).toContain("NEARZERO_EDITION=1");
-  });
-
-  test("control-plane lines other than workloads are never treated as workloads", async () => {
-    const run = await callFunction(
-      [
-        'for k in container swarm-service swarm-stack compose-project volume project folder port; do nz_is_workload_kind "$k" && echo "$k"; done',
-      ].join("\n"),
-    );
-    expect(run.out.split("\n").filter(Boolean)).toEqual([
-      "container",
-      "swarm-service",
-      "swarm-stack",
-      "compose-project",
-    ]);
-  });
-
-  test("without a terminal, a move needs NEARZERO_MIGRATE=yes and a passphrase of 16+ characters", async () => {
-    const missing = await callFunction(
-      'NZ_INTERACTIVE=0; NZ_LEGACY_VERSION=0.1.80; NZ_ENV_NEARZERO_MIGRATE=""; NZ_ENV_NEARZERO_MIGRATION_PASSPHRASE=""; nz_migration_confirm 2>&1',
-    );
-    expect(missing.code).toBe(1);
-    expect(missing.out).toContain(
-      "To move it to Nearzero 1.0 without a terminal, set NEARZERO_MIGRATE=yes and NEARZERO_MIGRATION_PASSPHRASE (at least 16 characters)",
-    );
-    const short = await callFunction(
-      "NZ_INTERACTIVE=0; NZ_ENV_NEARZERO_MIGRATE=yes; NZ_ENV_NEARZERO_MIGRATION_PASSPHRASE=short; nz_migration_confirm 2>&1",
-    );
-    expect(short.out).toContain("NEARZERO_MIGRATION_PASSPHRASE must be at least 16 characters.");
-    const ok = await callFunction(
-      'NZ_INTERACTIVE=0; NZ_ENV_NEARZERO_MIGRATE=yes; NZ_ENV_NEARZERO_MIGRATION_PASSPHRASE="sixteen chars or more"; nz_migration_confirm && echo "confirmed $NZ_MIGRATION_PASSPHRASE"',
-    );
-    expect(ok.out).toContain("confirmed sixteen chars or more");
   });
 });
 
@@ -758,7 +764,8 @@ describe("0.1.x setting names (spec 03 3.5)", () => {
     const given = await dryRun({ NEARZERO_REGISTRATION_MODE: "invite_only" });
     expect(given.code).toBe(0);
     expect(given.out).toContain("NEARZERO_REGISTRATION_MODE=invite-only");
-    const saved = await dryRun({}, "NEARZERO_REGISTRATION_MODE=invite_only\n");
+    // A 1.0 settings file that kept 0.1.x's spelling (0.1.x's own file stops the run, spec 32.8).
+    const saved = await dryRun({}, "NEARZERO_EDITION=1\nNEARZERO_REGISTRATION_MODE=invite_only\n");
     expect(saved.code).toBe(0);
     expect(saved.out).toContain("NEARZERO_REGISTRATION_MODE=invite-only");
   });
@@ -875,18 +882,6 @@ describe("0.1.x setting names (spec 03 3.5)", () => {
     expect(install).toContain("for plain in $NZ_PLAIN_LEGACY_NAMES; do");
   });
 
-  test("a 0.1.x settings file's old names are read as the 1.0 settings on a move", async () => {
-    const run = await callFunction(
-      [
-        'NZ_ENV_FILE=$(mktemp); printf "NEARZERO_VERSION=0.1.80\\nNEARZERO_PLATFORM_PORT=3100\\nCONSOLE_URL=https://old.example.com\\nNEARZERO_DNS_PORT=5353\\n" > "$NZ_ENV_FILE"',
-        "nz_read_legacy_settings",
-        'echo "api=$NZ_SAVED_NEARZERO_API_PORT console=$NZ_SAVED_NEARZERO_CONSOLE_URL dns=$NZ_SAVED_NEARZERO_DNS_PORT"',
-        'rm -f "$NZ_ENV_FILE"',
-      ].join("\n"),
-    );
-    expect(run.out).toContain("api=3100 console=https://old.example.com dns=5353");
-  });
-
   test("the compose file gives the DNS port, builder overrides and metrics interval to the runner", async () => {
     const compose = await Bun.file(PATHS.compose).text();
     const dollar = "$";
@@ -942,7 +937,7 @@ docker() {
   test("a 1.0 name taken by something without 1.0's label stops the run, naming it", async () => {
     const run = await callFunction(
       `${docker}
-NZ_HAVE_SAVED=0; NZ_MIGRATING=1
+NZ_HAVE_SAVED=0
 OBJECTS="container:nearzero-control=dev.nearzero.edition=1 ;volume:nearzero-postgres-data=com.docker.compose.project=nearzero ;network:nearzero-edge="
 nz_check_name_collisions 2>&1`,
     );
@@ -958,27 +953,27 @@ nz_check_name_collisions 2>&1`,
   test("1.0's own objects, and none at all, pass; a rerun of an older 1.0 install counts its own", async () => {
     const ours = await callFunction(
       `${docker}
-NZ_HAVE_SAVED=0; NZ_MIGRATING=0
+NZ_HAVE_SAVED=0
 OBJECTS="container:nearzero1-postgres=dev.nearzero.edition=1 dev.nearzero.managed=true "
 nz_check_name_collisions && echo passed`,
     );
     expect(ours.out).toContain("passed");
     const older = await callFunction(
       `${docker}
-NZ_HAVE_SAVED=1; NZ_MIGRATING=0
+NZ_HAVE_SAVED=1
 OBJECTS="network:nearzero-internal=dev.nearzero.managed=true "
 nz_check_name_collisions && echo passed`,
     );
     expect(older.out).toContain("passed");
-    // While moving, only 1.0's label counts: 0.1.x's things never pass for 1.0's.
-    const moving = await callFunction(
+    // On a first install only 1.0's label counts: an older label alone isn't proof.
+    const fresh = await callFunction(
       `${docker}
-NZ_HAVE_SAVED=1; NZ_MIGRATING=1
+NZ_HAVE_SAVED=0
 OBJECTS="network:nearzero-internal=dev.nearzero.managed=true "
 nz_check_name_collisions 2>&1`,
     );
-    expect(moving.code).toBe(1);
-    expect(moving.out).toContain("- the network nearzero-internal");
+    expect(fresh.code).toBe(1);
+    expect(fresh.out).toContain("- the network nearzero-internal");
   });
 
   test("the compose file's names are 1.0's own, never 0.1.x's", async () => {
@@ -1009,39 +1004,19 @@ nz_ensure_shared_objects`,
     const retired = await callFunction(
       `${docker}
 nz_run() { "$@"; }
-NZ1_LOG=$(mktemp); trap 'cat "$NZ1_LOG"; rm -f "$NZ1_LOG"' EXIT; NZ_HAVE_SAVED=1; NZ_MIGRATING=0; PROJECT_IDS="old1"
+NZ1_LOG=$(mktemp); trap 'cat "$NZ1_LOG"; rm -f "$NZ1_LOG"' EXIT; NZ_HAVE_SAVED=1; PROJECT_IDS="old1"
 OBJECTS="container:old1=dev.nearzero.component=database dev.nearzero.managed=true "
 nz_retire_old_names`,
     );
     expect(retired.out).toContain("docker rm -fv old1");
-    const moving = await callFunction(
+    // A first install retires nothing.
+    const first = await callFunction(
       `${docker}
 nz_run() { "$@"; }
-NZ1_LOG=$(mktemp); trap 'cat "$NZ1_LOG"; rm -f "$NZ1_LOG"' EXIT; NZ_HAVE_SAVED=1; NZ_MIGRATING=1; PROJECT_IDS="old1"
+NZ1_LOG=$(mktemp); trap 'cat "$NZ1_LOG"; rm -f "$NZ1_LOG"' EXIT; NZ_HAVE_SAVED=0; PROJECT_IDS="old1"
 nz_retire_old_names`,
     );
-    expect(moving.out).not.toContain("docker rm");
-  });
-
-  test("a Swarm service lets go of its published ports when stopped and gets them back on start", async () => {
-    const stub = `
-docker() {
-  printf '%s\\n' "docker $*" >> "$NZ1_LOG"
-  case "$*" in
-    *"{{range .Spec.EndpointSpec.Ports}}"*) printf '5433:5432:tcp:ingress 9000:9000:udp:host ' ;;
-    *'migration.replicas"}}'*) printf 2 ;;
-    *'migration.ports"}}'*) printf '5433:5432:tcp:ingress 9000:9000:udp:host' ;;
-  esac
-}`;
-    const log = 'NZ1_LOG=$(mktemp); trap \'cat "$NZ1_LOG"; rm -f "$NZ1_LOG"\' EXIT';
-    const stopped = await callFunction(`${stub}\n${log}\nnz_swarm_stop shop_pg 2`);
-    expect(stopped.out).toContain(
-      "docker service update --detach --label-add dev.nearzero.migration.replicas=2 --label-add dev.nearzero.migration.ports=5433:5432:tcp:ingress 9000:9000:udp:host --publish-rm 5432/tcp --publish-rm 9000/udp --replicas 0 shop_pg",
-    );
-    const started = await callFunction(`${stub}\n${log}\nnz_swarm_start shop_pg 0`);
-    expect(started.out).toContain(
-      "docker service update --detach --label-rm dev.nearzero.migration.replicas --replicas 2 --label-rm dev.nearzero.migration.ports --publish-add published=5433,target=5432,protocol=tcp,mode=ingress --publish-add published=9000,target=9000,protocol=udp,mode=host shop_pg",
-    );
+    expect(first.out).not.toContain("docker rm");
   });
 });
 
@@ -1191,7 +1166,7 @@ describe("the account and the summary's wording (G4-22, G4-24)", () => {
   /** nz_decide_account with answers typed at a stand-in terminal. */
   const account = (env: string, answers: string[]) =>
     callFunction(`${env}
-NZ_HAVE_SAVED=0 NZ_MIGRATING=0
+NZ_HAVE_SAVED=0
 nz_probe_owner() { NZ_OWNER_STATE=unknown; }
 answers=(${answers.map((answer) => `'${answer}'`).join(" ")})
 nz_ask() { printf '%s' "$1"; NZ_ANSWER="\${answers[0]}"; answers=("\${answers[@]:1}"); }
@@ -1277,26 +1252,6 @@ NZ_ENV_NEARZERO_MANAGEMENT_HOSTNAME=other.example.com ${confirm}
 NZ_ENV_NEARZERO_MANAGEMENT_HOSTNAME=nz.example.com
 (nz_decide_settings) 2>&1 | head -n 3`);
     expect(same.out).not.toContain("requires a migration");
-  });
-});
-
-describe("ports after 0.1.x stops, on a move (C2-21)", () => {
-  test("what still holds a port is named, with the ports this install uses", async () => {
-    const run = await callFunction(`
-NZ_FINAL_NEARZERO_HTTP_PORT=8080 NZ_FINAL_NEARZERO_HTTPS_PORT=8443 NZ_FINAL_NEARZERO_CONSOLE_PORT=4321 NZ_FINAL_NEARZERO_API_PORT=3000 NZ_FINAL_NEARZERO_RUNNER_LINK_PORT=3443
-nz_listeners() { printf 'tcp 0.0.0.0:8443\ntcp 0.0.0.0:22\n'; }
-nz_port_holders() { printf 'the Swarm service nearzero_traefik'; }
-nz_migration_undo() { echo "undo: $1"; exit 1; }
-nz_migration_ports_free`);
-    expect(run.out).toContain(
-      "undo: Nearzero 1.0 needs TCP ports 8080, 8443, 4321, 3000 and 3443, and these are still in use after 0.1.x stopped: 8443 (the Swarm service nearzero_traefik).",
-    );
-    const free = await callFunction(`
-NZ_FINAL_NEARZERO_HTTP_PORT=80 NZ_FINAL_NEARZERO_HTTPS_PORT=443 NZ_FINAL_NEARZERO_CONSOLE_PORT=4321 NZ_FINAL_NEARZERO_API_PORT=3000 NZ_FINAL_NEARZERO_RUNNER_LINK_PORT=3443
-nz_listeners() { printf 'tcp 0.0.0.0:22\n'; }
-nz_migration_undo() { echo "undo"; exit 1; }
-nz_migration_ports_free && echo "free"`);
-    expect(free.out).toContain("free");
   });
 });
 
