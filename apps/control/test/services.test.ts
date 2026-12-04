@@ -270,9 +270,11 @@ describe("creating services and their copies (spec 05 5.4)", () => {
       name: "cache-2",
       serverId: "host",
     });
-    expect(onHost.status).toBe(403);
+    // The first workspace may use the host, but a member reaches it only when it is among the
+    // servers they were given; otherwise it answers like any server they can't see (32.11).
+    expect(onHost.status).toBe(404);
     expect(onHost.body.error.message).toBe(
-      "Only Nearzero administrators can use the Nearzero host.",
+      "This server doesn't exist in this workspace, or you don't have access to it.",
     );
     expect(
       (await makeService(member, env, { kind: "redis", name: "cache-2", serverId })).service

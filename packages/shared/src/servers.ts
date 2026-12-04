@@ -45,6 +45,11 @@ export function duplicateServerNameMessage(name: string): string {
   return `A server named "${name}" already exists. Use another name, or change that server instead.`;
 }
 
+/** The same, when the other server is one the person can't see: it is never named (32.11). */
+export function unseenServerAddressMessage(address: string, port: number): string {
+  return `Another server in this workspace already uses ${address}:${port}. Ask an owner or admin about it instead of adding the same machine twice.`;
+}
+
 export function duplicateServerAddressMessage(
   otherName: string,
   address: string,
@@ -69,12 +74,16 @@ export const SSH_KEY_MESSAGES = {
  * Why a key can't be deleted: the servers that sign in with it. Only the ones the person can see
  * are named; `hidden` counts the others (C1-13, spec 22.4 rule 3).
  */
-export function sshKeyInUseMessage(serverNames: string | readonly string[], hidden = 0): string {
+export function sshKeyInUseMessage(
+  serverNames: string | readonly string[],
+  onHiddenServers = false,
+): string {
   const names = typeof serverNames === "string" ? [serverNames] : [...serverNames];
-  if (names.length === 0 && hidden > 0) {
-    return `This SSH key is attached to ${hidden === 1 ? "a server" : `${hidden} servers`} you can't see. Ask an owner or admin to remove ${hidden === 1 ? "it" : "them"} first.`;
+  // Servers the person can't see are never counted or named (32.11).
+  if (names.length === 0 && onHiddenServers) {
+    return "This SSH key is attached to at least one server you can't see. Ask an owner or admin to remove it from those servers first.";
   }
-  const listed = [...names, ...(hidden > 0 ? [`${hidden} more you can't see`] : [])];
+  const listed = [...names, ...(onHiddenServers ? ["at least one you can't see"] : [])];
   if (listed.length <= 1) {
     return `This SSH key is attached to server: ${listed[0] ?? "another server"}. Remove that server first.`;
   }

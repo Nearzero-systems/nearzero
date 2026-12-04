@@ -464,8 +464,8 @@ export interface SshKeyRecord {
   createdAt: string;
   updatedAt: string;
   usedBy: { id: string; name: string }[];
-  /** Servers using it that the person can't see (C1-13); older control planes don't send it. */
-  hiddenServers?: number;
+  /** Servers the person can't see use it too (C1-13), never which or how many (32.11). */
+  onHiddenServers?: boolean;
   /** Apps and Compose services that clone over SSH with it (spec 9.7), among those visible. */
   gitUsers: {
     id: string;

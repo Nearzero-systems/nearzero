@@ -269,7 +269,7 @@ export interface AgentPolicySettings {
   savedBy: { id: string; name: string } | null;
 }
 
-/** A server or Git account a policy can name (empty until M6 and M8). */
+/** A server (the Nearzero host among them, spec 32.11) or Git account a policy can name. */
 export interface ScopeOption {
   id: string;
   name: string;

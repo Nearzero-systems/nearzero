@@ -58,12 +58,12 @@ const gitUsersText = (key: SshKeyRecord): string =>
       <tbody>
         {keys.map((key) => {
           const menuId = `nz-key-menu-${key.id}`;
-          const hiddenServers = key.hiddenServers ?? 0;
+          const onHiddenServers = key.onHiddenServers ?? false;
           const blocked =
-            key.usedBy.length + hiddenServers > 0
+            key.usedBy.length > 0 || onHiddenServers
               ? sshKeyInUseMessage(
                   key.usedBy.map((server) => server.name),
-                  hiddenServers,
+                  onHiddenServers,
                 )
               : null;
           return (

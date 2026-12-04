@@ -46,7 +46,13 @@ import {
   serviceHostnames,
   servicesWithoutDomain,
 } from "./hostnames.ts";
-import { deleteUpload, listUploads, updateUpload, uploadCertificate } from "./uploads.ts";
+import {
+  countUploads,
+  deleteUpload,
+  listUploads,
+  updateUpload,
+  uploadCertificate,
+} from "./uploads.ts";
 import {
   addRecord,
   applyZone,
@@ -94,16 +100,12 @@ export function domainRoutes(services: ControlServices): Hono<AppEnv> {
   app.get("/domains", async (c) => {
     const actor = await workspaceActorFor(c, services);
     await requireDomainsPage(services, actor);
-    const [hostnames, zones, uploads] = await Promise.all([
+    const [hostnames, zones, uploadCount] = await Promise.all([
       listHostnames(services, actor),
       workspaceZones(services.db, actor.workspace.id),
-      services.db
-        .selectFrom("uploaded_certificate")
-        .select((eb) => eb.fn.countAll<number>().as("count"))
-        .where("workspace_id", "=", actor.workspace.id)
-        .executeTakeFirstOrThrow(),
+      // Only uploads on servers the person can see count (32.11).
+      countUploads(services, actor),
     ]);
-    const uploadCount = Number(uploads.count);
     const platformDomain = services.domains.platformDomain;
     const parents = new Set<string>();
     for (const zone of zones) parents.add(zone.name);

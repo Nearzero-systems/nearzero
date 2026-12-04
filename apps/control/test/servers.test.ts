@@ -232,17 +232,18 @@ describe("SSH keys (spec 9.7)", () => {
     const member = await memberWith(["ssh-keys.use", "ssh-keys.manage"], [s1.body.server.id]);
     const listed = (await member.get("/ssh-keys")).body.keys[0];
     expect(listed.usedBy).toEqual([{ id: s1.body.server.id, name: "edge-1" }]);
-    expect(listed.hiddenServers).toBe(1);
+    // Others are there, but never named or counted (32.11).
+    expect(listed.onHiddenServers).toBe(true);
     expect(JSON.stringify(listed)).not.toContain(s2.body.server.id);
     const refused = await member.delete(`/ssh-keys/${key.id}`);
     expect(refused.status).toBe(409);
     expect(refused.body.error.message).toBe(
-      "This SSH key is attached to servers: edge-1, 1 more you can't see. Remove those servers first.",
+      "This SSH key is attached to servers: edge-1, at least one you can't see. Remove those servers first.",
     );
     expect(refused.body.error.message).not.toContain("secret-db-box");
     // Someone who sees neither is told they're there, not what they are.
-    expect(sshKeyInUseMessage([], 2)).toBe(
-      "This SSH key is attached to 2 servers you can't see. Ask an owner or admin to remove them first.",
+    expect(sshKeyInUseMessage([], true)).toBe(
+      "This SSH key is attached to at least one server you can't see. Ask an owner or admin to remove it from those servers first.",
     );
     // The owner sees both.
     expect((await owner.get(`/ssh-keys/${key.id}`)).body.key.usedBy).toHaveLength(2);

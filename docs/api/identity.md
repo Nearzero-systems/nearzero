@@ -193,6 +193,7 @@ Owners and admins only (members get 403 "Only owners and admins can … Ask one 
 | `PATCH /workspace/members/:personId` | `{ role: "admin" \| "member" }` | `{ updated: true }` |
 | `DELETE /workspace/members/:personId` | | `{ removed: true }`; the account isn't deleted |
 | `POST /workspace/members` | `{ email, role, policyIds?, password }` (add with a password) | 201 `{ member: Member, signIn: { address, email } }`; the password isn't echoed |
+| `GET /workspace/access/servers` | | `{ servers: { id, name, detail, host }[] }`: what the member and policy access dialogs list (spec 32.11): the Nearzero host first (`id: "host"`) when the workspace may use it, then every server of the workspace |
 | `GET /workspace/members/:personId/access` | | `MemberAccess` |
 | `PUT /workspace/members/:personId/access` | `{ policyIds, capabilities, scope }` | `MemberAccess` (replaces policies and direct grants) |
 | `GET /workspace/invitations` | | `{ invitations: Invitation[] }` (pending, and expired up to 7 days) |
@@ -262,7 +263,7 @@ interface Policy { id; name; description; capabilities: Capability[]; scope: Sco
 
 Capabilities (`CAPABILITIES` in shared, with group and label): `projects.create`, `projects.delete`, `environments.create`, `environments.delete`, `services.create`, `services.delete`, `git.connect-own`, `ssh-keys.use`, `ssh-keys.manage`, `servers.manage`, `backups.use-destinations`, `backups.manage-destinations`, `notifications.manage`, `certificates.manage`, `dns.manage`, `router-files.read`.
 
-Scope rules: the server adds missing parents (a service brings its environment and project). A ticked node with no ticked children covers everything under it, including things created later; with ticked children it covers only those. Every id must be in the active workspace: "A project in the list isn't in this workspace any more. Reload the page and try again." (409). Until projects, servers and Git accounts exist (M3, M6, M8), any id is refused this way; the "all" switches work.
+Scope rules: the server adds missing parents (a service brings its environment and project). The Nearzero host is a server like the others, with the id `"host"` (spec 32.11): ticked, or covered by `allServers`, it gives a member the host in a workspace that may use it (the first workspace, or one an instance administrator allowed); where the workspace may not, it is dropped on save and grants nothing. A ticked node with no ticked children covers everything under it, including things created later; with ticked children it covers only those. Every id must be in the active workspace: "A project in the list isn't in this workspace any more. Reload the page and try again." (409). Until projects, servers and Git accounts exist (M3, M6, M8), any id is refused this way; the "all" switches work.
 
 Limits: "Enter a name for the policy.", name up to 60 and unique ignoring case ("There is already a policy called "X"." 409), description up to 240, 100 per workspace (409).
 
@@ -351,6 +352,6 @@ Exit code 0 on success, 1 otherwise. Nothing printed contains a password. When t
 `apps/control/src/access/`:
 - `matrix.ts`: every action of spec 22.3 and 22.2 with its rule (owners/admins always; members never, always, by capability, or by scope).
 - `evaluate.ts`: `decide(grants, action, target?)`, pure.
-- `grants.ts`: `WorkspaceAccess` (on every `WorkspaceActor` as `actor.access`): `require(action, { kind, id }?)` resolves the object inside the active workspace and throws `not_found` (outside the workspace or out of sight) or `forbidden` (seen, not allowed); `can(...)`; `visible(targets)` for lists and pickers.
+- `grants.ts`: `WorkspaceAccess` (on every `WorkspaceActor` as `actor.access`): `require(action, { kind, id }?)` resolves the object inside the active workspace and throws `not_found` (outside the workspace or out of sight) or `forbidden` (seen, not allowed); `can(...)`; `visible(targets)` for lists and pickers; `sees(target)` and `seesServer(id)`, the one "can they see it" rule every list, picker, count and message follows (spec 32.11); `nameFor(target, name)` and `serverName(id, name)`, which give "Another server" (and so on) in place of the name of something they can't see that sits beside what they can; `reach(kind)`, "all" or the given ids, for filtering in a query.
 - `objects.ts`: `ObjectRegistry`. Projects (M3), servers (M6) and Git accounts (M8) register a resolver for their kind (`project`, `environment`, `service`, `server`, `git_account`) returning `{ kind, id, projectId?, environmentId?, ownerPersonId?, sharedWithWorkspace? }` for ids inside a workspace. Policy scope validation uses the same registry.
 - `services.workspaceDeletionChecks`: M3 adds the "Delete this workspace's N projects first…" check here.

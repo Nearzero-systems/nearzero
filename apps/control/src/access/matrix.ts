@@ -41,7 +41,10 @@ export interface InstanceAdminRule {
    */
   workspaceAdminRefusal?: string;
   roleFirst?: boolean;
-  /** Also allowed in a workspace an instance administrator allowed on the host (spec 24 G3). */
+  /**
+   * Also allowed in a workspace that may use the host (spec 24 G3): for its owners and admins,
+   * and for members given the host among their servers (32.11); others are told "not found".
+   */
   orAllowedWorkspace?: boolean;
 }
 

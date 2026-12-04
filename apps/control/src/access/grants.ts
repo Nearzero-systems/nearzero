@@ -1,6 +1,7 @@
 import {
   AppError,
   type Capability,
+  HOST_SERVER_ID,
   isCapability,
   type Role,
   type ScopeKind,
@@ -8,11 +9,13 @@ import {
 import type { Db } from "../db/database.ts";
 import type { AccessScopeItemTable } from "../db/schema.ts";
 import {
+  canSee,
   type Decision,
   decide,
   type GrantSource,
   type Grants,
   isWorkspaceAdmin,
+  reachOf,
 } from "./evaluate.ts";
 import type { Action } from "./matrix.ts";
 import type { AccessTarget, ObjectRegistry } from "./objects.ts";
@@ -198,6 +201,41 @@ export class WorkspaceAccess {
     throw new AppError("forbidden", decision.message);
   }
 
+  /**
+   * Whether the person can see an object. Lists, pickers, counts, names and messages all follow
+   * this one rule, so nothing they can't see is shown, counted or named (spec 22.4 rule 3, 32.11).
+   */
+  sees(target: AccessTarget): boolean {
+    return canSee(this.grants, target);
+  }
+
+  /** The servers or Git accounts the person reaches, for queries: "all", or the given ids. */
+  reach(kind: "server" | "git_account"): "all" | Set<string> {
+    return reachOf(this.grants, kind);
+  }
+
+  /** A server by id, where null and "host" are the Nearzero host. */
+  seesServer(id: string | null): boolean {
+    return this.sees({ kind: "server", id: id ?? HOST_SERVER_ID });
+  }
+
+  /**
+   * An object's name for this person: the name when they can see it, otherwise words that name
+   * nothing ("Another server"), for things they can see that sit on or beside it (32.11).
+   */
+  nameFor(target: AccessTarget, name: string): string {
+    return this.sees(target) ? name : UNSEEN_NAMES[target.kind];
+  }
+
+  /**
+   * {@link nameFor} for a server. The Nearzero host (null or "host") is every install's, so its
+   * name is no secret and stays.
+   */
+  serverName(id: string | null, name: string): string {
+    if (id === null || id === HOST_SERVER_ID) return name;
+    return this.nameFor({ kind: "server", id }, name);
+  }
+
   /** Keeps the objects the person can see, for lists and pickers. */
   visible<T extends AccessTarget>(targets: readonly T[]): T[] {
     const action: Record<ScopeKind, Action> = {
@@ -217,6 +255,15 @@ const KIND_NAMES: Record<ScopeKind, string> = {
   service: "service",
   server: "server",
   git_account: "Git account",
+};
+
+/** What stands in for the name of something the person can't see. */
+export const UNSEEN_NAMES: Record<ScopeKind, string> = {
+  project: "Another project",
+  environment: "Another environment",
+  service: "Another service",
+  server: "Another server",
+  git_account: "Another Git account",
 };
 
 export function notFound(kind: ScopeKind): AppError {

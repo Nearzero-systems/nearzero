@@ -70,8 +70,10 @@ describe("a member of a host-allowed workspace (B1-28)", () => {
     const browser = await owner();
     const workspaceId = await workspaceIdOf(browser);
     await a.db.insertInto("host_allowed_workspace").values({ workspace_id: workspaceId }).execute();
+    // The host is among the servers they were given (32.11).
     const member = await addMember(a.h, browser, "mia@example.com", {
       capabilities: ["projects.create", "services.create"],
+      scope: { serverIds: ["host"] },
     });
     a.model.queue.push(
       call("create_project", { name: "orders" }),

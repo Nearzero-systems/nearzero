@@ -1,4 +1,10 @@
-import { CAPABILITIES, type Capability, type Role, type ScopeKind } from "@nearzero/shared";
+import {
+  CAPABILITIES,
+  type Capability,
+  HOST_SERVER_ID,
+  type Role,
+  type ScopeKind,
+} from "@nearzero/shared";
 import { type Action, ruleFor } from "./matrix.ts";
 import type { AccessTarget } from "./objects.ts";
 
@@ -29,7 +35,10 @@ export interface Grants {
   workspaceId: string;
   role: Role;
   isInstanceAdmin: boolean;
-  /** The workspace may deploy to the Nearzero host (spec 24 G3). */
+  /**
+   * The workspace may deploy to the Nearzero host (spec 24 G3): the first workspace, or one an
+   * instance administrator allowed. Its members still need the host among their servers (32.11).
+   */
   hostAllowed?: boolean;
   sources: readonly GrantSource[];
 }
@@ -95,14 +104,55 @@ function coversEnvironmentWhole(source: GrantSource, target: AccessTarget): bool
   );
 }
 
-/** Whether the person can see an object at all (what decides "not found" over "refused"). */
+/**
+ * The Nearzero host as one of the servers a person may be given (spec 32.11). It is the server
+ * with the id "host": "All servers" covers it, and so does ticking it.
+ */
+export const HOST_SERVER: AccessTarget = { kind: "server", id: HOST_SERVER_ID };
+
+export function isHostServer(target: AccessTarget): boolean {
+  return target.kind === "server" && target.id === HOST_SERVER_ID;
+}
+
+/**
+ * Whether the person may use the Nearzero host: instance administrators always; in a workspace
+ * that may use it, its owners and admins, and members given it (spec 24 G3, 32.11).
+ */
+function reachesHost(grants: Grants): boolean {
+  if (grants.isInstanceAdmin) return true;
+  if (grants.hostAllowed !== true) return false;
+  if (isWorkspaceAdmin(grants.role)) return true;
+  return grants.sources.some((source) => sourceCovers(source, HOST_SERVER));
+}
+
+/**
+ * Whether the person can see an object at all (what decides "not found" over "refused"). This is
+ * the one rule every list, picker, count and lookup filters by: what it says no to is never
+ * shown, counted or named (spec 22.4 rule 3, 32.11).
+ */
 export function canSee(grants: Grants, target: AccessTarget): boolean {
+  if (isHostServer(target)) return reachesHost(grants);
   if (isWorkspaceAdmin(grants.role)) return true;
   if (target.kind === "git_account") {
     // A member always reaches their own accounts and the ones shared with everyone.
     if (target.ownerPersonId === grants.personId || target.sharedWithWorkspace) return true;
   }
   return grants.sources.some((source) => sourceCovers(source, target));
+}
+
+/**
+ * The ids of one flat kind (servers, Git accounts) a person reaches, for filtering in a query:
+ * "all" for owners, admins and "All …, including new ones", otherwise the ids they were given
+ * (spec 32.11). Lists still pass what they show through {@link canSee}, which knows the rest.
+ */
+export function reachOf(grants: Grants, kind: "server" | "git_account"): "all" | Set<string> {
+  if (isWorkspaceAdmin(grants.role)) return "all";
+  const ids = new Set<string>();
+  for (const source of grants.sources) {
+    if (kind === "server" ? source.allServers : source.allGitAccounts) return "all";
+    for (const id of kind === "server" ? source.servers : source.gitAccounts) ids.add(id);
+  }
+  return ids;
 }
 
 export function hasCapability(grants: Grants, capability: Capability): boolean {
@@ -144,6 +194,9 @@ export function decide(grants: Grants, action: Action, target?: AccessTarget): D
     if (!grants.isInstanceAdmin && !allowedHere) {
       return { allowed: false, hide: false, message: refusal };
     }
+    // In a workspace allowed on the host, a member reaches it only when it is among the servers
+    // they were given; otherwise it answers like any server they can't see (32.11).
+    if (!grants.isInstanceAdmin && !admin && !reachesHost(grants)) return hidden(HOST_SERVER);
     return roleRefusal ?? ALLOWED;
   }
 

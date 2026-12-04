@@ -3,11 +3,13 @@ import {
   type createServerRequestSchema,
   duplicateServerAddressMessage,
   duplicateServerNameMessage,
+  HOST_SERVER_ID,
   isIPv4,
   labelCandidates,
   SERVER_MESSAGES,
   type ServerReadiness,
   serverLabelBase,
+  unseenServerAddressMessage,
   type updateServerRequestSchema,
 } from "@nearzero/shared";
 import { sql } from "kysely";
@@ -27,6 +29,8 @@ import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { isOurId, ourIds } from "../projects/objects.ts";
 import { type RunnerView, runnerViews } from "../runners/records.ts";
 import type { ControlServices } from "../services.ts";
+import { workspaceMayUseHost } from "../workspaces/workspaces.ts";
+import { HOST_NAME } from "./targets.ts";
 
 /**
  * Servers as records (spec 09 9.1, 9.2, 9.4, 9.6): what a person adds, edits and deletes, and
@@ -225,6 +229,48 @@ export async function listServers(
   );
 }
 
+/** One server an owner or admin can give in the access dialogs. */
+export interface ScopeServerOption {
+  id: string;
+  name: string;
+  detail: string;
+  host: boolean;
+}
+
+/**
+ * Every server the access dialogs offer, for a member and for a policy (spec 4.7, 32.11): the
+ * Nearzero host first when the workspace may use it, then each of the workspace's servers. For
+ * owners and admins, who see them all.
+ */
+export async function accessServerOptions(
+  services: ControlServices,
+  actor: WorkspaceActor,
+): Promise<ScopeServerOption[]> {
+  await actor.access.require("members.manage");
+  const [rows, host] = await Promise.all([
+    services.db
+      .selectFrom("server")
+      .select(["id", "name", "address"])
+      .where("workspace_id", "=", actor.workspace.id)
+      .orderBy(sql`lower(name)`)
+      .execute(),
+    workspaceMayUseHost(services.db, actor.workspace.id),
+  ]);
+  return [
+    ...(host
+      ? [
+          {
+            id: HOST_SERVER_ID,
+            name: HOST_NAME,
+            detail: "The machine Nearzero runs on",
+            host: true,
+          },
+        ]
+      : []),
+    ...rows.map((row) => ({ id: row.id, name: row.name, detail: row.address, host: false })),
+  ];
+}
+
 export async function getServer(
   services: ControlServices,
   actor: WorkspaceActor,
@@ -268,10 +314,11 @@ async function checkKey(services: ControlServices, actor: WorkspaceActor, keyId:
 
 async function checkUnique(
   db: Db,
-  workspaceId: string,
+  actor: WorkspaceActor,
   input: { name: string; address: string; port: number },
   exceptId?: string,
 ): Promise<void> {
+  const workspaceId = actor.workspace.id;
   let byName = db
     .selectFrom("server")
     .select(["id", "name"])
@@ -292,7 +339,10 @@ async function checkUnique(
   if (exceptId) byAddress = byAddress.where("id", "<>", exceptId);
   const sameAddress = await byAddress.executeTakeFirst();
   if (sameAddress) {
-    const message = duplicateServerAddressMessage(sameAddress.name, input.address, input.port);
+    // A server the person can't see is never named (32.11).
+    const message = actor.access.seesServer(sameAddress.id)
+      ? duplicateServerAddressMessage(sameAddress.name, input.address, input.port)
+      : unseenServerAddressMessage(input.address, input.port);
     throw new AppError("conflict", message, { fields: { address: message } });
   }
 }
@@ -374,7 +424,7 @@ export async function createServer(
 ): Promise<ServerView> {
   await actor.access.require("servers.add");
   await checkKey(services, actor, input.sshKeyId);
-  await checkUnique(services.db, actor.workspace.id, input);
+  await checkUnique(services.db, actor, input);
   const claimed = effectiveAddress(input.address, null);
   let id: string;
   try {
@@ -444,7 +494,7 @@ export async function updateServer(
   if (input.sshKeyId !== undefined && input.sshKeyId !== current.sshKey?.id) {
     await checkKey(services, actor, input.sshKeyId);
   }
-  await checkUnique(services.db, actor.workspace.id, next, id);
+  await checkUnique(services.db, actor, next, id);
   // Another address or port is another machine as far as SSH knows: the host key recorded for
   // the old one is forgotten, and the next setup records the new one (spec 9.2, R3-05).
   const forgetKey =

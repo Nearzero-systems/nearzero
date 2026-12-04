@@ -132,7 +132,11 @@ export function deploymentView(
     },
     project: { id: row.project_id, name: row.project_name },
     environment: { id: row.environment_id, name: row.environment_name },
-    server: { id: row.server_id ?? HOST_SERVER_ID, name: row.server_name },
+    // The service may be theirs while its server isn't: then the server isn't named (32.11).
+    server: {
+      id: row.server_id ?? HOST_SERVER_ID,
+      name: actor ? actor.access.serverName(row.server_id, row.server_name) : row.server_name,
+    },
     source: row.source ?? {},
     builder: row.builder,
     framework: row.framework,

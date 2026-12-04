@@ -31,10 +31,11 @@ export interface SshKeyView {
   updatedAt: string;
   /**
    * Servers that sign in with it, among those the person can see; while there are any (seen or
-   * not), the key can't be deleted. `hiddenServers` counts the ones the person can't see (C1-13).
+   * not), the key can't be deleted. `onHiddenServers` says some server the person can't see
+   * uses it too (C1-13), never which or how many (32.11).
    */
   usedBy: { id: string; name: string }[];
-  hiddenServers: number;
+  onHiddenServers: boolean;
   /**
    * Apps and Compose services that clone their Git URL source with it (spec 9.7), among those
    * the person can see. Deleting the key stops them deploying from Git until another key is
@@ -131,8 +132,7 @@ async function views(
     usedBy: users
       .filter((server) => server.ssh_key_id === row.id && seenServer(server))
       .map((server) => ({ id: server.id, name: server.name })),
-    hiddenServers: users.filter((server) => server.ssh_key_id === row.id && !seenServer(server))
-      .length,
+    onHiddenServers: users.some((server) => server.ssh_key_id === row.id && !seenServer(server)),
     gitUsers: cloners
       .filter((service) => service.key_id === row.id && seen(service))
       .map((service) => ({
@@ -244,12 +244,12 @@ export async function deleteSshKey(
 ): Promise<void> {
   await actor.access.require("ssh-keys.manage");
   const current = await one(services, actor.workspace.id, id, actor);
-  if (current.usedBy.length + current.hiddenServers > 0) {
+  if (current.usedBy.length > 0 || current.onHiddenServers) {
     throw new AppError(
       "conflict",
       sshKeyInUseMessage(
         current.usedBy.map((server) => server.name),
-        current.hiddenServers,
+        current.onHiddenServers,
       ),
     );
   }
@@ -280,7 +280,7 @@ export async function deleteSshKey(
         "conflict",
         sshKeyInUseMessage(
           again?.usedBy.map((server) => server.name) ?? [],
-          again?.hiddenServers ?? 0,
+          again?.onHiddenServers ?? false,
         ),
       );
     }

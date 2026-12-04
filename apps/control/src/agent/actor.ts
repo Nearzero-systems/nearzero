@@ -2,7 +2,7 @@ import { AppError } from "@nearzero/shared";
 import { loadGrants, WorkspaceAccess } from "../access/grants.ts";
 import type { WorkspaceActor } from "../http/actor.ts";
 import type { ControlServices } from "../services.ts";
-import { isInstanceAdmin, listMemberships } from "../workspaces/workspaces.ts";
+import { isInstanceAdmin, listMemberships, workspaceMayUseHost } from "../workspaces/workspaces.ts";
 
 /**
  * The person the Agent acts for, rebuilt from the database for every stretch of a turn: their
@@ -31,12 +31,7 @@ export async function agentActor(
   }
   const [instanceAdmin, hostAllowed] = await Promise.all([
     isInstanceAdmin(db, input.personId),
-    db
-      .selectFrom("host_allowed_workspace")
-      .select("workspace_id")
-      .where("workspace_id", "=", workspace.id)
-      .executeTakeFirst()
-      .then((row) => row !== undefined),
+    workspaceMayUseHost(db, workspace.id),
   ]);
   const grants = await loadGrants(db, {
     personId: input.personId,

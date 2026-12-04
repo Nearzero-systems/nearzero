@@ -8,6 +8,7 @@ import {
   isInstanceAdmin,
   resolveActiveWorkspace,
   type WorkspaceSummary,
+  workspaceMayUseHost,
 } from "../workspaces/workspaces.ts";
 import { clientInfo } from "./client.ts";
 import type { AppEnv } from "./context.ts";
@@ -76,12 +77,7 @@ export async function workspaceActorFor(
   }
   const [instanceAdmin, hostAllowed] = await Promise.all([
     isInstanceAdmin(services.db, actor.personId),
-    services.db
-      .selectFrom("host_allowed_workspace")
-      .select("workspace_id")
-      .where("workspace_id", "=", workspace.id)
-      .executeTakeFirst()
-      .then((row) => row !== undefined),
+    workspaceMayUseHost(services.db, workspace.id),
   ]);
   const grants = await loadGrants(services.db, {
     personId: actor.personId,

@@ -352,7 +352,20 @@ export async function createEnvironment(
       if (template.server_id === null && !actor.access.can("host.use")) {
         notCopied.push({
           name: template.name,
-          reason: `${template.name} runs on the Nearzero host, which this workspace can't use, so it wasn't copied. Create it in this environment on another server.`,
+          reason: `${template.name} runs on the Nearzero host, which ${
+            actor.access.grants.hostAllowed
+              ? "you don't have access to"
+              : "this workspace can't use"
+          }, so it wasn't copied. Create it in this environment on another server.`,
+        });
+        continue;
+      }
+      // A copy lands on the same server, so only on one the person was given (32.11); the
+      // other server isn't named.
+      if (template.server_id !== null && !actor.access.seesServer(template.server_id)) {
+        notCopied.push({
+          name: template.name,
+          reason: `${template.name} runs on a server you don't have access to, so it wasn't copied. Create it in this environment on one of your servers.`,
         });
         continue;
       }

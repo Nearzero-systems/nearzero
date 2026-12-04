@@ -532,7 +532,7 @@ export const listSshKeysCapability = defineCapability({
           type: key.type,
           fingerprint: key.fingerprint,
           usedBy: key.usedBy.map((server) => server.name),
-          ...(key.hiddenServers > 0 ? { usedByOthers: key.hiddenServers } : {}),
+          ...(key.onHiddenServers ? { alsoUsedByServersYouCantSee: true } : {}),
         })),
       },
     };

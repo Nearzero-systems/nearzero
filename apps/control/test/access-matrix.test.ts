@@ -5,6 +5,8 @@ import {
   decide,
   type GrantSource,
   type Grants,
+  HOST_SERVER,
+  reachOf,
   sourceCovers,
 } from "../src/access/evaluate.ts";
 import { ACTIONS, type Action } from "../src/access/matrix.ts";
@@ -456,5 +458,80 @@ describe("scope: servers and Git accounts", () => {
     expect(canSee(grants("member", [source({ allGitAccounts: true })]), TARGETS.git_account)).toBe(
       true,
     );
+  });
+});
+
+describe("servers given one by one, and the Nearzero host among them (spec 32.11)", () => {
+  const A: AccessTarget = { kind: "server", id: "srv-a" };
+  const B: AccessTarget = { kind: "server", id: "srv-b" };
+  const onlyA = source({ servers: new Set(["srv-a"]), capabilities: new Set(["servers.manage"]) });
+  const hostIn = (role: Role, sources: GrantSource[] = [], instanceAdmin = false): Grants => ({
+    ...grants(role, sources, instanceAdmin),
+    hostAllowed: true,
+  });
+
+  test("a member given only A sees and manages A; B is hidden for every server action", () => {
+    const g = grants("member", [onlyA]);
+    expect(canSee(g, A)).toBe(true);
+    expect(canSee(g, B)).toBe(false);
+    for (const action of [
+      "server.see",
+      "server.manage",
+      "server.tasks",
+      "server.router-files",
+    ] as Action[]) {
+      expect(decide(g, action, B)).toEqual({
+        allowed: false,
+        hide: true,
+        message: "This server doesn't exist in this workspace, or you don't have access to it.",
+      });
+    }
+    expect(decide(g, "server.manage", A).allowed).toBe(true);
+    expect(reachOf(g, "server")).toEqual(new Set(["srv-a"]));
+  });
+
+  test('"All servers, including new ones" covers any server, also one added later', () => {
+    const g = grants("member", [source({ allServers: true })]);
+    expect(canSee(g, { kind: "server", id: "added-later" })).toBe(true);
+    expect(reachOf(g, "server")).toBe("all");
+    expect(reachOf(grants("owner"), "server")).toBe("all");
+  });
+
+  test("owners and admins see every server", () => {
+    for (const role of ["owner", "admin"] as Role[]) {
+      expect(canSee(grants(role), A)).toBe(true);
+      expect(canSee(grants(role), B)).toBe(true);
+    }
+  });
+
+  test("where the workspace may use the host, a member reaches it only when given it", () => {
+    expect(decide(hostIn("member", [onlyA]), "host.use")).toEqual({
+      allowed: false,
+      hide: true,
+      message: "This server doesn't exist in this workspace, or you don't have access to it.",
+    });
+    expect(canSee(hostIn("member", [onlyA]), HOST_SERVER)).toBe(false);
+    const given = hostIn("member", [source({ servers: new Set(["host"]) })]);
+    expect(decide(given, "host.use").allowed).toBe(true);
+    expect(canSee(given, HOST_SERVER)).toBe(true);
+    const all = hostIn("member", [source({ allServers: true })]);
+    expect(decide(all, "host.use").allowed).toBe(true);
+    expect(decide(hostIn("owner"), "host.use").allowed).toBe(true);
+    expect(decide(hostIn("admin"), "host.use").allowed).toBe(true);
+    // Reading the host's containers and logs stays with instance administrators.
+    expect(decide(given, "host.manage").allowed).toBe(false);
+  });
+
+  test("where it may not, nobody but instance administrators reaches it, given or not", () => {
+    const given = grants("member", [source({ servers: new Set(["host"]), allServers: true })]);
+    expect(decide(given, "host.use")).toEqual({
+      allowed: false,
+      hide: false,
+      message: "Only Nearzero administrators can use the Nearzero host.",
+    });
+    expect(canSee(given, HOST_SERVER)).toBe(false);
+    expect(canSee(grants("owner"), HOST_SERVER)).toBe(false);
+    expect(canSee(grants("member", [], true), HOST_SERVER)).toBe(true);
+    expect(decide(grants("member", [], true), "host.use").allowed).toBe(true);
   });
 });

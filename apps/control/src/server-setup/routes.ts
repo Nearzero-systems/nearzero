@@ -304,7 +304,8 @@ export function serverSetupRoutes(services: ControlServices): Hono<AppEnv> {
     const actor = await workspaceActorFor(c, services);
     const id = c.req.param("id");
     // Who can't see the server never learns of its delete, or the services on it (B1-48). Once
-    // the server is gone, its finished delete is for those who may add and remove servers.
+    // the server is gone, its finished delete is for those who may add and remove servers and
+    // were given it (32.11): its name stays with them.
     const exists = isOurId(id)
       ? await services.db
           .selectFrom("server")
@@ -314,7 +315,7 @@ export function serverSetupRoutes(services: ControlServices): Hono<AppEnv> {
           .executeTakeFirst()
       : undefined;
     if (exists) await actor.access.require("server.see", { kind: "server", id });
-    else if (!actor.access.can("servers.add")) {
+    else if (!actor.access.can("servers.add") || !actor.access.seesServer(id)) {
       throw new AppError(
         "not_found",
         "This server doesn't exist in this workspace, or you don't have access to it.",

@@ -18,6 +18,7 @@ import {
 import { workspaceActorFor } from "../http/actor.ts";
 import type { AppEnv } from "../http/context.ts";
 import { readBody } from "../http/validate.ts";
+import { accessServerOptions } from "../servers/servers.ts";
 import type { ControlServices } from "../services.ts";
 import {
   cancelInvitation,
@@ -93,6 +94,12 @@ export function memberRoutes(services: ControlServices): Hono<AppEnv> {
     const actor = await workspaceActorFor(c, services);
     const input = await readBody(c, memberAccessRequestSchema);
     return c.json(await setMemberAccess(services, actor, c.req.param("personId"), input));
+  });
+
+  // The servers the member and policy access dialogs list (spec 4.7, 32.11).
+  app.get("/workspace/access/servers", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    return c.json({ servers: await accessServerOptions(services, actor) });
   });
 
   app.get("/workspace/invitations", async (c) => {

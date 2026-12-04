@@ -27,6 +27,23 @@ export async function firstWorkspaceId(db: Db): Promise<string | null> {
   return row?.first_workspace_id ?? null;
 }
 
+/**
+ * Whether a workspace may use the Nearzero host (spec 24 G3): the first workspace always, any
+ * other once an instance administrator allowed it. Who in it reaches the host is the permission
+ * module's question (32.11).
+ */
+export async function workspaceMayUseHost(db: Db, workspaceId: string): Promise<boolean> {
+  const [allowed, first] = await Promise.all([
+    db
+      .selectFrom("host_allowed_workspace")
+      .select("workspace_id")
+      .where("workspace_id", "=", workspaceId)
+      .executeTakeFirst(),
+    firstWorkspaceId(db),
+  ]);
+  return allowed !== undefined || first === workspaceId;
+}
+
 /** An owner or admin of the first workspace (spec 22.1), never "owner of the active one". */
 export async function isInstanceAdmin(db: Db, personId: string): Promise<boolean> {
   const row = await db

@@ -121,11 +121,13 @@ export function listNames(names: readonly string[]): string {
  * on a dangling "These exist:", and it speaks to the person. The model gets the full list too.
  */
 export class ResolveFailure extends Error {
+  /** With `listed` false the person reads the reason alone; the model still gets the list. */
   constructor(
     reason: string,
     readonly candidates: string[],
+    listed = true,
   ) {
-    super(completeReason(reason, candidates));
+    super(listed ? completeReason(reason, candidates) : reason.trim());
     this.name = "ResolveFailure";
   }
 }
@@ -312,7 +314,12 @@ export async function visibleServices(ctx: AgentContext): Promise<ServiceRef[]> 
       environmentName: row.environment_name,
       isProduction: row.environment_name === "production",
       serverId: row.server_id ?? HOST_TARGET,
-      serverName: row.server_id ? (row.server_name ?? "a server") : "Nearzero host",
+      // Their service may sit on a server they weren't given: it is never named (32.11).
+      serverName: row.server_id
+        ? ctx.actor.access.seesServer(row.server_id)
+          ? (row.server_name ?? "a server")
+          : "another server"
+        : "Nearzero host",
       status: row.status,
     }));
 }
@@ -414,14 +421,26 @@ export async function visibleServers(ctx: AgentContext): Promise<ServerRef[]> {
   return servers;
 }
 
+/** The answer when a member names a server that isn't one of theirs (spec 32.11). */
+export const NO_SERVER_ACCESS = "You don't have access to that server.";
+
+/**
+ * A server by name, address or "host", among the person's servers only. A member who names any
+ * other is told {@link NO_SERVER_ACCESS}, whether or not it exists, so the answer never says
+ * which servers the workspace has (32.11). Owners and admins see every server, so for them a name
+ * that matches nothing simply doesn't exist.
+ */
 export async function resolveServer(ctx: AgentContext, query: string): Promise<ServerRef> {
   const all = await visibleServers(ctx);
   const raw = query.trim();
+  const label = (server: ServerRef) =>
+    server.isHost ? "Nearzero host" : `${server.name} (${server.address})`;
   if (raw.toLowerCase() === HOST_TARGET) {
     const host = all.find((server) => server.isHost);
     if (host) return host;
   }
-  return pick("server", all, raw, (server) =>
-    server.isHost ? "Nearzero host" : `${server.name} (${server.address})`,
-  );
+  if (ctx.actor.role === "member" && raw !== "" && matchByName(all, raw).kind === "none") {
+    throw new ResolveFailure(NO_SERVER_ACCESS, all.map(label), false);
+  }
+  return pick("server", all, raw, label);
 }

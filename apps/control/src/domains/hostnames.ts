@@ -1011,7 +1011,10 @@ export async function buildViews(
         : null,
       target: {
         id: row.target,
-        name: target?.name ?? "Unknown server",
+        // Their service may sit on a server they weren't given: it isn't named (32.11).
+        name: actor
+          ? actor.access.serverName(row.target, target?.name ?? "Unknown server")
+          : (target?.name ?? "Unknown server"),
         host: row.target === HOST_TARGET,
         address: target?.ipv4 ?? null,
       },
@@ -1241,7 +1244,11 @@ export async function previewHostname(
           external: "I'll create it at my DNS provider",
         }
       : null,
-    target: { id: target, name: info?.name ?? "Unknown server", address: info?.ipv4 ?? null },
+    target: {
+      id: target,
+      name: actor.access.serverName(target, info?.name ?? "Unknown server"),
+      address: info?.ipv4 ?? null,
+    },
     record,
     hint: `In your DNS provider's records for ${found.zone}, the name is ${record.name}.`,
     proxyWarning:

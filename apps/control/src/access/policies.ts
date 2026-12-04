@@ -3,6 +3,7 @@ import {
   AppError,
   CAPABILITY_KEYS,
   type Capability,
+  HOST_SERVER_ID,
   isCapability,
   POLICY_LIMITS,
   type ScopeKind,
@@ -13,6 +14,7 @@ import type { Db } from "../db/database.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { displayName } from "../identity/names.ts";
 import type { ControlServices } from "../services.ts";
+import { workspaceMayUseHost } from "../workspaces/workspaces.ts";
 import { capabilitySources, isWorkspaceAdmin } from "./evaluate.ts";
 import { loadGrants } from "./grants.ts";
 
@@ -50,15 +52,23 @@ export async function resolveScope(
   scope: AccessScope,
 ): Promise<ScopeItem[]> {
   const { db, objects } = services;
+  const items = new Map<string, ScopeItem>();
+  const add = (item: ScopeItem) => items.set(`${item.kind}:${item.id}`, item);
+  // The Nearzero host is one of the servers a member can be given, where the workspace may use
+  // it (32.11). It belongs to no workspace, so it isn't looked up with the others. Where the
+  // workspace may no longer use it, it is dropped rather than refused: it would grant nothing,
+  // and the dialogs keep ids they don't list, so refusing would block every later save.
+  const serverIds = scope.serverIds.filter((id) => id !== HOST_SERVER_ID);
+  if (serverIds.length < scope.serverIds.length && (await workspaceMayUseHost(db, workspaceId))) {
+    add({ kind: "server", id: HOST_SERVER_ID, parentId: null });
+  }
   const lookups: [ScopeKind, string[]][] = [
     ["project", scope.projectIds],
     ["environment", scope.environmentIds],
     ["service", scope.serviceIds],
-    ["server", scope.serverIds],
+    ["server", serverIds],
     ["git_account", scope.gitAccountIds],
   ];
-  const items = new Map<string, ScopeItem>();
-  const add = (item: ScopeItem) => items.set(`${item.kind}:${item.id}`, item);
 
   for (const [kind, ids] of lookups) {
     if (ids.length === 0) continue;

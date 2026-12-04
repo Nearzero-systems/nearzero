@@ -12,7 +12,7 @@ import { recordAudit } from "../audit/audit.ts";
 import { auditActor, type WorkspaceActor, workspaceActorFor } from "../http/actor.ts";
 import type { AppEnv } from "../http/context.ts";
 import { check, readBody } from "../http/validate.ts";
-import { isOurId } from "../projects/objects.ts";
+import { isOurId, ourIds } from "../projects/objects.ts";
 import { hostDeployPrecheck } from "../service-runtime/host-mounts.ts";
 import { serviceForAction } from "../service-runtime/runtime.ts";
 import type { ControlServices } from "../services.ts";
@@ -143,12 +143,24 @@ export function deployRoutes(services: ControlServices): Hono<AppEnv> {
     }
     if (query.search) {
       const like = `%${query.search.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+      // Only the names of servers the person can see are searched, so a deployment of their
+      // service on someone else's server is never found by that server's name (32.11). The
+      // Nearzero host's name is no secret.
+      const reach = actor.access.reach("server");
+      const seenServers = reach === "all" ? null : ourIds([...reach]);
       base = base.where((eb) =>
         eb.or([
           eb("d.service_name", "ilike", like),
           eb("d.project_name", "ilike", like),
           eb("d.environment_name", "ilike", like),
-          eb("d.server_name", "ilike", like),
+          seenServers === null
+            ? eb("d.server_name", "ilike", like)
+            : eb.and([
+                eb("d.server_name", "ilike", like),
+                seenServers.length > 0
+                  ? eb.or([eb("d.server_id", "is", null), eb("d.server_id", "in", seenServers)])
+                  : eb("d.server_id", "is", null),
+              ]),
           eb("d.title", "ilike", like),
           eb("d.commit_hash", "ilike", like),
         ]),

@@ -93,12 +93,26 @@ export async function listUploads(
     .select(COLUMNS)
     .where("workspace_id", "=", actor.workspace.id)
     .orderBy("name")
-    .execute();
+    .execute()
+    .then((found) => found.filter((row) => seesTarget(actor, row.target)));
   const targets = await describeTargets(
     services,
     rows.map((row) => row.target),
   );
   return rows.map((row) => view(row, targets.get(row.target)?.name ?? "Unknown server"));
+}
+
+/** How many uploads the person sees, for the Domains tab's count (32.11). */
+export async function countUploads(
+  services: ControlServices,
+  actor: WorkspaceActor,
+): Promise<number> {
+  const rows = await services.db
+    .selectFrom("uploaded_certificate")
+    .select("target")
+    .where("workspace_id", "=", actor.workspace.id)
+    .execute();
+  return rows.filter((row) => seesTarget(actor, row.target)).length;
 }
 
 async function rowOrThrow(services: ControlServices, actor: WorkspaceActor, id: string) {
@@ -110,8 +124,14 @@ async function rowOrThrow(services: ControlServices, actor: WorkspaceActor, id: 
         .where("workspace_id", "=", actor.workspace.id)
         .executeTakeFirst()
     : undefined;
-  if (!row) throw new AppError("not_found", NOT_FOUND);
+  // One on a server the person can't see answers like one that doesn't exist (32.11).
+  if (!row || !seesTarget(actor, row.target)) throw new AppError("not_found", NOT_FOUND);
   return row;
+}
+
+/** Owners and admins see every upload; a member, those on servers they were given (32.11). */
+function seesTarget(actor: WorkspaceActor, target: string): boolean {
+  return actor.role !== "member" || actor.access.seesServer(target);
 }
 
 export async function uploadCertificate(

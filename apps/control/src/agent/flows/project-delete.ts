@@ -69,10 +69,14 @@ async function serverNames(ctx: AgentContext, plan: DeletePlan): Promise<Record<
   const out: Record<string, string> = {};
   for (const service of plan.services) {
     if (!service.id) continue;
+    const serverId = service.serverId === "host" ? null : service.serverId;
+    // A server the person can't see is never named (32.11).
     out[service.id] =
-      service.serverId === "host" || !service.serverId
+      serverId === null
         ? "Nearzero host"
-        : (names.get(service.serverId) ?? "its server");
+        : ctx.actor.access.seesServer(serverId)
+          ? (names.get(serverId) ?? "its server")
+          : "another server";
   }
   return out;
 }

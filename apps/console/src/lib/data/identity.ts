@@ -275,9 +275,22 @@ export function identityData(ctx: DataContext): IdentityData {
         return [];
       }
     },
-    // Servers (M6) have no API yet: the list is empty until then.
+    // Every server in the workspace, and the Nearzero host first when the workspace may use it
+    // (spec 32.11).
     async scopeServers() {
-      return [];
+      try {
+        const { servers } = await api.get<{
+          servers: { id: string; name: string; detail: string; host: boolean }[];
+        }>("/workspace/access/servers");
+        return servers.map((server) => ({
+          id: server.id,
+          name: server.name,
+          detail: server.detail,
+        }));
+      } catch (error) {
+        if (error instanceof ApiError && error.code === "control_unreachable") throw error;
+        return [];
+      }
     },
     // Git accounts (M8): shared ones show ticked and locked in the policy dialog (spec 4.7).
     async scopeGitAccounts() {

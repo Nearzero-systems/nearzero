@@ -8,7 +8,8 @@ import { HOST_NAME } from "./targets.ts";
 
 /**
  * The Nearzero host as a deploy target (spec 02, spec 24 G3): always there for instance
- * administrators, and for the workspaces they allow. Everyone else is never offered it.
+ * administrators, and for the workspaces they allow, where members reach it when it is among the
+ * servers they were given (32.11). Everyone else is never offered it.
  */
 
 export interface HostView {
@@ -25,10 +26,16 @@ export async function hostView(
   services: ControlServices,
   actor: WorkspaceActor,
 ): Promise<HostView> {
-  const available = actor.access.can("host.use");
-  if (!available) {
-    throw new AppError("not_found", "The Nearzero host isn't available to this workspace.");
+  const decision = actor.access.decide("host.use");
+  if (!decision.allowed) {
+    // A member of a workspace that may use the host, who wasn't given it, is told what any
+    // server they can't see answers (32.11).
+    throw new AppError(
+      "not_found",
+      decision.hide ? decision.message : "The Nearzero host isn't available to this workspace.",
+    );
   }
+  const available = true;
   const canManage = actor.access.can("host.manage");
   const runner = await hostRunnerView(services);
   return {
