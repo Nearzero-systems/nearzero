@@ -153,7 +153,7 @@ The server is fixed after upload. The key must be unencrypted PEM and belong to 
 
 ## Managed DNS zones (spec 10.8)
 
-Needs "Manage DNS zones". Zones are published to the built-in DNS server on the host (CoreDNS with file zones, TCP and UDP 53), which the host's runner starts when the first zone is applied and stops when the last is removed.
+Needs "Manage DNS zones", and, for a member, the zone given to them (spec 32.13: ticked, or "All DNS zones, including new ones"; a zone they connect is given to them). Other zones are left out of the list, the Domains page, the environment defaults' choices and "Apply all", and their addresses answer 404 "This DNS zone doesn't exist in this workspace, or you don't have access to it.". A hostname of their service in a zone they weren't given keeps working; only zones they see count as managed when they add a hostname, and an environment keeps a saved default zone they can't see until it is changed to one they can. Removing a zone used by services they can't see reads "Services you can't see still use hostnames in <zone>. Ask an owner or admin to remove them first." without naming them. Zones are published to the built-in DNS server on the host (CoreDNS with file zones, TCP and UDP 53), which the host's runner starts when the first zone is applied and stops when the last is removed.
 
 | Endpoint | Request | Response |
 | --- | --- | --- |

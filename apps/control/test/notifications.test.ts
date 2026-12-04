@@ -14,6 +14,7 @@ import { emitBackupEvent } from "../src/backups/events.ts";
 import type { RunRow } from "../src/backups/runs.ts";
 import { silentLogger } from "../src/log.ts";
 import { evaluateAlerts } from "../src/monitoring/alerts.ts";
+import { registerChannelObjects } from "../src/notifications/channels.ts";
 import { dispatchNotifications } from "../src/notifications/dispatcher.ts";
 import { emitDeployEvent, recordStart, recordStop } from "../src/notifications/emit.ts";
 import { testMessage } from "../src/notifications/messages.ts";
@@ -39,7 +40,7 @@ import {
   personIdOf,
   setUpNamedOwner,
 } from "./support/harness.ts";
-import { addMember, makeProject, makeService } from "./support/projects.ts";
+import { addMember, giveAccess, makeProject, makeService } from "./support/projects.ts";
 
 /**
  * Notification channels end to end (spec 15): the 12 types against local fake servers (HTTP
@@ -63,6 +64,7 @@ beforeAll(async () => {
   const objects = new ObjectRegistry();
   registerProjectObjects(objects);
   registerServerObjects(objects);
+  registerChannelObjects(objects);
   h = await createHarness({ instanceEmail: INSTANCE_RESEND, extra: { objects } });
   setNotificationTransport(h.services, {
     http: (input, init) => fetch(input, init),
@@ -449,8 +451,15 @@ describe("channels page (spec 15.1)", () => {
     expect(again.status).toBe(409);
     const member = await addMember(h, owner, "member@example.com");
     expect((await member.get("/notification-channels")).status).toBe(403);
+    // The capability alone shows no channel: each is given (spec 32.13).
     const manager = await addMember(h, owner, "manager@example.com", {
       capabilities: ["notifications.manage"],
+    });
+    expect((await manager.get("/notification-channels")).body.total).toBe(0);
+    expect((await manager.get(`/notification-channels/${channel.id}`)).status).toBe(404);
+    await giveAccess(h, owner, "manager@example.com", {
+      capabilities: ["notifications.manage"],
+      scope: { notificationChannelIds: [channel.id] },
     });
     expect((await manager.get("/notification-channels")).body.total).toBe(1);
     const deleted = await manager.delete(`/notification-channels/${channel.id}`);

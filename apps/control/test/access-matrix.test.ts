@@ -104,6 +104,22 @@ const MATRIX: Row[] = [
     capability: "certificates.manage",
   },
   { action: "dns.manage", target: null, member: "capability", capability: "dns.manage" },
+  // Spec 32.13: each DNS zone, destination, channel and SSH key is seen only when given.
+  { action: "dns-zone.see", target: "dns_zone", member: "own" },
+  { action: "dns-zone.manage", target: "dns_zone", member: "capability", capability: "dns.manage" },
+  { action: "destination.see", target: "backup_destination", member: "own" },
+  {
+    action: "destination.use",
+    target: "backup_destination",
+    member: "capability",
+    capability: "backups.use-destinations",
+  },
+  {
+    action: "destination.manage",
+    target: "backup_destination",
+    member: "capability",
+    capability: "backups.manage-destinations",
+  },
   {
     action: "destinations.use",
     target: null,
@@ -128,6 +144,14 @@ const MATRIX: Row[] = [
   },
   { action: "ssh-keys.use", target: null, member: "capability", capability: "ssh-keys.use" },
   { action: "ssh-keys.manage", target: null, member: "capability", capability: "ssh-keys.manage" },
+  { action: "ssh-key.see", target: "ssh_key", member: "own" },
+  { action: "ssh-key.use", target: "ssh_key", member: "capability", capability: "ssh-keys.use" },
+  {
+    action: "ssh-key.manage",
+    target: "ssh_key",
+    member: "capability",
+    capability: "ssh-keys.manage",
+  },
   { action: "git-account.use", target: "git_account", member: "own" },
   {
     action: "git-accounts.connect-own",
@@ -141,6 +165,15 @@ const MATRIX: Row[] = [
     member: "capability",
     capability: "notifications.manage",
   },
+  { action: "channel.see", target: "notification_channel", member: "own" },
+  {
+    action: "channel.manage",
+    target: "notification_channel",
+    member: "capability",
+    capability: "notifications.manage",
+  },
+  // Analytics shows each person their services' requests (32.13).
+  { action: "analytics.see", target: null, member: "capability", capability: "analytics.see" },
   { action: "members.see", target: null, member: "admins" },
   { action: "members.manage", target: null, member: "admins" },
   { action: "invitations.manage", target: null, member: "admins" },
@@ -160,7 +193,7 @@ const INSTANCE_ACTIONS: Action[] = [
   "members.set-email",
   "host.use",
   "host.manage",
-  "analytics.see",
+  "analytics.manage",
   "console-domain.configure",
 ];
 
@@ -177,6 +210,10 @@ const TARGETS: Record<ScopeKind, AccessTarget> = {
     ownerPersonId: "someone-else",
     sharedWithWorkspace: false,
   },
+  backup_destination: { kind: "backup_destination", id: "d1" },
+  notification_channel: { kind: "notification_channel", id: "c1" },
+  dns_zone: { kind: "dns_zone", id: "z1" },
+  ssh_key: { kind: "ssh_key", id: "k1" },
 };
 
 function source(partial: Partial<GrantSource> = {}): GrantSource {
@@ -191,6 +228,14 @@ function source(partial: Partial<GrantSource> = {}): GrantSource {
     services: new Map(),
     servers: new Set(),
     gitAccounts: new Set(),
+    allBackupDestinations: false,
+    backupDestinations: new Set(),
+    allNotificationChannels: false,
+    notificationChannels: new Set(),
+    allDnsZones: false,
+    dnsZones: new Set(),
+    allSshKeys: false,
+    sshKeys: new Set(),
     ...partial,
   };
 }
@@ -200,6 +245,10 @@ const EVERYTHING_IN_SCOPE = source({
   allProjects: true,
   allServers: true,
   allGitAccounts: true,
+  allBackupDestinations: true,
+  allNotificationChannels: true,
+  allDnsZones: true,
+  allSshKeys: true,
 });
 
 function grants(role: Role, sources: GrantSource[] = [], isInstanceAdmin = false): Grants {
@@ -533,5 +582,104 @@ describe("servers given one by one, and the Nearzero host among them (spec 32.11
     expect(canSee(grants("owner"), HOST_SERVER)).toBe(false);
     expect(canSee(grants("member", [], true), HOST_SERVER)).toBe(true);
     expect(decide(grants("member", [], true), "host.use").allowed).toBe(true);
+  });
+});
+
+describe("every other kind given one by one (spec 32.13)", () => {
+  /** Each kind with its grant fields, the capability that uses it, and what it is called. */
+  const KINDS = [
+    {
+      kind: "backup_destination",
+      all: "allBackupDestinations",
+      set: "backupDestinations",
+      see: "destination.see",
+      use: "destination.use",
+      capability: "backups.use-destinations",
+      word: "destination",
+    },
+    {
+      kind: "notification_channel",
+      all: "allNotificationChannels",
+      set: "notificationChannels",
+      see: "channel.see",
+      use: "channel.manage",
+      capability: "notifications.manage",
+      word: "channel",
+    },
+    {
+      kind: "dns_zone",
+      all: "allDnsZones",
+      set: "dnsZones",
+      see: "dns-zone.see",
+      use: "dns-zone.manage",
+      capability: "dns.manage",
+      word: "DNS zone",
+    },
+    {
+      kind: "ssh_key",
+      all: "allSshKeys",
+      set: "sshKeys",
+      see: "ssh-key.see",
+      use: "ssh-key.use",
+      capability: "ssh-keys.use",
+      word: "SSH key",
+    },
+  ] as const;
+
+  for (const item of KINDS) {
+    const A: AccessTarget = { kind: item.kind, id: "a" };
+    const B: AccessTarget = { kind: item.kind, id: "b" };
+    const capabilities = new Set<Capability>([item.capability]);
+
+    test(`${item.kind}: given A, a member sees and uses A; B doesn't exist for them`, () => {
+      const g = grants("member", [source({ [item.set]: new Set(["a"]), capabilities })]);
+      expect(canSee(g, A)).toBe(true);
+      expect(canSee(g, B)).toBe(false);
+      expect(decide(g, item.see, A).allowed).toBe(true);
+      expect(decide(g, item.use, A).allowed).toBe(true);
+      expect(decide(g, item.use, B)).toEqual({
+        allowed: false,
+        hide: true,
+        message: `This ${item.word} doesn't exist in this workspace, or you don't have access to it.`,
+      });
+      expect(reachOf(g, item.kind)).toEqual(new Set(["a"]));
+    });
+
+    test(`${item.kind}: the capability alone gives none; given without it, seen but not used`, () => {
+      const capabilityOnly = grants("member", [source({ capabilities })]);
+      expect(canSee(capabilityOnly, A)).toBe(false);
+      expect(reachOf(capabilityOnly, item.kind)).toEqual(new Set());
+      const givenOnly = grants("member", [source({ [item.set]: new Set(["a"]) })]);
+      expect(canSee(givenOnly, A)).toBe(true);
+      expect(decide(givenOnly, item.use, A)).toMatchObject({ allowed: false, hide: false });
+    });
+
+    test(`${item.kind}: "All, including new ones" covers one added later; owners and admins see all`, () => {
+      const g = grants("member", [source({ [item.all]: true, capabilities })]);
+      expect(canSee(g, { kind: item.kind, id: "added-later" })).toBe(true);
+      expect(reachOf(g, item.kind)).toBe("all");
+      for (const role of ["owner", "admin"] as Role[]) {
+        expect(canSee(grants(role), B)).toBe(true);
+        expect(reachOf(grants(role), item.kind)).toBe("all");
+      }
+    });
+
+    test(`${item.kind}: a new member starts with nothing`, () => {
+      expect(canSee(grants("member"), A)).toBe(false);
+      expect(reachOf(grants("member"), item.kind)).toEqual(new Set());
+    });
+  }
+
+  test("See Analytics is a member capability; its settings are for instance administrators", () => {
+    expect(decide(grants("member"), "analytics.see").allowed).toBe(false);
+    expect(
+      decide(
+        grants("member", [source({ capabilities: new Set(["analytics.see"]) })]),
+        "analytics.see",
+      ).allowed,
+    ).toBe(true);
+    expect(decide(grants("owner"), "analytics.see").allowed).toBe(true);
+    expect(decide(grants("owner"), "analytics.manage").allowed).toBe(false);
+    expect(decide(grants("member", [], true), "analytics.manage").allowed).toBe(true);
   });
 });

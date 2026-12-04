@@ -1,6 +1,6 @@
 # Analytics (M10)
 
-The requests the Nearzero host's router handled, for every workspace on the install. Implements spec 13 (all), 32.20 (countries, below), 22.2 ("See Analytics" is for instance administrators), 24 G8 (the sidebar item is hidden for everyone else), 23.9 (nothing leaves the install).
+The requests the Nearzero host's router handled, for every workspace on the install. Implements spec 13 (all), 32.20 (countries, below), 32.13 (who sees which requests, below), 24 G8 (the sidebar item is hidden for whoever has nothing to see), 23.9 (nothing leaves the install).
 
 Scope in 1.0: the host's router. Requests to apps on other servers aren't counted ("Requests to apps on other servers are not counted yet."); other routers don't log requests.
 
@@ -20,7 +20,15 @@ Scope in 1.0: the host's router. Requests to apps on other servers aren't counte
 - **Lookups**: a binary search over sorted runs of addresses (IPv4 by address, IPv6 by its first 64 bits). Addresses that are never public clients (private, loopback, link-local, carrier-grade NAT, documentation, multicast, reserved; IPv6 outside 2000::/3 and documentation) are `"private"`; an address in no registered block, or a value that isn't an address, is `"unknown"`. IPv4 carried in IPv6 (`::ffff:a.b.c.d`, `64:ff9b::/96`, 6to4) is looked up as IPv4. A copy of Nearzero without the table (a checkout that hasn't run the builder) looks nothing up: public addresses are `"unknown"`. `NEARZERO_COUNTRY_TABLE` points at another table file.
 - **Saved with the request.** The country is worked out when a request is recorded and saved in `request_country` (migration 0981): a 16-byte hash of the request's log line, the request's time and the country, never the address. A newer table never changes a saved country. "Recorded" is when Nearzero first reads the line: the `analytics.countries` job reads the host's log every minute from where it stopped (`analytics_setting.country_file_id`, `country_offset`), and a page load saves any line the job hasn't reached. Requests made before the upgrade (before `analytics_setting.countries_since`) have no country: `null`, shown "—". The newest 200,000 saved countries are kept; a cleanup moves the job's place with the cut; "Delete all request logs" deletes the saved countries too.
 
-## Endpoints (instance administrators; others get 403 "Only Nearzero administrators can see Analytics.")
+## Who sees which requests (spec 32.13)
+
+- **Instance administrators** see every request on the install, and alone change recording, cleanup and "Delete all request logs" (`analytics.manage`; others get 403 "Only Nearzero administrators can turn request logging on or off, change its cleanup or delete request logs.").
+- **Everyone else** needs "See Analytics" (`analytics.see`; owners and admins hold it in their workspace, a member when a policy or direct grant gives it; without it 403 "You can't see Analytics: it needs the "See Analytics" permission. Ask an owner or admin of this workspace."). They see only requests to the hostnames of the services they can see in the active workspace: the stats, the chart, "Top hosts", "Top countries", the table and its total count only those. `can.manage` is false, the Settings menu and "Turn on" are not shown, and `source.sizeBytes` (the log's size across the install) is `null`.
+- The sidebar item shows when `GET /workspace` says `can.analytics`: an instance administrator, or "See Analytics" and at least one service they see. Opened directly otherwise, the page is the standard no-access page.
+
+## Endpoints
+
+`GET /analytics` as above; `GET`/`PATCH /analytics/settings` and `POST /analytics/delete-all` for instance administrators only.
 
 | Endpoint | Request | Response |
 | --- | --- | --- |

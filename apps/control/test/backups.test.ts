@@ -15,6 +15,7 @@ import {
 import { sql } from "kysely";
 import { ObjectRegistry } from "../src/access/objects.ts";
 import { setResolver } from "../src/backups/addresses.ts";
+import { registerDestinationObjects } from "../src/backups/destinations.ts";
 import { startDueSchedules } from "../src/backups/scheduler.ts";
 import { createJobCatalog } from "../src/jobs/catalog.ts";
 import { JobQueue } from "../src/jobs/queue.ts";
@@ -55,6 +56,7 @@ beforeAll(async () => {
   const objects = new ObjectRegistry();
   registerProjectObjects(objects);
   registerServerObjects(objects);
+  registerDestinationObjects(objects);
   h = await createHarness({ instanceEmail: INSTANCE_RESEND, extra: { objects } });
   runner = await BackupRunner.connect(h.test.db, h.services.runners, null, "Asia/Kolkata");
   worker = new JobWorker({
@@ -1571,6 +1573,15 @@ describe("permissions (spec 17.5, 22.3)", () => {
       secretAccessKey: "b1",
     });
     expect(add.status).toBe(403);
+    // The capability alone doesn't give a destination: it is given one by one (spec 32.13).
+    expect((await plain.get("/backup-destinations")).body.destinations).toEqual([]);
+    const notGiven = await schedule(db.id, { destinationId: destination.id }, plain);
+    expect(notGiven.status).toBe(400);
+    expect(notGiven.body.error.fields.destinationId).toBe("Pick a destination from the list.");
+    await giveAccess(h, owner, "pat@example.com", {
+      capabilities: ["backups.use-destinations"],
+      scope: { ...scope, backupDestinationIds: [destination.id] },
+    });
     const allowed = await schedule(db.id, { destinationId: destination.id }, plain);
     expect(allowed.status).toBe(201);
 

@@ -62,6 +62,8 @@ Private keys are never in any response after they are saved.
 | `PATCH /ssh-keys/:id` | Add and remove SSH keys | `{ name?, description? }` | `{ key }` |
 | `DELETE /ssh-keys/:id` | Add and remove SSH keys | | `{ deleted: true }` |
 
+SSH keys are given one by one (spec 32.13): a member sees and picks, for a server or a Git source, only the keys they were given (ticked, or "All SSH keys, including new ones"); a key they add is given to them. Others are left out of `GET /ssh-keys`, the server and Git source pickers and the Agent, and their addresses answer 404 "This SSH key doesn't exist in this workspace, or you don't have access to it."; picking one is refused "Saved SSH key not found.". A server they see that signs in with a key they weren't given keeps working and keeps its key; the key reads "Another SSH key" in the server's view. A server's `services` count counts only the services they see.
+
 Checks and refusals: "Invalid public key format" (not one `ssh-rsa`/`ssh-ed25519` line, or a damaged one), "Invalid private key format" (not an OpenSSH or RSA PEM block, or damaged), "The private key doesn't belong to this public key. …", a passphrase-protected key ("… Remove it (ssh-keygen -p -N "" -f <key file>) and paste it again."), and on delete `This SSH key is attached to server: X. Remove that server first.` (409). Errors name the field in `fields.publicKey` / `fields.privateKey`.
 
 ## Servers (spec 9.1, 9.2, 9.6)

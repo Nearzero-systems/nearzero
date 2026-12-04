@@ -102,7 +102,8 @@ export function domainRoutes(services: ControlServices): Hono<AppEnv> {
     await requireDomainsPage(services, actor);
     const [hostnames, zones, uploadCount] = await Promise.all([
       listHostnames(services, actor),
-      workspaceZones(services.db, actor.workspace.id),
+      // Only the zones the person was given (32.13).
+      workspaceZones(services.db, actor.workspace.id, actor.access),
       // Only uploads on servers the person can see count (32.11).
       countUploads(services, actor),
     ]);

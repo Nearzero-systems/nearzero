@@ -16,9 +16,13 @@ import {
 } from "@nearzero/shared";
 import { sql } from "kysely";
 import type { z } from "zod";
+import type { WorkspaceAccess } from "../access/grants.ts";
+import type { AccessTarget, ObjectRegistry } from "../access/objects.ts";
 import { recordAudit } from "../audit/audit.ts";
 import type { Db } from "../db/database.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
+import { serviceTarget } from "../projects/objects.ts";
+import { grantToCreator, refreshAccess } from "../projects/scope.ts";
 import { HOST_TARGET } from "../runners/hub.ts";
 import type { ControlServices } from "../services.ts";
 import { firstWorkspaceId } from "../workspaces/workspaces.ts";
@@ -146,6 +150,31 @@ export interface ZoneView {
 
 // ---- Reading
 
+const ZONE_NOT_FOUND =
+  "This DNS zone doesn't exist in this workspace, or you don't have access to it.";
+
+export function zoneTarget(id: string): AccessTarget {
+  return { kind: "dns_zone", id };
+}
+
+/** DNS zones are given one by one in the access dialogs (spec 32.13). */
+export function registerZoneObjects(registry: ObjectRegistry): void {
+  if (registry.has("dns_zone")) return;
+  registry.register("dns_zone", {
+    async resolve(db: Db, workspaceId, ids) {
+      const wanted = ids.filter((id) => /^[0-9a-f-]{36}$/.test(id));
+      if (wanted.length === 0) return [];
+      const rows = await db
+        .selectFrom("dns_zone")
+        .select("id")
+        .where("workspace_id", "=", workspaceId)
+        .where("id", "in", wanted)
+        .execute();
+      return rows.map((row) => zoneTarget(row.id));
+    },
+  });
+}
+
 async function zoneRows(db: Db, workspaceId: string, id?: string): Promise<ZoneRow[]> {
   let query = db
     .selectFrom("dns_zone")
@@ -165,12 +194,9 @@ async function zoneOrThrow(
   const [row] = /^[0-9a-f-]{36}$/.test(id)
     ? await zoneRows(services.db, actor.workspace.id, id)
     : [];
-  if (!row) {
-    throw new AppError(
-      "not_found",
-      "This DNS zone doesn't exist in this workspace, or you don't have access to it.",
-    );
-  }
+  if (!row) throw new AppError("not_found", ZONE_NOT_FOUND);
+  // One the person wasn't given is "not found" like one that doesn't exist (32.13).
+  actor.access.check("dns-zone.manage", zoneTarget(row.id), ZONE_NOT_FOUND);
   return row;
 }
 
@@ -326,6 +352,7 @@ async function publicReadiness(
 export async function zoneChecklist(
   services: ControlServices,
   workspaceId: string,
+  viewer?: WorkspaceAccess,
 ): Promise<{
   name: string;
   state: ZoneStatus;
@@ -333,7 +360,10 @@ export async function zoneChecklist(
   message: string;
   link: string;
 } | null> {
-  const rows = await zoneRows(services.db, workspaceId);
+  // Only the zones the person was given (32.13).
+  const rows = (await zoneRows(services.db, workspaceId)).filter(
+    (row) => !viewer || viewer.can("dns-zone.see", zoneTarget(row.id)),
+  );
   if (rows.length === 0) return null;
   const records = await recordsOf(
     services.db,
@@ -366,7 +396,10 @@ export async function listZones(
   actor: WorkspaceActor,
 ): Promise<ZoneView[]> {
   await actor.access.require("dns.manage");
-  const rows = await zoneRows(services.db, actor.workspace.id);
+  // Only the zones the person was given (32.13).
+  const rows = (await zoneRows(services.db, actor.workspace.id)).filter((row) =>
+    actor.access.can("dns-zone.see", zoneTarget(row.id)),
+  );
   const records = await recordsOf(
     services.db,
     rows.map((row) => row.id),
@@ -375,7 +408,6 @@ export async function listZones(
 }
 
 export async function getZone(services: ControlServices, actor: WorkspaceActor, id: string) {
-  await actor.access.require("dns.manage");
   const row = await zoneOrThrow(services, actor, id);
   const records = await recordsOf(services.db, [row.id]);
   return { zone: zoneView(row, records.length), records: records.map(recordView) };
@@ -793,6 +825,10 @@ export async function connectZone(
     target: { kind: "dns_zone", id },
     details: { name, nameservers },
   });
+  // A member who connects a zone has it (32.13).
+  if (await grantToCreator(services.db, actor, [zoneTarget(id)])) {
+    await refreshAccess(services, actor);
+  }
   await publishZones(services, [id]).catch(() => {});
   await checkZoneHealth(services, [id], true).catch(() => {});
   // The first zone becomes every environment's default, and the automatic hostnames that
@@ -951,7 +987,6 @@ export async function updateZone(
   id: string,
   input: z.output<typeof zoneUpdateSchema>,
 ): Promise<ZoneView> {
-  await actor.access.require("dns.manage");
   const row = await zoneOrThrow(services, actor, id);
   const nameservers = checkNameservers(input.nameservers) ?? row.nameservers;
   await services.db.transaction().execute(async (trx) => {
@@ -982,10 +1017,13 @@ export async function applyZone(
   actor: WorkspaceActor,
   id: string | "all",
 ) {
-  await actor.access.require("dns.manage");
+  if (id === "all") await actor.access.require("dns.manage");
+  // "Apply all" applies the zones the person was given and may change (32.13).
   const ids =
     id === "all"
-      ? (await zoneRows(services.db, actor.workspace.id)).map((row) => row.id)
+      ? (await zoneRows(services.db, actor.workspace.id))
+          .map((row) => row.id)
+          .filter((zone) => actor.access.can("dns-zone.manage", zoneTarget(zone)))
       : [(await zoneOrThrow(services, actor, id)).id];
   await publishZones(services, ids);
   await checkZoneHealth(services, ids, true);
@@ -998,23 +1036,27 @@ export async function applyZone(
 }
 
 export async function removeZone(services: ControlServices, actor: WorkspaceActor, id: string) {
-  await actor.access.require("dns.manage");
   const row = await zoneOrThrow(services, actor, id);
   const used = await services.db
     .selectFrom("hostname as h")
     .innerJoin("service as s", "s.id", "h.service_id")
-    .select(["h.host", "s.name"])
+    .select(["h.host", "s.name", "s.id", "s.project_id", "s.environment_id"])
     .where("h.zone_id", "=", id)
     .orderBy("h.host")
     .execute();
   if (used.length > 0) {
-    const list = used
+    // Services the person can't see are neither named nor counted (32.13).
+    const seen = used.filter((item) => actor.access.can("service.see", serviceTarget(item)));
+    const list = seen
       .slice(0, 10)
       .map((item) => `${item.host} (${item.name})`)
       .join(", ");
+    const more = seen.length > 10 ? `, and ${seen.length - 10} more` : "";
     throw new AppError(
       "conflict",
-      `Services still use hostnames in ${row.name}: ${list}${used.length > 10 ? `, and ${used.length - 10} more` : ""}. Remove those hostnames first.`,
+      seen.length === 0
+        ? `Services you can't see still use hostnames in ${row.name}. Ask an owner or admin to remove them first.`
+        : `Services still use hostnames in ${row.name}: ${list}${more}.${seen.length < used.length ? " Services you can't see use it too." : ""} Remove those hostnames first.`,
     );
   }
   await services.db.transaction().execute(async (trx) => {
@@ -1079,7 +1121,6 @@ export async function addRecord(
   zoneId: string,
   input: z.output<typeof recordSchema>,
 ) {
-  await actor.access.require("dns.manage");
   const zone = await zoneOrThrow(services, actor, zoneId);
   const { relative, value } = await recordChecks(services, zone, input);
   const row = await services.db
@@ -1134,7 +1175,6 @@ export async function updateRecord(
   recordId: string,
   input: z.output<typeof recordSchema>,
 ) {
-  await actor.access.require("dns.manage");
   const zone = await zoneOrThrow(services, actor, zoneId);
   await editableRecord(services, zone, recordId);
   const { relative, value } = await recordChecks(services, zone, input, recordId);
@@ -1166,7 +1206,6 @@ export async function deleteRecord(
   zoneId: string,
   recordId: string,
 ) {
-  await actor.access.require("dns.manage");
   const zone = await zoneOrThrow(services, actor, zoneId);
   const record = await editableRecord(services, zone, recordId);
   await services.db.deleteFrom("dns_record").where("id", "=", recordId).execute();

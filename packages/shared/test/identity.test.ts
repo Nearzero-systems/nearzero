@@ -4,17 +4,23 @@ import {
   CAPABILITIES,
   CAPABILITY_GROUPS,
   defaultAgentPolicies,
+  FLAT_SCOPE_INFO,
+  FLAT_SCOPE_KINDS,
   INVITABLE_ROLES,
+  PROJECT_SCOPE_COVERS,
 } from "../src/access.ts";
 import {
   accessPolicyRequestSchema,
+  accessScopeSchema,
   avatarTextColor,
   compactAuthenticatorCode,
   createInvitationRequestSchema,
   emailSettingsRequestSchema,
+  emptyAccessScope,
   isAvatarColor,
   isSenderAddress,
   maskKey,
+  memberAccessRequestSchema,
   normalizeEmail,
   signInRequestSchema,
   splitEmailList,
@@ -96,8 +102,9 @@ describe("access policies", () => {
     ).toBe(false);
   });
 
-  test("the capability catalog is the spec's 16, with 0.1.79's groups, names and hints", () => {
-    expect(Object.keys(CAPABILITIES)).toHaveLength(16);
+  test("the capability catalog is the spec's 16 and See Analytics (32.13), with 0.1.79's groups, names and hints", () => {
+    expect(Object.keys(CAPABILITIES)).toHaveLength(17);
+    expect(CAPABILITIES["analytics.see"].label).toBe("See Analytics");
     // 31a G1-06: "Workspace settings" holds Manage certificates, Manage DNS and See Traefik files.
     expect(
       Object.values(CAPABILITIES)
@@ -184,5 +191,43 @@ describe("avatar colors (spec 4.6)", () => {
     expect(
       updateProfileRequestSchema.safeParse({ avatarColor: " #ABCDEF " }).data?.avatarColor,
     ).toBe("#abcdef");
+  });
+});
+
+describe("every kind given one by one (spec 32.13)", () => {
+  test("a scope left out, or a kind left out of it, gives nothing", () => {
+    expect(accessScopeSchema.parse({})).toEqual(emptyAccessScope());
+    expect(emptyAccessScope()).toMatchObject({
+      allBackupDestinations: false,
+      backupDestinationIds: [],
+      allNotificationChannels: false,
+      notificationChannelIds: [],
+      allDnsZones: false,
+      dnsZoneIds: [],
+      allSshKeys: false,
+      sshKeyIds: [],
+    });
+    expect(accessPolicyRequestSchema.parse({ name: "P" }).scope).toEqual(emptyAccessScope());
+    expect(memberAccessRequestSchema.parse({ policyIds: [], capabilities: [] }).scope).toEqual(
+      emptyAccessScope(),
+    );
+  });
+
+  test("each kind keeps its own ids", () => {
+    const scope = accessScopeSchema.parse({ dnsZoneIds: ["z1"], allSshKeys: true });
+    expect(scope.dnsZoneIds).toEqual(["z1"]);
+    expect(scope.allSshKeys).toBe(true);
+    expect(scope.backupDestinationIds).toEqual([]);
+  });
+
+  test("the dialog has one sentence for each kind", () => {
+    for (const kind of FLAT_SCOPE_KINDS) {
+      const info = FLAT_SCOPE_INFO[kind];
+      expect(info.covers.split(/[.!?](\s|$)/).filter((part) => part.trim()).length).toBe(1);
+      expect(info.allLabel).toContain("All ");
+    }
+    expect(PROJECT_SCOPE_COVERS).toBe(
+      "A ticked project or environment with nothing ticked inside it covers everything in it, including what's added later.",
+    );
   });
 });

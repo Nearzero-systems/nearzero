@@ -13,7 +13,7 @@ import type { AppEnv } from "../http/context.ts";
 import { readBody } from "../http/validate.ts";
 import { requireSession } from "../identity/sessions.ts";
 import type { ControlServices } from "../services.ts";
-import { canUseTasks } from "../tasks/places.ts";
+import { workspaceSurfaces } from "./surfaces.ts";
 import {
   createWorkspace,
   findBySlug,
@@ -104,8 +104,9 @@ export function workspaceRoutes(services: ControlServices): Hono<AppEnv> {
         manageApiKeys: actor.access.can("api-keys.manage"),
         manageEmail: actor.access.can("workspace-email.manage"),
         addWithPassword: actor.access.can("members.add-with-password") && !actor.workspace.personal,
-        // Tasks shows only to people with somewhere to run one (spec 12.1, R3-31).
-        tasks: await canUseTasks(services, actor),
+        // Sidebar items and settings entries with something in them for this person; Tasks
+        // shows only to people with somewhere to run one (spec 12.1, R3-31, 32.13).
+        ...(await workspaceSurfaces(services, actor)),
       },
     });
   });

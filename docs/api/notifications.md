@@ -6,6 +6,8 @@ Where a workspace's events go: chat apps, email, push services and webhooks. Imp
 
 Owners and admins, and members with "Manage notification channels" (`notifications.manage`): see, add, edit, delete and test channels. Everyone else gets 403; another workspace's channel is "not found".
 
+Channels are given one by one (spec 32.13): a member with the capability sees, edits, tests and deletes only the channels they were given (ticked, or "All notification channels, including new ones"); one they add is given to them. Others are left out of the list and its count, and their addresses answer 404 with the usual "not found" message. What a channel sends is unchanged.
+
 ## Endpoints
 
 | Endpoint | Request | Response |

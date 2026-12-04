@@ -63,6 +63,11 @@ export const CAPABILITIES = {
     label: "Delete services",
     hint: "Delete services they can reach.",
   },
+  "analytics.see": {
+    group: "Projects and services",
+    label: "See Analytics",
+    hint: "See the requests to the services they can reach on Analytics, and nothing else's.",
+  },
   "git.connect-own": {
     group: "Git and SSH",
     label: "Connect their own Git accounts",
@@ -129,9 +134,100 @@ export function isCapability(value: string): value is Capability {
   return Object.hasOwn(CAPABILITIES, value);
 }
 
-/** Kinds of objects an access policy's scope can name (spec 04 4.7). */
-export const SCOPE_KINDS = ["project", "environment", "service", "server", "git_account"] as const;
+/** Kinds of objects an access policy's scope can name (spec 04 4.7, 32.13). */
+export const SCOPE_KINDS = [
+  "project",
+  "environment",
+  "service",
+  "server",
+  "git_account",
+  "backup_destination",
+  "notification_channel",
+  "dns_zone",
+  "ssh_key",
+] as const;
 export type ScopeKind = (typeof SCOPE_KINDS)[number];
+
+/** The kinds given one by one beside the project tree: a flat list each (spec 32.13). */
+export const FLAT_SCOPE_KINDS = [
+  "server",
+  "git_account",
+  "backup_destination",
+  "notification_channel",
+  "dns_zone",
+  "ssh_key",
+] as const;
+export type FlatScopeKind = (typeof FLAT_SCOPE_KINDS)[number];
+
+/**
+ * Where each flat kind lives in a scope (`allServers` / `serverIds` …), and what the access
+ * dialogs call it: the section's title, its "All …, including new ones" choice, and the one
+ * sentence that says what giving it covers (spec 32.13).
+ */
+export const FLAT_SCOPE_INFO = {
+  server: {
+    all: "allServers",
+    ids: "serverIds",
+    title: "Servers",
+    allLabel: "All servers, including new ones",
+    covers:
+      "A server given is theirs to see and deploy to; it doesn't give the services that run on it.",
+    empty: "No servers yet. Servers you add appear here.",
+  },
+  git_account: {
+    all: "allGitAccounts",
+    ids: "gitAccountIds",
+    title: "Git accounts",
+    allLabel: "All Git accounts, including other people's private ones",
+    covers:
+      "A Git account given lets them deploy from its repositories; it doesn't give the services that use it.",
+    empty:
+      "No Git accounts yet. Accounts connected later appear here; ones shared with everyone are always included.",
+  },
+  backup_destination: {
+    all: "allBackupDestinations",
+    ids: "backupDestinationIds",
+    title: "Backup destinations",
+    allLabel: "All backup destinations, including new ones",
+    covers:
+      "A destination given can be chosen for their services' backups; it doesn't give other services' backups stored there.",
+    empty: "No backup destinations yet. Destinations added later appear here.",
+  },
+  notification_channel: {
+    all: "allNotificationChannels",
+    ids: "notificationChannelIds",
+    title: "Notification channels",
+    allLabel: "All notification channels, including new ones",
+    covers:
+      "A channel given is theirs to see, and to change with Manage notification channels; it gives nothing it reports on.",
+    empty: "No notification channels yet. Channels added later appear here.",
+  },
+  dns_zone: {
+    all: "allDnsZones",
+    ids: "dnsZoneIds",
+    title: "DNS zones",
+    allLabel: "All DNS zones, including new ones",
+    covers:
+      "A DNS zone given is theirs to see and to put their services' hostnames in, and its records theirs to change with Manage DNS; it doesn't give the services whose hostnames are in it.",
+    empty: "No DNS zones yet. Zones connected later appear here.",
+  },
+  ssh_key: {
+    all: "allSshKeys",
+    ids: "sshKeyIds",
+    title: "SSH keys",
+    allLabel: "All SSH keys, including new ones",
+    covers:
+      "An SSH key given can be picked for their servers and Git sources; it doesn't give the servers that sign in with it.",
+    empty: "No SSH keys yet. Keys added later appear here.",
+  },
+} as const satisfies Record<
+  FlatScopeKind,
+  { all: string; ids: string; title: string; allLabel: string; covers: string; empty: string }
+>;
+
+/** The one stated exception, under the projects tree (spec 32.13). */
+export const PROJECT_SCOPE_COVERS =
+  "A ticked project or environment with nothing ticked inside it covers everything in it, including what's added later.";
 
 /** Limits on access policies (spec 04 4.7). */
 export const POLICY_LIMITS = {

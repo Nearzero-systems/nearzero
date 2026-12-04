@@ -14,6 +14,7 @@ import {
 } from "@nearzero/shared";
 import { sql } from "kysely";
 import type { z } from "zod";
+import type { WorkspaceAccess } from "../access/grants.ts";
 import type { AccessTarget, ObjectRegistry } from "../access/objects.ts";
 import { recordAudit } from "../audit/audit.ts";
 import type { Db } from "../db/database.ts";
@@ -26,7 +27,7 @@ import {
 } from "../domains/addresses.ts";
 import { publishZones } from "../domains/zones.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
-import { isOurId, ourIds } from "../projects/objects.ts";
+import { isOurId, ourIds, serviceTarget } from "../projects/objects.ts";
 import { type RunnerView, runnerViews } from "../runners/records.ts";
 import type { ControlServices } from "../services.ts";
 import { workspaceMayUseHost } from "../workspaces/workspaces.ts";
@@ -125,10 +126,15 @@ export function setupStalled(view: ServerView, now = Date.now()): boolean {
   );
 }
 
+/**
+ * Server views. With `viewer`, what's in them is what that person may see (32.13): the SSH key
+ * is "Another SSH key" when they weren't given it, and the service count counts only theirs.
+ */
 async function loadViews(
   services: ControlServices,
   workspaceId: string,
   ids?: string[],
+  viewer?: WorkspaceAccess,
 ): Promise<ServerView[]> {
   let query = services.db
     .selectFrom("server as s")
@@ -163,16 +169,18 @@ async function loadViews(
   const rows = await query.execute();
   if (rows.length === 0) return [];
   const serverIds = rows.map((row) => row.id);
-  const [runners, counts] = await Promise.all([
+  const [runners, placed] = await Promise.all([
     runnerViews(services, serverIds),
     services.db
       .selectFrom("service")
-      .select(["server_id", (eb) => eb.fn.countAll<number>().as("count")])
+      .select(["id", "server_id", "project_id", "environment_id"])
       .where("workspace_id", "=", workspaceId)
       .where("server_id", "in", serverIds)
-      .groupBy("server_id")
       .execute(),
   ]);
+  const counted = viewer
+    ? placed.filter((service) => viewer.can("service.see", serviceTarget(service)))
+    : placed;
   return rows.map((row) => {
     const runner = runners.get(row.id) as RunnerView;
     return {
@@ -182,7 +190,14 @@ async function loadViews(
       address: row.address,
       port: row.port,
       sshUser: row.ssh_user,
-      sshKey: row.ssh_key_name ? { id: row.ssh_key_id, name: row.ssh_key_name } : null,
+      sshKey: row.ssh_key_name
+        ? {
+            id: row.ssh_key_id,
+            name: viewer
+              ? viewer.nameFor({ kind: "ssh_key", id: row.ssh_key_id }, row.ssh_key_name)
+              : row.ssh_key_name,
+          }
+        : null,
       label: row.label,
       hostKeyFingerprint: row.host_key_fingerprint,
       publicIPv4: row.public_ipv4,
@@ -195,7 +210,7 @@ async function loadViews(
       readiness: readinessOf(row.setup_state, runner),
       dockerCleanup: row.docker_cleanup,
       runner,
-      services: Number(counts.find((count) => count.server_id === row.id)?.count ?? 0),
+      services: counted.filter((service) => service.server_id === row.id).length,
       createdAt: row.created_at.toISOString(),
       updatedAt: row.updated_at.toISOString(),
     };
@@ -213,7 +228,7 @@ export async function listServers(
   actor: WorkspaceActor,
   filter: ServerFilter = {},
 ): Promise<ServerView[]> {
-  const all = await loadViews(services, actor.workspace.id);
+  const all = await loadViews(services, actor.workspace.id, undefined, actor.access);
   const visible = new Set(
     actor.access.visible(all.map((view) => serverTarget(view.id))).map((t) => t.id),
   );
@@ -277,11 +292,16 @@ export async function getServer(
   id: string,
 ): Promise<ServerView> {
   await actor.access.require("server.see", { kind: "server", id });
-  return loadView(services, actor.workspace.id, id);
+  return loadView(services, actor.workspace.id, id, actor.access);
 }
 
-export async function loadView(services: ControlServices, workspaceId: string, id: string) {
-  const [view] = await loadViews(services, workspaceId, [id]);
+export async function loadView(
+  services: ControlServices,
+  workspaceId: string,
+  id: string,
+  viewer?: WorkspaceAccess,
+) {
+  const [view] = await loadViews(services, workspaceId, [id], viewer);
   if (!view) {
     throw new AppError(
       "not_found",
@@ -305,7 +325,8 @@ async function checkKey(services: ControlServices, actor: WorkspaceActor, keyId:
       .where("id", "=", keyId)
       .where("workspace_id", "=", actor.workspace.id)
       .executeTakeFirst());
-  if (!found) {
+  // A key the person wasn't given answers like one that doesn't exist (32.13).
+  if (!found || !actor.access.sees({ kind: "ssh_key", id: keyId })) {
     throw new AppError("invalid_request", SERVER_MESSAGES.keyNotFound, {
       fields: { sshKeyId: SERVER_MESSAGES.keyNotFound },
     });
@@ -475,7 +496,7 @@ export async function createServer(
   } catch (error) {
     throw uniqueViolation(error, input) ?? error;
   }
-  return loadView(services, actor.workspace.id, id);
+  return loadView(services, actor.workspace.id, id, actor.access);
 }
 
 export async function updateServer(
@@ -552,7 +573,7 @@ export async function updateServer(
     (input.address !== undefined && input.address !== current.address) ||
     (input.publicIPv4 !== undefined && input.publicIPv4 !== current.publicIPv4);
   if (addressChanged) await afterAddressChange(services, id, current.address);
-  return { server: await loadView(services, actor.workspace.id, id), notices };
+  return { server: await loadView(services, actor.workspace.id, id, actor.access), notices };
 }
 
 /**

@@ -1,6 +1,7 @@
 import {
   AppError,
   type Capability,
+  type FlatScopeKind,
   HOST_SERVER_ID,
   isCapability,
   type Role,
@@ -41,7 +42,22 @@ interface SourceRow {
   all_projects: boolean;
   all_servers: boolean;
   all_git_accounts: boolean;
+  all_backup_destinations: boolean;
+  all_notification_channels: boolean;
+  all_dns_zones: boolean;
+  all_ssh_keys: boolean;
 }
+
+/** The columns that say "All …, including new ones", on a policy and on direct access. */
+export const ALL_COLUMNS = [
+  "all_projects",
+  "all_servers",
+  "all_git_accounts",
+  "all_backup_destinations",
+  "all_notification_channels",
+  "all_dns_zones",
+  "all_ssh_keys",
+] as const;
 
 function buildSource(row: SourceRow, items: ScopeRow[]): GrantSource {
   const projects = new Set<string>();
@@ -49,6 +65,10 @@ function buildSource(row: SourceRow, items: ScopeRow[]): GrantSource {
   const services = new Map<string, string>();
   const servers = new Set<string>();
   const gitAccounts = new Set<string>();
+  const backupDestinations = new Set<string>();
+  const notificationChannels = new Set<string>();
+  const dnsZones = new Set<string>();
+  const sshKeys = new Set<string>();
   for (const item of items) {
     switch (item.object_kind) {
       case "project":
@@ -66,6 +86,18 @@ function buildSource(row: SourceRow, items: ScopeRow[]): GrantSource {
       case "git_account":
         gitAccounts.add(item.object_id);
         break;
+      case "backup_destination":
+        backupDestinations.add(item.object_id);
+        break;
+      case "notification_channel":
+        notificationChannels.add(item.object_id);
+        break;
+      case "dns_zone":
+        dnsZones.add(item.object_id);
+        break;
+      case "ssh_key":
+        sshKeys.add(item.object_id);
+        break;
     }
   }
   return {
@@ -79,6 +111,14 @@ function buildSource(row: SourceRow, items: ScopeRow[]): GrantSource {
     services,
     servers,
     gitAccounts,
+    allBackupDestinations: row.all_backup_destinations,
+    backupDestinations,
+    allNotificationChannels: row.all_notification_channels,
+    notificationChannels,
+    allDnsZones: row.all_dns_zones,
+    dnsZones,
+    allSshKeys: row.all_ssh_keys,
+    sshKeys,
   };
 }
 
@@ -97,7 +137,7 @@ export async function loadGrants(db: Db, subject: GrantsSubject): Promise<Grants
   const [direct, policies, directItems, policyItems] = await Promise.all([
     db
       .selectFrom("member_access")
-      .select(["capabilities", "all_projects", "all_servers", "all_git_accounts"])
+      .select(["capabilities", ...ALL_COLUMNS])
       .where("workspace_id", "=", subject.workspaceId)
       .where("person_id", "=", subject.personId)
       .executeTakeFirst(),
@@ -113,6 +153,10 @@ export async function loadGrants(db: Db, subject: GrantsSubject): Promise<Grants
         "p.all_projects",
         "p.all_servers",
         "p.all_git_accounts",
+        "p.all_backup_destinations",
+        "p.all_notification_channels",
+        "p.all_dns_zones",
+        "p.all_ssh_keys",
       ])
       .where("a.workspace_id", "=", subject.workspaceId)
       .where("a.person_id", "=", subject.personId)
@@ -210,9 +254,21 @@ export class WorkspaceAccess {
     return canSee(this.grants, target);
   }
 
-  /** The servers or Git accounts the person reaches, for queries: "all", or the given ids. */
-  reach(kind: "server" | "git_account"): "all" | Set<string> {
+  /** The things of one flat kind the person reaches, for queries: "all", or the given ids. */
+  reach(kind: FlatScopeKind): "all" | Set<string> {
     return reachOf(this.grants, kind);
+  }
+
+  /**
+   * Refuses an action on an object the caller loaded inside this workspace itself: "not found"
+   * (with the caller's own words, so it reads like an id that never existed) when the person
+   * can't see it, "forbidden" when they see it but may not do this (spec 22.4 rule 3, 32.13).
+   */
+  check(action: Action, target: AccessTarget, notFoundMessage?: string): void {
+    const decision = this.decide(action, target);
+    if (decision.allowed) return;
+    if (decision.hide) throw new AppError("not_found", notFoundMessage ?? decision.message);
+    throw new AppError("forbidden", decision.message);
   }
 
   /** A server by id, where null and "host" are the Nearzero host. */
@@ -298,6 +354,10 @@ export class WorkspaceAccess {
       service: "service.see",
       server: "server.see",
       git_account: "git-account.use",
+      backup_destination: "destination.see",
+      notification_channel: "channel.see",
+      dns_zone: "dns-zone.see",
+      ssh_key: "ssh-key.see",
     };
     return targets.filter((target) => this.can(action[target.kind], target));
   }
@@ -309,6 +369,10 @@ const KIND_NAMES: Record<ScopeKind, string> = {
   service: "service",
   server: "server",
   git_account: "Git account",
+  backup_destination: "destination",
+  notification_channel: "channel",
+  dns_zone: "DNS zone",
+  ssh_key: "SSH key",
 };
 
 /** What stands in for the name of something the person can't see. */
@@ -318,6 +382,10 @@ export const UNSEEN_NAMES: Record<ScopeKind, string> = {
   service: "Another service",
   server: "Another server",
   git_account: "Another Git account",
+  backup_destination: "Another destination",
+  notification_channel: "Another channel",
+  dns_zone: "Another DNS zone",
+  ssh_key: "Another SSH key",
 };
 
 export function notFound(kind: ScopeKind): AppError {

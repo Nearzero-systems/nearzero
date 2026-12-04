@@ -21,6 +21,7 @@ import {
 } from "../services/records.ts";
 import type { ControlServices } from "../services.ts";
 import type { StoredUpload } from "../sources/uploads.ts";
+import { sshKeyTarget } from "../ssh-keys/keys.ts";
 import {
   type AppMount,
   type AppSecrets,
@@ -101,6 +102,7 @@ async function checkGitUrl(
   actor: WorkspaceActor,
   input: GitUrlRequest,
   notes: string[],
+  keptKeyId: string | null = null,
 ): Promise<string> {
   const parsed = parseGitUrl(input.url);
   if ("problem" in parsed)
@@ -113,7 +115,9 @@ async function checkGitUrl(
       .where("id", "=", input.sshKeyId)
       .where("workspace_id", "=", actor.workspace.id)
       .executeTakeFirst();
-    if (!key) {
+    // A newly picked key must be one the person was given (32.13); the key the source already
+    // had keeps working, also when they weren't given it.
+    if (!key || (input.sshKeyId !== keptKeyId && !actor.access.sees(sshKeyTarget(key.id)))) {
       throw new AppError("invalid_request", "Saved SSH key not found.", {
         fields: { sshKeyId: "Saved SSH key not found." },
       });
@@ -145,8 +149,14 @@ async function saveComposeGitUrl(
     );
   }
   const notes: string[] = [];
-  const url = await checkGitUrl(services, actor, input, notes);
   const previous = readSource(row.settings?.source);
+  const url = await checkGitUrl(
+    services,
+    actor,
+    input,
+    notes,
+    previous?.type === "git" ? previous.sshKeyId : null,
+  );
   const settings: Record<string, unknown> = {
     ...(row.settings ?? {}),
     source: {
@@ -186,7 +196,13 @@ export async function saveSource(
   let source: AppSource;
   const nextSecrets: AppSecrets = { ...secrets };
   if (input.type === "git") {
-    const url = await checkGitUrl(services, actor, input, notes);
+    const url = await checkGitUrl(
+      services,
+      actor,
+      input,
+      notes,
+      previous?.type === "git" ? previous.sshKeyId : null,
+    );
     source = {
       type: "git",
       url,

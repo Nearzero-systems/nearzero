@@ -35,6 +35,7 @@ import {
   removeMember,
   setMemberEmail,
 } from "./members.ts";
+import { accessThingOptions } from "./scope-options.ts";
 
 /**
  * Settings → Members & access for the active workspace (spec 04 4.5, 4.7): people, invitations,
@@ -100,6 +101,13 @@ export function memberRoutes(services: ControlServices): Hono<AppEnv> {
   app.get("/workspace/access/servers", async (c) => {
     const actor = await workspaceActorFor(c, services);
     return c.json({ servers: await accessServerOptions(services, actor) });
+  });
+
+  // Backup destinations, notification channels, DNS zones and SSH keys, to give one by one
+  // (spec 32.13).
+  app.get("/workspace/access/things", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    return c.json(await accessThingOptions(services, actor));
   });
 
   app.get("/workspace/invitations", async (c) => {

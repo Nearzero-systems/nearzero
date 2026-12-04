@@ -1,12 +1,15 @@
 import type { InstanceEmailConfig, RunnerLinkAddress } from "@nearzero/shared";
 import { ObjectRegistry } from "./access/objects.ts";
+import { registerDestinationObjects } from "./backups/destinations.ts";
 import type { Db } from "./db/database.ts";
 import { HostnameProviders } from "./deploys/hostnames.ts";
 import { registerDomainHostnames } from "./domains/hostname-provider.ts";
 import { type DomainSettings, domainSettings } from "./domains/settings.ts";
+import { registerZoneObjects } from "./domains/zones.ts";
 import { nodemailerConnector, type SmtpConnector } from "./email/smtp.ts";
 import { registerGitAccountObjects } from "./git-providers/records.ts";
 import type { Logger } from "./log.ts";
+import { registerChannelObjects } from "./notifications/channels.ts";
 import { projectsBlockWorkspaceDeletion, registerProjectObjects } from "./projects/objects.ts";
 import type { RunnerHub } from "./runners/hub.ts";
 import {
@@ -20,6 +23,7 @@ import { PasswordHasher, type PasswordHashingOptions } from "./security/password
 import { SecretBox } from "./security/secret-box.ts";
 import { randomToken } from "./security/tokens.ts";
 import { registerServerObjects, serversBlockWorkspaceDeletion } from "./servers/servers.ts";
+import { registerSshKeyObjects } from "./ssh-keys/keys.ts";
 
 /**
  * Everything the control plane's areas share for one process: the database, the logger, the
@@ -176,11 +180,17 @@ export function createServices(options: ServiceOptions): ControlServices {
   return services;
 }
 
-/** The object kinds that exist so far: projects, environments, services, servers, Git accounts. */
-function defaultObjects(): ObjectRegistry {
-  const registry = new ObjectRegistry();
+/**
+ * Every kind of object access can name: projects, environments, services, servers, Git accounts,
+ * backup destinations, notification channels, DNS zones and SSH keys (spec 32.13).
+ */
+export function defaultObjects(registry = new ObjectRegistry()): ObjectRegistry {
   registerProjectObjects(registry);
   registerServerObjects(registry);
   registerGitAccountObjects(registry);
+  registerDestinationObjects(registry);
+  registerChannelObjects(registry);
+  registerZoneObjects(registry);
+  registerSshKeyObjects(registry);
   return registry;
 }

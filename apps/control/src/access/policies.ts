@@ -3,6 +3,9 @@ import {
   AppError,
   CAPABILITY_KEYS,
   type Capability,
+  FLAT_SCOPE_INFO,
+  FLAT_SCOPE_KINDS,
+  type FlatScopeKind,
   HOST_SERVER_ID,
   isCapability,
   POLICY_LIMITS,
@@ -15,12 +18,13 @@ import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { displayName } from "../identity/names.ts";
 import type { ControlServices } from "../services.ts";
 import { workspaceMayUseHost } from "../workspaces/workspaces.ts";
-import { capabilitySources, isWorkspaceAdmin } from "./evaluate.ts";
+import { capabilitySources, flatGrant, isWorkspaceAdmin } from "./evaluate.ts";
 import { loadGrants } from "./grants.ts";
 
 /**
  * Access policies and a member's direct access (spec 04 4.7). Both are a set of capabilities
- * plus a scope: projects → environments → services, servers, and Git accounts, each with an
+ * plus a scope: projects → environments → services, and each flat kind (servers, Git accounts,
+ * backup destinations, notification channels, DNS zones, SSH keys, spec 32.13), each with an
  * "all, including new ones" choice.
  *
  * Scope rules: ticking a child ticks its parents, so an environment always comes with its project
@@ -34,12 +38,46 @@ interface ScopeItem {
   parentId: string | null;
 }
 
+/** Each kind with its article, for "A project in the list isn't…". */
 const KIND_WORDS: Record<ScopeKind, string> = {
-  project: "project",
-  environment: "environment",
-  service: "service",
-  server: "server",
-  git_account: "Git account",
+  project: "A project",
+  environment: "An environment",
+  service: "A service",
+  server: "A server",
+  git_account: "A Git account",
+  backup_destination: "A backup destination",
+  notification_channel: "A notification channel",
+  dns_zone: "A DNS zone",
+  ssh_key: "An SSH key",
+};
+
+/** Each flat kind's "All …" column on a policy and on direct access. */
+const ALL_COLUMN = {
+  server: "all_servers",
+  git_account: "all_git_accounts",
+  backup_destination: "all_backup_destinations",
+  notification_channel: "all_notification_channels",
+  dns_zone: "all_dns_zones",
+  ssh_key: "all_ssh_keys",
+} as const satisfies Record<FlatScopeKind, string>;
+
+type AllFlags = { all_projects: boolean } & Record<(typeof ALL_COLUMN)[FlatScopeKind], boolean>;
+
+/** A scope's "All …" choices as the columns that store them. */
+function allFlags(scope: AccessScope): AllFlags {
+  const flags = { all_projects: scope.allProjects } as AllFlags;
+  for (const kind of FLAT_SCOPE_KINDS) flags[ALL_COLUMN[kind]] = scope[FLAT_SCOPE_INFO[kind].all];
+  return flags;
+}
+
+const NO_FLAGS: AllFlags = {
+  all_projects: false,
+  all_servers: false,
+  all_git_accounts: false,
+  all_backup_destinations: false,
+  all_notification_channels: false,
+  all_dns_zones: false,
+  all_ssh_keys: false,
 };
 
 /**
@@ -67,7 +105,10 @@ export async function resolveScope(
     ["environment", scope.environmentIds],
     ["service", scope.serviceIds],
     ["server", serverIds],
-    ["git_account", scope.gitAccountIds],
+    ...FLAT_SCOPE_KINDS.filter((kind) => kind !== "server").map((kind): [ScopeKind, string[]] => [
+      kind,
+      scope[FLAT_SCOPE_INFO[kind].ids],
+    ]),
   ];
 
   for (const [kind, ids] of lookups) {
@@ -78,7 +119,7 @@ export async function resolveScope(
       if (!target) {
         throw new AppError(
           "conflict",
-          `A ${KIND_WORDS[kind]} in the list isn't in this workspace any more. Reload the page and try again.`,
+          `${KIND_WORDS[kind]} in the list isn't in this workspace any more. Reload the page and try again.`,
         );
       }
       if (kind === "environment") {
@@ -101,19 +142,10 @@ export async function resolveScope(
   return [...items.values()];
 }
 
-export interface ScopeView {
-  allProjects: boolean;
-  projectIds: string[];
-  environmentIds: string[];
-  serviceIds: string[];
-  allServers: boolean;
-  serverIds: string[];
-  allGitAccounts: boolean;
-  gitAccountIds: string[];
-}
+export type ScopeView = AccessScope;
 
 function scopeView(
-  flags: { all_projects: boolean; all_servers: boolean; all_git_accounts: boolean },
+  flags: AllFlags,
   items: { object_kind: ScopeKind; object_id: string }[],
 ): ScopeView {
   const ids = (kind: ScopeKind) =>
@@ -121,16 +153,18 @@ function scopeView(
       .filter((item) => item.object_kind === kind)
       .map((item) => item.object_id)
       .sort();
-  return {
+  const view = {
     allProjects: flags.all_projects,
     projectIds: ids("project"),
     environmentIds: ids("environment"),
     serviceIds: ids("service"),
-    allServers: flags.all_servers,
-    serverIds: ids("server"),
-    allGitAccounts: flags.all_git_accounts,
-    gitAccountIds: ids("git_account"),
-  };
+  } as ScopeView;
+  for (const kind of FLAT_SCOPE_KINDS) {
+    const info = FLAT_SCOPE_INFO[kind];
+    view[info.all] = flags[ALL_COLUMN[kind]];
+    view[info.ids] = ids(kind);
+  }
+  return view;
 }
 
 function orderedCapabilities(values: readonly string[]): Capability[] {
@@ -231,11 +265,7 @@ async function savePolicy(
   const { db } = services;
   const workspaceId = actor.workspace.id;
   const items = await resolveScope(services, workspaceId, input.scope);
-  const flags = {
-    all_projects: input.scope.allProjects,
-    all_servers: input.scope.allServers,
-    all_git_accounts: input.scope.allGitAccounts,
-  };
+  const flags = allFlags(input.scope);
 
   const id = await db.transaction().execute(async (trx) => {
     // Serialize policy writes per workspace so the limit and name checks hold.
@@ -379,6 +409,10 @@ export interface MemberAccessView {
     allProjects: boolean;
     allServers: boolean;
     allGitAccounts: boolean;
+    allBackupDestinations: boolean;
+    allNotificationChannels: boolean;
+    allDnsZones: boolean;
+    allSshKeys: boolean;
   };
 }
 
@@ -431,10 +465,7 @@ export async function memberAccessView(
       .map((source) => ({ id: source.policy?.id ?? "", name: source.policy?.name ?? "" })),
     direct: {
       capabilities: orderedCapabilities(direct?.capabilities ?? []),
-      scope: scopeView(
-        direct ?? { all_projects: false, all_servers: false, all_git_accounts: false },
-        directItems,
-      ),
+      scope: scopeView(direct ?? NO_FLAGS, directItems),
     },
     effective: {
       capabilities: CAPABILITY_KEYS.filter(
@@ -444,9 +475,25 @@ export async function memberAccessView(
         from: admin ? ["role"] : capabilitySources(grants, key),
       })),
       allProjects: admin || grants.sources.some((source) => source.allProjects),
-      allServers: admin || grants.sources.some((source) => source.allServers),
-      allGitAccounts: admin || grants.sources.some((source) => source.allGitAccounts),
+      ...effectiveAll(admin, grants.sources),
     },
+  };
+}
+
+/** Whether any source gives "All …" of each flat kind (everything, for owners and admins). */
+function effectiveAll(
+  admin: boolean,
+  sources: readonly Parameters<typeof flatGrant>[0][],
+): Omit<MemberAccessView["effective"], "capabilities" | "allProjects"> {
+  const all = (kind: FlatScopeKind) =>
+    admin || sources.some((source) => flatGrant(source, kind).all);
+  return {
+    allServers: all("server"),
+    allGitAccounts: all("git_account"),
+    allBackupDestinations: all("backup_destination"),
+    allNotificationChannels: all("notification_channel"),
+    allDnsZones: all("dns_zone"),
+    allSshKeys: all("ssh_key"),
   };
 }
 
@@ -525,12 +572,9 @@ export async function setMemberAccess(
       .where("workspace_id", "=", workspaceId)
       .where("person_id", "=", personId)
       .execute();
+    const flags = allFlags(input.scope);
     const hasDirect =
-      capabilities.length > 0 ||
-      items.length > 0 ||
-      input.scope.allProjects ||
-      input.scope.allServers ||
-      input.scope.allGitAccounts;
+      capabilities.length > 0 || items.length > 0 || Object.values(flags).some(Boolean);
     if (hasDirect) {
       await trx
         .insertInto("member_access")
@@ -538,9 +582,7 @@ export async function setMemberAccess(
           workspace_id: workspaceId,
           person_id: personId,
           capabilities,
-          all_projects: input.scope.allProjects,
-          all_servers: input.scope.allServers,
-          all_git_accounts: input.scope.allGitAccounts,
+          ...flags,
           updated_by: actor.personId,
         })
         .execute();

@@ -14,6 +14,7 @@ import {
   listRepositories,
   usableProviders,
 } from "../../git-providers/area.ts";
+import { refreshAccess } from "../../projects/scope.ts";
 import { HOST_TARGET } from "../../runners/hub.ts";
 import {
   createServer,
@@ -22,7 +23,7 @@ import {
   type ServerView,
   updateServer,
 } from "../../servers/servers.ts";
-import { deleteSshKey, listSshKeys, updateSshKey } from "../../ssh-keys/keys.ts";
+import { deleteSshKey, listSshKeys, sshKeyTarget, updateSshKey } from "../../ssh-keys/keys.ts";
 import { serverSetupPort } from "../adapters/server-setup.ts";
 import { defineCapability } from "../capability.ts";
 import { type AgentContext, InputRefusal, requirePolicy } from "../context.ts";
@@ -141,7 +142,9 @@ async function keyId(ctx: AgentContext, ref: string): Promise<string> {
     .selectFrom("ssh_key")
     .select(["id", "name"])
     .where("workspace_id", "=", ctx.actor.workspace.id)
-    .execute();
+    .execute()
+    // Only among the keys the person was given: the rest are never matched or named (32.13).
+    .then((all) => all.filter((row) => ctx.actor.access.sees(sshKeyTarget(row.id))));
   const match = matchByName(rows, ref);
   if (match.kind !== "one") {
     // Listing what exists is reading keys, which the person must be allowed too (B1-59).
@@ -497,7 +500,10 @@ export const requestSshKeyCapability = defineCapability({
       .where("workspace_id", "=", ctx.actor.workspace.id)
       .where("id", "=", answer.keyId)
       .executeTakeFirst();
-    if (!key)
+    // The key they just added was given to them (32.13): read their access again so the rest
+    // of the turn sees it, and accept only a key they were given.
+    await refreshAccess(ctx.services, ctx.actor);
+    if (!key || !ctx.actor.access.sees(sshKeyTarget(key.id)))
       return {
         target: "",
         result: { outcome: "The key wasn't found. Ask the person to add it again." },

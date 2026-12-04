@@ -8,9 +8,12 @@ import {
 } from "@nearzero/shared";
 import { sql } from "kysely";
 import type { z } from "zod";
+import type { AccessTarget, ObjectRegistry } from "../access/objects.ts";
 import { recordAudit } from "../audit/audit.ts";
+import type { Db } from "../db/database.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { isOurId, serviceTarget } from "../projects/objects.ts";
+import { grantToCreator, refreshAccess } from "../projects/scope.ts";
 import type { ControlServices } from "../services.ts";
 import { checkKeyPair, type GeneratedKeyPair, generateKeyPair } from "./format.ts";
 
@@ -55,8 +58,45 @@ function privateKeyContext(workspaceId: string, keyId: string): string {
   return `workspace:${workspaceId}:ssh-key:${keyId}`;
 }
 
-const NOT_FOUND = "This SSH key doesn't exist in this workspace, or you don't have access to it.";
+export const SSH_KEY_NOT_FOUND =
+  "This SSH key doesn't exist in this workspace, or you don't have access to it.";
+const NOT_FOUND = SSH_KEY_NOT_FOUND;
 
+export function sshKeyTarget(id: string): AccessTarget {
+  return { kind: "ssh_key", id };
+}
+
+/** SSH keys are given one by one in the access dialogs (spec 32.13). */
+export function registerSshKeyObjects(registry: ObjectRegistry): void {
+  if (registry.has("ssh_key")) return;
+  registry.register("ssh_key", {
+    async resolve(db: Db, workspaceId, ids) {
+      const wanted = ids.filter(isOurId);
+      if (wanted.length === 0) return [];
+      const rows = await db
+        .selectFrom("ssh_key")
+        .select("id")
+        .where("workspace_id", "=", workspaceId)
+        .where("id", "in", wanted)
+        .execute();
+      return rows.map((row) => sshKeyTarget(row.id));
+    },
+  });
+}
+
+/**
+ * Refuses a key the person wasn't given, as if it didn't exist (spec 32.13): picking one for a
+ * server or a Git source, or naming it to the Agent. Nothing new is placed on a key they can't
+ * see; what already uses one keeps working.
+ */
+export function requireSshKeySight(actor: WorkspaceActor, keyId: string): void {
+  if (!actor.access.sees(sshKeyTarget(keyId))) throw new AppError("not_found", NOT_FOUND);
+}
+
+/** A key's name for this person: "Another SSH key" for one they weren't given. */
+export function sshKeyName(actor: WorkspaceActor | undefined, id: string, name: string): string {
+  return actor ? actor.access.nameFor(sshKeyTarget(id), name) : name;
+}
 async function views(
   services: ControlServices,
   workspaceId: string,
@@ -78,7 +118,10 @@ async function views(
     .where("workspace_id", "=", workspaceId)
     .orderBy("created_at", "desc");
   if (ids) query = query.where("id", "in", ids);
-  const rows = await query.execute();
+  // Only the keys the person was given (spec 32.13).
+  const rows = (await query.execute()).filter(
+    (row) => !actor || actor.access.can("ssh-key.see", sshKeyTarget(row.id)),
+  );
   if (rows.length === 0) return [];
   const users = await services.db
     .selectFrom("server")
@@ -159,8 +202,8 @@ async function one(
 }
 
 /**
- * The workspace's keys, for people who may use them, and for people who add servers, who pick
- * one in the Add server form (G3-06, spec 9.8).
+ * The keys the person was given (spec 32.13), for people who may use them, and for people who
+ * add servers, who pick one in the Add server form (G3-06, spec 9.8).
  */
 export async function listSshKeys(services: ControlServices, actor: WorkspaceActor) {
   if (!actor.access.can("servers.add")) await actor.access.require("ssh-keys.use");
@@ -168,8 +211,9 @@ export async function listSshKeys(services: ControlServices, actor: WorkspaceAct
 }
 
 export async function getSshKey(services: ControlServices, actor: WorkspaceActor, id: string) {
-  await actor.access.require("ssh-keys.use");
-  return one(services, actor.workspace.id, id, actor);
+  const view = await one(services, actor.workspace.id, id, actor);
+  actor.access.check("ssh-key.use", sshKeyTarget(id), NOT_FOUND);
+  return view;
 }
 
 export async function addSshKey(
@@ -184,7 +228,7 @@ export async function addSshKey(
     input.privateKey.trim(),
     privateKeyContext(actor.workspace.id, id),
   );
-  await services.db.transaction().execute(async (trx) => {
+  const granted = await services.db.transaction().execute(async (trx) => {
     await trx
       .insertInto("ssh_key")
       .values({
@@ -205,7 +249,10 @@ export async function addSshKey(
       target: { kind: "ssh_key", id },
       details: { name: input.name, type: info.type, fingerprint: info.fingerprint },
     });
+    // A member who adds a key has it (32.13), as with servers and projects they create.
+    return grantToCreator(trx, actor, [sshKeyTarget(id)]);
   });
+  if (granted) await refreshAccess(services, actor);
   return one(services, actor.workspace.id, id);
 }
 
@@ -215,8 +262,8 @@ export async function updateSshKey(
   id: string,
   input: z.output<typeof updateSshKeyRequestSchema>,
 ): Promise<SshKeyView> {
-  await actor.access.require("ssh-keys.manage");
-  const current = await one(services, actor.workspace.id, id);
+  const current = await one(services, actor.workspace.id, id, actor);
+  actor.access.check("ssh-key.manage", sshKeyTarget(id), NOT_FOUND);
   const changes = {
     ...(input.name === undefined ? {} : { name: input.name }),
     ...(input.description === undefined ? {} : { description: input.description }),
@@ -234,7 +281,7 @@ export async function updateSshKey(
     target: { kind: "ssh_key", id },
     details: changes,
   });
-  return one(services, actor.workspace.id, id);
+  return one(services, actor.workspace.id, id, actor);
 }
 
 export async function deleteSshKey(
@@ -242,8 +289,8 @@ export async function deleteSshKey(
   actor: WorkspaceActor,
   id: string,
 ): Promise<void> {
-  await actor.access.require("ssh-keys.manage");
   const current = await one(services, actor.workspace.id, id, actor);
+  actor.access.check("ssh-key.manage", sshKeyTarget(id), NOT_FOUND);
   if (current.usedBy.length > 0 || current.onHiddenServers) {
     throw new AppError(
       "conflict",

@@ -128,6 +128,16 @@ export interface Scope {
   serviceIds?: string[];
   allServers?: boolean;
   serverIds?: string[];
+  allGitAccounts?: boolean;
+  gitAccountIds?: string[];
+  allBackupDestinations?: boolean;
+  backupDestinationIds?: string[];
+  allNotificationChannels?: boolean;
+  notificationChannelIds?: string[];
+  allDnsZones?: boolean;
+  dnsZoneIds?: string[];
+  allSshKeys?: boolean;
+  sshKeyIds?: string[];
 }
 
 /** Sets a member's direct access through the API, as an owner would. */

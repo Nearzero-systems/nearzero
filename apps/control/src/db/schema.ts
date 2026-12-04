@@ -211,6 +211,10 @@ export interface AccessPolicyTable {
   all_projects: Generated<boolean>;
   all_servers: Generated<boolean>;
   all_git_accounts: Generated<boolean>;
+  all_backup_destinations: Generated<boolean>;
+  all_notification_channels: Generated<boolean>;
+  all_dns_zones: Generated<boolean>;
+  all_ssh_keys: Generated<boolean>;
   created_by: string | null;
   created_at: DbTime;
   updated_at: DbTime;
@@ -223,11 +227,24 @@ export interface MemberAccessTable {
   all_projects: Generated<boolean>;
   all_servers: Generated<boolean>;
   all_git_accounts: Generated<boolean>;
+  all_backup_destinations: Generated<boolean>;
+  all_notification_channels: Generated<boolean>;
+  all_dns_zones: Generated<boolean>;
+  all_ssh_keys: Generated<boolean>;
   updated_by: string | null;
   updated_at: DbTime;
 }
 
-export type ScopeKindColumn = "project" | "environment" | "service" | "server" | "git_account";
+export type ScopeKindColumn =
+  | "project"
+  | "environment"
+  | "service"
+  | "server"
+  | "git_account"
+  | "backup_destination"
+  | "notification_channel"
+  | "dns_zone"
+  | "ssh_key";
 
 export interface AccessScopeItemTable {
   id: Generated<number>;

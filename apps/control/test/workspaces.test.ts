@@ -211,7 +211,8 @@ describe("workspaces (spec 04 4.4)", () => {
     const all = (await owner.get("/workspace")).body.capabilities as string[];
     expect(all).toContain("git.connect-own");
     expect(all).toContain("router-files.read");
-    expect(all).toHaveLength(16);
+    expect(all).toContain("analytics.see");
+    expect(all).toHaveLength(17);
 
     const policy = await owner.post("/workspace/policies", {
       name: "Integrations",

@@ -1,4 +1,5 @@
 import { AppError, checkNamePrefix } from "@nearzero/shared";
+import type { WorkspaceAccess } from "../access/grants.ts";
 import { recordAudit } from "../audit/audit.ts";
 import type { Db } from "../db/database.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
@@ -23,14 +24,25 @@ export type EffectiveDefault =
   | { source: "none"; zone: null; prefix: string; saved: boolean }
   | { source: "zone"; zone: ZoneRef; prefix: string; saved: boolean };
 
-export async function workspaceZones(db: Db, workspaceId: string): Promise<ZoneRef[]> {
-  return db
+/**
+ * The workspace's zones, first connected first. With `viewer`, only the ones that person was
+ * given (32.13): what every page and picker shows them.
+ */
+export async function workspaceZones(
+  db: Db,
+  workspaceId: string,
+  viewer?: WorkspaceAccess,
+): Promise<ZoneRef[]> {
+  const rows = await db
     .selectFrom("dns_zone")
     .select(["id", "name"])
     .where("workspace_id", "=", workspaceId)
     .orderBy("created_at")
     .orderBy("name")
     .execute();
+  return viewer
+    ? rows.filter((row) => viewer.can("dns-zone.see", { kind: "dns_zone", id: row.id }))
+    : rows;
 }
 
 export async function effectiveDefaults(
@@ -87,27 +99,38 @@ export async function effectiveDefault(
 export const NO_ZONE_LABEL = "No zone (apps get no automatic hostname)";
 export const PLATFORM_LABEL = "Platform domain";
 
-function sourceLabel(choice: EffectiveDefault): string {
-  if (choice.source === "zone") return choice.zone.name;
+function sourceLabel(choice: EffectiveDefault, viewer: WorkspaceAccess): string {
+  // A zone the person wasn't given is never named (32.13).
+  if (choice.source === "zone")
+    return viewer.nameFor({ kind: "dns_zone", id: choice.zone.id }, choice.zone.name);
   return choice.source === "none" ? NO_ZONE_LABEL : PLATFORM_LABEL;
 }
 
 export async function listDefaults(services: ControlServices, actor: WorkspaceActor) {
   await actor.access.require("dns.manage");
-  const environments = await services.db
-    .selectFrom("environment as e")
-    .innerJoin("project as p", "p.id", "e.project_id")
-    .select(["e.id", "e.name", "e.project_id", "p.name as project_name"])
-    .where("e.workspace_id", "=", actor.workspace.id)
-    .orderBy("p.name")
-    .orderBy("e.name")
-    .execute();
+  // Only the environments the person can see (32.13).
+  const environments = (
+    await services.db
+      .selectFrom("environment as e")
+      .innerJoin("project as p", "p.id", "e.project_id")
+      .select(["e.id", "e.name", "e.project_id", "p.name as project_name"])
+      .where("e.workspace_id", "=", actor.workspace.id)
+      .orderBy("p.name")
+      .orderBy("e.name")
+      .execute()
+  ).filter((env) =>
+    actor.access.can("environment.see", {
+      kind: "environment",
+      id: env.id,
+      projectId: env.project_id,
+    }),
+  );
   const choices = await effectiveDefaults(
     services,
     actor.workspace.id,
     environments.map((e) => e.id),
   );
-  const zones = await workspaceZones(services.db, actor.workspace.id);
+  const zones = await workspaceZones(services.db, actor.workspace.id, actor.access);
   return {
     defaults: environments.map((env) => {
       const choice = choices.get(env.id) as EffectiveDefault;
@@ -117,7 +140,7 @@ export async function listDefaults(services: ControlServices, actor: WorkspaceAc
         environmentId: env.id,
         environmentName: env.name,
         source: choice.source === "zone" ? choice.zone.id : choice.source,
-        sourceLabel: sourceLabel(choice),
+        sourceLabel: sourceLabel(choice, actor.access),
         prefix: choice.prefix,
         saved: choice.saved,
       };
@@ -141,12 +164,19 @@ export async function updateDefault(
   const env = /^[0-9a-f-]{36}$/.test(environmentId)
     ? await services.db
         .selectFrom("environment")
-        .select(["id", "name"])
+        .select(["id", "name", "project_id"])
         .where("id", "=", environmentId)
         .where("workspace_id", "=", actor.workspace.id)
         .executeTakeFirst()
     : undefined;
-  if (!env)
+  if (
+    !env ||
+    !actor.access.can("environment.see", {
+      kind: "environment",
+      id: env.id,
+      projectId: env.project_id,
+    })
+  )
     throw new AppError(
       "not_found",
       "This environment doesn't exist in this workspace, or you don't have access to it.",
@@ -163,8 +193,18 @@ export async function updateDefault(
       throw new AppError("invalid_request", message, { fields: { source: message } });
     }
   } else {
+    // One of the zones the person was given (32.13), or the one the environment already uses,
+    // which keeps working; nothing new is placed on another.
+    const current = await services.db
+      .selectFrom("environment_hostname_default")
+      .select("zone_id")
+      .where("environment_id", "=", env.id)
+      .executeTakeFirst();
     const zone = (await workspaceZones(services.db, actor.workspace.id)).find(
-      (item) => item.id === input.source,
+      (item) =>
+        item.id === input.source &&
+        (item.id === current?.zone_id ||
+          actor.access.can("dns-zone.see", { kind: "dns_zone", id: item.id })),
     );
     if (!zone) {
       const message = "Pick the platform domain, No zone, or one of this workspace's zones.";

@@ -48,7 +48,7 @@ import {
  * it, so a newer table never changes it; requests from before the change have none ("—");
  * Private and Unknown; the page records what the recorder hasn't reached; cleanups and "Delete
  * all" keep the recorder in step; a checkout without a table says Unknown; and GET /analytics
- * with its country filter is for instance administrators only.
+ * with its country filter shows a person only the requests they may see (32.13).
  */
 
 setDefaultTimeout(120_000);
@@ -422,21 +422,26 @@ describe("GET /analytics with countries (docs/api/analytics.md)", () => {
     }
   });
 
-  test("permissions: instance administrators only; a member and another workspace's admin are refused", async () => {
+  test("permissions: a member without See Analytics is refused; another workspace's admin sees only their own services' requests (32.13)", async () => {
     // A member of the first workspace: not an instance administrator (its admins are).
     const member = await addMemberThroughInvitation(h, owner, "member@example.com");
     const refused = await member.get("/analytics?country=US");
     expect(refused.status).toBe(403);
     expect(JSON.stringify(refused.body)).not.toContain("8.8.8.8");
-    // Ann runs another workspace and isn't an instance administrator.
+    // Ann runs another workspace and isn't an instance administrator: none of these requests
+    // went to her services, so she sees none of them, and not the log's settings.
     const team = await owner.post("/workspaces", { name: "Team Two" });
     const teamId = team.body.workspace.id as string;
     await owner.post(`/workspaces/${teamId}/switch`);
     const ann = await addMemberThroughInvitation(h, owner, "ann@example.com", { role: "admin" });
     await ann.post(`/workspaces/${teamId}/switch`);
     const other = await ann.get("/analytics?country=US");
-    expect(other.status).toBe(403);
+    expect(other.status).toBe(200);
+    expect(other.body.stats.requests).toBe(0);
+    expect(other.body.can.manage).toBe(false);
     expect(JSON.stringify(other.body)).not.toContain("8.8.8.8");
+    expect(JSON.stringify(other.body)).not.toContain("shop.example.com");
+    expect((await ann.get("/analytics/settings")).status).toBe(403);
     // The instance administrator sees it from either workspace.
     const allowed = await owner.get("/analytics?country=US");
     expect(allowed.status).toBe(200);

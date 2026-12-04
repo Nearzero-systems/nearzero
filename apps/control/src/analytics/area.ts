@@ -41,11 +41,14 @@ import { readerFor } from "./reader.ts";
 import type {} from "./tables.ts";
 
 /**
- * Analytics (spec 13): the requests the Nearzero host's router handled, for every workspace, so
- * for instance administrators only (G8). Recording is on by default; turning it on or off
- * recreates the router in the background; a cleanup schedule keeps the newest 10,000 requests;
- * "Delete all request logs" empties the log and is audited. Requests to apps on other servers
- * are not counted yet.
+ * Analytics (spec 13): the requests the Nearzero host's router handled. Instance administrators
+ * see every workspace's; anyone else who may see Analytics (owners and admins, and members with
+ * "See Analytics") sees only the requests to their own services' hostnames, and every total,
+ * chart, busiest host and country counts only those (spec 32.13). Recording is on by default;
+ * turning it on or off recreates the router in the background; a cleanup schedule keeps the
+ * newest 10,000 requests; "Delete all request logs" empties the log and is audited: those three
+ * are the install's, so for instance administrators only. Requests to apps on other servers are
+ * not counted yet.
  */
 
 export const CLEANUP_JOB = "analytics.cleanup";
@@ -122,7 +125,42 @@ export const analyticsQuerySchema = z.object({
 export type AnalyticsQuery = z.input<typeof analyticsQuerySchema>;
 
 export async function requireAnalytics(actor: WorkspaceActor): Promise<void> {
+  if (actor.isInstanceAdmin) return;
   await actor.access.require("analytics.see");
+}
+
+/** Recording, cleanup and "Delete all" are the install's: instance administrators only. */
+async function requireAnalyticsSettings(actor: WorkspaceActor): Promise<void> {
+  await actor.access.require("analytics.manage");
+}
+
+/**
+ * The hostnames whose requests this person may see (32.13): null for instance administrators,
+ * who see every request; otherwise the hostnames of the services they can see, in lower case.
+ */
+export async function analyticsHosts(
+  services: ControlServices,
+  actor: WorkspaceActor,
+): Promise<Set<string> | null> {
+  if (actor.isInstanceAdmin) return null;
+  const rows = await services.db
+    .selectFrom("hostname as h")
+    .innerJoin("service as s", "s.id", "h.service_id")
+    .select(["h.host", "s.id", "s.project_id", "s.environment_id"])
+    .where("h.workspace_id", "=", actor.workspace.id)
+    .execute();
+  return new Set(
+    rows
+      .filter((row) =>
+        actor.access.can("service.see", {
+          kind: "service",
+          id: row.id,
+          projectId: row.project_id,
+          environmentId: row.environment_id,
+        }),
+      )
+      .map((row) => row.host.toLowerCase()),
+  );
 }
 
 /** The page: recording state, stats, chart, busiest hosts and one page of the table. */
@@ -174,9 +212,15 @@ export async function analyticsPage(
   } catch (error) {
     services.log.warn("couldn't read the countries of requests", { error });
   }
-  // The console's own requests are never counted (spec 13.1, R3-26).
+  // The console's own requests are never counted (spec 13.1, R3-26), and someone who isn't an
+  // instance administrator sees only the requests to their own services (32.13).
   const consoleHost = await consoleHostname(services);
-  const summary = summarize(reader.entries(), {
+  const hosts = await analyticsHosts(services, actor);
+  const entries = hosts
+    ? reader.entries().filter((entry) => hosts.has(entry.host.toLowerCase()))
+    : reader.entries();
+  const manage = actor.access.can("analytics.manage");
+  const summary = summarize(entries, {
     from: window.from,
     to: window.to,
     ...(query.q ? { search: query.q } : {}),
@@ -196,6 +240,8 @@ export async function analyticsPage(
       runnerOnline: services.runners.isOnline(HOST_TARGET),
     },
     settings,
+    /** Recording, cleanup and "Delete all" are for instance administrators (spec 13). */
+    can: { manage },
     window: {
       range: query.range,
       from: new Date(window.from).toISOString(),
@@ -227,7 +273,12 @@ export async function analyticsPage(
       rangeText: pageRangeText(page, ANALYTICS_PAGE_SIZE, total),
       sort: query.sort,
     },
-    source: { sizeBytes: reader.sizeBytes, limited: reader.limited, error: readError },
+    // The log file itself is the install's: its size is told only to those who manage it.
+    source: {
+      sizeBytes: manage ? reader.sizeBytes : null,
+      limited: reader.limited,
+      error: readError,
+    },
     note: ANALYTICS_MESSAGES.otherServers,
   };
 }
@@ -236,7 +287,7 @@ export async function analyticsSettings(
   services: ControlServices,
   actor: WorkspaceActor,
 ): Promise<AnalyticsSettings> {
-  await requireAnalytics(actor);
+  await requireAnalyticsSettings(actor);
   return settingsView(services.db);
 }
 
@@ -276,7 +327,7 @@ export async function updateAnalyticsSettings(
   actor: WorkspaceActor,
   request: AnalyticsSettingsRequest,
 ): Promise<{ settings: AnalyticsSettings; message: string }> {
-  await requireAnalytics(actor);
+  await requireAnalyticsSettings(actor);
   const row = await settingsRow(services.db);
   let message = ANALYTICS_MESSAGES.cleanupSaved as string;
   if (request.cleanupCron !== undefined) {
@@ -319,7 +370,7 @@ export async function deleteAllRequests(
   services: ControlServices,
   actor: WorkspaceActor,
 ): Promise<{ message: string }> {
-  await requireAnalytics(actor);
+  await requireAnalyticsSettings(actor);
   if (!services.runners.isOnline(HOST_TARGET))
     throw new AppError("unavailable", ANALYTICS_MESSAGES.runnerAway);
   await services.runners.command(HOST_TARGET, "access-log.clear", {}, { timeoutMs: 60_000 });

@@ -23,6 +23,7 @@ import {
   saveSource,
 } from "../../service-runtime/settings.ts";
 import { createService, loadService } from "../../services/records.ts";
+import { sshKeyTarget } from "../../ssh-keys/keys.ts";
 import { currentWebhookToken } from "../../webhooks/tokens.ts";
 import { defineCapability, serverChoiceOutcome } from "../capability.ts";
 import {
@@ -235,7 +236,9 @@ async function sshKeyFor(ctx: AgentContext, key: string | undefined): Promise<st
     .selectFrom("ssh_key")
     .select(["id", "name"])
     .where("workspace_id", "=", ctx.actor.workspace.id)
-    .execute();
+    .execute()
+    // Only among the keys the person was given: the rest are never matched or named (32.13).
+    .then((all) => all.filter((row) => ctx.actor.access.sees(sshKeyTarget(row.id))));
   const match = matchByName(rows, key);
   if (match.kind !== "one") {
     if (!ctx.policies["ssh-keys.read"]) requirePolicy(ctx, "ssh-keys.read");

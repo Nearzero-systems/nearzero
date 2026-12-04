@@ -604,14 +604,20 @@ async function ensureFree(db: Db, host: string, workspaceId?: string): Promise<v
   }
 }
 
-/** Where a typed hostname's DNS comes from. */
+/**
+ * Where a typed hostname's DNS comes from. Only zones the person was given count (32.13): a
+ * name in another zone is theirs to point at the server like any other, and nothing new is
+ * placed in that zone.
+ */
 async function classify(
   services: ControlServices,
-  workspaceId: string,
+  actor: WorkspaceActor,
   host: string,
   dns: "managed" | "external" | undefined,
 ): Promise<{ source: HostnameSource; zone: { id: string; name: string } | null }> {
-  const zone = await zoneForHost(services.db, workspaceId, host);
+  const found = await zoneForHost(services.db, actor.workspace.id, host);
+  const zone =
+    found && actor.access.can("dns-zone.see", { kind: "dns_zone", id: found.id }) ? found : null;
   if (zone && dns !== "external") return { source: "zone", zone: { id: zone.id, name: zone.name } };
   const domain = services.domains.platformDomain;
   if (domain && isWithin(host, domain)) {
@@ -973,7 +979,12 @@ export async function buildViews(
     const service = row.service_id ? servicesById.get(row.service_id) : undefined;
     if (actor && !canSeeRow(actor, row, service)) continue;
     const target = targets.get(row.target);
-    const zoneName = row.zone_id ? (zoneNames.get(row.zone_id) ?? null) : null;
+    const storedZone = row.zone_id ? (zoneNames.get(row.zone_id) ?? null) : null;
+    // A zone the person wasn't given is never named (32.13); the hostname itself stays theirs.
+    const zoneName =
+      actor && row.zone_id && storedZone
+        ? actor.access.nameFor({ kind: "dns_zone", id: row.zone_id }, storedZone)
+        : storedZone;
     const facts = factsFor(
       { host: row.host, connected: row.service_id !== null, target: row.target },
       snapshots.get(row.target),
@@ -1218,7 +1229,7 @@ export async function previewHostname(
   const info = await describeTarget(services, target);
   // Another workspace's server is not found: its name, address and label stay private (B1-44).
   if (!ownTarget(actor, info)) throw new AppError("not_found", SERVER_NOT_FOUND);
-  const { source, zone } = await classify(services, actor.workspace.id, host, undefined);
+  const { source, zone } = await classify(services, actor, host, undefined);
   const check = await dnsChecks(services).check(
     host,
     info?.ipv4 ?? null,
@@ -1330,7 +1341,7 @@ export async function createHostname(
     }
   }
   const info = await describeTarget(services, target);
-  const { source, zone } = await classify(services, actor.workspace.id, host, input.dns);
+  const { source, zone } = await classify(services, actor, host, input.dns);
   if (source === "zone") {
     // Whoever may add the hostname may have Nearzero create its record in the zone.
     if (!info?.ipv4) {
@@ -1843,7 +1854,12 @@ export async function newAppHostnamePreview(
     .orderBy("created_at")
     .orderBy("name")
     .execute();
-  const other = zones.find((zone) => !(base.kind === "zone" && base.zone.id === zone.id));
+  // Only a zone this person was given is offered (32.13).
+  const other = zones.find(
+    (zone) =>
+      !(base.kind === "zone" && base.zone.id === zone.id) &&
+      actor.access.sees({ kind: "dns_zone", id: zone.id }),
+  );
   const zoneHostname = other
     ? await freeName(services.db, zoneNames(draft, other.name, ""), other)
     : null;

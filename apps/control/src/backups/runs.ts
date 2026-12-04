@@ -5,6 +5,7 @@ import {
   RESTORE_RUN_LABELS,
 } from "@nearzero/shared";
 import { type Selectable, sql, type Transaction } from "kysely";
+import type { WorkspaceAccess } from "../access/grants.ts";
 import type { Db } from "../db/database.ts";
 import type { Database } from "../db/schema.ts";
 import { JobQueue } from "../jobs/queue.ts";
@@ -48,7 +49,8 @@ export interface RunView {
   open: boolean;
 }
 
-export function runView(row: RunRow): RunView {
+/** A run as `viewer` may read it: a destination they weren't given isn't named (32.13). */
+export function runView(row: RunRow, viewer?: WorkspaceAccess): RunView {
   const labels = row.operation === "restore" ? RESTORE_RUN_LABELS : BACKUP_RUN_LABELS;
   const started = row.started_at ? new Date(row.started_at) : null;
   const finished = row.finished_at ? new Date(row.finished_at) : null;
@@ -61,7 +63,16 @@ export function runView(row: RunRow): RunView {
     trigger: row.trigger,
     scheduleId: row.schedule_id,
     service: { id: row.service_id, name: row.service_name },
-    destination: { id: row.destination_id, name: row.destination_name },
+    destination: {
+      id: row.destination_id,
+      name:
+        viewer && row.destination_id
+          ? viewer.nameFor(
+              { kind: "backup_destination", id: row.destination_id },
+              row.destination_name,
+            )
+          : row.destination_name,
+    },
     database: row.database_name,
     volume: row.volume_name,
     file: row.file_key

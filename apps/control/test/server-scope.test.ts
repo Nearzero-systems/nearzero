@@ -5,6 +5,7 @@ import { deployingLine } from "../src/deploys/pipeline.ts";
 import { type DnsLookup, LookupError } from "../src/domains/settings.ts";
 import { registerProjectObjects } from "../src/projects/objects.ts";
 import { registerServerObjects } from "../src/servers/servers.ts";
+import { registerSshKeyObjects } from "../src/ssh-keys/keys.ts";
 import {
   type Browser,
   createHarness,
@@ -84,6 +85,7 @@ beforeAll(async () => {
   const objects = new ObjectRegistry();
   registerProjectObjects(objects);
   registerServerObjects(objects);
+  registerSshKeyObjects(objects);
   harness = await createHarness({
     instanceEmail: INSTANCE_RESEND,
     extra: {
@@ -126,7 +128,7 @@ beforeAll(async () => {
       "router-files.read",
       "backups.manage-destinations",
     ],
-    scope: { allProjects: true, serverIds: [nolimit] },
+    scope: { allProjects: true, serverIds: [nolimit], sshKeyIds: [keyId] },
   });
 }, 120_000);
 
@@ -566,7 +568,7 @@ describe("a member given only Nolimit sees and uses only Nolimit (32.11)", () =>
     expect((await asMember("get", "/host")).body.error.message).toBe(NOT_FOUND);
     await giveAccess(harness, owner, "mia@example.com", {
       capabilities: ["servers.manage", "services.create"],
-      scope: { allProjects: true, serverIds: [nolimit, "host"] },
+      scope: { allProjects: true, serverIds: [nolimit, "host"], sshKeyIds: [keyId] },
     });
     expect((await member.get("/host")).status).toBe(200);
     expect(ids((await member.get("/servers/targets")).body.targets)).toEqual(["host", nolimit]);
@@ -574,7 +576,7 @@ describe("a member given only Nolimit sees and uses only Nolimit (32.11)", () =>
     expect((await member.get("/servers/host/metrics")).status).toBe(403);
     await giveAccess(harness, owner, "mia@example.com", {
       capabilities: ["servers.manage", "services.create"],
-      scope: { allProjects: true, serverIds: [nolimit] },
+      scope: { allProjects: true, serverIds: [nolimit], sshKeyIds: [keyId] },
     });
     expect((await member.get("/host")).status).toBe(404);
   });

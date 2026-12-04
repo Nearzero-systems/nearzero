@@ -1,6 +1,7 @@
 import {
   CAPABILITIES,
   type Capability,
+  type FlatScopeKind,
   HOST_SERVER_ID,
   type Role,
   type ScopeKind,
@@ -28,6 +29,36 @@ export interface GrantSource {
   services: ReadonlyMap<string, string>;
   servers: ReadonlySet<string>;
   gitAccounts: ReadonlySet<string>;
+  // Spec 32.13: the other kinds given one by one, each with "All …, including new ones".
+  allBackupDestinations: boolean;
+  backupDestinations: ReadonlySet<string>;
+  allNotificationChannels: boolean;
+  notificationChannels: ReadonlySet<string>;
+  allDnsZones: boolean;
+  dnsZones: ReadonlySet<string>;
+  allSshKeys: boolean;
+  sshKeys: ReadonlySet<string>;
+}
+
+/** What one source gives of a flat kind: all of it, or these ids. */
+export function flatGrant(
+  source: GrantSource,
+  kind: FlatScopeKind,
+): { all: boolean; ids: ReadonlySet<string> } {
+  switch (kind) {
+    case "server":
+      return { all: source.allServers, ids: source.servers };
+    case "git_account":
+      return { all: source.allGitAccounts, ids: source.gitAccounts };
+    case "backup_destination":
+      return { all: source.allBackupDestinations, ids: source.backupDestinations };
+    case "notification_channel":
+      return { all: source.allNotificationChannels, ids: source.notificationChannels };
+    case "dns_zone":
+      return { all: source.allDnsZones, ids: source.dnsZones };
+    case "ssh_key":
+      return { all: source.allSshKeys, ids: source.sshKeys };
+  }
 }
 
 export interface Grants {
@@ -75,10 +106,11 @@ export function sourceCovers(source: GrantSource, target: AccessTarget): boolean
         return true;
       return target.projectId !== undefined && coversWholeProject(source, target.projectId);
     }
-    case "server":
-      return source.allServers || source.servers.has(target.id);
-    case "git_account":
-      return source.allGitAccounts || source.gitAccounts.has(target.id);
+    default: {
+      // Servers, Git accounts and the other flat kinds: given one by one, or all (32.13).
+      const given = flatGrant(source, target.kind);
+      return given.all || given.ids.has(target.id);
+    }
   }
 }
 
@@ -141,16 +173,18 @@ export function canSee(grants: Grants, target: AccessTarget): boolean {
 }
 
 /**
- * The ids of one flat kind (servers, Git accounts) a person reaches, for filtering in a query:
- * "all" for owners, admins and "All …, including new ones", otherwise the ids they were given
- * (spec 32.11). Lists still pass what they show through {@link canSee}, which knows the rest.
+ * The ids of one flat kind (servers, Git accounts, destinations, channels, zones, SSH keys) a
+ * person reaches, for filtering in a query: "all" for owners, admins and "All …, including new
+ * ones", otherwise the ids they were given (spec 32.11, 32.13). Lists still pass what they show
+ * through {@link canSee}, which knows the rest.
  */
-export function reachOf(grants: Grants, kind: "server" | "git_account"): "all" | Set<string> {
+export function reachOf(grants: Grants, kind: FlatScopeKind): "all" | Set<string> {
   if (isWorkspaceAdmin(grants.role)) return "all";
   const ids = new Set<string>();
   for (const source of grants.sources) {
-    if (kind === "server" ? source.allServers : source.allGitAccounts) return "all";
-    for (const id of kind === "server" ? source.servers : source.gitAccounts) ids.add(id);
+    const given = flatGrant(source, kind);
+    if (given.all) return "all";
+    for (const id of given.ids) ids.add(id);
   }
   return ids;
 }
@@ -173,6 +207,10 @@ const KIND_WORDS: Record<ScopeKind, string> = {
   service: "service",
   server: "server",
   git_account: "Git account",
+  backup_destination: "destination",
+  notification_channel: "channel",
+  dns_zone: "DNS zone",
+  ssh_key: "SSH key",
 };
 
 /**

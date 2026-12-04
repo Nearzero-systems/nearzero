@@ -131,6 +131,12 @@ export const ACTIONS = {
     phrase: "manage DNS zones and environment defaults",
     member: capability("dns.manage"),
   },
+  // One DNS zone: seen when given (32.13), changed with "Manage DNS".
+  "dns-zone.see": { phrase: "see this DNS zone", member: scope("dns_zone") },
+  "dns-zone.manage": {
+    phrase: "change this DNS zone or its records",
+    member: capability("dns.manage", "dns_zone"),
+  },
   // Backups.
   "destinations.use": {
     phrase: "back up to the workspace's destinations",
@@ -139,6 +145,16 @@ export const ACTIONS = {
   "destinations.manage": {
     phrase: "add or remove backup destinations",
     member: capability("backups.manage-destinations"),
+  },
+  // One destination: seen when given (32.13), chosen for backups or changed with a capability.
+  "destination.see": { phrase: "see this destination", member: scope("backup_destination") },
+  "destination.use": {
+    phrase: "back up to this destination",
+    member: capability("backups.use-destinations", "backup_destination"),
+  },
+  "destination.manage": {
+    phrase: "change, test or remove this destination",
+    member: capability("backups.manage-destinations", "backup_destination"),
   },
   // Servers.
   "server.see": { phrase: "see this server", member: scope("server") },
@@ -164,6 +180,16 @@ export const ACTIONS = {
     phrase: "add or remove SSH keys",
     member: capability("ssh-keys.manage"),
   },
+  // One SSH key: seen when given (32.13), used or changed with a capability.
+  "ssh-key.see": { phrase: "see this SSH key", member: scope("ssh_key") },
+  "ssh-key.use": {
+    phrase: "use this SSH key",
+    member: capability("ssh-keys.use", "ssh_key"),
+  },
+  "ssh-key.manage": {
+    phrase: "rename or remove this SSH key",
+    member: capability("ssh-keys.manage", "ssh_key"),
+  },
   "git-account.use": { phrase: "use this Git account", member: scope("git_account") },
   "git-accounts.connect-own": {
     phrase: "connect your own Git accounts",
@@ -173,6 +199,12 @@ export const ACTIONS = {
   "notifications.manage": {
     phrase: "manage notification channels",
     member: capability("notifications.manage"),
+  },
+  // One channel: seen when given (32.13), changed with "Manage notification channels".
+  "channel.see": { phrase: "see this channel", member: scope("notification_channel") },
+  "channel.manage": {
+    phrase: "change, test or remove this channel",
+    member: capability("notifications.manage", "notification_channel"),
   },
   // People, policies and workspace settings.
   "members.see": { phrase: "see this workspace's members", member: never },
@@ -245,10 +277,16 @@ export const ACTIONS = {
         "Only Nearzero administrators can see the Nearzero host's containers, logs, terminals, metrics and router files.",
     },
   },
-  "analytics.see": {
-    phrase: "see Analytics",
+  // Analytics shows each person the requests to the services they can see (32.13); the
+  // install's recording, cleanup and "Delete all" stay with instance administrators (spec 13).
+  "analytics.see": { phrase: "see Analytics", member: capability("analytics.see") },
+  "analytics.manage": {
+    phrase: "change how requests are recorded",
     member: never,
-    instanceAdmin: { refusal: "Only Nearzero administrators can see Analytics." },
+    instanceAdmin: {
+      refusal:
+        "Only Nearzero administrators can turn request logging on or off, change its cleanup or delete request logs.",
+    },
   },
   "console-domain.configure": {
     phrase: "configure the console's public domain",

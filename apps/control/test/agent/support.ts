@@ -4,12 +4,9 @@ import { configureAgent } from "../../src/agent/settings.ts";
 import { createApp } from "../../src/app.ts";
 import { createDatabase, type Db } from "../../src/db/database.ts";
 import { migrate } from "../../src/db/migrate.ts";
-import { registerGitAccountObjects } from "../../src/git-providers/records.ts";
 import { createLogger } from "../../src/log.ts";
-import { registerProjectObjects } from "../../src/projects/objects.ts";
 import { TEST_HASHING } from "../../src/security/passwords.ts";
-import { registerServerObjects } from "../../src/servers/servers.ts";
-import { createServices } from "../../src/services.ts";
+import { createServices, defaultObjects } from "../../src/services.ts";
 import { MIGRATIONS_DIR, TEST_DATABASE_URL } from "../support/database.ts";
 import {
   Browser,
@@ -349,10 +346,8 @@ export async function createAgentHarness(prefix = "nz_m11_"): Promise<AgentHarne
   const test = await createAgentDatabase(prefix);
   await migrate(test.db, { directory: MIGRATIONS_DIR });
   const outside = new Outside();
-  const registry = new ObjectRegistry();
-  registerProjectObjects(registry);
-  registerServerObjects(registry);
-  registerGitAccountObjects(registry);
+  // Every kind of object access can name, as in production (spec 32.13).
+  const registry = defaultObjects(new ObjectRegistry());
   // Errors go to standard error, so a failing test shows the control plane's own words.
   const log = createLogger({
     level: "error",

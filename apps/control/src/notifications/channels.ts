@@ -20,10 +20,13 @@ import {
   updateChannelRequestSchema,
 } from "@nearzero/shared";
 import { sql } from "kysely";
+import type { AccessTarget, ObjectRegistry } from "../access/objects.ts";
 import { recordAudit } from "../audit/audit.ts";
+import type { Db } from "../db/database.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { check } from "../http/validate.ts";
 import { isOurId } from "../projects/objects.ts";
+import { grantToCreator, refreshAccess } from "../projects/scope.ts";
 import type { ControlServices } from "../services.ts";
 import { firstWorkspaceId } from "../workspaces/workspaces.ts";
 import { testMessage } from "./messages.ts";
@@ -62,6 +65,28 @@ export interface ChannelList {
   can: { create: boolean; update: boolean; delete: boolean };
   /** The events this workspace can subscribe to ("Nearzero restart" only in the first). */
   events: NotificationEvent[];
+}
+
+export function channelTarget(id: string): AccessTarget {
+  return { kind: "notification_channel", id };
+}
+
+/** Channels are given one by one in the access dialogs (spec 32.13). */
+export function registerChannelObjects(registry: ObjectRegistry): void {
+  if (registry.has("notification_channel")) return;
+  registry.register("notification_channel", {
+    async resolve(db: Db, workspaceId, ids) {
+      const wanted = ids.filter(isOurId);
+      if (wanted.length === 0) return [];
+      const rows = await db
+        .selectFrom("notification_channel")
+        .select("id")
+        .where("workspace_id", "=", workspaceId)
+        .where("id", "in", wanted)
+        .execute();
+      return rows.map((row) => channelTarget(row.id));
+    },
+  });
 }
 
 function context(id: string): string {
@@ -140,12 +165,15 @@ export async function listChannels(
   actor: WorkspaceActor,
 ): Promise<ChannelList> {
   await requireChannels(actor);
-  const rows = await services.db
-    .selectFrom("notification_channel")
-    .selectAll()
-    .where("workspace_id", "=", actor.workspace.id)
-    .orderBy(sql`lower(name)`)
-    .execute();
+  // Only the channels the person was given (32.13).
+  const rows = (
+    await services.db
+      .selectFrom("notification_channel")
+      .selectAll()
+      .where("workspace_id", "=", actor.workspace.id)
+      .orderBy(sql`lower(name)`)
+      .execute()
+  ).filter((row) => actor.access.can("channel.see", channelTarget(row.id)));
   return {
     channels: rows.map((row) => view(services, row)),
     total: rows.length,
@@ -159,7 +187,6 @@ async function channelFor(
   actor: WorkspaceActor,
   id: string,
 ): Promise<ChannelRow> {
-  await requireChannels(actor);
   if (!isOurId(id)) throw new AppError("not_found", NOTIFICATION_MESSAGES.notFound);
   const row = await services.db
     .selectFrom("notification_channel")
@@ -168,6 +195,8 @@ async function channelFor(
     .where("workspace_id", "=", actor.workspace.id)
     .executeTakeFirst();
   if (!row) throw new AppError("not_found", NOTIFICATION_MESSAGES.notFound);
+  // One they weren't given is "not found" like one that doesn't exist (32.13).
+  actor.access.check("channel.manage", channelTarget(row.id), NOTIFICATION_MESSAGES.notFound);
   return row;
 }
 
@@ -272,6 +301,10 @@ export async function createChannel(
     target: { kind: "notification_channel", id },
     details: { name: request.name, type: request.type, events },
   });
+  // A member who adds a channel has it (32.13).
+  if (await grantToCreator(services.db, actor, [channelTarget(id)])) {
+    await refreshAccess(services, actor);
+  }
   return getChannel(services, actor, id);
 }
 

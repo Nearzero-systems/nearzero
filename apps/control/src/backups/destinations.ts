@@ -13,9 +13,13 @@ import {
   type UpdateDestinationRequest,
 } from "@nearzero/shared";
 import { sql } from "kysely";
+import type { WorkspaceAccess } from "../access/grants.ts";
+import type { AccessTarget, ObjectRegistry } from "../access/objects.ts";
 import { recordAudit } from "../audit/audit.ts";
+import type { Db } from "../db/database.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
-import { isOurId } from "../projects/objects.ts";
+import { isOurId, serviceTarget } from "../projects/objects.ts";
+import { grantToCreator, refreshAccess } from "../projects/scope.ts";
 import { HOST_TARGET, RunnerCommandError } from "../runners/hub.ts";
 import type { ControlServices } from "../services.ts";
 import { publicEndpoint } from "./addresses.ts";
@@ -50,11 +54,45 @@ export interface DestinationList {
 const NOT_FOUND =
   "This destination doesn't exist in this workspace, or you don't have access to it.";
 
+export function destinationTarget(id: string): AccessTarget {
+  return { kind: "backup_destination", id };
+}
+
+/** Destinations are given one by one in the access dialogs (spec 32.13). */
+export function registerDestinationObjects(registry: ObjectRegistry): void {
+  if (registry.has("backup_destination")) return;
+  registry.register("backup_destination", {
+    async resolve(db: Db, workspaceId, ids) {
+      const wanted = ids.filter(isOurId);
+      if (wanted.length === 0) return [];
+      const rows = await db
+        .selectFrom("backup_destination")
+        .select("id")
+        .where("workspace_id", "=", workspaceId)
+        .where("id", "in", wanted)
+        .execute();
+      return rows.map((row) => destinationTarget(row.id));
+    },
+  });
+}
+
+/**
+ * A destination's name for this person (32.13): "Another destination" for one they weren't
+ * given, where their own service's schedule or backup sits on it.
+ */
+export function destinationName(
+  viewer: WorkspaceAccess | undefined,
+  id: string | null,
+  name: string,
+): string {
+  if (!viewer || id === null) return name;
+  return viewer.nameFor(destinationTarget(id), name);
+}
 function keysContext(workspaceId: string, destinationId: string): string {
   return `workspace:${workspaceId}:backup-destination:${destinationId}`;
 }
 
-/** Seeing destinations needs either backup right (spec 17.5). */
+/** Seeing destinations needs either backup right (spec 17.5), and each one given (32.13). */
 export function destinationRights(actor: WorkspaceActor): { use: boolean; manage: boolean } {
   return {
     use: actor.access.can("destinations.use"),
@@ -76,6 +114,7 @@ async function views(
   services: ControlServices,
   workspaceId: string,
   ids?: string[],
+  viewer?: WorkspaceAccess,
 ): Promise<DestinationView[]> {
   let query = services.db
     .selectFrom("backup_destination as d")
@@ -95,17 +134,29 @@ async function views(
       "p.last_name",
       "p.email",
     ])
-    .select((eb) =>
-      eb
-        .selectFrom("backup_schedule as s")
-        .select((inner) => inner.fn.countAll<number>().as("n"))
-        .whereRef("s.destination_id", "=", "d.id")
-        .as("schedules"),
-    )
     .where("d.workspace_id", "=", workspaceId)
     .orderBy(sql`lower(d.name)`);
   if (ids) query = query.where("d.id", "in", ids);
-  const rows = await query.execute();
+  // Only the destinations the person was given (32.13).
+  const rows = (await query.execute()).filter(
+    (row) => !viewer || viewer.can("destination.see", destinationTarget(row.id)),
+  );
+  // Schedules are counted among the services the person can see: others' are neither shown nor
+  // counted.
+  const schedules =
+    rows.length === 0
+      ? []
+      : await services.db
+          .selectFrom("backup_schedule as s")
+          .innerJoin("service as v", "v.id", "s.service_id")
+          .select(["s.destination_id", "v.id", "v.project_id", "v.environment_id"])
+          .where("s.workspace_id", "=", workspaceId)
+          .where(
+            "s.destination_id",
+            "in",
+            rows.map((row) => row.id),
+          )
+          .execute();
   return rows.map((row) => ({
     id: row.id,
     name: row.name,
@@ -119,15 +170,24 @@ async function views(
       savedBy: row.email ? personName({ ...row, email: row.email }) : null,
       readable: services.secrets.open(row.keys_sealed, keysContext(workspaceId, row.id)).ok,
     },
-    schedules: Number(row.schedules ?? 0),
+    schedules: schedules.filter(
+      (schedule) =>
+        schedule.destination_id === row.id &&
+        (!viewer || viewer.can("service.see", serviceTarget(schedule))),
+    ).length,
     createdAt: new Date(row.created_at).toISOString(),
     updatedAt: new Date(row.updated_at).toISOString(),
   }));
 }
 
-async function one(services: ControlServices, workspaceId: string, id: string) {
+async function one(
+  services: ControlServices,
+  workspaceId: string,
+  id: string,
+  viewer?: WorkspaceAccess,
+) {
   if (!isOurId(id)) throw new AppError("not_found", NOT_FOUND);
-  const [view] = await views(services, workspaceId, [id]);
+  const [view] = await views(services, workspaceId, [id], viewer);
   if (!view) throw new AppError("not_found", NOT_FOUND);
   return view;
 }
@@ -138,7 +198,7 @@ export async function listDestinations(
 ): Promise<DestinationList> {
   await requireSight(actor);
   return {
-    destinations: await views(services, actor.workspace.id),
+    destinations: await views(services, actor.workspace.id, undefined, actor.access),
     can: destinationRights(actor),
   };
 }
@@ -148,8 +208,17 @@ export async function getDestination(
   actor: WorkspaceActor,
   id: string,
 ): Promise<DestinationView> {
+  // One they weren't given is "not found" before anything else (32.13).
+  const view = await one(services, actor.workspace.id, id, actor.access);
   await requireSight(actor);
-  return one(services, actor.workspace.id, id);
+  return view;
+}
+
+/** A destination the person was given and may change: not found, or refused, otherwise. */
+async function managed(services: ControlServices, actor: WorkspaceActor, id: string) {
+  const view = await one(services, actor.workspace.id, id, actor.access);
+  actor.access.check("destination.manage", destinationTarget(id), NOT_FOUND);
+  return view;
 }
 
 function duplicate(error: unknown): boolean {
@@ -170,8 +239,9 @@ export async function addDestination(
     JSON.stringify({ accessKeyId: input.accessKeyId, secretAccessKey: input.secretAccessKey }),
     keysContext(actor.workspace.id, id),
   );
+  let granted = false;
   try {
-    await services.db.transaction().execute(async (trx) => {
+    granted = await services.db.transaction().execute(async (trx) => {
       await trx
         .insertInto("backup_destination")
         .values({
@@ -193,6 +263,8 @@ export async function addDestination(
         target: { kind: "backup_destination", id },
         details: { name: input.name, provider: input.provider, bucket: input.bucket },
       });
+      // A member who adds a destination has it (32.13).
+      return grantToCreator(trx, actor, [destinationTarget(id)]);
     });
   } catch (error) {
     if (duplicate(error)) {
@@ -202,7 +274,8 @@ export async function addDestination(
     }
     throw error;
   }
-  return one(services, actor.workspace.id, id);
+  if (granted) await refreshAccess(services, actor);
+  return one(services, actor.workspace.id, id, actor.access);
 }
 
 export async function updateDestination(
@@ -211,8 +284,7 @@ export async function updateDestination(
   id: string,
   input: UpdateDestinationRequest,
 ): Promise<DestinationView> {
-  await actor.access.require("destinations.manage");
-  const current = await one(services, actor.workspace.id, id);
+  const current = await managed(services, actor, id);
   const changes: Record<string, unknown> = {};
   for (const key of ["name", "provider", "endpoint", "bucket", "region"] as const) {
     if (input[key] !== undefined && input[key] !== current[key]) changes[key] = input[key];
@@ -266,7 +338,7 @@ export async function updateDestination(
     target: { kind: "backup_destination", id },
     details: { ...shown, keysReplaced: keysChanged },
   });
-  return one(services, actor.workspace.id, id);
+  return one(services, actor.workspace.id, id, actor.access);
 }
 
 export async function deleteDestination(
@@ -274,8 +346,7 @@ export async function deleteDestination(
   actor: WorkspaceActor,
   id: string,
 ): Promise<{ deleted: true; schedulesRemoved: number; message: string }> {
-  await actor.access.require("destinations.manage");
-  const current = await one(services, actor.workspace.id, id);
+  const current = await managed(services, actor, id);
   const removed = await services.db.transaction().execute(async (trx) => {
     const schedules = await trx
       .selectFrom("backup_schedule")
@@ -298,7 +369,9 @@ export async function deleteDestination(
     });
     return schedules.length;
   });
-  return { deleted: true, schedulesRemoved: removed, message: destinationDeletedMessage(removed) };
+  // Only the schedules of services the person can see are counted to them (32.13).
+  const seen = removed === 0 ? 0 : current.schedules;
+  return { deleted: true, schedulesRemoved: seen, message: destinationDeletedMessage(seen) };
 }
 
 async function sealedKeys(services: ControlServices, id: string): Promise<string> {
@@ -362,17 +435,19 @@ export async function loadDestination(
   };
 }
 
-/** Destinations a schedule may pick, by name (people with "Back up to …"). */
+/** Destinations a schedule may pick, by name: the ones the person was given (32.13). */
 export async function destinationChoices(
   services: ControlServices,
-  workspaceId: string,
+  actor: WorkspaceActor,
 ): Promise<{ id: string; name: string; bucket: string; providerLabel: string }[]> {
-  const rows = await services.db
-    .selectFrom("backup_destination")
-    .select(["id", "name", "bucket", "provider"])
-    .where("workspace_id", "=", workspaceId)
-    .orderBy(sql`lower(name)`)
-    .execute();
+  const rows = (
+    await services.db
+      .selectFrom("backup_destination")
+      .select(["id", "name", "bucket", "provider"])
+      .where("workspace_id", "=", actor.workspace.id)
+      .orderBy(sql`lower(name)`)
+      .execute()
+  ).filter((row) => actor.access.can("destination.see", destinationTarget(row.id)));
   return rows.map((row) => ({
     id: row.id,
     name: row.name,
@@ -499,6 +574,7 @@ export async function testDestinationValues(
   let accessKeyId = input.accessKeyId;
   let secretAccessKey = input.secretAccessKey;
   if ((accessKeyId === "" || secretAccessKey === "") && input.destinationId) {
+    await managed(services, actor, input.destinationId);
     const saved = await loadDestination(services, actor.workspace.id, input.destinationId);
     accessKeyId ||= saved.runner.accessKeyId;
     secretAccessKey ||= saved.runner.secretAccessKey;
@@ -526,6 +602,7 @@ export async function testDestination(
   id: string,
   serverId?: string,
 ): Promise<TestResult> {
+  await one(services, actor.workspace.id, id, actor.access);
   await requireSight(actor);
   const destination = await loadDestination(services, actor.workspace.id, id);
   const where = await testTarget(services, actor, serverId);

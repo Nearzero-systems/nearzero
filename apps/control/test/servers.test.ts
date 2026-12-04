@@ -85,6 +85,9 @@ async function memberWith(capabilities: string[], serverIds: string[] = [], allS
       serverIds,
       allGitAccounts: false,
       gitAccountIds: [],
+      // Every key is given here: these tests are about the capabilities (keys one by one,
+      // spec 32.13, are in access-every-kind.test.ts and below).
+      allSshKeys: true,
     },
   });
   if (access.status !== 200) throw new Error(JSON.stringify(access.body));
@@ -218,6 +221,7 @@ describe("SSH keys (spec 9.7)", () => {
         serverIds: [],
         allGitAccounts: false,
         gitAccountIds: [],
+        allSshKeys: true,
       },
     });
     expect((await member.post("/ssh-keys", { name: "mine", ...ed25519 })).status).toBe(201);

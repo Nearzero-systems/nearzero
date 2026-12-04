@@ -17,6 +17,7 @@ import {
   usableTimeZone,
 } from "@nearzero/shared";
 import { type Selectable, sql, type Updateable } from "kysely";
+import type { WorkspaceAccess } from "../access/grants.ts";
 import { recordAudit } from "../audit/audit.ts";
 import type { Db } from "../db/database.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
@@ -24,7 +25,12 @@ import { isOurId, serviceTarget } from "../projects/objects.ts";
 import { readDatabaseSettings } from "../service-runtime/databases.ts";
 import { loadService, type ServiceRow } from "../services/records.ts";
 import type { ControlServices } from "../services.ts";
-import { destinationChoices, destinationRights } from "./destinations.ts";
+import {
+  destinationChoices,
+  destinationName,
+  destinationRights,
+  destinationTarget,
+} from "./destinations.ts";
 import {
   cancelWaitingRuns,
   latestRuns,
@@ -146,9 +152,10 @@ export function scheduleView(
   appName: string,
   destinationName: string | null,
   runs: { last: RunRow | null; open: RunRow | null } | undefined,
+  viewer?: WorkspaceAccess,
 ): ScheduleView {
-  const last = runs?.last ? runView(runs.last) : null;
-  const open = runs?.open ? runView(runs.open) : null;
+  const last = runs?.last ? runView(runs.last, viewer) : null;
+  const open = runs?.open ? runView(runs.open, viewer) : null;
   const preset = SCHEDULE_PRESETS.find((item) => item.cron === row.cron)?.key ?? null;
   return {
     id: row.id,
@@ -158,7 +165,9 @@ export function scheduleView(
     cron: row.cron,
     scheduleText: describeSchedule(row.cron),
     preset,
-    destination: destinationName ? { id: row.destination_id, name: destinationName } : null,
+    destination: destinationName
+      ? { id: row.destination_id, name: nameOf(viewer, row.destination_id, destinationName) }
+      : null,
     folder: row.folder,
     prefix: backupPrefix(appName, row.folder, row.inner_service),
     keep: row.keep,
@@ -178,7 +187,14 @@ export function scheduleView(
   };
 }
 
-export async function scheduleViews(db: Db, row: ServiceRow): Promise<ScheduleView[]> {
+/** A destination's name as `viewer` may read it (32.13). */
+const nameOf = destinationName;
+
+export async function scheduleViews(
+  db: Db,
+  row: ServiceRow,
+  viewer?: WorkspaceAccess,
+): Promise<ScheduleView[]> {
   const schedules = await db
     .selectFrom("backup_schedule as s")
     .innerJoin("backup_destination as d", "d.id", "s.destination_id")
@@ -193,7 +209,7 @@ export async function scheduleViews(db: Db, row: ServiceRow): Promise<ScheduleVi
     schedules.map((schedule) => schedule.id),
   );
   return schedules.map((schedule) =>
-    scheduleView(schedule, row.app_name, schedule.destination_name, runs.get(schedule.id)),
+    scheduleView(schedule, row.app_name, schedule.destination_name, runs.get(schedule.id), viewer),
   );
 }
 
@@ -229,8 +245,8 @@ export async function backupsPanel(
   const kind = backupKindOf(row.kind);
   const rights = destinationRights(actor);
   const [schedules, all, timeZone, volumes, restores] = await Promise.all([
-    scheduleViews(services.db, row),
-    destinationChoices(services, actor.workspace.id),
+    scheduleViews(services.db, row, actor.access),
+    destinationChoices(services, actor),
     serverTimeZone(services.db, row.server_id),
     kind === "volume" ? discoverVolumes(services, row) : Promise.resolve(null),
     services.db
@@ -242,13 +258,15 @@ export async function backupsPanel(
       .limit(5)
       .execute(),
   ]);
+  // "All" is only what this person was given (32.13): without the right to back up, that is
+  // what they're told, since whether the workspace has destinations isn't theirs to know.
   let notice: BackupsPanel["notice"] = null;
-  if (all.length === 0) {
-    notice = rights.manage
-      ? { text: BACKUP_MESSAGES.noDestination, action: "add-destination" }
-      : { text: BACKUP_MESSAGES.noDestination, action: "ask-admin" };
+  if (all.length === 0 && rights.manage) {
+    notice = { text: BACKUP_MESSAGES.noDestination, action: "add-destination" };
   } else if (!rights.use) {
     notice = { text: BACKUP_MESSAGES.cantUseDestinations, action: "ask-permission" };
+  } else if (all.length === 0) {
+    notice = { text: BACKUP_MESSAGES.noDestination, action: "ask-admin" };
   }
   return {
     kind,
@@ -261,7 +279,7 @@ export async function backupsPanel(
     timeZoneHint: timeZoneHint(timeZone),
     defaultDatabase: kind === "database" ? ownDatabase(row) : null,
     volumes,
-    recentRestores: restores.map(runView),
+    recentRestores: restores.map((run) => runView(run, actor.access)),
     can: {
       manage: rights.use,
       restore: actor.access.can("service.restore", serviceTarget(row)),
@@ -270,10 +288,15 @@ export async function backupsPanel(
   };
 }
 
+/**
+ * A destination the person may back up to: one they were given (32.13), or `kept`, the one the
+ * schedule already uses, which keeps working when they weren't given it.
+ */
 async function requireDestination(
   services: ControlServices,
   actor: WorkspaceActor,
   destinationId: string,
+  kept: string | null = null,
 ): Promise<{ id: string; name: string }> {
   await actor.access.require("destinations.use");
   const row = isOurId(destinationId)
@@ -284,8 +307,9 @@ async function requireDestination(
         .where("workspace_id", "=", actor.workspace.id)
         .executeTakeFirst()
     : undefined;
-  // Another workspace's destination is simply not there (spec 17.3, 22.4 rule 1).
-  if (!row) {
+  // Another workspace's destination is simply not there (spec 17.3, 22.4 rule 1), and neither
+  // is one the person wasn't given (32.13).
+  if (!row || (row.id !== kept && !actor.access.sees(destinationTarget(row.id)))) {
     throw new AppError("invalid_request", "Pick a destination from the list.", {
       fields: { destinationId: "Pick a destination from the list." },
     });
@@ -421,11 +445,16 @@ export async function createSchedule(
     throw error;
   }
   if (next) await wakeScheduler(services.db, next);
-  return oneSchedule(services.db, row, id);
+  return oneSchedule(services.db, row, id, actor.access);
 }
 
-async function oneSchedule(db: Db, row: ServiceRow, id: string): Promise<ScheduleView> {
-  const view = (await scheduleViews(db, row)).find((item) => item.id === id);
+async function oneSchedule(
+  db: Db,
+  row: ServiceRow,
+  id: string,
+  viewer?: WorkspaceAccess,
+): Promise<ScheduleView> {
+  const view = (await scheduleViews(db, row, viewer)).find((item) => item.id === id);
   if (!view) throw new AppError("not_found", SCHEDULE_NOT_FOUND);
   return view;
 }
@@ -467,6 +496,7 @@ export async function updateSchedule(
     services,
     actor,
     input.destinationId ?? schedule.destination_id,
+    schedule.destination_id,
   );
   const changes: Updateable<BackupScheduleTable> = {};
   if (destination.id !== schedule.destination_id) changes.destination_id = destination.id;
@@ -526,7 +556,7 @@ export async function updateSchedule(
     });
     if (next) await wakeScheduler(services.db, next);
   }
-  return oneSchedule(services.db, row, schedule.id);
+  return oneSchedule(services.db, row, schedule.id, actor.access);
 }
 
 export async function deleteSchedule(
@@ -599,7 +629,7 @@ export async function runScheduleNow(
   requestKey: string | null = null,
 ): Promise<{ run: RunView; message: string; replaced: boolean; waiting: boolean }> {
   const { schedule, service } = await scheduleFor(services, actor, scheduleId);
-  await requireDestination(services, actor, schedule.destination_id);
+  await requireDestination(services, actor, schedule.destination_id, schedule.destination_id);
   // A retried request (a proxy or a client after a timeout) gets the run it already started.
   const repeated = async () => {
     if (!requestKey) return null;
@@ -610,7 +640,12 @@ export async function runScheduleNow(
       .where("request_key", "=", requestKey)
       .executeTakeFirst();
     return row
-      ? { run: runView(row), message: BACKUP_MESSAGES.runStarted, replaced: false, waiting: false }
+      ? {
+          run: runView(row, actor.access),
+          message: BACKUP_MESSAGES.runStarted,
+          replaced: false,
+          waiting: false,
+        }
       : null;
   };
   const earlier = await repeated();
@@ -634,7 +669,7 @@ export async function runScheduleNow(
     details: { scheduleId: schedule.id, serviceId: service.row.id },
   });
   return {
-    run: runView(requested.run),
+    run: runView(requested.run, actor.access),
     message: requested.waiting
       ? BACKUP_MESSAGES.runQueued
       : requested.replaced

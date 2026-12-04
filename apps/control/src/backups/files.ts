@@ -14,10 +14,11 @@ import { sql } from "kysely";
 import { recordAudit } from "../audit/audit.ts";
 import type { Db } from "../db/database.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
+import { isOurId } from "../projects/objects.ts";
 import { targetOf } from "../runners/hub.ts";
 import type { ServiceRow } from "../services/records.ts";
 import type { ControlServices } from "../services.ts";
-import { loadDestination } from "./destinations.ts";
+import { destinationTarget, loadDestination } from "./destinations.ts";
 import { type RunView, requestRestoreRun, runView } from "./runs.ts";
 import { backupKindOf, checkDatabaseChoice, ownDatabase, serviceFor } from "./schedules.ts";
 import { checkVolume, discoverVolumes } from "./volumes.ts";
@@ -60,6 +61,42 @@ async function prefixFor(
   return backupPrefix(row.app_name, folder, inner);
 }
 
+/**
+ * Where this service's backups may be looked for and restored from (32.13): a destination the
+ * person was given, or one this service's own backups already use, which keeps working (never
+ * named to them) when they weren't given it. Any other is "not found".
+ */
+async function requireDestinationFor(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  row: ServiceRow,
+  destinationId: string,
+): Promise<void> {
+  if (!isOurId(destinationId)) return;
+  if (actor.access.sees(destinationTarget(destinationId))) return;
+  const [schedule, run] = await Promise.all([
+    services.db
+      .selectFrom("backup_schedule")
+      .select("id")
+      .where("service_id", "=", row.id)
+      .where("destination_id", "=", destinationId)
+      .executeTakeFirst(),
+    services.db
+      .selectFrom("backup_run")
+      .select("id")
+      .where("service_id", "=", row.id)
+      .where("destination_id", "=", destinationId)
+      .limit(1)
+      .executeTakeFirst(),
+  ]);
+  if (!schedule && !run) {
+    throw new AppError(
+      "not_found",
+      "This destination doesn't exist in this workspace, or you don't have access to it.",
+    );
+  }
+}
+
 export async function listServiceFiles(
   services: ControlServices,
   actor: WorkspaceActor,
@@ -68,6 +105,7 @@ export async function listServiceFiles(
 ): Promise<{ prefix: string; files: BackupFileView[] }> {
   const { row } = await serviceFor(services, actor, serviceId, "service.restore");
   await actor.access.require("destinations.use");
+  await requireDestinationFor(services, actor, row, query.destinationId);
   const destination = await loadDestination(services, actor.workspace.id, query.destinationId);
   const prefix = await prefixFor(services, row, query.folder, query.volume);
   const kind = fileKindOf(row);
@@ -195,7 +233,8 @@ export async function startRestore(
       .where("schedule_id", "is", null)
       .where("request_key", "=", requestKey)
       .executeTakeFirst();
-    if (earlier) return { run: runView(earlier), message: BACKUP_MESSAGES.restoreStarted };
+    if (earlier)
+      return { run: runView(earlier, actor.access), message: BACKUP_MESSAGES.restoreStarted };
   }
   checkRestoreKey(row, input.key);
   if (input.confirm.trim() !== row.name) {
@@ -204,6 +243,7 @@ export async function startRestore(
     });
   }
   await actor.access.require("destinations.use");
+  await requireDestinationFor(services, actor, row, input.destinationId);
   const destination = await loadDestination(services, actor.workspace.id, input.destinationId);
   const kind = backupKindOf(row.kind);
   let volume: string | null = null;
@@ -259,5 +299,5 @@ export async function startRestore(
     target: { kind: "service", id: row.id },
     details: { runId: run.id, destination: destination.name, key: input.key, volume, database },
   });
-  return { run: runView(run), message: BACKUP_MESSAGES.restoreStarted };
+  return { run: runView(run, actor.access), message: BACKUP_MESSAGES.restoreStarted };
 }

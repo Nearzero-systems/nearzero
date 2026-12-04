@@ -80,7 +80,8 @@ export async function aboutAddress(
       certificateExpires = valid ? new Date(valid.notAfter).toISOString() : null;
     }
   }
-  const managedZone = await zoneChecklist(services, actor.workspace.id);
+  // Only the zones the person was given (32.13).
+  const managedZone = await zoneChecklist(services, actor.workspace.id, actor.access);
   const canConfigure = actor.access.can("console-domain.configure");
   return {
     consoleUrl: services.consoleUrl() ?? (hostname ? `https://${hostname}` : null),

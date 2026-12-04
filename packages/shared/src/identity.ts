@@ -323,7 +323,10 @@ const capabilityList = z
   })
   .transform((values) => [...new Set(values)] as Capability[]);
 
-/** What a set of grants reaches: projects tree, servers and Git accounts. */
+/**
+ * What a set of grants reaches: the projects tree, and each flat kind (servers, Git accounts,
+ * backup destinations, notification channels, DNS zones, SSH keys) as "all" or chosen ids.
+ */
 export const accessScopeSchema = z.object({
   allProjects: z.boolean().default(false),
   projectIds: idList.default([]),
@@ -333,7 +336,38 @@ export const accessScopeSchema = z.object({
   serverIds: idList.default([]),
   allGitAccounts: z.boolean().default(false),
   gitAccountIds: idList.default([]),
+  allBackupDestinations: z.boolean().default(false),
+  backupDestinationIds: idList.default([]),
+  allNotificationChannels: z.boolean().default(false),
+  notificationChannelIds: idList.default([]),
+  allDnsZones: z.boolean().default(false),
+  dnsZoneIds: idList.default([]),
+  allSshKeys: z.boolean().default(false),
+  sshKeyIds: idList.default([]),
 });
+
+/** A scope that gives nothing: where every member starts (spec 32.13). */
+export function emptyAccessScope(): AccessScope {
+  return {
+    allProjects: false,
+    projectIds: [],
+    environmentIds: [],
+    serviceIds: [],
+    allServers: false,
+    serverIds: [],
+    allGitAccounts: false,
+    gitAccountIds: [],
+    allBackupDestinations: false,
+    backupDestinationIds: [],
+    allNotificationChannels: false,
+    notificationChannelIds: [],
+    allDnsZones: false,
+    dnsZoneIds: [],
+    allSshKeys: false,
+    sshKeyIds: [],
+  };
+}
+
 export type AccessScopeInput = z.input<typeof accessScopeSchema>;
 export type AccessScope = z.output<typeof accessScopeSchema>;
 
@@ -353,31 +387,13 @@ export const accessPolicyRequestSchema = z.object({
     .max(POLICY_LIMITS.descriptionMax, `Use at most ${POLICY_LIMITS.descriptionMax} characters.`)
     .default(""),
   capabilities: capabilityList.default([]),
-  scope: accessScopeSchema.default({
-    allProjects: false,
-    projectIds: [],
-    environmentIds: [],
-    serviceIds: [],
-    allServers: false,
-    serverIds: [],
-    allGitAccounts: false,
-    gitAccountIds: [],
-  }),
+  scope: accessScopeSchema.default(emptyAccessScope),
 });
 
 export const memberAccessRequestSchema = z.object({
   policyIds: idList.default([]),
   capabilities: capabilityList.default([]),
-  scope: accessScopeSchema.default({
-    allProjects: false,
-    projectIds: [],
-    environmentIds: [],
-    serviceIds: [],
-    allServers: false,
-    serverIds: [],
-    allGitAccounts: false,
-    gitAccountIds: [],
-  }),
+  scope: accessScopeSchema.default(emptyAccessScope),
 });
 
 // ---- Email settings (spec 04 4.7, decision D4)

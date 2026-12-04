@@ -1,5 +1,6 @@
 import type { ScopeKind } from "@nearzero/shared";
 import { loadGrants, WorkspaceAccess } from "../access/grants.ts";
+import type { Action } from "../access/matrix.ts";
 import type { AccessTarget } from "../access/objects.ts";
 import type { Db } from "../db/database.ts";
 import type { WorkspaceActor } from "../http/actor.ts";
@@ -15,13 +16,15 @@ import type { ControlServices } from "../services.ts";
  *   parent would suddenly cover everything under it.
  */
 
-const SEE: Record<
-  "project" | "environment" | "service",
-  "project.see" | "environment.see" | "service.see"
-> = {
+const SEE: Partial<Record<ScopeKind, Action>> = {
   project: "project.see",
   environment: "environment.see",
   service: "service.see",
+  // The kinds given one by one (32.13): what a member adds is theirs.
+  backup_destination: "destination.see",
+  notification_channel: "channel.see",
+  dns_zone: "dns-zone.see",
+  ssh_key: "ssh-key.see",
 };
 
 interface Item {
@@ -45,8 +48,11 @@ function itemsFor(target: AccessTarget): Item[] {
         { kind: "environment", id: target.environmentId ?? "", parentId: target.projectId ?? null },
         { kind: "project", id: target.projectId ?? "", parentId: null },
       ];
-    default:
+    case "server":
+    case "git_account":
       return [];
+    default:
+      return [{ kind: target.kind, id: target.id, parentId: null }];
   }
 }
 
@@ -57,10 +63,10 @@ export async function grantToCreator(
   created: readonly AccessTarget[],
 ): Promise<boolean> {
   if (actor.role !== "member") return false;
-  const missing = created.filter(
-    (target) =>
-      target.kind in SEE && !actor.access.can(SEE[target.kind as keyof typeof SEE], target),
-  );
+  const missing = created.filter((target) => {
+    const see = SEE[target.kind];
+    return see !== undefined && !actor.access.can(see, target);
+  });
   if (missing.length === 0) return false;
   const workspaceId = actor.workspace.id;
   await db

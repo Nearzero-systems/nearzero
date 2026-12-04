@@ -16,6 +16,8 @@ Conventions (errors, cookies, `Cache-Control: no-store`, ids, `"host"`) are thos
 
 A service, schedule, run or destination outside the active workspace, or out of the person's sight, answers `not_found` (spec 22.4 rules 1 and 3); a destination of another workspace in a schedule is "Pick a destination from the list." Runs of a deleted service are for owners and admins.
 
+**Destinations are given one by one (spec 32.13).** A member sees, tests, chooses and (with the manage right) edits only the destinations they were given (ticked, or "All backup destinations, including new ones"); one they add is given to them. Every other destination is `not_found` ("This destination doesn't exist in this workspace, or you don't have access to it.") by id, left out of `GET /backup-destinations`, the schedule form's choices and the Backups settings page, and its schedule count counts only services they see. A schedule of their service that already backs up to a destination they weren't given keeps running and can still be edited, run, listed and restored from; the destination reads "Another destination" in the schedule, its runs, run logs and live events (the bucket and name taken out of log text), and it can't be chosen for anything new.
+
 ## Destinations (spec 17.1)
 
 | Endpoint | Request | Response |
