@@ -18,11 +18,13 @@ import {
   testSentText,
   type UpdateChannelRequest,
   updateChannelRequestSchema,
+  WORKSPACE_EMAIL_KEY,
 } from "@nearzero/shared";
 import { sql } from "kysely";
 import type { AccessTarget, ObjectRegistry } from "../access/objects.ts";
 import { recordAudit } from "../audit/audit.ts";
 import type { Db } from "../db/database.ts";
+import { workspaceRoute } from "../email/transport.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { check } from "../http/validate.ts";
 import { isOurId } from "../projects/objects.ts";
@@ -144,6 +146,18 @@ export function openSecrets(
   }
 }
 
+/**
+ * A channel's settings as shown. An email or Resend channel says whether it sends with the
+ * workspace's email settings; one saved before that choice existed has its own (spec 32.23a).
+ */
+function shownSettings(row: ChannelRow): Record<string, ChannelValue> {
+  const settings = { ...((row.settings ?? {}) as Record<string, ChannelValue>) };
+  if (CHANNEL_TYPE_INFO[row.type].fields.some((field) => field.key === WORKSPACE_EMAIL_KEY)) {
+    settings[WORKSPACE_EMAIL_KEY] = settings[WORKSPACE_EMAIL_KEY] === true;
+  }
+  return settings;
+}
+
 function view(services: ControlServices, row: ChannelRow): ChannelView {
   const opened = openSecrets(services, row);
   const secrets: ChannelView["secrets"] = {};
@@ -172,7 +186,7 @@ function view(services: ControlServices, row: ChannelRow): ChannelView {
     typeLabel: CHANNEL_TYPE_INFO[row.type].label,
     events,
     eventsText: eventsText(events),
-    settings: (row.settings ?? {}) as Record<string, ChannelValue>,
+    settings: shownSettings(row),
     secrets,
     readable: opened.ok,
     lastDeliveryAt: row.last_delivery_at ? new Date(row.last_delivery_at).toISOString() : null,
@@ -456,8 +470,12 @@ export async function testChannel(
       checked.settings,
       checked.secrets,
       testMessage(name),
-      // Only instance administrators reach private and internal addresses (B1-20).
-      { allowInternal: actor.isInstanceAdmin },
+      {
+        // Only instance administrators reach private and internal addresses (B1-20).
+        allowInternal: actor.isInstanceAdmin,
+        // An email channel on the workspace's email settings (spec 32.23a, 32.7).
+        workspaceMail: () => workspaceRoute(services, actor.workspace.id),
+      },
     );
     return { ok: true, message: testSentText(request.type) };
   } catch (error) {

@@ -1,6 +1,7 @@
 import { type ChannelValue, isChannelType } from "@nearzero/shared";
 import { sql } from "kysely";
 import type { Db } from "../db/database.ts";
+import { workspaceRoute } from "../email/transport.ts";
 import type { Logger } from "../log.ts";
 import type { ControlServices } from "../services.ts";
 import {
@@ -203,7 +204,11 @@ async function sendOne(
         (channel.settings ?? {}) as Record<string, ChannelValue>,
         opened.secrets,
         message,
-        { allowInternal: channel.internal_allowed },
+        {
+          allowInternal: channel.internal_allowed,
+          // An email channel on the workspace's email settings (spec 32.23a, 32.7).
+          workspaceMail: () => workspaceRoute(services, event.workspace_id),
+        },
       );
     } catch (error) {
       reason = error instanceof DeliveryError ? error.message : "the message couldn't be sent";

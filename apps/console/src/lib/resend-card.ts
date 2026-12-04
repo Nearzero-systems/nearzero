@@ -2,7 +2,8 @@ import type { EmailSettings } from "./data/index.ts";
 
 /**
  * API keys' Resend card (spec 32.7): the workspace's own email setting, the same one as Members
- * & access' invitation emails, shown like the OpenRouter and Firecrawl cards. Only "Added" and
+ * & access' invitation emails and the one email channels send with unless they have their own
+ * (spec 32.23a), shown like the OpenRouter and Firecrawl cards. Only "Added" and
  * the key's last 4 characters are ever shown. Saving and Remove use Members' routes
  * (PUT and DELETE /workspace/email), so the same rules and the same rule for who may change it
  * apply in both places.
@@ -16,7 +17,7 @@ export const RESEND_CARD = {
   placeholder: "re_…",
   senderPlaceholder: "Your Team <team@yourdomain.com>",
   warning:
-    "Removing it turns this workspace's own email off. New invitations fall back to this server's email settings, or to a link you send yourself.",
+    "Removing it turns this workspace's own email off. New invitations fall back to this server's email settings, or to a link you send yourself. Email channels that send with this workspace's email stop until it has email settings again.",
 } as const;
 
 export type ResendCardStatus = "not_added" | "added" | "unreadable";
@@ -47,9 +48,11 @@ export function resendCardView(settings: EmailSettings): ResendCardView {
       return `This workspace sends its email through SMTP (${saved.smtp.host}:${saved.smtp.port}), set in Members & access. Adding a Resend key here switches it to Resend.`;
     }
     if (status !== "not_added") return null;
+    // Notification email uses only the workspace's own settings (spec 32.23a): this server's
+    // are for invitations.
     return settings.source === "instance"
-      ? "Without a key, this workspace's email goes out with this server's email settings."
-      : "Without a key, invitations give you a link to send yourself.";
+      ? "Without a key, invitations go out with this server's email settings, and email channels that send with this workspace's email send nothing."
+      : "Without a key, invitations give you a link to send yourself, and email channels that send with this workspace's email send nothing.";
   })();
   return {
     status,

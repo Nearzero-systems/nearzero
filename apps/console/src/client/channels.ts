@@ -19,6 +19,20 @@ function showType(target: HTMLFormElement, type: string): void {
   for (const group of target.querySelectorAll<HTMLElement>("[data-channel-fields]")) {
     group.hidden = group.dataset.channelFields !== type;
   }
+  showOwnEmail(target);
+}
+
+/**
+ * An email or Resend channel's own settings show only when it doesn't send with the workspace's
+ * email settings (spec 32.23a). Hidden fields aren't sent, so the control plane keeps none.
+ */
+function showOwnEmail(target: HTMLFormElement): void {
+  for (const group of target.querySelectorAll<HTMLElement>("[data-channel-fields]")) {
+    const workspace = group.querySelector<HTMLInputElement>("[data-workspace-email]");
+    for (const own of group.querySelectorAll<HTMLElement>("[data-own-email]")) {
+      own.hidden = workspace?.checked === true;
+    }
+  }
 }
 
 function addHeaderRow(list: HTMLElement, name = "", value = ""): void {
@@ -96,6 +110,7 @@ function open(mode: "add" | "edit", channel: ChannelView | null, opener: Element
     for (const box of target.querySelectorAll<HTMLInputElement>('[name="events"]')) {
       box.checked = channel.events.includes(box.value as never);
     }
+    showOwnEmail(target);
   }
   openDialog(dialog, opener);
 }
@@ -239,6 +254,10 @@ export function initChannels(): void {
         clearErrors(target);
         showType(target, select.value);
       }
+    }
+    if (select instanceof HTMLInputElement && select.matches("[data-workspace-email]")) {
+      const target = select.closest<HTMLFormElement>("[data-channel-form]");
+      if (target) showOwnEmail(target);
     }
   });
 

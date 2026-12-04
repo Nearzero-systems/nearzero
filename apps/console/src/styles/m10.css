@@ -1331,6 +1331,17 @@
     display: none;
   }
 
+  /* An email channel's own settings, shown when it doesn't use the workspace's (32.23a). */
+  .nz-channel-group {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .nz-channel-group[hidden] {
+    display: none;
+  }
+
   .nz-channel-events {
     display: flex;
     flex-direction: column;

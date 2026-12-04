@@ -1,5 +1,10 @@
 import { isIP } from "node:net";
-import { CHANNEL_TYPE_INFO, type ChannelType, type ChannelValue } from "@nearzero/shared";
+import {
+  CHANNEL_TYPE_INFO,
+  type ChannelType,
+  type ChannelValue,
+  WORKSPACE_EMAIL_KEY,
+} from "@nearzero/shared";
 import {
   checkOutboundHost,
   OutboundRefused,
@@ -38,9 +43,67 @@ export interface NotificationTransport {
   resolve: ResolveHost;
 }
 
+/**
+ * The workspace's own email settings (the Resend card in API keys, or Members & access), as an
+ * email or Resend channel that sends with them reaches them (spec 32.23a, 32.7). One address a
+ * mail; a failure is a reason, never a throw.
+ */
+export interface WorkspaceMailer {
+  send(mail: {
+    to: string;
+    subject: string;
+    text: string;
+    html: string;
+  }): Promise<{ sent: true } | { sent: false; reason: string }>;
+}
+
 /** Who may send where: only instance administrators reach private and internal addresses. */
 export interface DeliverOptions {
   allowInternal: boolean;
+  /**
+   * The workspace's email settings, looked up only when a channel sends with them: null when the
+   * workspace has none saved.
+   */
+  workspaceMail?: () => Promise<WorkspaceMailer | null>;
+}
+
+/** Why a channel on the workspace's email can't send when the workspace has none. */
+export const NO_WORKSPACE_EMAIL =
+  "this workspace has no email settings of its own; add a Resend key in Settings → API keys, or give this channel its own email settings";
+
+/** Whether an email or Resend channel sends with the workspace's email settings (32.23a). */
+export function sendsWithWorkspaceEmail(type: ChannelType, settings: Fields): boolean {
+  return (type === "email" || type === "resend") && settings[WORKSPACE_EMAIL_KEY] === true;
+}
+
+/** A reason from the email settings ("The email couldn't be sent.") as a channel's reason. */
+function mailReason(reason: string): string {
+  return reason.replace(/^The /, "the ").replace(/\.$/, "");
+}
+
+/**
+ * Sends the message with the workspace's email settings, one mail to each address, so nobody
+ * sees who else gets it. Every address is tried; the first failure is the reason.
+ */
+async function sendWithWorkspaceEmail(
+  options: DeliverOptions,
+  settings: Fields,
+  message: NotificationMessage,
+): Promise<void> {
+  const mailer = options.workspaceMail ? await options.workspaceMail() : null;
+  if (!mailer) throw new DeliveryError(NO_WORKSPACE_EMAIL);
+  const to = Array.isArray(settings.to) ? (settings.to as string[]) : [];
+  let failure: string | null = null;
+  for (const address of to) {
+    const result = await mailer.send({
+      to: address,
+      subject: message.title,
+      text: plainText(message),
+      html: emailHtml(message),
+    });
+    if (!result.sent) failure ??= mailReason(result.reason);
+  }
+  if (failure !== null) throw new DeliveryError(failure);
 }
 
 /**
@@ -496,6 +559,10 @@ export async function deliver(
   const provider = CHANNEL_TYPE_INFO[type].label;
   const typed = options;
   try {
+    if (sendsWithWorkspaceEmail(type, settings)) {
+      await sendWithWorkspaceEmail(options, settings, message);
+      return;
+    }
     switch (type) {
       case "slack": {
         await post(

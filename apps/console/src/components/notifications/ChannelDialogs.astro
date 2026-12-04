@@ -2,8 +2,10 @@
 import {
   CHANNEL_TYPE_INFO,
   CHANNEL_TYPES,
+  type ChannelField,
   NOTIFICATION_EVENT_INFO,
   type NotificationEvent,
+  WORKSPACE_EMAIL_KEY,
 } from "@nearzero/shared/browser";
 import Button from "../ui/Button.astro";
 import Dialog from "../ui/Dialog.astro";
@@ -15,13 +17,26 @@ import Switch from "../ui/Switch.astro";
 /**
  * The channel dialog (spec 15.2): a type, its own fields (rendered from the shared definitions,
  * so the console and the control plane agree on them), the events it gets, Test notification,
- * and Save. Secrets are blank on edit and keep the saved values unless typed again. Plus the
- * delete confirmation. client/channels.ts drives them.
+ * and Save. Secrets are blank on edit and keep the saved values unless typed again. An email or
+ * Resend channel sends with the workspace's email settings unless its switch is off: then its
+ * own settings show (spec 32.23a). Plus the delete confirmation. client/channels.ts drives them.
  */
 interface Props {
   events: NotificationEvent[];
 }
 const { events } = Astro.props;
+
+/** The fields of one type before and after its own email settings, kept in their order. */
+function groups(fields: ChannelField[]): { own: boolean; fields: ChannelField[] }[] {
+  const out: { own: boolean; fields: ChannelField[] }[] = [];
+  for (const field of fields) {
+    const own = field.ownEmail === true;
+    const last = out.at(-1);
+    if (last && last.own === own) last.fields.push(field);
+    else out.push({ own, fields: [field] });
+  }
+  return out;
+}
 ---
 
 <Dialog id="nz-channel" title="Add notification" wide class="nz-channel-dialog">
@@ -41,11 +56,13 @@ const { events } = Astro.props;
     {CHANNEL_TYPES.map((type, index) => (
       <fieldset class="nz-channel-fields" data-channel-fields={type} hidden={index !== 0}>
         <legend class="nz-visually-hidden">{CHANNEL_TYPE_INFO[type].label} settings</legend>
-        {CHANNEL_TYPE_INFO[type].fields.map((field) => {
+        {groups(CHANNEL_TYPE_INFO[type].fields).map((group) => (
+        <div class="nz-channel-group" data-own-email={group.own ? "" : undefined} hidden={group.own}>
+        {group.fields.map((field) => {
           const id = `nz-ch-${type}-${field.key}`;
           const name = `fields.${field.key}`;
           if (field.kind === "boolean") {
-            return <Switch id={id} name={name} label={field.label} description={field.hint} checked={field.defaultValue === true} data-json="bool" />;
+            return <Switch id={id} name={name} label={field.label} description={field.hint} checked={field.defaultValue === true} data-json="bool" data-workspace-email={field.key === WORKSPACE_EMAIL_KEY ? "" : undefined} />;
           }
           if (field.kind === "headers") {
             return (
@@ -79,6 +96,8 @@ const { events } = Astro.props;
             />
           );
         })}
+        </div>
+        ))}
       </fieldset>
     ))}
     <fieldset class="nz-channel-events" data-field>

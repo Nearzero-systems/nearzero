@@ -166,10 +166,10 @@ describe("the Resend card in API keys (spec 32.7)", () => {
       status: "not_added",
       lastFour: null,
       keyRequired: true,
-      note: "Without a key, this workspace's email goes out with this server's email settings.",
+      note: "Without a key, invitations go out with this server's email settings, and email channels that send with this workspace's email send nothing.",
     });
     expect(resendCardView(email(null, { on: false, source: "none" })).note).toBe(
-      "Without a key, invitations give you a link to send yourself.",
+      "Without a key, invitations give you a link to send yourself, and email channels that send with this workspace's email send nothing.",
     );
   });
 

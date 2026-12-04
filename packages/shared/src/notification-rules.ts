@@ -53,6 +53,11 @@ export interface ChannelField {
    * Every other URL is called exactly as typed, a trailing "/" included (G3-17).
    */
   serverAddress?: boolean;
+  /**
+   * An email or Resend channel's own sending settings: left out when the channel sends with the
+   * workspace's email settings instead (spec 32.23a, 32.7).
+   */
+  ownEmail?: boolean;
 }
 
 export interface ChannelTypeInfo {
@@ -70,6 +75,22 @@ const webhookUrl = (placeholder: string): ChannelField => ({
   destination: true,
   placeholder,
 });
+
+/** The setting that makes an email or Resend channel send with the workspace's email. */
+export const WORKSPACE_EMAIL_KEY = "workspaceEmail";
+
+/**
+ * An email or Resend channel sends through the workspace's email settings, the same key and From
+ * address the Resend card in API keys and Members & access set, unless it's given its own (spec
+ * 32.23a, 32.7).
+ */
+const workspaceEmail: ChannelField = {
+  key: WORKSPACE_EMAIL_KEY,
+  label: "Send with this workspace's email settings",
+  kind: "boolean",
+  defaultValue: true,
+  hint: "The key and From address set on the Resend card in API keys, or in Members & access. Turn it off to give this channel its own.",
+};
 
 const decoration: ChannelField = {
   key: "decoration",
@@ -133,33 +154,7 @@ export const CHANNEL_TYPE_INFO: Record<ChannelType, ChannelTypeInfo> = {
   email: {
     label: "Email (SMTP)",
     fields: [
-      {
-        key: "host",
-        label: "SMTP server",
-        kind: "text",
-        required: true,
-        destination: true,
-        placeholder: "smtp.example.com",
-      },
-      {
-        key: "port",
-        label: "Port",
-        kind: "number",
-        required: true,
-        destination: true,
-        min: 1,
-        max: 65535,
-        defaultValue: 587,
-      },
-      { key: "username", label: "User name", kind: "text" },
-      { key: "password", label: "Password", kind: "secret", secret: true },
-      {
-        key: "from",
-        label: "From address",
-        kind: "email",
-        required: true,
-        placeholder: "nearzero@example.com",
-      },
+      workspaceEmail,
       {
         key: "to",
         label: "To addresses",
@@ -168,13 +163,42 @@ export const CHANNEL_TYPE_INFO: Record<ChannelType, ChannelTypeInfo> = {
         placeholder: "ops@example.com, oncall@example.com",
         hint: "Separate several with commas.",
       },
+      {
+        key: "host",
+        label: "SMTP server",
+        kind: "text",
+        required: true,
+        destination: true,
+        ownEmail: true,
+        placeholder: "smtp.example.com",
+      },
+      {
+        key: "port",
+        label: "Port",
+        kind: "number",
+        required: true,
+        destination: true,
+        ownEmail: true,
+        min: 1,
+        max: 65535,
+        defaultValue: 587,
+      },
+      { key: "username", label: "User name", kind: "text", ownEmail: true },
+      { key: "password", label: "Password", kind: "secret", secret: true, ownEmail: true },
+      {
+        key: "from",
+        label: "From address",
+        kind: "email",
+        required: true,
+        ownEmail: true,
+        placeholder: "nearzero@example.com",
+      },
     ],
   },
   resend: {
     label: "Resend",
     fields: [
-      { key: "apiKey", label: "API key", kind: "secret", required: true, secret: true },
-      { key: "from", label: "From address", kind: "email", required: true },
+      workspaceEmail,
       {
         key: "to",
         label: "To addresses",
@@ -182,6 +206,15 @@ export const CHANNEL_TYPE_INFO: Record<ChannelType, ChannelTypeInfo> = {
         required: true,
         hint: "Separate several with commas.",
       },
+      {
+        key: "apiKey",
+        label: "API key",
+        kind: "secret",
+        required: true,
+        secret: true,
+        ownEmail: true,
+      },
+      { key: "from", label: "From address", kind: "email", required: true, ownEmail: true },
     ],
   },
   gotify: {
@@ -474,6 +507,25 @@ function required(label: string): string {
 }
 
 /**
+ * Whether an email or Resend channel sends with the workspace's email settings (spec 32.23a):
+ * as the input says outright; else as saved on edit (a channel saved before this setting has
+ * its own); else, on a new channel, unless any of its own sending settings is typed. Null for
+ * other types.
+ */
+function usesWorkspaceEmail(
+  info: ChannelTypeInfo,
+  input: ChannelInput,
+  saved: { settings: Record<string, ChannelValue> } | null,
+): boolean | null {
+  if (!info.fields.some((field) => field.key === WORKSPACE_EMAIL_KEY)) return null;
+  const raw = input[WORKSPACE_EMAIL_KEY];
+  if (raw === true || raw === "true" || raw === "on") return true;
+  if (raw === false || raw === "false" || raw === "off") return false;
+  if (saved) return saved.settings[WORKSPACE_EMAIL_KEY] === true;
+  return !info.fields.some((field) => field.ownEmail && !isBlank(input[field.key]));
+}
+
+/**
  * Checks a channel's fields. On edit, `saved` holds the stored settings and secrets: a blank
  * secret keeps the saved one, unless a destination field changed, which needs every saved
  * secret entered again (spec 15.2).
@@ -490,6 +542,7 @@ export function checkChannel(
   const settings: Record<string, ChannelValue> = {};
   const secrets: Record<string, ChannelValue> = {};
   const problems: Record<string, string> = {};
+  const workspaceMail = usesWorkspaceEmail(info, input, saved);
   const destinationChanged =
     saved !== null &&
     info.fields.some((field) => {
@@ -501,6 +554,12 @@ export function checkChannel(
     });
 
   for (const field of info.fields) {
+    // A channel on the workspace's email keeps none of its own sending settings.
+    if (field.ownEmail && workspaceMail) continue;
+    if (field.key === WORKSPACE_EMAIL_KEY) {
+      settings[field.key] = workspaceMail === true;
+      continue;
+    }
     const raw = input[field.key];
     const blank = isBlank(raw);
     if (field.secret) {
