@@ -32,6 +32,7 @@ The Domains page's automatic hostname panel and the server dialog's app address 
   - **Waiting for DNS:** "Add one DNS record so apps on Nolimit get their own address." It shows the record (type A, name, value, each with Copy) and "Check again".
   - **Points elsewhere:** "*.nolimit.example.com points to 203.0.113.9, not to Nolimit (65.1.243.111). Change the record's value to 65.1.243.111." It also gets Copy and "Check again".
   - **Not set up:** "This server needs setup before its apps get addresses."
+  - **Couldn't check:** when the DNS lookup itself fails, the line says so, with "Check again". Proxied records and IPv6-only records get their own sentence under Points elsewhere.
 - **The record stays hidden when nothing needs doing.** When a server is Ready, its record sits behind "Show DNS record".
 - **Short help.** The long "About HTTPS" text becomes one sentence: "Certificates are free, come from Let's Encrypt, and renew on their own." A "Learn more" link opens the docs.
 - **Phones.** The panel works at phone width. The record's fields stack, and each keeps its Copy button.
@@ -248,10 +249,12 @@ The owner found "Nearzero (local)" first in the Server picker of the create dial
 
 - **Not offered.** The Nearzero host is not a choice anywhere a server is picked for a new service: the create dialogs for applications, databases and Compose services, and the Agent's tools. The first ready server the person can use is chosen by default.
 - **Refused.** The API and the Agent refuse to put a new service on the Nearzero host, or to move one onto it, with: "Nearzero's own machine isn't a place to deploy. Choose one of your servers."
-- **What's already there keeps working.** Services already on the host keep running, deploying, backing up and showing logs as before. Their pages still name the host "Nearzero (local)".
+- **What's already there keeps working.** Services already on the host keep running, deploying, backing up and showing logs as before. Their pages name the host as before ("Nearzero host").
 - **No server yet.** With no ready server, the create dialogs show the existing message that there's no server to deploy to, and how to add one.
-- **The host stays on the Servers page** for its metrics and checks. Only deploying onto it goes away.
-- **What this changes elsewhere:** 06 6.1, 08 8.1, 09 (the host as a deploy target, and the "Use the Nearzero host" row of 9.8) and 24 G3. The host runs Nearzero only. The "Use the Nearzero host" right now covers only services that were already there.
+- **The host's own monitoring stays where it is**, under Settings → About (it was never on the Servers page). Host tasks stay too (spec 12): tasks aren't services. Only deploying onto the host goes away.
+- **Nothing else puts a service there either.** Copies into a new environment skip services on the host. `sudo nearzero import` puts nothing on the host.
+- **What this changes elsewhere:** 06 6.1, 08 8.1, 09 (the host as a deploy target, and the "Use the Nearzero host" row of 9.8), 19 (the guided Git import's server step), 22.2 and 24 G3. The host runs Nearzero only. The "Use the Nearzero host" right now covers only services that were already there.
+- **Analytics (spec 13) still counts only requests through the Nearzero host's router**, so apps deployed after this change aren't counted until Analytics reads each server's router. That is an open question for the owner.
 
 ## 32.22 Builds work on Docker 29 servers (added 2026-12-04)
 
@@ -272,3 +275,92 @@ The acceptance lines:
   - The runner's Engine API client asks for API 1.47, where Docker 29 still gives empty fields as `null`. Asking for 1.52 or later means reading those answers the same way.
 - **Errors tell the truth.** When an image is really missing, the message says so. When Docker's answer can't be read, the message says that and quotes Docker, instead of claiming the image is missing.
 - **Tested on Docker 29.** The end-to-end Docker host runs Docker 29 with the containerd image store, the default for new installs. Unit tests feed every reader Docker 29-shaped answers. An end-to-end case deploys a Railpack app and serves it.
+
+## 32.23 Fixes from the review before 1.1.0-dev (added 2026-12-05)
+
+An independent review of 32.1 to 32.22 found the problems below. Each bullet is an acceptance line.
+
+### 32.23a Access: nothing not given reaches a member
+
+- **Notification channels deliver only what their person may see.**
+  - A channel remembers who last set where it sends: its URL, address, chat or key. That person is the channel's person.
+  - An event goes to a channel only when the channel's person may see what the event is about. The event's text then passes through that person's redaction (32.11), so a server they weren't given reads "another server".
+  - Owners and admins see everything, so their channels get everything, as now.
+  - Existing channels count as set by whoever created them. A channel with no known creator counts as set by the workspace's owners.
+  - Repointing a channel someone else set narrows it to what the new person may see.
+- **Backup destinations can't be turned against other people's backups.**
+  - Someone may change a destination's endpoint, bucket, path or keys, or delete it, only when they may back up every service whose schedules use it.
+  - Otherwise the change is refused with "Other backups use this destination too, so you can't change where it points or remove it." The refusal names nothing.
+  - Renaming a destination stays allowed.
+- **A shared volume shows only to someone who may see every app using it.** Anyone else sees neither its name nor the other app's id, anywhere: the service's API, the Backups tab, run logs or the restore picker.
+- **A DNS zone given shows only its own records.** A member given a zone sees:
+  - the records of services they were given;
+  - the zone's records that belong to no service.
+
+  Other services' records don't show.
+- **Shared Agent chats follow the viewer.** The author's messages and the model's words reach another viewer only through that viewer's redaction.
+  - The redaction covers the names of every server, project, environment, service, destination, channel, zone and SSH key the viewer wasn't given, in any letter case.
+  - A shared chat whose steps touched anything the viewer wasn't given says so at its top: "Parts of this chat are about things you weren't given, so they're hidden."
+- **No counts of what isn't given.**
+  - Monitoring's alert card counts only the channels the person sees.
+  - SSH keys drop "N more you can't see" and `onHiddenServers`; the Agent drops `alsoUsedByServersYouCantSee`.
+  - A project's delete plan never lists or counts services the person wasn't given. Deleting a project that holds any is refused with "This project has things you weren't given, so you can't delete it."
+  - Removing a zone used by services the person can't see is refused without saying how many.
+- **Error messages name nothing hidden.**
+  - A name that's taken answers "That name is already taken in this workspace."
+  - An address that's taken answers "That address and port are already used in this workspace."
+  - Neither echoes or rewrites anything else.
+- **Redaction ignores letter case**, and a deployment's view never carries the real id of a server the viewer wasn't given.
+- **The access dialog's sentences are true.**
+  - For a server: managing a server you were given includes its terminal and containers, so it reaches everything on it.
+  - For a channel or zone: the person also needs the capability that shows that kind.
+- **A volume schedule shared with other apps keeps running.**
+  - A schedule with no known person runs with the workspace owners' rights.
+  - Editing a schedule makes the editor the person it runs for.
+  - A schedule whose person has left fails with "The person this schedule runs for has left the workspace; edit the schedule to take it over."
+- **The Resend card is true.** An email notification channel can send through the workspace's email settings, the same key and From address the Resend card and Members set. New email channels use them unless they're given their own.
+- **Tested across kinds.** New tests cover each line above with a hidden thing beside a given one: a hidden service on a given server, in a given zone, using a given destination, or sharing a given app's volume.
+
+### 32.23b Installing and uninstalling
+
+- **The control plane can be down.** Before deleting the database, the uninstaller reads the servers from it, starting the database alone if it must. It names each server with a connected runner and the one command to run there. If it can't read them at all, it says so and asks before going on.
+- **Nothing of setup is left behind.**
+  - The uninstall removes what setup added, and only that:
+    - the firewall rules for 80 and 443 that setup added;
+    - the SSH configuration backup setup made;
+    - Nearzero's Docker daemon log;
+    - the Docker CLI plugins setup installed;
+    - `/var/lib/nearzero`, even after a setup that stopped early.
+  - Setup records what it adds so the uninstall can tell.
+  - The Docker group and Docker itself stay.
+- **0.1.x is removed completely, and nothing else.**
+  - 0.1.x's volumes go even when no container uses them.
+  - `/opt/nearzero` goes only when it holds 0.1.x's files.
+  - A server that joined a Swarm for 0.1.x leaves it.
+  - `docker_gwbridge` is removed only when the server leaves the Swarm.
+- **The installer finds 0.1.x the way the uninstaller does**: by its folders, containers and Swarm services, not only by `/opt/nearzero/.env`.
+- **The move from 0.1.x isn't offered anywhere (32.8).**
+  - `nearzero help` doesn't list `import` or the `migrate` commands, and `export` doesn't describe a move.
+  - `import` says that moving from 0.1.x isn't available. It never puts a service on the Nearzero host.
+- **Terminal output is safe.** Server names and runner messages printed during uninstall have control characters removed.
+- **`--yes` says what it does.** Its help says it also removes Nearzero from every connected server unless `--keep-servers` is given.
+- **Docker templates.** Templates in the scripts name only fields of the Docker CLI's typed answer: `.ID`, not `.Id`. The same output on Docker 28 and 29 is checked by a test that runs the real templates.
+
+### 32.23c Server setup and the console
+
+- **Settings → Domain everywhere.** No message still sends people to "About Nearzero (Configure public domain)".
+- **Ready without a reload, always.** A server whose setup was started from its dialog turns Ready on its card and in its menu even if the dialog was closed before setup began. The Servers page keeps watching while any server is setting up, with no time limit.
+- **A stale setup run ends.** A run that stops reporting for 10 minutes is marked failed with "Setup stopped reporting." Its banner goes, and "Run setup again" comes back.
+- **One name per state.** The Checks tab's verdict uses the header badge's words. "Finish setup before deploying." shows only while setup isn't finished.
+- **The Checks tab tells the truth about Docker.**
+  - An empty or unreadable Docker answer makes the Router and Private network checks "Couldn't check", quoting Docker.
+  - The network is read from Docker's JSON.
+- **Reaching Nearzero, edge cases (32.14).**
+  - A host name that resolves to a private address gets the private-address warning.
+  - A bash without `/dev/tcp` falls back to `nc`.
+  - `nc` gets `--` before the address.
+  - When the check itself can't run, setup stops and says so; it doesn't go on.
+- **The DNS tab never goes blank.** When its card can't load, it says so, with "Try again".
+- **Add user's email field.** Empty, it says "Enter their email address." Addresses with an empty or doubled dot in the domain are refused.
+- **Country names at 640 to 1279px.** The cell shows the flag and code, and the country's name on hover and focus.
+- **The console's browser tests pass.** Every suite in `apps/console/e2e` and the sweep's seed work with 32.21, creating services on a server and setting up "already on the host" cases directly. Every suite passes.

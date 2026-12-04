@@ -132,7 +132,7 @@ Each step is skipped when its answer is already known:
 2. **Repository**: the one named ("owner/name", or a name; common words like app/api/web count only as owner/name or right before "repo"), otherwise a searchable list (up to 200). An empty list says to grant the GitHub app access to repositories.
 3. **Branch**: the default branch, else main or master, else the only one, else a list (up to 200).
 4. **Project**: one named as the destination ("into shop", "in the shop project"), otherwise a picker with "New project "<repo>"" first. Never picks the only existing project silently. Environment: "development", else the first non-production one; a production-only project is refused unless production changes are allowed.
-5. **Server**: one named in the request; otherwise, when ready servers exist, a picker of them plus "Nearzero host — the machine Nearzero itself runs on". With no ready server, 1.0 says it will use the Nearzero host in the reply rather than doing so silently.
+5. **Server**: one named in the request; otherwise the only ready server, or a picker of the ready servers when there are several. The Nearzero host is never offered, and naming it gets "Nearzero's own machine isn't a place to deploy. Choose one of your servers." (32.21). With no ready server, it says there's no server ready for deployments yet and creates nothing.
 6. **How to run**: the repository is inspected through the provider's API without cloning (the branch's file list plus up to 12 small manifest files, up to 3 folders deep):
    - a root Dockerfile is used; with a Compose file too, the person chooses;
    - a Compose file alone is used;

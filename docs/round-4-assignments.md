@@ -20,6 +20,19 @@ Rounds U1, U2 and U3 are merged into main (2026-12-04). They built 32.1 to 32.9.
 | 12 | 32.16 Third-party notices | Done (c0aa779). `bun scripts/notices/build.ts` makes THIRD_PARTY_NOTICES from what the image really bundles (77 npm packages; Railpack, Nixpacks and pack), with every license text kept in `notices/licenses/`; CI and the release fail when it's out of date. A real image build has `/app/LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES`, identical to the repository's. Reported on every run: piccolore 0.1.3 declares ISC but has no license text anywhere upstream; tweetnacl is Unlicense. The libraries compiled inside the builder binaries aren't listed one by one. |
 | 13 | 32.17 Repository basics (the parts inside this repository) | Done (ba53e06). SECURITY.md asks for reports through GitHub's private vulnerability reporting. A version with a pre-release part is published as a GitHub pre-release, never Latest (tested in `scripts/release/version.test.ts`). For the owner: which versions get fixes (written as "the newest release"), turning on private vulnerability reporting, and the repository's description, website and topics, which are changes on GitHub itself. |
 
+### Fixes from the independent review (2026-12-05)
+
+Three reviewers checked 32.1 to 32.22 against the code, and the console's 22 browser suites were run: 13 passed, 9 failed, mostly because they still create services on the Nearzero host. What they found is spec 32.23.
+
+| # | Item | Status |
+|---|---|---|
+| 14 | 32.23a Access: nothing not given reaches a member (notification delivery, backup destinations, shared volumes, zone records, shared chats, counts, errors) | In progress |
+| 15 | 32.23b Installing and uninstalling (control plane down, setup leftovers, 0.1.x leftovers, the move commands, safe output) | In progress |
+| 16 | 32.23c Server setup and the console (Settings → Domain wording, Ready without reload, stale runs, Checks wording, Docker answers, reach edge cases, DNS tab, email field, country names) | In progress |
+| 17 | 32.23c The console's browser suites pass with 32.21 | In progress |
+
+Open for the owner: Analytics counts only the Nearzero host's router (spec 13), so apps deployed after 32.21 aren't counted.
+
 After these: an independent check of every line of spec 32 (32.1 to 32.20), the full suites, sweeps and Docker-host tests, then version 1.1.0-dev.
 
 ## Rules for every item
