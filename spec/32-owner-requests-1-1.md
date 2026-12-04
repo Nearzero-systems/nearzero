@@ -301,6 +301,8 @@ An independent review of 32.1 to 32.22 found the problems below. Each bullet is 
 - **Shared Agent chats follow the viewer.** The author's messages and the model's words reach another viewer only through that viewer's redaction.
   - The redaction covers the names of every server, project, environment, service, destination, channel, zone and SSH key the viewer wasn't given, in any letter case.
   - A shared chat whose steps touched anything the viewer wasn't given says so at its top: "Parts of this chat are about things you weren't given, so they're hidden."
+  - Files attached to the chat follow the same rule. A text file reaches another viewer through their redaction. Any other file (an image, a PDF, an archive) opens only for its author, owners and admins. Another viewer sees its name, redacted, and "Only the person who attached this file can open it."
+  - A link in the chat to something the viewer wasn't given (a hostname, a page in the console) isn't shown as a link. Its text is redacted like any other words.
 - **No counts of what isn't given.**
   - Monitoring's alert card counts only the channels the person sees.
   - SSH keys drop "N more you can't see" and `onHiddenServers`; the Agent drops `alsoUsedByServersYouCantSee`.
