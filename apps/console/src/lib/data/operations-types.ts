@@ -39,7 +39,8 @@ export interface DeploymentView {
   };
   project: { id: string | null; name: string };
   environment: { id: string | null; name: string };
-  server: { id: string; name: string };
+  /** null for a server the viewer wasn't given (32.23a). */
+  server: { id: string | null; name: string };
   source: {
     type?: "git" | "image" | "upload";
     provider?: string | null;

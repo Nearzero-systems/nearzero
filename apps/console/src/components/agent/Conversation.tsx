@@ -650,6 +650,11 @@ export function Conversation() {
               messages in it.
             </p>
           )}
+          {session && !session.mine && session.hiddenNotice && (
+            <p className="nz-inline-note nz-thread-note" data-hidden-notice="">
+              {session.hiddenNotice}
+            </p>
+          )}
           {turns.map((turn, index) => (
             <Turn
               key={turn.id}

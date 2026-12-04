@@ -378,7 +378,8 @@ describe("a member given only Nolimit sees and uses only Nolimit (32.11)", () =>
       .executeTakeFirstOrThrow();
     const listed = (await asMember("get", "/deployments")).body.deployments;
     const theirs = listed.find((item: { id: string }) => item.id === deployment.id);
-    expect(theirs.server).toEqual({ id: superblocks, name: "Another server" });
+    // Not even its id (32.23a).
+    expect(theirs.server).toEqual({ id: null, name: "Another server" });
     expect((await asMember("get", "/deployments?search=Superblocks")).body.total).toBe(0);
     expect((await asMember("get", "/deployments?search=api")).body.total).toBe(1);
     expect((await owner.get("/deployments?search=Superblocks")).body.total).toBe(1);

@@ -1,10 +1,12 @@
-import { AGENT_LIMITS, AGENT_MESSAGES, AppError } from "@nearzero/shared";
+import { ACCESS_MESSAGES, AGENT_LIMITS, AGENT_MESSAGES, AppError } from "@nearzero/shared";
 import { sql } from "kysely";
+import { isWorkspaceAdmin } from "../access/evaluate.ts";
+import { type Redactor, redactDeep, redacts } from "../access/redact.ts";
 import { recordAudit } from "../audit/audit.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { displayName } from "../identity/names.ts";
 import type { ControlServices } from "../services.ts";
-import { eventId, readEvents, type StoredEvent } from "./events.ts";
+import { eventId, readEvents, type ShownEvent, type StoredEvent } from "./events.ts";
 import { FILE_COLUMNS, type FileRow, type FileView, fileView } from "./files.ts";
 import type { ModelInputs } from "./provider/provider.ts";
 import "./tables.ts";
@@ -27,6 +29,11 @@ export interface SessionView {
   liveTurnId: string | null;
   lastMessageAt: string | null;
   createdAt: string;
+  /**
+   * In a session's own view, for someone else's shared chat that touched things the viewer
+   * wasn't given: the sentence its top shows (32.23a). Null otherwise; lists leave it out.
+   */
+  hiddenNotice?: string | null;
 }
 
 interface SessionRow {
@@ -82,14 +89,40 @@ async function openTurns(services: ControlServices, ids: string[]) {
   );
 }
 
+/**
+ * What someone else's shared chat shows a viewer passes through the viewer's own redaction
+ * (32.23a): the names of everything they weren't given, of every kind, in any letter case. Null
+ * for the author's own chats, which show as they were written for them.
+ */
+export async function viewerRedactor(
+  viewer: WorkspaceActor,
+  authorId: string,
+): Promise<Redactor | null> {
+  return authorId === viewer.personId ? null : othersRedactor(viewer);
+}
+
+async function othersRedactor(viewer: WorkspaceActor): Promise<Redactor | null> {
+  const redact = await viewer.access.unseenRedactor();
+  return redacts(redact) ? redact : null;
+}
+
+/** Fields of an event that hold ids and fixed words, never anything written about a thing. */
+const KEPT_FIELDS =
+  /^(id|ids|seq|type|kind|state|status|code|policy|capability|area|url|href)$|Ids?$/;
+
+function redactEvent(data: Record<string, unknown>, redact: Redactor): Record<string, unknown> {
+  return redactDeep(data, redact, (key) => KEPT_FIELDS.test(key));
+}
+
 function view(
   row: SessionRow,
   viewer: WorkspaceActor,
   open?: { id: string; state: "working" | "waiting" },
+  redact?: Redactor | null,
 ): SessionView {
   return {
     id: row.id,
-    title: row.title,
+    title: row.title !== null && redact ? redact(row.title) : row.title,
     titleSource: row.title_source,
     shared: row.shared,
     mine: row.author_id === viewer.personId,
@@ -120,9 +153,11 @@ export async function listSessions(services: ControlServices, actor: WorkspaceAc
     services,
     [...mine, ...shared].map((row) => row.id),
   );
+  // Someone else's title was written from their message: it follows the viewer too (32.23a).
+  const redact = shared.length > 0 ? await othersRedactor(actor) : null;
   return {
     sessions: mine.map((row) => view(row, actor, open.get(row.id))),
-    shared: shared.map((row) => view(row, actor, open.get(row.id))),
+    shared: shared.map((row) => view(row, actor, open.get(row.id), redact)),
     limit: AGENT_LIMITS.sessionsListed,
   };
 }
@@ -155,7 +190,7 @@ export async function sessionViewOf(
 ): Promise<SessionView> {
   const row = await visibleSession(services, actor, id);
   const open = await openTurns(services, [id]);
-  return view(row, actor, open.get(id));
+  return view(row, actor, open.get(id), await viewerRedactor(actor, row.author_id));
 }
 
 export async function createSession(
@@ -320,14 +355,103 @@ export interface TurnView {
  * sub-steps) shows its label and state only. Forms and the choice made in them are the author's:
  * others see that the chat waited, not what was offered or picked. A guided flow's words name
  * what it touched (repositories, projects, servers), so others get one sentence in their place
- * (C1-15).
+ * (C1-15). Everything else another viewer reads passes through `redact`, the viewer's own
+ * redaction (32.23a), except the words of text events: a name can be split across two of them,
+ * so callers redact each run of text whole ({@link redactTextRuns}, {@link streamViewFor}).
+ * `touched` is set when anything was hidden.
  */
 export function eventViewFor(
   actor: WorkspaceActor,
   authorId: string,
   hiddenSteps: Set<string>,
+  options: { redact?: Redactor | null; touched?: { hidden: boolean } } = {},
 ): (event: StoredEvent) => Record<string, unknown> {
   const foreign = authorId !== actor.personId;
+  const { redact, touched } = options;
+  const shown = foreign ? eventShownFor(actor, hiddenSteps, touched) : null;
+  return (event) => {
+    if (!shown) {
+      const { refs: _refs, guided: _guided, first: _first, ...data } = event.data;
+      return data;
+    }
+    const data = shown(event);
+    if (!redact || event.type === "text") return data;
+    const out = redactEvent(data, redact);
+    if (touched && JSON.stringify(out) !== JSON.stringify(data)) touched.hidden = true;
+    return out;
+  };
+}
+
+/**
+ * Redacts each run of text events whole, as one text, and puts it in the run's first event
+ * (the others are left empty): the model's words are saved in pieces every few milliseconds, so a
+ * name may be split across two of them (32.23a).
+ */
+export function redactTextRuns(
+  items: { event: StoredEvent; data: Record<string, unknown> }[],
+  redact: Redactor,
+  touched?: { hidden: boolean },
+): void {
+  let start = -1;
+  const close = (end: number) => {
+    if (start < 0) return;
+    const run = items.slice(start, end);
+    const text = run.map((item) => String(item.data.delta ?? "")).join("");
+    const out = redact(text);
+    if (touched && out !== text) touched.hidden = true;
+    for (const [index, item] of run.entries()) {
+      item.data = { ...item.data, delta: index === 0 ? out : "" };
+    }
+    start = -1;
+  };
+  for (const [index, item] of items.entries()) {
+    if (item.event.type !== "text") close(index);
+    else if (start < 0) start = index;
+  }
+  close(items.length);
+}
+
+/**
+ * The live stream of someone else's turn for a viewer with things to hide: each run of text is
+ * held until it ends and then sent whole, redacted, just before the event that ends it (or by
+ * `flush` when the turn ends on words), so a name split across two saved pieces is still found
+ * (32.23a). Text events themselves go out empty, keeping their places. Without a redaction,
+ * events go out as they are.
+ */
+export function streamViewFor(
+  view: (event: StoredEvent) => Record<string, unknown>,
+  redact: Redactor | null,
+): ((event: StoredEvent) => ShownEvent[]) & { flush: () => ShownEvent[] } {
+  if (!redact) {
+    return Object.assign((event: StoredEvent) => [{ type: event.type, data: view(event) }], {
+      flush: () => [],
+    });
+  }
+  let held = "";
+  const flush = (): ShownEvent[] => {
+    const out: ShownEvent[] = held === "" ? [] : [{ type: "text", data: { delta: redact(held) } }];
+    held = "";
+    return out;
+  };
+  return Object.assign(
+    (event: StoredEvent): ShownEvent[] => {
+      const data = view(event);
+      if (event.type === "text") {
+        held += String(data.delta ?? "");
+        return [{ type: event.type, data: { ...data, delta: "" } }];
+      }
+      return [...flush(), { type: event.type, data }];
+    },
+    { flush },
+  );
+}
+
+/** {@link eventViewFor} for someone else's session, before the viewer's redaction. */
+function eventShownFor(
+  actor: WorkspaceActor,
+  hiddenSteps: Set<string>,
+  touched: { hidden: boolean } | undefined,
+): (event: StoredEvent) => Record<string, unknown> {
   // One sentence stands for a run of guided words, however many replies it held.
   let inHiddenWords = false;
   return (event) => {
@@ -336,12 +460,12 @@ export function eventViewFor(
       guided?: unknown;
       first?: unknown;
     };
-    if (!foreign) return data;
     if (event.type === "text") {
       if (guided !== true) {
         if (String(data.delta ?? "").trim() !== "") inHiddenWords = false;
         return data;
       }
+      if (touched) touched.hidden = true;
       if (first !== true || inHiddenWords) return { ...data, delta: "" };
       inHiddenWords = true;
       const lead = /^\s*/.exec(String(data.delta ?? ""))?.[0] ?? "";
@@ -483,14 +607,24 @@ export async function sessionDetail(
   // Retry and Edit belong to the session's last turn only (spec 19.4), not to the newest turn of
   // an older page (B1-57).
   const lastTurnId = await lastTurnOf(services, id);
+  // Someone else's chat reaches this viewer only through their own redaction (32.23a).
+  const redact = await viewerRedactor(actor, session.author_id);
+  const touched = { hidden: false };
+  const words = (text: string): string => {
+    if (!redact) return text;
+    const out = redact(text);
+    if (out !== text) touched.hidden = true;
+    return out;
+  };
   const turns: TurnView[] = [];
   for (const row of page) {
     const events = await readEvents(services.db, row.id);
     const hidden = hiddenStepsFor(actor, session.author_id, events);
-    const viewOf = eventViewFor(actor, session.author_id, hidden);
+    const viewOf = eventViewFor(actor, session.author_id, hidden, { redact, touched });
     const finished = events.findLast((event) => event.type === "turn.finished");
     const last = row.id === lastTurnId;
     const shown = events.map((event) => ({ event, data: viewOf(event) }));
+    if (redact) redactTextRuns(shown, redact, touched);
     // Someone else's answer is what their events show them, guided words replaced (C1-15).
     const answerText =
       session.author_id === actor.personId
@@ -500,17 +634,21 @@ export async function sessionDetail(
             .map((item) => String(item.data.delta ?? ""))
             .join("");
     const state = row.state as TurnView["state"];
+    const footer = finished ? String(finished.data.footer ?? "") : null;
     turns.push({
       id: row.id,
       state,
       message: {
         id: row.message_id,
-        text: row.text,
-        quote: row.quote,
+        text: words(row.text),
+        quote: row.quote === null ? null : words(row.quote),
         files: row.file_ids
           .map((fileId) => files.get(fileId))
           .filter((file): file is FileRow => !!file)
-          .map((file) => fileView(file, inputs)),
+          .map((file) => {
+            const shownFile = fileView(file, inputs);
+            return { ...shownFile, name: words(shownFile.name) };
+          }),
         author:
           row.author_id && row.email
             ? {
@@ -529,7 +667,7 @@ export async function sessionDetail(
         data,
       })),
       answerText,
-      footer: finished ? String(finished.data.footer ?? "") : null,
+      footer: footer === null ? null : words(footer),
       canRetry: last && session.author_id === actor.personId && Boolean(finished?.data.canRetry),
       canEdit:
         last && session.author_id === actor.personId && state !== "working" && state !== "waiting",
@@ -540,5 +678,45 @@ export async function sessionDetail(
     });
   }
   const open = await openTurns(services, [id]);
-  return { session: view(session, actor, open.get(id)), turns, more };
+  const hiddenNotice =
+    session.author_id !== actor.personId &&
+    !isWorkspaceAdmin(actor.role) &&
+    (touched.hidden || (await stepsTouchedUngiven(services, actor, id)))
+      ? ACCESS_MESSAGES.sharedChatHidden
+      : null;
+  return {
+    session: { ...view(session, actor, open.get(id), redact), hiddenNotice },
+    turns,
+    more,
+  };
+}
+
+/**
+ * Whether any finished step of the session touched something the viewer wasn't given, or
+ * touched things it doesn't name (such steps show others their label only): then the shared
+ * chat says at its top that parts of it are hidden (32.23a). For members viewing someone else's
+ * chat; owners and admins were given everything.
+ */
+async function stepsTouchedUngiven(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  sessionId: string,
+): Promise<boolean> {
+  const rows = await services.db
+    .selectFrom("agent_event as e")
+    .innerJoin("agent_turn as t", "t.id", "e.turn_id")
+    .select(sql<unknown>`e.data -> 'refs'`.as("refs"))
+    .where("t.session_id", "=", sessionId)
+    .where("t.hidden", "=", false)
+    .where("e.type", "=", "step.finished")
+    .execute();
+  return rows.some((row) => {
+    const refs = Array.isArray(row.refs)
+      ? (row.refs as { kind: string; id: string; projectId?: string; environmentId?: string }[])
+      : [];
+    return (
+      refs.length === 0 ||
+      refs.some((ref) => !actor.access.can(`${ref.kind}.see` as never, ref as never))
+    );
+  });
 }

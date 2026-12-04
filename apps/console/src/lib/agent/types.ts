@@ -40,6 +40,8 @@ export interface SessionView {
   liveTurnId: string | null;
   lastMessageAt: string | null;
   createdAt: string;
+  /** Someone else's chat that touched things the viewer wasn't given says so (32.23a). */
+  hiddenNotice?: string | null;
 }
 
 export interface SessionList {

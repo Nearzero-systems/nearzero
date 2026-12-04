@@ -41,6 +41,8 @@ import {
   reorderSessions,
   sessionDetail,
   shareSession,
+  streamViewFor,
+  viewerRedactor,
   visibleSession,
 } from "./sessions.ts";
 import { agentSettings } from "./settings.ts";
@@ -268,14 +270,19 @@ export function agentRoutes(services: ControlServices): Hono<AppEnv> {
     const resume = lastEventId(c);
     const after = resume && resume.id === turnId ? resume.position : 0;
     const settings = agentSettings(services);
-    const hidden = hiddenStepsFor(actor, session.author_id, await readEvents(db, turnId));
-    const base = eventViewFor(actor, session.author_id, hidden);
-    const view = (event: StoredEvent) => {
+    const saved = await readEvents(db, turnId);
+    const hidden = hiddenStepsFor(actor, session.author_id, saved);
+    // Someone else's chat follows this viewer's access, live too (32.23a).
+    const redact = await viewerRedactor(actor, session.author_id);
+    const base = eventViewFor(actor, session.author_id, hidden, { redact });
+    const view = streamViewFor((event: StoredEvent) => {
       const data = base(event);
       if (event.type === "step.started" && session.author_id !== actor.personId)
         return { ...data, target: "" };
       return data;
-    };
+    }, redact);
+    // Resuming: what was already sent leaves the view where it was (held text, guided words).
+    for (const event of saved) if (event.seq <= after) view(event);
     return sseResponse(c, (writer, aborted) =>
       // A turn carried out here reaches the stream through the bus; others are read from the table.
       followTurn(db, turnId, after, writer, aborted, view, () =>
@@ -358,7 +365,9 @@ export function agentRoutes(services: ControlServices): Hono<AppEnv> {
     });
     const bytes = await fileBytes(db, row.id);
     const inline = row.kind === "image";
-    const safeName = row.name.replace(/["\\\r\n]/g, "_");
+    // Someone else's file is named for this viewer as their chat shows it (32.23a).
+    const redact = await viewerRedactor(actor, row.uploader_id);
+    const safeName = (redact ? redact(row.name) : row.name).replace(/["\\\r\n]/g, "_");
     return new Response(bytes, {
       headers: {
         "content-type": inline ? row.content_type : "application/octet-stream",

@@ -20,7 +20,8 @@ import {
 } from "./evaluate.ts";
 import type { Action } from "./matrix.ts";
 import type { AccessTarget, ObjectRegistry } from "./objects.ts";
-import { nameRedactor, type Redactor, redactDeep } from "./redact.ts";
+import { nameRedactor, type Redactor, redactDeep, UNSEEN_SERVER_WORDS } from "./redact.ts";
+import { loadUnseenRedactor } from "./unseen.ts";
 
 /**
  * Loads what a person holds in a workspace and exposes the one question every endpoint asks:
@@ -330,20 +331,36 @@ export class WorkspaceAccess {
         .where("server_id", "is not", null)
         .execute(),
     ]);
-    const seen = new Set(
-      servers.filter((server) => this.seesServer(server.id)).map((server) => server.name),
-    );
+    const seen = servers
+      .filter((server) => this.seesServer(server.id))
+      .map((server) => server.name);
     const unseen = [
       ...servers.filter((server) => !this.seesServer(server.id)).map((server) => server.name),
       ...recorded.filter((row) => !this.seesServer(row.server_id)).map((row) => row.server_name),
     ];
     // A name one of their own servers has now stays (an old name a server they see took over).
-    return nameRedactor(unseen.filter((name) => !seen.has(name)));
+    return nameRedactor(unseen, UNSEEN_SERVER_WORDS, seen);
   }
 
   /** {@link serverRedactor} applied to one text, or every string inside a value. */
   async redactServers<T>(value: T): Promise<T> {
     return redactDeep(value, await this.serverRedactor());
+  }
+
+  #unseen: Promise<Redactor> | undefined;
+
+  /**
+   * Takes out of text the names of everything in the workspace the person wasn't given (32.23a):
+   * servers and their addresses, projects, environments, services and their hostnames,
+   * destinations, channels, DNS zones and SSH keys, in any letter case. For text someone else
+   * wrote or was shown, such as a chat shared with the workspace. Owners and admins get text
+   * unchanged.
+   */
+  unseenRedactor(): Promise<Redactor> {
+    this.#unseen ??= isWorkspaceAdmin(this.role)
+      ? Promise.resolve(nameRedactor([]))
+      : loadUnseenRedactor(this.db, this);
+    return this.#unseen;
   }
 
   /** Keeps the objects the person can see, for lists and pickers. */

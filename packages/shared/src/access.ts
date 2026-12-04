@@ -229,6 +229,22 @@ export const FLAT_SCOPE_INFO = {
 export const PROJECT_SCOPE_COVERS =
   "A ticked project or environment with nothing ticked inside it covers everything in it, including what's added later.";
 
+/**
+ * What people read where something they weren't given would otherwise show (spec 32.23a). None
+ * of these names, counts or echoes anything: a taken name or address reads the same whatever
+ * holds it, and a refusal says only that something not given is in the way.
+ */
+export const ACCESS_MESSAGES = {
+  nameTaken: "That name is already taken in this workspace.",
+  addressTaken: "That address and port are already used in this workspace.",
+  projectHasUngiven: "This project has things you weren't given, so you can't delete it.",
+  zoneHasUngiven:
+    "This DNS zone has hostnames of services you weren't given, so you can't remove it.",
+  sshKeyUsedByUngiven: "This SSH key is used by things you weren't given, so you can't delete it.",
+  serverHasUngiven: "This server runs services you weren't given, so it can't be removed.",
+  sharedChatHidden: "Parts of this chat are about things you weren't given, so they're hidden.",
+} as const;
+
 /** Limits on access policies (spec 04 4.7). */
 export const POLICY_LIMITS = {
   perWorkspace: 100,

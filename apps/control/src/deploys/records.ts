@@ -36,8 +36,8 @@ export interface DeploymentView {
   service: { id: string | null; name: string; kind: ServiceKind; kindLabel: string; type: string };
   project: { id: string | null; name: string };
   environment: { id: string | null; name: string };
-  /** "host" for the Nearzero host. */
-  server: { id: string; name: string };
+  /** "host" for the Nearzero host; null for a server the viewer wasn't given. */
+  server: { id: string | null; name: string };
   source: Record<string, unknown>;
   builder: string | null;
   framework: string | null;
@@ -133,9 +133,13 @@ export function deploymentView(
     },
     project: { id: row.project_id, name: row.project_name },
     environment: { id: row.environment_id, name: row.environment_name },
-    // The service may be theirs while its server isn't: then the server isn't named (32.11).
+    // The service may be theirs while its server isn't: then the server isn't named, and its id
+    // isn't given either (32.11, 32.23a).
     server: {
-      id: row.server_id ?? HOST_SERVER_ID,
+      id:
+        actor && row.server_id !== null && !actor.access.seesServer(row.server_id)
+          ? null
+          : (row.server_id ?? HOST_SERVER_ID),
       name: actor ? actor.access.serverName(row.server_id, row.server_name) : row.server_name,
     },
     source: row.source ?? {},

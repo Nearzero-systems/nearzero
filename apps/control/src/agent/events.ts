@@ -205,8 +205,20 @@ export function eventId(turnId: string, seq: number): string {
   return `${turnId}:${seq}`;
 }
 
-/** A transform per viewer: drops internal fields and what the viewer may not see (G6). */
-export type EventView = (event: StoredEvent) => Record<string, unknown>;
+/** One event as a viewer is sent it. */
+export interface ShownEvent {
+  type: string;
+  data: Record<string, unknown>;
+}
+
+/**
+ * A transform per viewer: drops internal fields and what the viewer may not see (G6). It may
+ * send a stored event as several, all with that event's id (held text sent whole, 32.23a).
+ */
+export type EventView = ((event: StoredEvent) => Record<string, unknown> | ShownEvent[]) & {
+  /** What the view still holds when the turn ends, sent before `end`. */
+  flush?: () => ShownEvent[];
+};
 
 /**
  * Sends a turn's saved events after `afterSeq`, then the live ones, then `end` once the turn is
@@ -228,7 +240,15 @@ export async function followTurn(
   const send = async (event: StoredEvent) => {
     if (event.seq <= sent) return;
     sent = event.seq;
-    await writer.send(event.type, view(event), eventId(turnId, event.seq));
+    const shown = view(event);
+    const list = Array.isArray(shown) ? shown : [{ type: event.type, data: shown }];
+    for (const item of list) await writer.send(item.type, item.data, eventId(turnId, event.seq));
+  };
+  const end = async () => {
+    for (const item of view.flush?.() ?? []) {
+      await writer.send(item.type, item.data, eventId(turnId, sent));
+    }
+    await writer.send("end", {});
   };
   const catchUp = async (): Promise<boolean> => {
     for (const event of await readEvents(db, turnId, sent)) await send(event);
@@ -241,7 +261,7 @@ export async function followTurn(
   };
   try {
     if (await catchUp()) {
-      await writer.send("end", {});
+      await end();
       return;
     }
     for (;;) {
@@ -249,7 +269,7 @@ export async function followTurn(
       if (next === "aborted") return;
       if (next === "timeout" || next === "closed") {
         if (await catchUp()) {
-          await writer.send("end", {});
+          await end();
           return;
         }
         continue;

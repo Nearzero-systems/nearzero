@@ -12,7 +12,7 @@ describe("nameRedactor", () => {
     expect(redact('The runner on "web" isn\'t connected; webpack and web-1 stay.')).toBe(
       'The runner on "another server" isn\'t connected; webpack and another server-1 stay.',
     );
-    // Case as written: a hostname's lower-case label isn't touched.
+    // One label of a longer dotted name, an address the reader was given, isn't touched.
     expect(redact("superblocks.apps.example.com")).toBe("superblocks.apps.example.com");
   });
 

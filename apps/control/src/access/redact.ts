@@ -1,56 +1,124 @@
 /**
- * Server names a reader can't see, taken out of text written before anyone knew who would read
- * it: deploy logs, stored DNS checks, error messages and what the Agent reads and shows (spec
- * 32.11: a server someone wasn't given never shows in names or messages). The name is replaced
- * where it stands as a whole word, so a server called "web" leaves "webpack" alone; its stand-in
- * reads as part of a sentence ("Deploying web … on another server, started by …").
+ * Names a reader wasn't given, taken out of text written before anyone knew who would read it:
+ * deploy logs, stored DNS checks, error messages, what the Agent reads and shows, and shared
+ * Agent chats (spec 32.11, 32.23a: what someone wasn't given never shows in names or messages).
+ * A name is replaced where it stands as a whole word, in any letter case, so a server called
+ * "web" leaves "webpack" alone; its stand-in reads as part of a sentence ("Deploying web … on
+ * another server, started by …"). A name that is one label of a longer dotted name, such as the
+ * server's label in an app's address (web.nolimit.example.com), belongs to that address, which
+ * the reader was given, and stays.
  */
 
 /** What stands in for the name of a server the reader can't see. */
 export const UNSEEN_SERVER_WORDS = "another server";
 
+/** What stands in for each kind of name, mid-sentence (32.23a). */
+export const UNSEEN_WORDS = {
+  server: UNSEEN_SERVER_WORDS,
+  address: "another server's address",
+  project: "another project",
+  environment: "another environment",
+  service: "another service",
+  hostname: "another service's address",
+  backup_destination: "another destination",
+  notification_channel: "another channel",
+  dns_zone: "another DNS zone",
+  ssh_key: "another SSH key",
+} as const;
+
 export type Redactor = (text: string) => string;
+
+/** One name to take out, and what stands in for it. */
+export interface UnseenName {
+  name: string | null | undefined;
+  stand: string;
+}
 
 const unchanged: Redactor = (text) => text;
 const WORD = /[\p{L}\p{N}_]/u;
 const SPECIAL = /[\\^$.*+?()[\]{}|/]/g;
 
-/** Replaces each of `names` (whole words, case as written) with `stand`. */
+/** How names compare: in any letter case. */
+function fold(name: string): string {
+  return name.toLowerCase();
+}
+
+function pattern(name: string): string {
+  const before = WORD.test(name.charAt(0)) ? "(?<![\\p{L}\\p{N}_])" : "";
+  const after = WORD.test(name.charAt(name.length - 1)) ? "(?![\\p{L}\\p{N}_])" : "";
+  // Not one label of a longer dotted name (a hostname the reader was given).
+  return `(?<![\\p{L}\\p{N}_]\\.)${before}${name.replace(SPECIAL, "\\$&")}${after}(?!\\.[\\p{L}\\p{N}_])`;
+}
+
+/**
+ * Replaces each name with its stand-in, in any letter case. A name in `keep` stays wherever it
+ * stands: the reader was given something called that (a project and a hidden service may share
+ * a name). The first stand-in given for a name wins.
+ */
+export function namesRedactor(
+  names: Iterable<UnseenName>,
+  keep: Iterable<string | null | undefined> = [],
+): Redactor {
+  const kept = new Set(
+    [...keep].map((name) => fold(name?.trim() ?? "")).filter((name) => name !== ""),
+  );
+  const stands = new Map<string, string>();
+  const written = new Map<string, string>();
+  for (const { name, stand } of names) {
+    const trimmed = name?.trim() ?? "";
+    if (trimmed === "") continue;
+    const key = fold(trimmed);
+    if (kept.has(key) || stands.has(key)) continue;
+    stands.set(key, stand);
+    written.set(key, trimmed);
+  }
+  if (stands.size === 0) return unchanged;
+  const fallback = stands.values().next().value as string;
+  const regex = new RegExp(
+    [...written.values()]
+      .sort((a, b) => b.length - a.length)
+      .map(pattern)
+      .join("|"),
+    "giu",
+  );
+  return (text) =>
+    text === "" ? text : text.replace(regex, (match) => stands.get(fold(match)) ?? fallback);
+}
+
+/** Replaces each of `names` (whole words, any letter case) with `stand`. */
 export function nameRedactor(
   names: Iterable<string | null | undefined>,
   stand = UNSEEN_SERVER_WORDS,
+  keep: Iterable<string | null | undefined> = [],
 ): Redactor {
-  const unique = [
-    ...new Set([...names].map((name) => name?.trim() ?? "").filter((name) => name !== "")),
-  ].sort((a, b) => b.length - a.length);
-  if (unique.length === 0) return unchanged;
-  const pattern = new RegExp(
-    unique
-      .map((name) => {
-        const before = WORD.test(name.charAt(0)) ? "(?<![\\p{L}\\p{N}_])" : "";
-        const after = WORD.test(name.charAt(name.length - 1)) ? "(?![\\p{L}\\p{N}_])" : "";
-        return `${before}${name.replace(SPECIAL, "\\$&")}${after}`;
-      })
-      .join("|"),
-    "gu",
+  return namesRedactor(
+    [...names].map((name) => ({ name, stand })),
+    keep,
   );
-  return (text) => (text === "" ? text : text.replace(pattern, stand));
 }
 
-/** A copy of `value` with every string in it passed through `redact`. */
-export function redactDeep<T>(value: T, redact: Redactor): T {
+/**
+ * A copy of `value` with every string in it passed through `redact`. Keys `skip` says yes to
+ * keep their value as it is (ids and other fields that name no one).
+ */
+export function redactDeep<T>(value: T, redact: Redactor, skip?: (key: string) => boolean): T {
   if (redact === unchanged) return value;
-  return walk(value, redact, 0) as T;
+  return walk(value, redact, skip, 0) as T;
 }
 
-function walk(value: unknown, redact: Redactor, depth: number): unknown {
+function walk(
+  value: unknown,
+  redact: Redactor,
+  skip: ((key: string) => boolean) | undefined,
+  depth: number,
+): unknown {
   if (typeof value === "string") return redact(value);
   if (value === null || typeof value !== "object" || depth > 16) return value;
   if (value instanceof Date) return value;
-  if (Array.isArray(value)) return value.map((item) => walk(item, redact, depth + 1));
+  if (Array.isArray(value)) return value.map((item) => walk(item, redact, skip, depth + 1));
   const out: Record<string, unknown> = {};
   for (const [key, inner] of Object.entries(value as Record<string, unknown>)) {
-    out[key] = walk(inner, redact, depth + 1);
+    out[key] = skip?.(key) ? inner : walk(inner, redact, skip, depth + 1);
   }
   return out;
 }
