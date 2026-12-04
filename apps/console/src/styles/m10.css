@@ -859,8 +859,10 @@
   }
 
   /* Tablets and narrow desktops (640 to 1279px): a country's flag and code, so the Request cell
-     keeps room for the hostname and the file name's end (spec 32.19); the name shows in the
-     drawer, the filter and the Top countries card, Private and Unknown as words. */
+     keeps room for the hostname and the file name's end (spec 32.19); the name shows on hover
+     (its title), in the drawer, the filter and the Top countries card, Private and Unknown as
+     words. While its row has keyboard focus the name shows in place of the code, wrapped inside
+     the cell under the flag, as long values unwrap then (spec 32.23c). */
   @media (min-width: 640px) and (max-width: 1279.98px) {
     .nz-requests-table .nz-request-country .nz-country {
       max-width: 3.5rem;
@@ -872,6 +874,30 @@
 
     .nz-requests-table .nz-request-country .nz-country-code {
       display: inline;
+    }
+
+    .nz-request-row:focus-visible:not([data-quiet-focus])
+      .nz-request-country
+      .nz-country[data-coded] {
+      flex-wrap: wrap;
+      white-space: normal;
+    }
+
+    .nz-request-row:focus-visible:not([data-quiet-focus])
+      .nz-request-country
+      .nz-country[data-coded]
+      .nz-country-name {
+      display: block;
+      flex: 1 1 100%;
+      overflow-wrap: anywhere;
+      text-overflow: clip;
+    }
+
+    .nz-request-row:focus-visible:not([data-quiet-focus])
+      .nz-request-country
+      .nz-country[data-coded]
+      .nz-country-code {
+      display: none;
     }
   }
 

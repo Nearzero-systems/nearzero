@@ -17,8 +17,10 @@ import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
 
 /**
  * Spec 32.20 in the browser: countries in the Analytics request log.
- * - In Light, Dark and Dusk at 375, 768, 1024 and 1440px: a Country column (flag and name, the
- *   code on hover; Private, Unknown, and "—" for a request from before countries were saved)
+ * - In Light, Dark and Dusk at 375, 768, 1024, 1280 and 1440px: a Country column (flag and name,
+ *   with name and code on hover; from 640 to 1279px flag and code, the name on hover and while
+ *   the row has keyboard focus, spec 32.23c; Private, Unknown, and "—" for a request from before
+ *   countries were saved)
  *   with no cell drawing over another, nothing scrolling sideways, every header shown at 640px
  *   and up and stacked rows on phones (32.19's layout kept); a long country name cut inside its
  *   cell; the "Top countries" card beside Busiest hosts with requests and errors per country and
@@ -312,6 +314,37 @@ async function countryCells(page: Page) {
   );
 }
 
+/**
+ * A row's Country cell while the row has keyboard focus (spec 32.23c): what it shows, and that it
+ * stays inside its cell. The row is focused as the keyboard focuses it, so it shows its focus.
+ */
+async function focusedCountry(page: Page, client: string) {
+  const row = page.locator("tbody tr[data-request]").filter({
+    has: page.locator("td.nz-request-client", { hasText: client }),
+  });
+  await page.keyboard.press("Shift");
+  await row.first().focus();
+  const seen = await row.first().evaluate((element) => {
+    const cell = element.querySelector<HTMLElement>("td.nz-request-country") as HTMLElement;
+    const country = cell.querySelector<HTMLElement>(".nz-country") as HTMLElement;
+    const cellBox = cell.getBoundingClientRect();
+    const parts = [...country.children].filter((part) => getComputedStyle(part).display !== "none");
+    return {
+      focusVisible: element.matches(":focus-visible"),
+      shownText: parts
+        .map((part) => part.textContent ?? "")
+        .join("")
+        .replace(/\s+/g, ""),
+      inside: parts.every((part) => {
+        const box = part.getBoundingClientRect();
+        return box.left >= cellBox.left - 0.5 && box.right <= cellBox.right + 0.5;
+      }),
+    };
+  });
+  await row.first().evaluate((element) => (element as HTMLElement).blur());
+  return seen;
+}
+
 /** The Top countries card: its place beside Busiest hosts, its lines, and the note. */
 async function topCard(page: Page) {
   return page.evaluate(() => {
@@ -454,7 +487,8 @@ describe("countries in the request log (spec 32.20)", () => {
         } else {
           expect(table.display, where).toBe("grid");
         }
-        // Each row's country: flag and name, the code on hover; Private, Unknown and "—".
+        // Each row's country: flag and name, name and code on hover; Private, Unknown and "—".
+        // From 640 to 1279px the flag and code, and the name on hover (spec 32.23c).
         const cells = await countryCells(page);
         const codes = width >= 640 && width < 1280;
         for (const row of ROWS) {
@@ -463,11 +497,21 @@ describe("countries in the request log (spec 32.20)", () => {
             shownText: `${row.flag}${codes && row.code ? row.code : row.name}`.replace(/\s+/g, ""),
             name: row.name,
             flag: row.flag,
-            title: row.code,
+            title: row.code ? `${row.name} (${row.code})` : "",
             shown: true,
             oneLine: true,
             inside: true,
           });
+        }
+        // ...and the name while the row has keyboard focus, inside its cell (spec 32.23c).
+        if (codes) {
+          for (const row of [ROWS[1], ROWS[7]]) {
+            expect(await focusedCountry(page, row.client), `${where} ${row.client}`).toEqual({
+              focusVisible: true,
+              shownText: `${row.flag}${row.name}`.replace(/\s+/g, ""),
+              inside: true,
+            });
+          }
         }
         expect(
           cells.find((item) => item.client === OLD_CLIENT),

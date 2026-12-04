@@ -9,6 +9,7 @@ import {
   INVITABLE_ROLES,
   PROJECT_SCOPE_COVERS,
 } from "../src/access.ts";
+import { isEmailAddress } from "../src/email-address.ts";
 import {
   accessPolicyRequestSchema,
   accessScopeSchema,
@@ -69,6 +70,17 @@ describe("two-factor codes (spec 04 4.1, 30a R1-07)", () => {
     expect(twoFactorCodeRequestSchema.safeParse({ code: "   " }).success).toBe(false);
     expect(twoFactorEnableRequestSchema.safeParse({ code: "123 45" }).success).toBe(false);
     expect(twoFactorEnableRequestSchema.safeParse({ code: "abcdef" }).success).toBe(false);
+  });
+});
+
+describe("email addresses (spec 32.6, 32.23c)", () => {
+  test("a domain's labels are never empty", () => {
+    for (const refused of ["a@b..cc", "a@.b.cc", "a@b.cc.", "a@..cc", "a@b.c", "a@cc"]) {
+      expect({ refused, ok: isEmailAddress(refused) }).toEqual({ refused, ok: false });
+    }
+    for (const accepted of ["a@b.cc", "dev@mail.example.co.uk", "first.last+tag@x-y.io"]) {
+      expect({ accepted, ok: isEmailAddress(accepted) }).toEqual({ accepted, ok: true });
+    }
   });
 });
 

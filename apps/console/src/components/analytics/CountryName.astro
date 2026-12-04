@@ -3,10 +3,12 @@ import { countryFlag, countryName, countryTitle } from "@nearzero/shared/browser
 
 /**
  * A request's country (spec 32.20): its flag and name on one line, cut with an ellipsis when
- * the room runs out, and its two-letter code on hover. "Private", "Unknown" and "—" (recorded
- * before countries were) have no flag. The code is in the markup too: the request log shows it
- * in place of the name where a name doesn't fit beside the request (640 to 1279px, styles/m10.css).
- * client/analytics.ts draws the country in the drawer.
+ * the room runs out, and its name and two-letter code on hover ("Germany (DE)", as the drawer
+ * writes it). "Private", "Unknown" and "—" (recorded before countries were) have no flag. The
+ * code is in the markup too: the request log shows it in place of the name where a name doesn't
+ * fit beside the request (640 to 1279px, styles/m10.css), and there the name shows on hover and
+ * while the row has keyboard focus (spec 32.23c). client/analytics.ts draws the country in the
+ * drawer.
  */
 interface Props {
   country: string | null;
@@ -15,7 +17,8 @@ interface Props {
 
 const { country, class: className } = Astro.props;
 const flag = countryFlag(country);
-const title = countryTitle(country);
+const code = countryTitle(country);
+const title = code ? `${countryName(country)} (${code})` : "";
 ---
 
-<span class:list={["nz-country", className]} title={title || undefined} data-country={country ?? ""} data-coded={title ? "" : undefined}>{flag && <span class="nz-flag" aria-hidden="true">{flag}</span>}<span class="nz-country-name">{countryName(country)}</span>{title && <span class="nz-country-code">{title}</span>}</span>
+<span class:list={["nz-country", className]} title={title || undefined} data-country={country ?? ""} data-coded={code ? "" : undefined}>{flag && <span class="nz-flag" aria-hidden="true">{flag}</span>}<span class="nz-country-name">{countryName(country)}</span>{code && <span class="nz-country-code">{code}</span>}</span>

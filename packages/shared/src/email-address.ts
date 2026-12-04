@@ -6,8 +6,9 @@
 
 export const EMAIL_MAX = 320;
 
-// A pragmatic address check: something@something.tld, no spaces, no angle brackets.
-const EMAIL_PATTERN = /^[^\s@<>()[\],;:"]+@[^\s@<>()[\],;:"]+\.[^\s@<>()[\],;:".]{2,}$/;
+// A pragmatic address check: something@something.tld, no spaces, no angle brackets, and a domain
+// of dot-separated labels, none of them empty ("a@b..cc" and "a@.b.cc" are refused, spec 32.23c).
+const EMAIL_PATTERN = /^[^\s@<>()[\],;:"]+@(?:[^\s@<>()[\],;:".]+\.)+[^\s@<>()[\],;:".]{2,}$/;
 
 export function isEmailAddress(value: string): boolean {
   return value.length <= EMAIL_MAX && EMAIL_PATTERN.test(value);

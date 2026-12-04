@@ -187,12 +187,37 @@ describe("addresses and small helpers", () => {
   });
 
   test("an email field passes exactly what the control plane accepts (spec 32.6)", () => {
-    for (const refused of ["a@b.c", "x<y@z.com", "two words@x.io", "a@b@c.io", "name@host"]) {
+    for (const refused of [
+      "a@b.c",
+      "x<y@z.com",
+      "two words@x.io",
+      "a@b@c.io",
+      "name@host",
+      "a@b..cc",
+      "a@.b.cc",
+    ]) {
       expect({ refused, ok: isEmail(refused) }).toEqual({ refused, ok: false });
       expect(isEmailAddress(refused)).toBe(false);
     }
     expect(isEmail("  Dev@Example.COM ")).toBe(true);
     expect(isEmail(`${"a".repeat(310)}@example.com`)).toBe(false);
+  });
+
+  test("Add user's email field speaks of the person being added (spec 32.23c)", () => {
+    const source = readFileSync(
+      resolve(import.meta.dir, "..", "src", "components", "members", "MemberDialogs.astro"),
+      "utf8",
+    );
+    const field = (id: string) => {
+      const start = source.indexOf(`id="${id}"`);
+      expect(start).toBeGreaterThan(-1);
+      return source.slice(start, source.indexOf("/>", start));
+    };
+    for (const id of ["nz-add-user-email", "nz-member-email-address"]) {
+      expect(field(id)).toContain('data-required="Enter their email address."');
+      expect(field(id)).toContain('data-email="Use a valid email address."');
+    }
+    expect(source).not.toContain("Enter your email address.");
   });
 
   test("relative times read naturally", () => {
