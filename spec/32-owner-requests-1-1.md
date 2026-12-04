@@ -319,6 +319,7 @@ An independent review of 32.1 to 32.22 found the problems below. Each bullet is 
   - Editing a schedule makes the editor the person it runs for.
   - A schedule whose person has left fails with "The person this schedule runs for has left the workspace; edit the schedule to take it over."
 - **The Resend card is true.** An email notification channel can send through the workspace's email settings, the same key and From address the Resend card and Members set. New email channels use them unless they're given their own.
+- **The Agent keeps shared volumes shared.** Adding a mount through the Agent saves the app's other mounts as they were. A volume shared from another app stays shared, the same as when the mount is added in the console. (Found while building this: the Agent's add-mount re-saved shared mounts as the app's own.)
 - **Tested across kinds.** New tests cover each line above with a hidden thing beside a given one: a hidden service on a given server, in a given zone, using a given destination, or sharing a given app's volume.
 
 ### 32.23b Installing and uninstalling
