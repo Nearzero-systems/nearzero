@@ -12,7 +12,8 @@ export const HOST = process.env.NZ1_E2E_HOST ?? "nz1-e2e-host";
 /** The host's architecture: arm64 on Apple silicon, amd64 on most CI runners. */
 export const PLATFORM =
   process.env.NZ1_E2E_PLATFORM ?? (process.arch === "arm64" ? "linux/arm64" : "linux/amd64");
-export const DIND_IMAGE = "docker:28-dind";
+/** Docker 29 with the containerd image store, as server setup installs it (spec 32.22). */
+export const DIND_IMAGE = "docker:29-dind";
 export const REGISTRY_IMAGE = "registry:2.8.3";
 
 export interface Result {
@@ -127,7 +128,15 @@ export async function startHost(): Promise<void> {
   await $`docker run -d --privileged --name ${HOST} --platform ${PLATFORM} --label nz1-e2e=true -e DOCKER_TLS_CERTDIR= ${DIND_IMAGE}`.quiet();
   const deadline = Date.now() + 90_000;
   while (Date.now() < deadline) {
-    if ((await inHost("docker info >/dev/null 2>&1")).code === 0) return;
+    if ((await inHost("docker info >/dev/null 2>&1")).code === 0) {
+      const status = await mustInHost("docker info --format '{{json .DriverStatus}}'");
+      if (!status.includes("io.containerd.snapshotter")) {
+        throw new Error(
+          `The Docker Engine inside ${HOST} doesn't use the containerd image store: ${status.trim()}`,
+        );
+      }
+      return;
+    }
     await Bun.sleep(1000);
   }
   throw new Error(`The Docker Engine inside ${HOST} didn't start.`);

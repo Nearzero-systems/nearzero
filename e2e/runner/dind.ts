@@ -7,7 +7,12 @@ import { $ } from "bun";
  * never touched. Named nz1-… and removed afterwards.
  */
 
-export const DIND_IMAGE = "docker:28-dind";
+/**
+ * Docker 29, which server setup installs, with the containerd image store it uses on a new
+ * install (spec 32.22). Docker 29 leaves an image's empty fields out of its inspect answer, where
+ * Docker 28 gave them as null.
+ */
+export const DIND_IMAGE = "docker:29-dind";
 export const PLATFORM =
   process.env.NZ1_E2E_PLATFORM ?? (process.arch === "arm64" ? "linux/arm64" : "linux/amd64");
 
@@ -37,10 +42,23 @@ export class DindHost {
     await $`docker run -d --privileged --name ${this.name} --platform ${PLATFORM} --shm-size 8g --label nz1-e2e=true -e DOCKER_TLS_CERTDIR= ${DIND_IMAGE}`.quiet();
     const deadline = Date.now() + 90_000;
     while (Date.now() < deadline) {
-      if ((await this.exec("docker info >/dev/null 2>&1")).code === 0) return;
+      if ((await this.exec("docker info >/dev/null 2>&1")).code === 0) {
+        await this.requireContainerdStore();
+        return;
+      }
       await Bun.sleep(1000);
     }
     throw new Error(`The Docker Engine inside ${this.name} didn't start.`);
+  }
+
+  /** The suites test what a new server gets: Docker's containerd image store (spec 32.22). */
+  async requireContainerdStore(): Promise<void> {
+    const status = await this.must("docker info --format '{{json .DriverStatus}}'");
+    if (!status.includes("io.containerd.snapshotter")) {
+      throw new Error(
+        `The Docker Engine inside ${this.name} doesn't use the containerd image store: ${status.trim()}`,
+      );
+    }
   }
 
   async remove(): Promise<void> {

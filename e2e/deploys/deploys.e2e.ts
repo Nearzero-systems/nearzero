@@ -746,21 +746,28 @@ describe("deploying to a server through its runner", () => {
     }
     // A pulled image that wasn't on the server before is kept only under Nearzero's name.
     expect((await HOST.exec("docker image inspect nginx:alpine")).code).not.toBe(0);
-    // The BuildKit builder Railpack used, its cache volume, and the private network.
+    // The BuildKit builder Railpack used and its cache volume: none with the containerd image
+    // store, which new Docker installs use (Docker's own builder does Railpack's merges there).
     const builder = await HOST.must(
       "docker ps -a --filter label=dev.nearzero.component=builder --format '{{.Names}} {{.Label \"dev.nearzero.managed\"}}'",
     );
-    expect(builder.trim()).toBe("nearzero-buildkit true");
-    const builderImage = (
-      await HOST.must("docker inspect --format '{{.Config.Image}}' nearzero-buildkit")
-    ).trim();
-    expect(
-      (await HOST.must(`docker image inspect --format '${label}' ${builderImage}`)).trim(),
-    ).toBe("true");
-    const volume = await HOST.must(
-      "docker volume inspect --format '{{index .Labels \"dev.nearzero.managed\"}}' nearzero-buildkit-state",
-    );
-    expect(volume.trim()).toBe("true");
+    const store = await HOST.must("docker info --format '{{json .DriverStatus}}'");
+    if (store.includes("io.containerd.snapshotter")) {
+      expect(builder.trim()).toBe("");
+    } else {
+      expect(builder.trim()).toBe("nearzero-buildkit true");
+      const builderImage = (
+        await HOST.must("docker inspect --format '{{.Config.Image}}' nearzero-buildkit")
+      ).trim();
+      expect(
+        (await HOST.must(`docker image inspect --format '${label}' ${builderImage}`)).trim(),
+      ).toBe("true");
+      const volume = await HOST.must(
+        "docker volume inspect --format '{{index .Labels \"dev.nearzero.managed\"}}' nearzero-buildkit-state",
+      );
+      expect(volume.trim()).toBe("true");
+    }
+    // The private network.
     const network = await HOST.must(
       "docker network inspect --format '{{index .Labels \"dev.nearzero.managed\"}}' nearzero-edge",
     );
