@@ -376,6 +376,7 @@ An independent review of 32.1 to 32.22 found the problems below. Each bullet is 
   - Any other value stops the run and lists the accepted values.
 - **A run says what it tested.** Before its first test, each suite prints its test server's Docker version and image store, for example "Test server: Docker 29.2.1, containerd image store". If the store doesn't match what was asked, the run fails before any test.
 - **The setup suite builds from source.** The server-setup suite's Ubuntu server gets Docker from setup itself, as people's servers do. Besides its image app, it builds an app from source with Railpack there, deploys it, and checks that it answers. This alone would have caught 32.22, since that suite's server already ran Docker 29.
+- **Every builder deploys end to end.** 32.22 says buildpacks builds work on Docker 28 and 29, but only unit tests check that. The deploys suite gains a buildpacks case: the same Node app, built with the buildpacks builder, gets Nearzero's labels, deploys and answers. It runs with every `NZ1_E2E_DOCKER` value, like the Dockerfile, Railpack, Nixpacks, static and image cases.
 - **CI runs it every week.**
   - A new GitHub Actions workflow, "Newest Docker", runs every Monday and on demand.
   - It runs every Docker-in-Docker suite (runner, deploys, domains, backups, m10, compose, install, uninstall) with `newest` and with `29-classic`.
