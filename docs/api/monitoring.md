@@ -18,6 +18,7 @@ Each server's runner is its monitoring service (decision D1): it samples every 5
 - **The rule** (`stepAlert` in `packages/shared/src/monitoring-rules.ts`): an alert fires when the value is above the threshold for 3 consecutive samples; then not again for 30 minutes unless the value drops to or below the threshold and rises again (which needs 3 samples above it once more). A 30-second load sends exactly one alert.
 - Every metrics message goes through `evaluateAlerts` (the runner hub's `onMetrics` hook), one message at a time per server, with the state in `server_alert_state` (migration 0502). Samples older than 5 minutes when they arrive (a reconnecting runner's backlog) are stored but never fire. Saving thresholds starts the count again.
 - A firing alert writes the **Server alert** event (`server.alert`, [notifications.md](notifications.md)) for the server's workspace (the host's go to the first workspace): `{ server: { id, name }, metric: "cpu" | "memory", value, threshold, at, test }`. The test alert is the same event with `test: true`.
+- **`channels`** counts the channels subscribed to Server alerts among those the person sees, in their active workspace (spec 32.23a): a channel they weren't given is never counted, here or in the test alert's message. Each channel gets the alert only when its own person may see the server ([notifications.md](notifications.md)).
 
 ## The console (spec 14.2)
 

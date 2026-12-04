@@ -17,6 +17,7 @@ import { recordAudit } from "../audit/audit.ts";
 import type { Db } from "../db/database.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import type { Logger } from "../log.ts";
+import { channelTarget } from "../notifications/channels.ts";
 import { recordEvent } from "../notifications/outbox.ts";
 import { HOST_TARGET } from "../runners/hub.ts";
 import { HOST_NAME, resolveTarget } from "../servers/targets.ts";
@@ -38,7 +39,10 @@ export interface AlertSettingsView {
   cpuThreshold: number | null;
   memoryThreshold: number | null;
   canEdit: boolean;
-  /** Channels of the server's workspace that subscribe to "Server alert". */
+  /**
+   * Channels that subscribe to "Server alert" among those this person sees (spec 32.23a): the
+   * others are neither counted nor named.
+   */
   channels: number;
 }
 
@@ -59,14 +63,23 @@ async function eventWorkspace(
   return row ? { id: row.workspace_id, name: row.name } : null;
 }
 
-async function subscribedChannels(db: Db, workspaceId: string): Promise<number> {
-  const row = await db
+/**
+ * How many channels subscribed to "Server alert" this person sees (spec 32.23a): only channels of
+ * their own workspace that they were given, so nothing they weren't given is counted.
+ */
+async function subscribedChannels(
+  db: Db,
+  actor: WorkspaceActor,
+  workspaceId: string,
+): Promise<number> {
+  if (workspaceId !== actor.workspace.id) return 0;
+  const rows = await db
     .selectFrom("notification_channel")
-    .select((eb) => eb.fn.countAll<number>().as("count"))
+    .select("id")
     .where("workspace_id", "=", workspaceId)
     .where(sql<boolean>`'server.alert' = any(events)`)
-    .executeTakeFirstOrThrow();
-  return Number(row.count);
+    .execute();
+  return rows.filter((row) => actor.access.can("channel.see", channelTarget(row.id))).length;
 }
 
 export async function alertSettings(
@@ -90,7 +103,7 @@ export async function alertSettings(
     cpuThreshold: row?.cpu_threshold ?? null,
     memoryThreshold: row?.memory_threshold ?? null,
     canEdit,
-    channels: workspace ? await subscribedChannels(services.db, workspace.id) : 0,
+    channels: workspace ? await subscribedChannels(services.db, actor, workspace.id) : 0,
   };
 }
 
@@ -145,7 +158,9 @@ export async function sendTestAlert(
   const target = await resolveTarget(services, actor, id, "server.manage");
   const workspace = await eventWorkspace(services.db, target.key);
   if (!workspace) throw new AppError("not_found", "This server doesn't exist any more.");
-  const channels = await subscribedChannels(services.db, workspace.id);
+  // The test goes to every subscribed channel whose person may see this server (spec 32.23a);
+  // the person is told only about the ones they see.
+  const channels = await subscribedChannels(services.db, actor, workspace.id);
   if (channels === 0) return { channels, message: MONITORING_MESSAGES.noChannels };
   const settings = await services.db
     .selectFrom("server_alert_setting")

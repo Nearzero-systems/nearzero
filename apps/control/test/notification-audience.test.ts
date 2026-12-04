@@ -431,6 +431,41 @@ describe("a channel sends only what its person may see (spec 32.23a)", () => {
   });
 });
 
+describe("Monitoring's alert card counts only the channels the person sees (spec 32.23a)", () => {
+  test("a member counts their own channel, not the owner's beside it; the owner and an admin count all", async () => {
+    const events = ["server.alert"];
+    await channel(owner, "Ops", "ops.example.com", events);
+    await channel(owner, "Pager", "pager.example.com", events);
+    await channel(owner, "Deploys only", "deploys.example.com", ["deploy.failed"]);
+    await giveAccess(h, owner, "mia@example.com", {
+      capabilities: [...MEMBER_CAPABILITIES, "servers.manage"],
+      scope: MEMBER_SCOPE,
+    });
+    const alerts = (browser: Browser) => browser.get(`/servers/${ids.alphaSrv}/alerts`);
+    // Nothing of theirs yet: the owner's two aren't counted, and the test says there's none.
+    expect((await alerts(member)).body.alerts.channels).toBe(0);
+    expect((await member.post(`/servers/${ids.alphaSrv}/alerts/test`, {})).body).toEqual({
+      channels: 0,
+      message:
+        "No notification channel subscribes to Server alerts yet. Add one in Settings → Channels.",
+    });
+    await channel(member, "Mine", "mia.example.com", events);
+    expect((await alerts(member)).body.alerts.channels).toBe(1);
+    expect((await member.post(`/servers/${ids.alphaSrv}/alerts/test`, {})).body).toEqual({
+      channels: 1,
+      message: "Test alert sent to 1 channel.",
+    });
+    const admin = await addMember(h, owner, "ada@example.com", { role: "admin" });
+    for (const browser of [owner, admin]) {
+      expect((await alerts(browser)).body.alerts.channels).toBe(3);
+    }
+    expect((await owner.post(`/servers/${ids.alphaSrv}/alerts/test`, {})).body).toEqual({
+      channels: 3,
+      message: "Test alert sent to 3 channels.",
+    });
+  });
+});
+
 describe("0985: existing channels and schedules (spec 32.23a)", () => {
   let current: TestDatabase;
   let folder = "";
