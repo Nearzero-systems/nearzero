@@ -267,6 +267,8 @@ The acceptance lines:
 - **Builds finish.** Railpack, buildpacks, Nixpacks, Dockerfile and static builds deploy on Docker 28 and Docker 29, with either image store. An image built without labels gets Nearzero's labels as before.
 - **Reading Docker's answers.** This applies everywhere Nearzero reads a `docker … inspect` answer: the runner, the control plane, and the install and uninstall scripts.
   - A field that is missing, empty or `null` means "none". It never means "no such object". Only Docker saying the object doesn't exist means that.
-  - Read the JSON rather than templates that mix fields, and read standard output only.
+  - The runner and the control plane read the JSON, from standard output only.
+  - The install and uninstall scripts run where no JSON reader can be counted on, so they may keep `--format` templates. Every field such a template names must be on the Docker CLI's typed answer, checked to print the same on Docker 28 and 29, so the CLI never falls back to the raw JSON.
+  - The runner's Engine API client asks for API 1.47, where Docker 29 still gives empty fields as `null`. Asking for 1.52 or later means reading those answers the same way.
 - **Errors tell the truth.** When an image is really missing, the message says so. When Docker's answer can't be read, the message says that and quotes Docker, instead of claiming the image is missing.
 - **Tested on Docker 29.** The end-to-end Docker host runs Docker 29 with the containerd image store, the default for new installs. Unit tests feed every reader Docker 29-shaped answers. An end-to-end case deploys a Railpack app and serves it.
