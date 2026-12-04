@@ -6,14 +6,16 @@ import {
   copyText,
 } from "../lib/copy-text.ts";
 import { type ChartSpec, chartTicks, timeText } from "../lib/line-chart.ts";
+import { type CutText, requestText, requestUrl } from "../lib/long-text.ts";
 import { customRangeOfDays, localInputValue, localTime } from "../lib/m10.ts";
 import { openDialog } from "./dialogs.ts";
 import { showToast } from "./toasts.ts";
 
 /**
  * Analytics in the browser (spec 13.2): range and status chips apply at once, custom ranges in
- * the browser's own time, times shown in local time, and the request drawer with Copy JSON and
- * Download JSON (both work over plain HTTP, spec 21.9).
+ * the browser's own time, times shown in local time, and the request drawer with Copy URL, Copy
+ * JSON and Download JSON (all work over plain HTTP, spec 21.9). The drawer's first line shows the
+ * request on one line, cut as the log's Request cell is (spec 32.19).
  */
 
 interface RequestRow {
@@ -56,6 +58,23 @@ function facts(slot: HTMLElement | null, rows: [string, string][]): void {
   );
 }
 
+/** A long value on one line, as components/ui/CutText.astro draws it (spec 32.19). */
+function cutLine(text: CutText): HTMLElement {
+  const line = document.createElement("span");
+  line.className = "nz-cut";
+  line.title = text.full;
+  line.dataset.cutText = "";
+  for (const piece of text.pieces) {
+    const part = document.createElement("span");
+    if (piece.dim) part.className = "nz-dim";
+    part.dataset.cut = String(piece.order);
+    if (piece.long) part.dataset.long = "";
+    part.textContent = piece.text;
+    line.append(part);
+  }
+  return line;
+}
+
 function openDrawer(row: HTMLElement): void {
   const dialog = document.querySelector<HTMLDialogElement>("[data-request-drawer]");
   if (!dialog) return;
@@ -66,13 +85,20 @@ function openDrawer(row: HTMLElement): void {
   }
   const entry = current;
   const f = entry.fields;
+  const url = requestUrl(entry);
   const summary = dialog.querySelector<HTMLElement>("[data-request-summary]");
-  if (summary) summary.textContent = `${entry.method} ${entry.host}${entry.path}`;
+  if (summary) {
+    const method = document.createElement("span");
+    method.className = "nz-code";
+    method.textContent = entry.method;
+    summary.replaceChildren(method, cutLine(requestText(entry.host, entry.path, url)));
+  }
   const slot = (name: string) =>
     dialog.querySelector<HTMLElement>(`[data-request-facts="${name}"]`);
   facts(slot("request"), [
     ["Time", localTime(entry.at, true)],
     ["Method", entry.method],
+    ["URL", url],
     ["Host", entry.host || "—"],
     ["Path", entry.path],
     ["Protocol", text(f.RequestProtocol)],
@@ -226,6 +252,11 @@ export function initAnalytics(): void {
     const row = target?.closest<HTMLElement>("[data-request]");
     if (row) {
       openDrawer(row);
+      return;
+    }
+    if (target?.closest("[data-request-copy-url]") && current && event.isTrusted) {
+      const ok = await copyText(requestUrl(current), browserCopyEnvironment());
+      showToast(ok ? COPIED_MESSAGE : COPY_REFUSED_MESSAGE, { tone: ok ? "success" : "error" });
       return;
     }
     if (target?.closest("[data-request-copy]") && current && event.isTrusted) {

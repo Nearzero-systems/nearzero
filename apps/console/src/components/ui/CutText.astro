@@ -1,0 +1,18 @@
+---
+import type { CutText } from "../../lib/long-text.ts";
+
+/**
+ * A long value on one line (spec 32.19): its pieces side by side, each giving way in its turn
+ * with an ellipsis (lib/long-text.ts decides the pieces, the `.nz-cut` rules in styles/m10.css
+ * cut them). The whole value shows on hover (the title) and, wrapped, while its row has
+ * keyboard focus. client/analytics.ts draws the same markup in the request drawer.
+ */
+interface Props {
+  text: CutText;
+  class?: string;
+}
+
+const { text, class: className } = Astro.props;
+---
+
+<span class:list={["nz-cut", className]} title={text.full} data-cut-text>{text.pieces.map((piece) => <span class={piece.dim ? "nz-dim" : undefined} data-cut={piece.order} data-long={piece.long ? "" : undefined}>{piece.text}</span>)}</span>

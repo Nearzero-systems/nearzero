@@ -9,6 +9,7 @@ import {
 import AnalyticsDialogs from "../../../../components/analytics/AnalyticsDialogs.astro";
 import NoAccess from "../../../../components/settings/NoAccess.astro";
 import Button from "../../../../components/ui/Button.astro";
+import CutText from "../../../../components/ui/CutText.astro";
 import EmptyState from "../../../../components/ui/EmptyState.astro";
 import Icon from "../../../../components/ui/Icon.astro";
 import Menu from "../../../../components/ui/Menu.astro";
@@ -19,6 +20,7 @@ import AppShell from "../../../../layouts/AppShell.astro";
 import { isApiError } from "../../../../lib/api-error.ts";
 import type { AnalyticsPageView } from "../../../../lib/data/index.ts";
 import { chartHtml } from "../../../../lib/line-chart.ts";
+import { hostText, requestText, requestUrl, valueText } from "../../../../lib/long-text.ts";
 import { localTime, statusPill, utcOfLocalInput } from "../../../../lib/m10.ts";
 import { dashboardContext } from "../../../../lib/page.ts";
 import { dashboardPath } from "../../../../lib/routes.ts";
@@ -224,7 +226,7 @@ const dayOf = (iso: string | undefined) => (iso ? iso.slice(0, 10) : "");
                 {page.hosts.map((host) => (
                   <li>
                     <a class="nz-busy-host" href={href({ q: host.host })} title={`Filter by ${host.host}`}>
-                      <span class="nz-truncate">{host.host}</span>
+                      <CutText text={hostText(host.host)} />
                       <span class="nz-dim">
                         {host.requests.toLocaleString("en-US")}
                         {host.errors > 0 && <span class="nz-danger-text" data-host-errors> · {host.errors.toLocaleString("en-US")} err</span>}
@@ -253,16 +255,19 @@ const dayOf = (iso: string | undefined) => (iso ? iso.slice(0, 10) : "");
               </tr>
             </thead>
             <tbody>
-              {page.table.entries.map((entry) => (
-                  <tr class="nz-request-row" tabindex="0" data-request={JSON.stringify(entry)} aria-label={`${entry.method} ${entry.host}${entry.path}, ${entry.status}`}>
-                    <td class="nz-nowrap" data-local-iso={entry.at}>{localTime(entry.at, true)}</td>
-                    <td class="nz-code">{entry.method}</td>
-                    <td class="nz-request-cell"><span class="nz-truncate"><span class="nz-dim">{entry.host}</span>{entry.path}</span></td>
-                    <td><StatusPill status={statusPill(entry.status)} label={String(entry.status)} /></td>
-                    <td class="nz-nowrap">{durationText(entry.durationMs)}</td>
-                    <td class="nz-code nz-truncate">{entry.client}</td>
+              {page.table.entries.map((entry) => {
+                const url = requestUrl(entry);
+                return (
+                  <tr class="nz-request-row" tabindex="0" data-request={JSON.stringify(entry)} aria-label={`${entry.method} ${url}, ${entry.status}`}>
+                    <td class="nz-nowrap nz-request-time" data-local-iso={entry.at}>{localTime(entry.at, true)}</td>
+                    <td class="nz-code nz-request-method">{entry.method}</td>
+                    <td class="nz-request-cell"><CutText text={requestText(entry.host, entry.path, url)} /></td>
+                    <td class="nz-request-status"><StatusPill status={statusPill(entry.status)} label={String(entry.status)} /></td>
+                    <td class="nz-nowrap nz-request-duration">{durationText(entry.durationMs)}</td>
+                    <td class="nz-code nz-request-client"><CutText text={valueText(entry.client)} /></td>
                   </tr>
-                ))}
+                );
+              })}
             </tbody>
           </TableWrap>
           {page.table.entries.length === 0 && <p class="nz-requests-empty">No requests recorded in this range.</p>}

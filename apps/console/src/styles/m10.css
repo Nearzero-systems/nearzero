@@ -580,6 +580,11 @@
     background: var(--nz-hover);
   }
 
+  .nz-busy-host > .nz-dim {
+    flex: none;
+    white-space: nowrap;
+  }
+
   .nz-busy-host-bar {
     position: absolute;
     left: 0;
@@ -602,6 +607,36 @@
 
   .nz-requests-table .nz-requests-wide {
     width: 100%;
+  }
+
+  /* The Request cell takes the room the other columns leave, and its text never widens the
+     table (its content doesn't count toward the table's width), so every column shows and no
+     cell draws over another (spec 32.19). A long client address is cut at 12rem. */
+  .nz-requests-table td.nz-request-cell {
+    max-width: 0;
+  }
+
+  .nz-requests-table .nz-request-client .nz-cut {
+    max-width: 12rem;
+  }
+
+  /* Tablets and narrow desktops (640 to 1279px): cells are padded 8px at the sides, the other
+     columns keep only their natural width and a client address is cut at 8rem, so the Request
+     cell keeps room for the hostname and the file name's end. */
+  @media (min-width: 640px) and (max-width: 1279.98px) {
+    .nz-requests-table .nz-table th,
+    .nz-requests-table .nz-table td {
+      padding-left: 8px;
+      padding-right: 8px;
+    }
+
+    .nz-requests-table .nz-table th:nth-child(n) {
+      min-width: 0;
+    }
+
+    .nz-requests-table .nz-request-client .nz-cut {
+      max-width: 8rem;
+    }
   }
 
   @media (min-width: 640px) {
@@ -716,8 +751,163 @@
     outline-offset: -2px;
   }
 
-  .nz-request-cell {
-    max-width: 28rem;
+  /* Long values on one line (spec 32.19; lib/long-text.ts, CutText.astro): the pieces sit side
+     by side and give way in their order, each cut with an ellipsis. The middle of a path goes
+     first, then a query string, then the start of a long hostname, then the file name's end,
+     and the hostname last. A long piece keeps room for its ellipsis. Nothing draws past the
+     line's box. The whole value shows on hover (its title) and, wrapped, while its row has
+     keyboard focus. */
+  .nz-cut {
+    display: flex;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    white-space: pre;
+  }
+
+  .nz-cut > [data-cut] {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .nz-cut > [data-cut="1"] {
+    flex-shrink: 100000000;
+  }
+
+  .nz-cut > [data-cut="2"] {
+    flex-shrink: 1000000;
+  }
+
+  .nz-cut > [data-cut="3"] {
+    flex-shrink: 10000;
+  }
+
+  .nz-cut > [data-cut="4"] {
+    flex-shrink: 100;
+  }
+
+  .nz-cut > [data-cut][data-long] {
+    min-width: 1.2em;
+  }
+
+  .nz-request-row:focus-visible:not([data-quiet-focus]) .nz-cut {
+    display: block;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-busy-host > .nz-cut {
+    flex: 0 1 auto;
+  }
+
+  /* The drawer's first line: the method and the request on one line, then Copy URL. */
+  .nz-request-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .nz-request-summary {
+    display: flex;
+    flex: 1 1 auto;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .nz-request-summary > .nz-code {
+    flex: none;
+  }
+
+  .nz-request-line > .nz-btn {
+    flex: none;
+  }
+
+  /* Phones (spec 21.8, 32.19): each request is a stacked row, the method, the request on one
+     line and the status, then the time, the client and the duration in grey. The header keeps
+     only the Time sort. */
+  @media (max-width: 639.98px) {
+    .nz-requests-table .nz-table,
+    .nz-requests-table .nz-table tbody,
+    .nz-requests-table .nz-table thead {
+      display: block;
+    }
+
+    .nz-requests-table .nz-table thead tr {
+      display: flex;
+    }
+
+    .nz-requests-table .nz-table thead th {
+      display: flex;
+      flex: 1;
+      align-items: center;
+    }
+
+    .nz-requests-table .nz-table thead th:not(:first-child) {
+      display: none;
+    }
+
+    .nz-requests-table .nz-table tbody tr {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) minmax(0, auto) auto;
+      grid-template-areas:
+        "method request request status"
+        "time time client duration";
+      align-items: center;
+      gap: 2px 8px;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--nz-line);
+    }
+
+    .nz-requests-table .nz-table tbody tr:last-child {
+      border-bottom: 0;
+    }
+
+    .nz-table-wrap.nz-requests-table .nz-table tbody tr td {
+      display: block;
+      min-width: 0;
+      height: auto;
+      padding: 0;
+      border: 0;
+    }
+
+    .nz-requests-table td.nz-request-method {
+      grid-area: method;
+    }
+
+    .nz-requests-table td.nz-request-cell {
+      grid-area: request;
+      max-width: none;
+    }
+
+    .nz-requests-table td.nz-request-status {
+      grid-area: status;
+      justify-self: end;
+    }
+
+    .nz-requests-table td.nz-request-time {
+      grid-area: time;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: var(--nz-text-dim);
+    }
+
+    .nz-requests-table td.nz-request-client {
+      grid-area: client;
+      color: var(--nz-text-dim);
+    }
+
+    .nz-requests-table .nz-request-client .nz-cut {
+      max-width: 9rem;
+    }
+
+    .nz-requests-table td.nz-request-duration {
+      grid-area: duration;
+      justify-self: end;
+      color: var(--nz-text-dim);
+    }
   }
 
   .nz-nowrap {
