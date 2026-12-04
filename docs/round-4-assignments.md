@@ -13,7 +13,7 @@ Rounds U1, U2 and U3 are merged into main (2026-12-04). They built 32.1 to 32.9.
 | 5 | 32.12 The setup dialog's banner tells the truth | Done (10378ef). |
 | 6 | 32.14 Setup checks that the server can reach Nearzero, first | Done (4224e1b). `test:server-setup` passes 15/15, with Ubuntu and Alpine. Setup also goes on when only the fallback link port answers, since the runner would use it. Shared (100.64/10) addresses get a warning too. |
 | 7 | 32.11 Members get the servers they're given, and the Agent respects it | Done (5a0c072, 0d75fd7). A service the member was given stays usable on a server they weren't given, with the server shown as "another server" in names, logs, errors and the Agent. Still open for 32.13: automatic hostnames carry a slug of the server's name, and failed-deploy notifications aren't redacted. |
-| 8 | 32.13 Give access to specific things, and show only what's given | Not started |
+| 8 | 32.13 Give access to specific things, and show only what's given | Done (be4873d, 3036228, 3721ec8). One test matrix covers every kind on every surface, and fails when a filter is removed. Migration 0983 keeps what existing grants could see. Analytics opens to members holding the new "See Analytics" capability, counting only their services' traffic, which changes spec 13. Known limits: automatic hostnames carry a slug of their server's name, and hostnames in a zone not given carry the zone's name. |
 | 9 | 32.15 Leftovers from round 3 | Not started |
 | 10 | 32.16 Third-party notices | Not started |
 | 11 | 32.17 Repository basics (the parts inside this repository) | Not started |
