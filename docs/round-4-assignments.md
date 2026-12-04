@@ -28,7 +28,7 @@ Three reviewers checked 32.1 to 32.22 against the code, and the console's 22 bro
 |---|---|---|
 | 14 | 32.23a Access: nothing not given reaches a member (notification delivery, backup destinations, shared volumes, zone records, shared chats, counts, errors) | In progress |
 | 15 | 32.23b Installing and uninstalling (control plane down, setup leftovers, 0.1.x leftovers, the move commands, safe output) | In progress |
-| 16 | 32.23c Server setup and the console (Settings → Domain wording, Ready without reload, stale runs, Checks wording, Docker answers, reach edge cases, DNS tab, email field, country names) | In progress |
+| 16 | 32.23c Server setup and the console (Settings → Domain wording, Ready without reload, stale runs, Checks wording, Docker answers, reach edge cases, DNS tab, email field, country names) | Done (6f6ba3f, 1602546, 252e5c5, b099a23). `test:server-setup` 15/15 and the round-u1, round-u2, countries and server-setup-dialog browser suites pass. Unit tests pass (two failures in a full run passed alone: both read state other suites were writing to the shared test database at the same time). Round-u1's failure was a race in the test, not the product. Known limit: a run that went quiet ends as failed when someone looks (its dialog, the Servers page or the setup view), not by itself in the background. |
 | 17 | 32.23c The console's browser suites pass with 32.21 | In progress |
 | 18 | 32.24 Tests run on the newest Docker too (asked by the owner, 2026-12-05) | In progress |
 | 19 | 32.25 Servers' runners update themselves after an upgrade (the owner's choice, 2026-12-05) | Starts when item 16 lands, since both change server setup and the server's dialog |
