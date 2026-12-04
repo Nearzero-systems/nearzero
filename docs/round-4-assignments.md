@@ -8,7 +8,7 @@ Rounds U1, U2 and U3 are merged into main (2026-12-04). They built 32.1 to 32.9.
 |---|---|---|
 | 1 | 32.18 Deployments list: one-line descriptions, Status never cut | Done (65e57c6). Between 1024 and 1279px, names are cut sooner so every column fits. |
 | 2 | 32.19 Analytics request log: long paths cut with an ellipsis | Done (8be3d2f). User agents and referrers show whole in the request's drawer, since the log has no column for them. |
-| 3 | 32.20 Countries for request traffic from a built-in table | Not started |
+| 3 | 32.20 Countries for request traffic from a built-in table | Done (209626c). The table is 2.2 MB and is built at release (checked with a real `docker build --target country-table`). From 640 to 1279px the Country cell shows the flag and code, with the name on hover, in the filter, card and drawer. |
 | 4 | 32.10 One uninstall removes everything | Not started |
 | 5 | 32.12 The setup dialog's banner tells the truth | Not started |
 | 6 | 32.14 Setup checks that the server can reach Nearzero, first | Not started |
