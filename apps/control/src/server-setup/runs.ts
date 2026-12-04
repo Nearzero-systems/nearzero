@@ -47,6 +47,8 @@ export interface RunRow {
   ssh_user: string;
   job_id: number | null;
   requested_by: string | null;
+  /** Remove Nearzero 0.1.x when step 3 finds it, then go on (spec 32.10). */
+  remove_legacy: boolean;
   log_seq: number;
   started_at: Date;
   last_activity_at: Date;
@@ -65,6 +67,7 @@ export const RUN_COLUMNS = [
   "ssh_user",
   "job_id",
   "requested_by",
+  "remove_legacy",
   "log_seq",
   "started_at",
   "last_activity_at",
@@ -97,7 +100,18 @@ export function failureOf(value: unknown): SetupFailureView | null {
     fixCommand: typeof raw.fixCommand === "string" ? raw.fixCommand : null,
     presentedFingerprint:
       typeof raw.presentedFingerprint === "string" ? raw.presentedFingerprint : null,
+    legacy: legacyOf(raw.legacy),
   };
+}
+
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
+}
+
+function legacyOf(value: unknown): SetupFailureView["legacy"] {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as { names?: unknown; lines?: unknown };
+  return { names: strings(raw.names), lines: strings(raw.lines) };
 }
 
 export function runView(row: RunRow): SetupRunView {
@@ -247,7 +261,7 @@ export async function startSetup(
   services: ControlServices,
   actor: WorkspaceActor,
   serverId: string,
-  input: { sshUser?: string } = {},
+  input: { sshUser?: string; removeLegacy?: boolean } = {},
 ): Promise<StartResult> {
   if (serverId === HOST_TARGET)
     throw new AppError("invalid_request", SETUP_MESSAGES.hostOpensDetails);
@@ -294,6 +308,7 @@ export async function startSetup(
         retried_stalled: retried,
         ssh_user: user,
         requested_by: actor.personId,
+        remove_legacy: input.removeLegacy === true,
       })
       .returning("id")
       .executeTakeFirstOrThrow();
@@ -323,7 +338,12 @@ export async function startSetup(
       action: "server.setup-started",
       workspaceId: actor.workspace.id,
       target: { kind: "server", id: serverId },
-      details: { runId: run.id, user, retriedStalled: retried },
+      details: {
+        runId: run.id,
+        user,
+        retriedStalled: retried,
+        ...(input.removeLegacy ? { removeLegacy: true } : {}),
+      },
     });
     return {
       started: true as const,

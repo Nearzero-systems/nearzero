@@ -92,6 +92,8 @@ export const SETUP_FAILURE_KINDS = [
   "step_failed",
   "validation_failed",
   "no_control_address",
+  /** Nearzero 0.1.x's parts are on the server (spec 32.10): "Remove 0.1.x from this server". */
+  "legacy_found",
   "stalled",
   "internal",
 ] as const;
@@ -284,6 +286,35 @@ export interface SetupFailureView {
   fixCommand: string | null;
   /** Host key unknown (strict mode): the fingerprint to compare and trust. */
   presentedFingerprint: string | null;
+  /** Nearzero 0.1.x found on the server (spec 32.10): what "Remove 0.1.x" removes. */
+  legacy?: SetupLegacyView | null;
+}
+
+/**
+ * What Nearzero 0.1.x has on a server, read by setup with the uninstaller's own rules (spec 32.8,
+ * 32.10): `names` for the message ("nearzero-traefik, …"), `lines` for the list shown before
+ * removing ("Containers: nearzero-traefik, nearzero-dns", "Folders: /opt/nearzero", …).
+ */
+export interface SetupLegacyView {
+  names: string[];
+  lines: string[];
+}
+
+export const LEGACY_REMOVAL = {
+  button: "Remove 0.1.x from this server",
+  heading: "Remove Nearzero 0.1.x from this server?",
+  warning:
+    "This deletes Nearzero 0.1.x's data and apps on this server: its control plane and database, every app, Compose project and database it deployed there with their volumes, and its folders. It can't be undone. Nothing else on the server is touched. Then setup continues.",
+  confirm: "Remove 0.1.x and continue setup",
+  started: "Removing Nearzero 0.1.x, then setup continues…",
+} as const;
+
+/** "This server still has Nearzero 0.1.x (nearzero-traefik, …)" (spec 32.10). */
+export function legacyFoundMessage(names: readonly string[]): string {
+  const shown = names.slice(0, 3);
+  const more = names.length > shown.length ? ", …" : "";
+  const list = shown.length > 0 ? ` (${shown.join(", ")}${more})` : "";
+  return `This server still has Nearzero 0.1.x${list}. Remove 0.1.x from this server, then setup continues; or run the uninstaller there with --remove-0.1.x.`;
 }
 
 export interface SetupRunView {

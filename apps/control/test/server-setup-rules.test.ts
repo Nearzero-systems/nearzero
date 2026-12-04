@@ -17,6 +17,12 @@ import { AUDIT_PROBE } from "../src/server-setup/audit.ts";
 import { dueCleanup, nextCleanupAt } from "../src/server-setup/cleanup.ts";
 import { AccessFailure, readFacts } from "../src/server-setup/connection.ts";
 import {
+  legacyFoundMessage,
+  legacyListScript,
+  legacyRemovalScript,
+  parseLegacyList,
+} from "../src/server-setup/legacy.ts";
+import {
   askedForUser,
   containersPublishing,
   familyOf,
@@ -986,5 +992,37 @@ apt-get() { return 100; }`);
         }
       }
     }
+  });
+});
+
+describe("Nearzero 0.1.x found by server setup (spec 32.10)", () => {
+  test("setup runs the uninstaller itself, reading only or removing only 0.1.x", async () => {
+    const uninstaller = await Bun.file(
+      join(import.meta.dir, "../../../installer/uninstall.sh"),
+    ).text();
+    expect(legacyListScript()).toBe(`set -- --list-0.1.x\n${uninstaller}`);
+    expect(legacyRemovalScript()).toBe(`set -- --remove-0.1.x --only-0.1.x\n${uninstaller}`);
+  });
+
+  test("reads what --list-0.1.x prints", () => {
+    expect(parseLegacyList("legacy=none\n")).toEqual({ found: false, names: [], lines: [] });
+    expect(
+      parseLegacyList(
+        "legacy=found\nlegacy_name=nearzero-traefik\nlegacy_name=nearzero-traefik\nlegacy_name=its Swarm membership\nlegacy_line=Containers: nearzero-traefik\nnoise\n",
+      ),
+    ).toEqual({
+      found: true,
+      names: ["nearzero-traefik", "its Swarm membership"],
+      lines: ["Containers: nearzero-traefik"],
+    });
+  });
+
+  test("the message names the first three, as the spec words it", () => {
+    expect(legacyFoundMessage(["nearzero-traefik"])).toBe(
+      "This server still has Nearzero 0.1.x (nearzero-traefik). Remove 0.1.x from this server, then setup continues; or run the uninstaller there with --remove-0.1.x.",
+    );
+    expect(legacyFoundMessage(["nearzero-traefik", "a", "b", "c"])).toStartWith(
+      "This server still has Nearzero 0.1.x (nearzero-traefik, a, b, …).",
+    );
   });
 });

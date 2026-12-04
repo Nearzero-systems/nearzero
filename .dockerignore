@@ -32,8 +32,10 @@ coverage
 
 # Not part of the image: the installer, the runner's tests and builds, and the image recipe itself.
 # The runner's source, its build script (the image compiles the runners) and its pinned builder
-# tools (runner/tools, installed by the build) stay.
-installer
+# tools (runner/tools, installed by the build) stay. So does the uninstaller, which the control
+# plane carries to find and remove Nearzero 0.1.x during server setup (spec 32.10).
+installer/*
+!installer/uninstall.sh
 runner/*
 !runner/package.json
 !runner/src

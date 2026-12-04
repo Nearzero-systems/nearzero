@@ -91,6 +91,7 @@ export function failure(
     suggestedUser: extra.suggestedUser ?? null,
     fixCommand: extra.fixCommand ?? null,
     presentedFingerprint: extra.presentedFingerprint ?? null,
+    legacy: extra.legacy ?? null,
   };
 }
 

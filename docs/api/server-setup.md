@@ -34,7 +34,7 @@ Before the steps: connect, record the host key, check the user, check sudo, read
 | --- | --- | --- |
 | 1 | Clean up leftovers from an earlier run | Temporary files of earlier runs; running workloads and routes are kept |
 | 2 | Install basic tools | curl, wget, git, jq, openssl, tar, gzip, unzip, `ss` and CA certificates, only what is missing; on Alpine the C++ runtime the musl runner needs |
-| 3 | Check ports 80 and 443 | Free, or held by `nearzero-router`; otherwise stops naming the program or container |
+| 3 | Check ports 80 and 443 | First Nearzero 0.1.x (spec 32.10): the uninstaller itself runs with `--list-0.1.x` and reads 0.1.x's parts by its own rules, changing nothing; when it finds any the run stops here (`failure.kind: "legacy_found"`, "This server still has Nearzero 0.1.x (nearzero-traefik, …)", with `failure.legacy`), unless it was started with Remove 0.1.x, which runs the uninstaller with `--remove-0.1.x --only-0.1.x` (0.1.x goes, nothing of 1.0) and goes on. Then the ports: free, or held by `nearzero-router`; otherwise stops naming the program or container |
 | 4 | Install rclone | 1.71.2, checksum-verified (`pins.ts`) |
 | 5 | Install Docker | From Docker's signed repository (apt, dnf) or the distribution's (Amazon, SUSE, Arch, Alpine), with the Compose and buildx plugins (pinned plugin binaries where packages lack them); Snap Docker is refused; an installed Docker is kept; started and enabled at boot (started directly without an init system) |
 | 6 | Prepare the container runtime, the private network and the runner | Refuses rootless Docker; creates `nearzero-edge` unless a network of that name exists; sends the runner for the server's architecture and C library (checked against `SHA256SUMS` before sending and on the server), installs `/usr/local/bin/nearzero-runner`, writes `/etc/nearzero/runner.env` (0600) and a systemd unit or OpenRC service, and joins with a fresh one-time token (`nearzero-runner enroll`, the token in the environment only); the credential is `/var/lib/nearzero-runner/credential`, root-only |
@@ -57,6 +57,7 @@ Then "Setup Server: ✅" and the validation below; missing mandatory checks fail
 | Endpoint | Needs | Request | Response |
 | --- | --- | --- | --- |
 | `POST /servers/:id/setup` | Add and remove servers on that server | `{ sshUser? }` (the wrong-user button: changes the SSH user first, audited) | 202 `{ setup: SetupView, started }` |
+| `POST /servers/:id/setup/remove-legacy` | Add and remove servers on that server | | 202 `{ setup: SetupView, started }`; 409 unless the newest run stopped with `legacy_found` |
 | `GET /servers/:id/setup` | Server access | | `{ setup: SetupView }` |
 | `GET /servers/:id/setup/events?run=` | Server access | | Server-sent events, below |
 | `GET /servers/:id/setup/log?run=` | Server access | | `{ runId, lines: { seq, text }[], text }` |
@@ -78,7 +79,8 @@ interface SetupRunView {
   step: number | null; stepTitle: string | null;          // running now, or where it stopped
   steps: { number; title; state: "waiting" | "running" | "done" | "skipped" | "failed"; note }[];
   stateLine;                                               // "Step 5 of 15: Install Docker"
-  failure: { kind; message; hints: string[]; suggestedUser; fixCommand; presentedFingerprint } | null;
+  failure: { kind; message; hints: string[]; suggestedUser; fixCommand; presentedFingerprint;
+             legacy: { names: string[]; lines: string[] } | null } | null;   // legacy_found: what goes
   retriedStalled; startedAt; lastActivityAt; finishedAt; logSeq;
 }
 ```
@@ -138,7 +140,7 @@ Setup writes the runner's settings from the install: the encrypted address serve
 
 ## Audit events
 
-`server.setup-started`, `server.setup-finished` (`result: ready | failed`, `kind`), `server.updated` (the wrong-user button), `server.host-key-trusted`, `server.host-key-forgotten`, `server.docker-cleanup-changed`, `server.delete-started`, `server.deleted`.
+`server.setup-started` (`removeLegacy: true` for Remove 0.1.x), `server.setup-finished` (`result: ready | failed`, `kind`), `server.updated` (the wrong-user button), `server.host-key-trusted`, `server.host-key-forgotten`, `server.docker-cleanup-changed`, `server.delete-started`, `server.deleted`.
 
 ## Console
 
@@ -147,12 +149,13 @@ The Servers page mounts `ServerDialog` in `[data-server-setup-mount]` and asks f
 - **Checks**: the validation verdict and grid, Check again.
 - **Security**: the security audit, Run audit.
 - **DNS**: the server's hostname record in plain words, with the provider's steps folded, or how to get a domain.
-- **Setup**: the notice, the state line, the failure with its next step (**Use <user> and run setup again**, **Trust this host key and run setup again**, **Forget host key and run setup again**, the fix command with Copy), the fifteen steps, "Setup logs · live" with Copy, and **Run setup** / **Run setup again**. On success of a run the dialog followed: the toast "Server setup completed"; with the DNS record still missing it stays open with "Server setup completed. Add one DNS record so apps here get their own address." and **Show DNS record**, otherwise it closes. A followed run that fails: the toast "Setup failed" (G3-08).
+- **Setup**: the notice, the state line, the failure with its next step (**Use <user> and run setup again**, **Trust this host key and run setup again**, **Forget host key and run setup again**, the fix command with Copy, and for Nearzero 0.1.x **Remove 0.1.x from this server**, which lists what goes and asks first: **Remove 0.1.x and continue setup** or Cancel), the fifteen steps, "Setup logs · live" with Copy, and **Run setup** / **Run setup again**. On success of a run the dialog followed: the toast "Server setup completed"; with the DNS record still missing it stays open with "Server setup completed. Add one DNS record so apps here get their own address." and **Show DNS record**, otherwise it closes. A followed run that fails: the toast "Setup failed" (G3-08).
 
 The dialog follows `GET /servers/:id/setup/events` while it is open and publishes each `server` event to `client/server-state.ts`, which repaints every card of that server (status, phone line, error, the menu's Run setup again) and drops prefetched pages; a card still setting up with no dialog following it is read again every 5 seconds (for up to 20 minutes without a change). At phone width the dialog is a full-height sheet.
 
 ## Tests
 
 - `apps/control/test/server-setup-rules.test.ts`: messages, parsing (wrong user, sudo, facts, ports, audit), swap, verdicts, the cleanup time, redaction, and the script rules for every family, init system and user.
-- `apps/control/test/server-setup.test.ts`: runs against a scripted SSH server (wrong user and the button, sudo, key rejected, unreachable, unsupported, host keys and strict mode, a failed step's sentence, already running and stalled, permissions, the cleanup switch, deleting with services).
+- `apps/control/test/server-setup.test.ts`: runs against a scripted SSH server (wrong user and the button, sudo, key rejected, unreachable, unsupported, host keys and strict mode, a failed step's sentence, already running and stalled, permissions, the cleanup switch, deleting with services, Nearzero 0.1.x stopping step 3 and Remove 0.1.x).
+- `apps/console/e2e/legacy-removal.e2e.ts`: the Remove 0.1.x panel in Light, Dark and Dusk at 375 px.
 - `e2e/server-setup/setup.e2e.ts` (`bun run --cwd e2e test:server-setup`, behind the DinD lock): Ubuntu 24.04 with systemd refusing root, a user without passwordless sudo, and Alpine without bash or an init system, as privileged containers with Docker inside.

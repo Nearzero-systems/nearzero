@@ -29,6 +29,12 @@ import {
   type ServerAccess,
   sudoFailure,
 } from "./connection.ts";
+import {
+  legacyFoundMessage,
+  legacyListScript,
+  legacyRemovalScript,
+  parseLegacyList,
+} from "./legacy.ts";
 import { SetupLog, setupBus } from "./log.ts";
 import {
   causeOf,
@@ -432,6 +438,35 @@ class SetupProcess {
     );
   }
 
+  /**
+   * Nearzero 0.1.x still on the server (spec 32.10), read by the uninstaller's own rules. Setup
+   * stops here and names it, unless it was started with "Remove 0.1.x from this server": then
+   * the uninstaller removes 0.1.x (and nothing of 1.0) and setup goes on.
+   */
+  async #legacy(): Promise<void> {
+    const listed = parseLegacyList(await this.#script(legacyListScript(), { echo: false }));
+    if (!listed.found) return;
+    if (!this.#run.remove_legacy) {
+      const current = this.#current as CurrentStep;
+      throw new SetupStop(
+        failure(
+          "legacy_found",
+          `Setup stopped at step ${current.number} (${current.title}): ${legacyFoundMessage(listed.names)}`,
+          { legacy: { names: listed.names, lines: listed.lines } },
+        ),
+      );
+    }
+    this.#line("  · Removing Nearzero 0.1.x from this server");
+    await this.#script(legacyRemovalScript(), { timeoutMs: 20 * MINUTE });
+    const after = parseLegacyList(await this.#script(legacyListScript(), { echo: false }));
+    if (after.found) {
+      this.#stopHere(
+        `Nearzero 0.1.x is still on this server after removing it (${after.names.slice(0, 3).join(", ")}). Run the uninstaller there with --remove-0.1.x, then run setup again.`,
+      );
+    }
+    this.#note("Removed Nearzero 0.1.x from this server.");
+  }
+
   // ---- The fifteen steps (spec 9.3)
 
   async #body(number: number): Promise<void> {
@@ -444,6 +479,7 @@ class SetupProcess {
         await this.#script(basicToolsScript(this.#inputs), { timeoutMs: 20 * MINUTE });
         return;
       case 3: {
+        await this.#legacy();
         const out = await this.#script(portsScript(), { echo: false });
         const verdict = portVerdict(
           portHolders(section(out, "listeners")),

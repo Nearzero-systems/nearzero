@@ -2,6 +2,7 @@ import {
   AUDIT_STATE_LABELS,
   type AuditView,
   type DockerCleanupView,
+  LEGACY_REMOVAL,
   openingTab,
   SETUP_MESSAGES,
   SETUP_STEP_COUNT,
@@ -479,6 +480,17 @@ function renderRun(root: HTMLElement, run: SetupRunView | null): void {
   }
   // A changed host key: the person can forget the old one here (R3-05).
   show(q(root, "[data-setup-forget]"), manage && failure?.kind === "host_key_changed");
+  // Nearzero 0.1.x on the server (spec 32.10): the button, then what goes and the question.
+  const legacy = manage && failure?.kind === "legacy_found" ? failure : null;
+  show(q(root, "[data-setup-remove-legacy]"), Boolean(legacy) && !legacyAsked(root));
+  if (!legacy) show(q(root, "[data-setup-legacy]"), false);
+  q(root, "[data-setup-legacy-list]")?.replaceChildren(
+    ...(legacy?.legacy?.lines ?? []).map((line) => {
+      const item = document.createElement("li");
+      item.textContent = line;
+      return item;
+    }),
+  );
   renderSetupButton(root);
   if (run?.state === "running") session.followed.add(run.id);
   if (run?.state === "succeeded") void finished(root, run);
@@ -487,6 +499,18 @@ function renderRun(root: HTMLElement, run: SetupRunView | null): void {
     session.announced.add(run.id);
     showToast(SETUP_MESSAGES.failedToast, { tone: "error" });
   }
+}
+
+function legacyAsked(root: HTMLElement): boolean {
+  return q(root, "[data-setup-legacy]")?.hidden === false;
+}
+
+/** Shows or hides the question of Remove 0.1.x in place of its button. */
+function askLegacy(root: HTMLElement, open: boolean): void {
+  show(q(root, "[data-setup-legacy]"), open);
+  show(q(root, "[data-setup-remove-legacy]"), !open);
+  const focus = open ? "[data-setup-legacy-confirm]" : "[data-setup-remove-legacy]";
+  q<HTMLButtonElement>(root, focus)?.focus();
 }
 
 async function finished(root: HTMLElement, run: SetupRunView): Promise<void> {
@@ -523,12 +547,17 @@ function renderSetup(root: HTMLElement, view: SetupView): void {
   if (server) renderServer(root, server);
 }
 
-async function start(root: HTMLElement, serverId: string, body: Record<string, unknown> = {}) {
+async function start(
+  root: HTMLElement,
+  serverId: string,
+  body: Record<string, unknown> = {},
+  path = "setup",
+) {
   text(root, "[data-setup-state]", SETUP_MESSAGES.starting);
   try {
     const answer = await callApi<{ setup: SetupView; started: boolean }>(
       "POST",
-      `/servers/${encodeURIComponent(serverId)}/setup`,
+      `/servers/${encodeURIComponent(serverId)}/${path}`,
       body,
     );
     // A run this dialog started is followed from its first state, however fast it fails.
@@ -609,6 +638,8 @@ function reset(root: HTMLElement, server: ServerView | null): void {
     "[data-setup-use-user]",
     "[data-setup-trust]",
     "[data-setup-forget]",
+    "[data-setup-remove-legacy]",
+    "[data-setup-legacy]",
     "[data-setup-again]",
   ]) {
     show(q(root, selector), false);
@@ -748,6 +779,24 @@ function onClick(event: MouseEvent): void {
       } catch (error) {
         showToast(asApiError(error).message, { tone: "error" });
       }
+    });
+    return;
+  }
+  if (target.closest("[data-setup-remove-legacy]")) {
+    askLegacy(root, true);
+    return;
+  }
+  if (target.closest("[data-setup-legacy-cancel]")) {
+    askLegacy(root, false);
+    return;
+  }
+  const removeLegacy = target.closest<HTMLButtonElement>("[data-setup-legacy-confirm]");
+  if (removeLegacy) {
+    void busy(removeLegacy, async () => {
+      show(q(root, "[data-setup-legacy]"), false);
+      resetLog(root);
+      noticeOf(root, LEGACY_REMOVAL.started, "run");
+      await start(root, serverId, {}, "setup/remove-legacy");
     });
     return;
   }

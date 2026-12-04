@@ -1,5 +1,10 @@
 ---
-import { MONITORING_MESSAGES, SERVER_DIALOG_TABS, SETUP_MESSAGES } from "@nearzero/shared/browser";
+import {
+  LEGACY_REMOVAL,
+  MONITORING_MESSAGES,
+  SERVER_DIALOG_TABS,
+  SETUP_MESSAGES,
+} from "@nearzero/shared/browser";
 import AppAddress from "../domains/AppAddress.astro";
 import MonitoringPanel from "../monitoring/MonitoringPanel.astro";
 import Button from "../ui/Button.astro";
@@ -161,6 +166,22 @@ const { domainsHref } = Astro.props;
               <Button variant="primary" data-setup-use-user hidden><span data-setup-use-user-label></span></Button>
               <Button variant="outline" data-setup-trust hidden>Trust this host key and run setup again</Button>
               <Button variant="outline" data-setup-forget hidden>Forget host key and run setup again</Button>
+              <Button variant="outline" data-setup-remove-legacy hidden>{LEGACY_REMOVAL.button}</Button>
+            </div>
+            <div
+              class="nz-setup-legacy nz-stack-sm"
+              role="group"
+              aria-labelledby="nz-setup-legacy-heading"
+              data-setup-legacy
+              hidden
+            >
+              <p class="nz-setup-legacy-heading" id="nz-setup-legacy-heading">{LEGACY_REMOVAL.heading}</p>
+              <ul class="nz-small nz-setup-legacy-list" data-setup-legacy-list></ul>
+              <p class="nz-small">{LEGACY_REMOVAL.warning}</p>
+              <div class="nz-setup-fixes">
+                <Button variant="danger" data-setup-legacy-confirm>{LEGACY_REMOVAL.confirm}</Button>
+                <Button variant="outline" data-setup-legacy-cancel>Cancel</Button>
+              </div>
             </div>
           </div>
         </div>

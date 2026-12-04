@@ -8,6 +8,7 @@ import {
   test,
 } from "bun:test";
 import {
+  legacyFoundMessage,
   passwordlessSudoMessage,
   SETUP_MESSAGES,
   SETUP_STALLED_MS,
@@ -79,6 +80,9 @@ interface Script {
   probes: { validation: number; audit: number };
   /** What the audit probe answers. */
   audit?: string;
+  /** Nearzero 0.1.x on the server (spec 32.10), and how often the uninstaller removed it. */
+  legacy?: boolean;
+  legacyRemovals?: number;
 }
 
 const server: Script = {
@@ -129,6 +133,19 @@ function fakeShell(user: string, size: ShellSize): SshShell {
   };
 }
 
+const LEGACY_LIST = [
+  "legacy=found",
+  "legacy_name=nearzero-traefik",
+  "legacy_name=nearzero-postgres",
+  "legacy_name=nearzero-api",
+  "legacy_name=blog-web-1",
+  "legacy_name=its Swarm membership",
+  "legacy_line=Containers: nearzero-api, nearzero-traefik, nearzero-postgres, blog-web-1",
+  "legacy_line=Volumes: nearzero_postgres-data, blog_data",
+  "legacy_line=Swarm: this server leaves the Swarm, which holds nothing else.",
+  "",
+].join("\n");
+
 function result(stdout: string, code = 0, stderr = ""): CommandResult {
   return { code, signal: null, stdout, stderr };
 }
@@ -176,6 +193,16 @@ function connector() {
             return result(
               `uid=${target.user === "root" ? 0 : 1000}\nuser=${target.user}\narch=x86_64\nbash=/bin/bash\nsudo=/usr/bin/sudo\nsystemd=yes\nmem_kb=2000000\nswap_kb=0\ndisk_free_kb=40000000\n::os-release::begin\n${user.release ?? UBUNTU}::os-release::end\n`,
             );
+          }
+          // The uninstaller, which setup runs to find and remove Nearzero 0.1.x (spec 32.10).
+          if (input.startsWith("set -- --list-0.1.x\n")) {
+            return result(server.legacy ? LEGACY_LIST : "legacy=none\n");
+          }
+          if (input.startsWith("set -- --remove-0.1.x --only-0.1.x\n")) {
+            server.legacy = false;
+            server.legacyRemovals = (server.legacyRemovals ?? 0) + 1;
+            options.onData?.("✓ Removed Nearzero 0.1.x\n", "out");
+            return result("✓ Removed Nearzero 0.1.x\n");
           }
           if (user.failStep && input.includes(user.failStep.marker)) {
             options.onData?.("::nz-doing::Installing basic tools: jq\n", "out");
@@ -228,6 +255,8 @@ beforeEach(async () => {
   server.shellRefused = false;
   server.probes = { validation: 0, audit: 0 };
   server.audit = undefined;
+  server.legacy = false;
+  server.legacyRemovals = 0;
   owner = await setUpNamedOwner(harness);
 }, 30_000);
 
@@ -452,6 +481,122 @@ describe("runs (spec 9.3)", () => {
     const reply = await owner.post(`/servers/${id}/setup`, { sshUser: "1bad user" });
     expect(reply.status).toBe(400);
     expect(reply.body.error.fields.sshUser).toContain("32 characters");
+  });
+});
+
+describe("Nearzero 0.1.x on the server (spec 32.10)", () => {
+  // The runs end at step 4 here (the steps after it run against real servers in e2e).
+  const STOP_AT_STEP_4 = {
+    kind: "ok" as const,
+    failStep: { marker: "Downloading rclone", code: 1, stderr: "stop here" },
+  };
+
+  async function carryOut(runId: string) {
+    await carryOutSetup(harness.services, runId, {
+      signal: new AbortController().signal,
+      job: { id: 1, kind: "servers.setup", payload: {}, attempt: 1, maxAttempts: 2 },
+    });
+  }
+
+  test("setup stops at step 3 and names it; Remove 0.1.x removes it and setup goes on", async () => {
+    server.users.root = STOP_AT_STEP_4;
+    server.legacy = true;
+    const id = await addServer("root");
+    const { setup } = await runSetup(id);
+    expect(setup.run.state).toBe("failed");
+    expect(setup.run.step).toBe(3);
+    expect(setup.run.failure.kind).toBe("legacy_found");
+    expect(setup.run.failure.message).toBe(
+      `Setup stopped at step 3 (Check ports 80 and 443): ${legacyFoundMessage([
+        "nearzero-traefik",
+        "nearzero-postgres",
+        "nearzero-api",
+        "blog-web-1",
+        "its Swarm membership",
+      ])}`,
+    );
+    expect(setup.run.failure.message).toStartWith(
+      "Setup stopped at step 3 (Check ports 80 and 443): This server still has Nearzero 0.1.x (nearzero-traefik, nearzero-postgres, nearzero-api, …).",
+    );
+    expect(setup.run.failure.legacy.lines).toEqual([
+      "Containers: nearzero-api, nearzero-traefik, nearzero-postgres, blog-web-1",
+      "Volumes: nearzero_postgres-data, blog_data",
+      "Swarm: this server leaves the Swarm, which holds nothing else.",
+    ]);
+    // Nothing was removed before the person said so.
+    expect(server.legacyRemovals).toBe(0);
+    // Running setup again plainly stops at the same place.
+    const again = await runSetup(id);
+    expect(again.setup.run.failure.kind).toBe("legacy_found");
+    expect(server.legacyRemovals).toBe(0);
+
+    const removal = await owner.post(`/servers/${id}/setup/remove-legacy`, {});
+    expect(removal.status).toBe(202);
+    expect(removal.body.started).toBe(true);
+    await carryOut(removal.body.setup.run.id);
+    expect(server.legacyRemovals).toBe(1);
+    const after = (await owner.get(`/servers/${id}/setup`)).body.setup;
+    expect(after.run.failure?.kind).not.toBe("legacy_found");
+    expect(after.run.steps[2].state).toBe("done");
+    expect(after.run.step).toBe(4);
+    const log = (await owner.get(`/servers/${id}/setup/log?run=${removal.body.setup.run.id}`)).body;
+    expect(JSON.stringify(log)).toContain("Removed Nearzero 0.1.x from this server.");
+    const audit = await harness.test.db
+      .selectFrom("audit_event")
+      .select("details")
+      .where("action", "=", "server.setup-started")
+      .orderBy("occurred_at", "desc")
+      .executeTakeFirstOrThrow();
+    expect(audit.details).toMatchObject({ removeLegacy: true });
+  });
+
+  test("Remove 0.1.x needs setup to have found it, the right, and the workspace's server", async () => {
+    server.users.root = STOP_AT_STEP_4;
+    const id = await addServer("root");
+    // Never found: nothing to remove.
+    expect((await owner.post(`/servers/${id}/setup/remove-legacy`, {})).status).toBe(409);
+    await runSetup(id);
+    expect((await owner.post(`/servers/${id}/setup/remove-legacy`, {})).status).toBe(409);
+    server.legacy = true;
+    await runSetup(id);
+    // A member who may only see the server is refused; one without it learns nothing.
+    const viewer = await addMember(harness, owner, "vera@example.com", {
+      scope: { serverIds: [id] },
+    });
+    expect((await viewer.get(`/servers/${id}/setup`)).status).toBe(200);
+    expect((await viewer.post(`/servers/${id}/setup/remove-legacy`, {})).status).toBe(403);
+    const member = await addMemberThroughInvitation(harness, owner, "mia@example.com");
+    expect((await member.post(`/servers/${id}/setup/remove-legacy`, {})).status).toBe(404);
+    // Another workspace's server, stopped the same way, is not found even for an owner.
+    const other = await harness.test.db
+      .insertInto("workspace")
+      .values({ name: "Elsewhere", slug: "elsewhere" })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const copied = await sql<{ id: string }>`
+      with key as (
+        insert into ssh_key
+        select (jsonb_populate_record(null::ssh_key, to_jsonb(k) || jsonb_build_object(
+          'id', gen_random_uuid(), 'workspace_id', ${other.id}::uuid))).*
+        from ssh_key k limit 1
+        returning id
+      )
+      insert into server
+      select (jsonb_populate_record(null::server, to_jsonb(s) || jsonb_build_object(
+        'id', gen_random_uuid(), 'workspace_id', ${other.id}::uuid,
+        'ssh_key_id', (select id from key), 'label', 'elsewhere-1'))).*
+      from server s where s.id = ${id}::uuid
+      returning id`.execute(harness.test.db);
+    const theirs = copied.rows[0]?.id as string;
+    await sql`
+      insert into server_setup_run (server_id, workspace_id, steps, ssh_user, state, step, failure)
+      select ${theirs}::uuid, ${other.id}::uuid, steps, ssh_user, state, step, failure
+      from server_setup_run where server_id = ${id}::uuid
+      order by started_at desc limit 1`.execute(harness.test.db);
+    expect((await owner.post(`/servers/${theirs}/setup/remove-legacy`, {})).status).toBe(404);
+    // Nothing was removed by any of these.
+    expect(server.legacyRemovals).toBe(0);
+    expect((await owner.post(`/servers/${id}/setup/remove-legacy`, {})).status).toBe(202);
   });
 });
 

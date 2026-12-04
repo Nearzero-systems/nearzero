@@ -373,6 +373,33 @@
     display: none;
   }
 
+  /* Remove 0.1.x (spec 32.10): what goes, and the question, inside the failure. */
+  .nz-setup-legacy {
+    padding: 8px 10px;
+    border: 1px solid var(--nz-line);
+    border-radius: 6px;
+    background: var(--nz-surface, transparent);
+    color: var(--nz-text);
+    min-width: 0;
+  }
+
+  .nz-setup-legacy-heading {
+    font-weight: 600;
+  }
+
+  .nz-setup-legacy-list {
+    margin: 0;
+    padding-left: 1.1rem;
+    list-style: disc;
+    color: var(--nz-text-dim);
+    overflow-wrap: anywhere;
+  }
+
+  .nz-setup-legacy .nz-btn {
+    max-width: 100%;
+    white-space: normal;
+  }
+
   /* The fifteen steps: a dot and the step's title, two columns where there is room. */
   .nz-setup-steps {
     display: grid;

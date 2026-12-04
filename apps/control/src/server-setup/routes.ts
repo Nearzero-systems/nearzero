@@ -15,7 +15,7 @@ import { cleanupView, setCleanup } from "./cleanup.ts";
 import { auditServer, checkServer, validationOnOpen } from "./inspect.ts";
 import { readSetupLog, type SetupEvent, setupBus } from "./log.ts";
 import { latestRemoval } from "./removal.ts";
-import { latestRun, loadRun, runView, setupView, startSetup } from "./runs.ts";
+import { failureOf, latestRun, loadRun, runView, setupView, startSetup } from "./runs.ts";
 import { storedValidation } from "./validation.ts";
 
 /**
@@ -69,6 +69,28 @@ export function serverSetupRoutes(services: ControlServices): Hono<AppEnv> {
     const json = /^application\/json\b/i.test(c.req.header("content-type") ?? "");
     const input = json ? await readBody(c, startSchema) : {};
     const result = await startSetup(services, actor, serverId(c.req.param("id")), input);
+    return c.json({ setup: result.view, started: result.started }, 202);
+  });
+
+  /**
+   * "Remove 0.1.x from this server" (spec 32.10): after setup stopped because Nearzero 0.1.x is
+   * on the server, setup runs again, removes 0.1.x at step 3 by the uninstaller's rules and goes
+   * on. Only after such a stop, so what goes was listed to the person first.
+   */
+  app.post("/servers/:id/setup/remove-legacy", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    const id = serverId(c.req.param("id"));
+    await actor.access.require("server.manage", { kind: "server", id });
+    // Answers "not found" for a server of another workspace.
+    await setupView(services, actor, id);
+    const latest = await latestRun(services.db, id);
+    if (latest?.state !== "failed" || failureOf(latest.failure)?.kind !== "legacy_found") {
+      throw new AppError(
+        "conflict",
+        "Setup didn't find Nearzero 0.1.x on this server, so there's nothing to remove. Run setup instead.",
+      );
+    }
+    const result = await startSetup(services, actor, id, { removeLegacy: true });
     return c.json({ setup: result.view, started: result.started }, 202);
   });
 
