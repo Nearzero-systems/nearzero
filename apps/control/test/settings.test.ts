@@ -383,7 +383,7 @@ describe("invitation emails (spec 04 4.7, decision D4)", () => {
       port: 587,
       security: "starttls",
       username: "mailer",
-      password: "abc1234",
+      password: "Qwz-Rstv",
       from: "team@acme.test",
     });
     expect(saved.status).toBe(200);
@@ -391,14 +391,14 @@ describe("invitation emails (spec 04 4.7, decision D4)", () => {
     expect(view.workspace.maskedSecret).toBe("Saved");
     expect(view.workspace.savedBy.name).toBe("Olivia Owner");
     const everything = JSON.stringify(view);
-    expect(everything).not.toContain("abc");
-    expect(everything).not.toContain("1234");
+    expect(everything).not.toContain("Qwz");
+    expect(everything).not.toContain("Rstv");
     const audit = await h.test.db
       .selectFrom("audit_event")
       .select("details")
       .where("action", "=", "email-settings.saved")
       .execute();
-    expect(JSON.stringify(audit)).not.toContain("1234");
+    expect(JSON.stringify(audit)).not.toContain("Rstv");
     expect(audit.at(-1)?.details).toEqual({
       provider: "smtp",
       sender: "team@acme.test",
@@ -408,10 +408,10 @@ describe("invitation emails (spec 04 4.7, decision D4)", () => {
     // Masks stored before 0700 are scrubbed by it, in the table and the audit trail.
     await h.test.db
       .updateTable("workspace_secret")
-      .set({ masked: "abc…1234" })
+      .set({ masked: "Qwz…Rstv" })
       .where("kind", "=", "email-smtp-password")
       .execute();
-    await sql`update audit_event set details = ${JSON.stringify({ provider: "smtp", sender: "team@acme.test", masked: "abc…1234" })}::jsonb where action = 'email-settings.saved'`.execute(
+    await sql`update audit_event set details = ${JSON.stringify({ provider: "smtp", sender: "team@acme.test", masked: "Qwz…Rstv" })}::jsonb where action = 'email-settings.saved'`.execute(
       h.test.db,
     );
     const migration = await Bun.file(
@@ -425,7 +425,7 @@ describe("invitation emails (spec 04 4.7, decision D4)", () => {
       .select("details")
       .where("action", "=", "email-settings.saved")
       .execute();
-    expect(JSON.stringify(scrubbed)).not.toContain("1234");
+    expect(JSON.stringify(scrubbed)).not.toContain("Rstv");
   });
 
   test("the saved SMTP password never goes to a server it wasn't saved for (B1-51)", async () => {
