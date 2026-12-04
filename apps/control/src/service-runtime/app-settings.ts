@@ -278,7 +278,6 @@ export function readAppSettings(settings: Record<string, unknown> | null): AppSe
   };
 }
 
-/** What an application's settings may show (spec 23.4 rule 6): nothing secret is in them. */
 /**
  * Whether a person sees the app whose volume a mount shares (spec 32.23a). A shared mount is only
  * ever of an app in the same environment (31b G2-08), so that app is checked there.
@@ -317,6 +316,7 @@ export function visibleMounts(
   };
 }
 
+/** What an application's settings may show (spec 23.4 rule 6): nothing secret is in them. */
 export function publicAppSettings(
   settings: Record<string, unknown> | null,
 ): Record<string, unknown> {

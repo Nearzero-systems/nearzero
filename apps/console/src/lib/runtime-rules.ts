@@ -1,4 +1,13 @@
-import { absolutePathProblem, formatBytes, volumeNameProblem } from "@nearzero/shared/browser";
+import {
+  absolutePathProblem,
+  formatBytes,
+  type MountRow,
+  mountRows,
+  volumeNameProblem,
+} from "@nearzero/shared/browser";
+
+// The Mounts editor's rows are the shared package's, which the Agent saves through too (32.23a).
+export { type MountRow, mountRows };
 
 /**
  * Small rules for an application's runtime screens (spec 6.3, 6.6, 6.7, 6.8): reading the
@@ -12,18 +21,6 @@ export interface PortRow {
   protocol: "tcp" | "udp";
   mode: "routed" | "host";
 }
-
-export type MountRow =
-  | {
-      type: "volume";
-      id?: string;
-      name: string;
-      containerPath: string;
-      /** Another app whose volume this mounts (31b G2-08). */
-      of?: string;
-    }
-  | { type: "bind"; id?: string; hostPath: string; containerPath: string; readOnly: boolean }
-  | { type: "file"; id?: string; containerPath: string; content?: string };
 
 export interface DeploySettings {
   autodeploy: boolean;
@@ -91,33 +88,6 @@ export function portRows(settings: Record<string, unknown>): PortRow[] {
         ]
       : [],
   );
-}
-
-export function mountRows(settings: Record<string, unknown>): MountRow[] {
-  const raw = Array.isArray(settings.mounts) ? (settings.mounts as Record<string, unknown>[]) : [];
-  return raw.flatMap((item): MountRow[] => {
-    const id = text(item.id) ?? undefined;
-    const containerPath = text(item.containerPath) ?? "";
-    if (item.type === "volume") {
-      const of = text(item.sharedFrom);
-      return [
-        { type: "volume", id, name: text(item.name) ?? "", containerPath, ...(of ? { of } : {}) },
-      ];
-    }
-    if (item.type === "bind") {
-      return [
-        {
-          type: "bind",
-          id,
-          hostPath: text(item.hostPath) ?? "",
-          containerPath,
-          readOnly: item.readOnly === true,
-        },
-      ];
-    }
-    if (item.type === "file") return [{ type: "file", id, containerPath }];
-    return [];
-  });
 }
 
 function portNumber(raw: string): number | null {

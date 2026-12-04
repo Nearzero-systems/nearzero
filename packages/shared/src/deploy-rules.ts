@@ -279,6 +279,53 @@ export function dockerVolumeName(appName: string, volume: string): string {
   return `${appName}-${volume}`;
 }
 
+/** An app's mount as a request saves it (PUT /services/:id/mounts). */
+export type MountRow =
+  | {
+      type: "volume";
+      id?: string;
+      name: string;
+      containerPath: string;
+      /** Another app whose volume this mounts (31b G2-08). */
+      of?: string;
+    }
+  | { type: "bind"; id?: string; hostPath: string; containerPath: string; readOnly: boolean }
+  | { type: "file"; id?: string; containerPath: string; content?: string };
+
+/**
+ * An app's mounts, from the settings the API shows, as the request that saves them unchanged:
+ * the console's Mounts editor starts from these, and so does the Agent when it adds a mount
+ * (spec 32.23a). A volume of another app keeps that app (`of`), so it stays shared; a file mount
+ * has no content, so its saved content is kept.
+ */
+export function mountRows(settings: Record<string, unknown>): MountRow[] {
+  const text = (value: unknown): string | null => (typeof value === "string" ? value : null);
+  const raw = Array.isArray(settings.mounts) ? (settings.mounts as Record<string, unknown>[]) : [];
+  return raw.flatMap((item): MountRow[] => {
+    const id = text(item.id) ?? undefined;
+    const containerPath = text(item.containerPath) ?? "";
+    if (item.type === "volume") {
+      const of = text(item.sharedFrom);
+      return [
+        { type: "volume", id, name: text(item.name) ?? "", containerPath, ...(of ? { of } : {}) },
+      ];
+    }
+    if (item.type === "bind") {
+      return [
+        {
+          type: "bind",
+          id,
+          hostPath: text(item.hostPath) ?? "",
+          containerPath,
+          readOnly: item.readOnly === true,
+        },
+      ];
+    }
+    if (item.type === "file") return [{ type: "file", id, containerPath }];
+    return [];
+  });
+}
+
 // ---- Database connections (spec 8.2)
 
 /** The replica set name a MongoDB with "Use replica set" runs. */

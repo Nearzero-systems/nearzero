@@ -4,6 +4,7 @@ import {
   createServiceRequestSchema,
   deploySettingsRequestSchema,
   isVariableName,
+  mountRows,
   mountsRequestSchema,
   PORT_MODES,
   portNumberSchema,
@@ -22,7 +23,7 @@ import {
   savePorts,
   saveSource,
 } from "../../service-runtime/settings.ts";
-import { createService, loadService } from "../../services/records.ts";
+import { createService, loadService, serviceView } from "../../services/records.ts";
 import { sshKeyTarget } from "../../ssh-keys/keys.ts";
 import { currentWebhookToken } from "../../webhooks/tokens.ts";
 import { defineCapability, serverChoiceOutcome } from "../capability.ts";
@@ -738,7 +739,10 @@ export const addMount = defineCapability({
     guardService(ctx, service);
     if (service.kind !== "application") throw new InputRefusal("Mounts here are for apps only.");
     const row = await loadService(ctx.services.db, ctx.actor.workspace.id, service.id);
-    const mounts = readAppSettings(row?.settings ?? null).mounts;
+    // The other mounts go back as the console's Mounts editor sends them (spec 32.23a): from what
+    // this person is shown, with another app's volume still that app's (`of`). One they aren't
+    // shown stays as it is, kept by saveMounts.
+    const mounts = row ? mountRows(serviceView(row, ctx.actor.access).settings) : [];
     const added =
       input.type === "volume"
         ? { type: "volume", name: input.name ?? "data", containerPath: input.containerPath }
