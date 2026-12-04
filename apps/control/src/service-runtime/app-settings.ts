@@ -8,6 +8,7 @@ import {
   type PortMapping,
   portMappingSchema,
 } from "@nearzero/shared";
+import type { AccessTarget } from "../access/objects.ts";
 
 /**
  * An application's settings as the deploy engine reads them (spec 6.3, 6.4, 6.6, 6.8), from the
@@ -278,6 +279,44 @@ export function readAppSettings(settings: Record<string, unknown> | null): AppSe
 }
 
 /** What an application's settings may show (spec 23.4 rule 6): nothing secret is in them. */
+/**
+ * Whether a person sees the app whose volume a mount shares (spec 32.23a). A shared mount is only
+ * ever of an app in the same environment (31b G2-08), so that app is checked there.
+ */
+export function seesSharedFrom(
+  access: { sees(target: AccessTarget): boolean },
+  row: { project_id: string; environment_id: string },
+  sharedFrom: string,
+): boolean {
+  return access.sees({
+    kind: "service",
+    id: sharedFrom,
+    projectId: row.project_id,
+    environmentId: row.environment_id,
+  });
+}
+
+/**
+ * An app's mounts as a person may read them: a mount of another app's volume shows only to
+ * someone who sees that app, so nobody else reads its name or the other app's id (32.23a).
+ */
+export function visibleMounts(
+  settings: Record<string, unknown>,
+  access: { sees(target: AccessTarget): boolean },
+  row: { project_id: string; environment_id: string },
+): Record<string, unknown> {
+  if (!Array.isArray(settings.mounts)) return settings;
+  return {
+    ...settings,
+    mounts: (settings.mounts as AppMount[]).filter(
+      (mount) =>
+        mount.type !== "volume" ||
+        !mount.sharedFrom ||
+        seesSharedFrom(access, row, mount.sharedFrom),
+    ),
+  };
+}
+
 export function publicAppSettings(
   settings: Record<string, unknown> | null,
 ): Record<string, unknown> {

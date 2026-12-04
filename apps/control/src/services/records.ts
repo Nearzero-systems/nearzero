@@ -25,6 +25,7 @@ import { deploySummaries, type ServiceDeploySummary } from "../deploys/records.t
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { environmentTarget, serviceTarget } from "../projects/objects.ts";
 import { grantToCreator, refreshAccess } from "../projects/scope.ts";
+import { visibleMounts } from "../service-runtime/app-settings.ts";
 import type { ControlServices } from "../services.ts";
 import { cloneUpload } from "../sources/uploads.ts";
 import { readVariables, writeVariables } from "../variables/store.ts";
@@ -145,7 +146,11 @@ export function serviceView(row: ServiceRow, access: WorkspaceAccess): ServiceVi
     status: row.status,
     serverId: serverIdOut(row.server_id),
     onHost: row.server_id === null,
-    settings: kindModule(row.kind).publicSettings(row.settings ?? {}),
+    settings:
+      row.kind === "application"
+        ? // A mount of an app this person wasn't given shows nothing of it (spec 32.23a).
+          visibleMounts(kindModule(row.kind).publicSettings(row.settings ?? {}), access, row)
+        : kindModule(row.kind).publicSettings(row.settings ?? {}),
     publicPort: row.public_port,
     publicPortNote: row.public_port_note,
     copyGroupId: row.copy_group_id,

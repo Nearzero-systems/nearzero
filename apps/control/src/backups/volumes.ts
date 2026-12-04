@@ -3,10 +3,12 @@ import {
   BACKUP_HELPER_LABEL,
   BACKUP_MESSAGES,
   type BackupVolumesAnswer,
+  backupFileVolume,
   isReservedVolume,
   NEARZERO_LABELS,
   type VolumeUserContainer,
 } from "@nearzero/shared";
+import { isWorkspaceAdmin } from "../access/evaluate.ts";
 import { loadGrants, WorkspaceAccess } from "../access/grants.ts";
 import { declaredVolumes } from "../compose-runtime/volumes.ts";
 import type { Db } from "../db/database.ts";
@@ -436,6 +438,31 @@ export async function volumeSharers(
 ): Promise<VolumeSharer[]> {
   if (row.kind !== "application" || !savedVolumes(row).includes(volume)) return [];
   return (await otherServicesVolumes(db, row)).shared.get(volume) ?? [];
+}
+
+/**
+ * The volumes this service shares with other apps that the viewer may not see every user of
+ * (spec 32.23a): to them such a volume doesn't exist anywhere in backups (the Backups tab, its
+ * schedules, runs, run logs and the restore picker), so neither its name nor the other app shows.
+ * Owners and admins see every app, so nothing is hidden from them.
+ */
+export async function hiddenVolumes(
+  db: Db,
+  row: Pick<ServiceRow, "id" | "server_id" | "kind" | "workspace_id">,
+  access: WorkspaceAccess,
+): Promise<Set<string>> {
+  const hidden = new Set<string>();
+  if (row.kind !== "application" || isWorkspaceAdmin(access.role)) return hidden;
+  for (const [volume, sharers] of (await otherServicesVolumes(db, row)).shared) {
+    if (sharers.some((sharer) => !access.sees(serviceTarget(sharer)))) hidden.add(volume);
+  }
+  return hidden;
+}
+
+/** Whether a backup file's name is one of these volumes' (`<volume>-<time>.tar.gz`, G3-20). */
+export function isFileOfVolumes(name: string, volumes: ReadonlySet<string>): boolean {
+  const volume = backupFileVolume(name);
+  return volume !== null && volumes.has(volume);
 }
 
 /**

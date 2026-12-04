@@ -7,7 +7,7 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
-import { DESTINATION_MESSAGES } from "@nearzero/shared";
+import { BACKUP_MESSAGES, DESTINATION_MESSAGES } from "@nearzero/shared";
 import { sql } from "kysely";
 import { ObjectRegistry } from "../src/access/objects.ts";
 import { registerDestinationObjects } from "../src/backups/destinations.ts";
@@ -137,15 +137,47 @@ async function sharedPair() {
   expect(
     (
       await owner.put(`/services/${workerApp.id}/mounts`, {
-        mounts: [{ type: "volume", name: "uploads", of: web.id, containerPath: "/data" }],
+        mounts: [
+          { type: "volume", name: "uploads", of: web.id, containerPath: "/data" },
+          // And one of its own, beside the shared one.
+          { type: "volume", name: "cache", containerPath: "/cache" },
+        ],
       })
     ).status,
   ).toBe(200);
   const volume = `${web.appName}-uploads`;
+  const cache = `${workerApp.appName}-cache`;
   runner.addContainer(web.id, [{ name: volume, destination: "/uploads" }]);
-  runner.addContainer(workerApp.id, [{ name: volume, destination: "/data" }]);
+  runner.addContainer(workerApp.id, [
+    { name: volume, destination: "/data" },
+    { name: cache, destination: "/cache" },
+  ]);
   runner.volumeData.set(volume, "photo.jpg");
-  return { projectId, environmentId, web, worker: workerApp, volume };
+  runner.volumeData.set(cache, "cache.bin");
+  return { projectId, environmentId, web, worker: workerApp, volume, cache };
+}
+
+/** A member given these services of the pair's project, and the destination. */
+function pairAccess(
+  pair: Awaited<ReturnType<typeof sharedPair>>,
+  serviceIds: string[],
+  destinationId: string,
+) {
+  return {
+    capabilities: ["backups.use-destinations" as const, "services.create" as const],
+    scope: {
+      projectIds: [pair.projectId],
+      environmentIds: [pair.environmentId],
+      serviceIds,
+      backupDestinationIds: [destinationId],
+    },
+  };
+}
+
+async function runNow(scheduleId: string): Promise<string> {
+  const reply = await owner.post(`/backup-schedules/${scheduleId}/run`, {});
+  expect(reply.status).toBe(202);
+  return reply.body.run.id as string;
 }
 
 describe("backup destinations can't be turned against other people's backups (spec 32.23a)", () => {
@@ -312,5 +344,219 @@ describe("backup destinations can't be turned against other people's backups (sp
       endpoint: "https://s3.example.com",
     });
     expect(moved.status).toBe(200);
+  });
+});
+
+describe("a shared volume shows only to someone who may see every app using it (spec 32.23a)", () => {
+  /**
+   * web keeps `uploads`, which worker mounts too; worker also has its own `cache`. The owner
+   * backs up the shared volume from both apps, and worker's cache into the same folder.
+   */
+  async function fixture() {
+    const pair = await sharedPair();
+    const destination = await addDestination(owner, "Volumes", "vol-backups");
+    const made = async (serviceId: string, volume: string, folder: string) => {
+      const reply = await schedule(serviceId, { destinationId: destination.id, volume, folder });
+      expect(reply.status).toBe(201);
+      return reply.body.schedule.id as string;
+    };
+    const webShared = await made(pair.web.id, pair.volume, "web");
+    const workerShared = await made(pair.worker.id, pair.volume, "worker");
+    const workerCache = await made(pair.worker.id, pair.cache, "worker");
+    const sharedRun = await runNow(workerShared);
+    const cacheRun = await runNow(workerCache);
+    await runJobs();
+    const keys = [...runner.bucket("vol-backups").keys()];
+    const sharedKey = keys.find((key) => key.includes(`/worker/${pair.volume}-`)) as string;
+    const cacheKey = keys.find((key) => key.includes(`/worker/${pair.cache}-`)) as string;
+    expect(sharedKey).toBeDefined();
+    expect(cacheKey).toBeDefined();
+    return {
+      pair,
+      destination,
+      webShared,
+      workerShared,
+      workerCache,
+      sharedRun,
+      cacheRun,
+      sharedKey,
+      cacheKey,
+    };
+  }
+
+  /** Nothing of web, nor the shared volume's name, in what a worker-only member reads. */
+  function nothingOfWeb(body: unknown, pair: Awaited<ReturnType<typeof sharedPair>>) {
+    const text = JSON.stringify(body);
+    expect(text).not.toContain(pair.web.id);
+    expect(text).not.toContain(pair.web.appName);
+    expect(text).not.toContain("uploads");
+  }
+
+  test("given only worker: not in the service's API, the Backups tab, its runs, run logs or the restore picker", async () => {
+    const f = await fixture();
+    const { pair } = f;
+    const wendy = await addMember(
+      h,
+      owner,
+      "wendy@example.com",
+      pairAccess(pair, [pair.worker.id], f.destination.id),
+    );
+
+    // The service's API: worker's own volume shows, the mount of web's doesn't.
+    const service = await wendy.get(`/services/${pair.worker.id}`);
+    expect(service.status).toBe(200);
+    expect(service.body.service.settings.mounts).toEqual([
+      expect.objectContaining({ type: "volume", name: "cache", containerPath: "/cache" }),
+    ]);
+    nothingOfWeb(service.body, pair);
+
+    // The Backups tab: its volumes and schedules.
+    const panel = await wendy.get(`/services/${pair.worker.id}/backups`);
+    expect(panel.status).toBe(200);
+    expect(panel.body.volumes.volumes.map((item: { name: string }) => item.name)).toEqual([
+      pair.cache,
+    ]);
+    expect(panel.body.volumes.excluded).toEqual([]);
+    expect(panel.body.schedules.map((item: { id: string }) => item.id)).toEqual([f.workerCache]);
+    nothingOfWeb(panel.body, pair);
+
+    // Runs and run logs.
+    const runs = await wendy.get(`/services/${pair.worker.id}/backup-runs`);
+    expect(runs.body.runs.map((run: { id: string }) => run.id)).toEqual([f.cacheRun]);
+    nothingOfWeb(runs.body, pair);
+    for (const path of [
+      `/backup-runs/${f.sharedRun}`,
+      `/backup-runs/${f.sharedRun}/log`,
+      `/backup-runs/${f.sharedRun}/events`,
+    ]) {
+      const hidden = await wendy.get(path);
+      expect(hidden.status).toBe(404);
+      nothingOfWeb(hidden.body, pair);
+    }
+    expect((await wendy.get(`/backup-runs/${f.cacheRun}/log`)).status).toBe(200);
+
+    // The restore picker lists the cache's backup, not the shared volume's in the same folder.
+    const files = await wendy.get(
+      `/services/${pair.worker.id}/backup-files?destinationId=${f.destination.id}&folder=worker`,
+    );
+    expect(files.status).toBe(200);
+    expect(files.body.files.map((file: { key: string }) => file.key)).toEqual([f.cacheKey]);
+    nothingOfWeb(files.body, pair);
+
+    // Restoring it, or into it, is answered as for a volume worker doesn't mount.
+    const restoreFile = await wendy.post(`/services/${pair.worker.id}/restores`, {
+      destinationId: f.destination.id,
+      key: f.sharedKey,
+      confirm: "worker",
+      volume: pair.cache,
+    });
+    expect(restoreFile.status).toBe(400);
+    expect(restoreFile.body.error.message).toBe(BACKUP_MESSAGES.wrongFileKind);
+    const restoreInto = await wendy.post(`/services/${pair.worker.id}/restores`, {
+      destinationId: f.destination.id,
+      key: f.cacheKey,
+      confirm: "worker",
+      volume: pair.volume,
+    });
+    expect(restoreInto.status).toBe(403);
+    expect(restoreInto.body.error.message).toBe(BACKUP_MESSAGES.notMounted);
+    nothingOfWeb([restoreFile.body, restoreInto.body], pair);
+
+    // A schedule of it: the same answer as for a volume that doesn't exist.
+    for (const volume of [pair.volume, "made-up-volume"]) {
+      const refused = await schedule(
+        pair.worker.id,
+        { destinationId: f.destination.id, volume, folder: "mine" },
+        wendy,
+      );
+      expect(refused.status).toBe(403);
+      expect(refused.body.error.message).toBe(BACKUP_MESSAGES.notMounted);
+    }
+    // The owner's schedule of it doesn't exist to her.
+    expect((await wendy.post(`/backup-schedules/${f.workerShared}/run`, {})).status).toBe(404);
+    expect(
+      (await wendy.patch(`/backup-schedules/${f.workerShared}`, { enabled: false })).status,
+    ).toBe(404);
+    expect((await wendy.delete(`/backup-schedules/${f.workerShared}`)).status).toBe(404);
+
+    // Saving worker's mounts keeps the one she doesn't see, and its path stays taken.
+    const saved = await wendy.put(`/services/${pair.worker.id}/mounts`, {
+      mounts: [
+        { ...service.body.service.settings.mounts[0] },
+        { type: "volume", name: "logs", containerPath: "/logs" },
+      ],
+    });
+    expect(saved.status).toBe(200);
+    nothingOfWeb(saved.body, pair);
+    const row = await h.test.db
+      .selectFrom("service")
+      .select("settings")
+      .where("id", "=", pair.worker.id)
+      .executeTakeFirstOrThrow();
+    const mounts = (row.settings as { mounts: Record<string, unknown>[] }).mounts;
+    expect(mounts).toContainEqual(
+      expect.objectContaining({ sharedFrom: pair.web.id, volume: pair.volume, name: "uploads" }),
+    );
+    expect(mounts.map((mount) => mount.name).sort()).toEqual(["cache", "logs", "uploads"]);
+    const clash = await wendy.put(`/services/${pair.worker.id}/mounts`, {
+      mounts: [{ type: "volume", name: "other", containerPath: "/data" }],
+    });
+    expect(clash.status).toBe(400);
+    nothingOfWeb(clash.body, pair);
+  });
+
+  test("the owner, an admin and a member given both apps see it everywhere", async () => {
+    const f = await fixture();
+    const { pair } = f;
+    const ada = await addMember(h, owner, "ada@example.com", { role: "admin" });
+    const both = await addMember(
+      h,
+      owner,
+      "both@example.com",
+      pairAccess(pair, [pair.web.id, pair.worker.id], f.destination.id),
+    );
+    for (const browser of [owner, ada, both]) {
+      const service = await browser.get(`/services/${pair.worker.id}`);
+      expect(service.body.service.settings.mounts).toContainEqual(
+        expect.objectContaining({ name: "uploads", sharedFrom: pair.web.id, volume: pair.volume }),
+      );
+      const panel = await browser.get(`/services/${pair.worker.id}/backups`);
+      expect(panel.body.volumes.volumes.map((item: { name: string }) => item.name).sort()).toEqual(
+        [pair.cache, pair.volume].sort(),
+      );
+      expect(panel.body.schedules).toHaveLength(2);
+      const runs = await browser.get(`/services/${pair.worker.id}/backup-runs`);
+      expect(runs.body.runs).toHaveLength(2);
+      expect((await browser.get(`/backup-runs/${f.sharedRun}/log`)).status).toBe(200);
+      const files = await browser.get(
+        `/services/${pair.worker.id}/backup-files?destinationId=${f.destination.id}&folder=worker`,
+      );
+      expect(files.body.files.map((file: { key: string }) => file.key).sort()).toEqual(
+        [f.cacheKey, f.sharedKey].sort(),
+      );
+    }
+  });
+
+  test("given only web: web's own mount stays in its settings, but the volume it shares isn't in its backups", async () => {
+    const f = await fixture();
+    const { pair } = f;
+    const sam = await addMember(
+      h,
+      owner,
+      "sam@example.com",
+      pairAccess(pair, [pair.web.id], f.destination.id),
+    );
+    const service = await sam.get(`/services/${pair.web.id}`);
+    expect(service.body.service.settings.mounts).toEqual([
+      expect.objectContaining({ name: "uploads", containerPath: "/uploads" }),
+    ]);
+    expect(JSON.stringify(service.body)).not.toContain(pair.worker.id);
+    const panel = await sam.get(`/services/${pair.web.id}/backups`);
+    expect(panel.body.volumes.volumes).toEqual([]);
+    expect(panel.body.volumes.note).toBe(BACKUP_MESSAGES.noVolumes);
+    expect(panel.body.schedules).toEqual([]);
+    expect(JSON.stringify(panel.body)).not.toContain(pair.worker.id);
+    expect(JSON.stringify(panel.body)).not.toContain("worker");
+    expect((await sam.post(`/backup-schedules/${f.webShared}/run`, {})).status).toBe(404);
   });
 });

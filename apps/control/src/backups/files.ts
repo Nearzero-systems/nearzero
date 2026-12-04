@@ -21,7 +21,13 @@ import type { ControlServices } from "../services.ts";
 import { destinationTarget, loadDestination } from "./destinations.ts";
 import { type RunView, requestRestoreRun, runView } from "./runs.ts";
 import { backupKindOf, checkDatabaseChoice, ownDatabase, serviceFor } from "./schedules.ts";
-import { checkSharerRights, checkVolume, discoverVolumes } from "./volumes.ts";
+import {
+  checkSharerRights,
+  checkVolume,
+  discoverVolumes,
+  hiddenVolumes,
+  isFileOfVolumes,
+} from "./volumes.ts";
 
 /**
  * Finding and restoring backups (spec 08 8.3, 17.3, 24 G1 and G2). A person lists only the files
@@ -107,7 +113,10 @@ export async function listServiceFiles(
   await actor.access.require("destinations.use");
   await requireDestinationFor(services, actor, row, query.destinationId);
   const destination = await loadDestination(services, actor.workspace.id, query.destinationId);
-  const prefix = await prefixFor(services, row, query.folder, query.volume);
+  // Backups of a volume shared with an app the person wasn't given aren't listed (32.23a).
+  const hidden = await hiddenVolumes(services.db, row, actor.access);
+  const volume = query.volume && hidden.has(query.volume) ? undefined : query.volume;
+  const prefix = await prefixFor(services, row, query.folder, volume);
   const kind = fileKindOf(row);
   const answer = (await services.runners.command(
     targetOf(row.server_id),
@@ -120,6 +129,7 @@ export async function listServiceFiles(
     .filter((file) => file.key.startsWith(prefix) && !file.key.slice(prefix.length).includes("/"))
     .filter((file) => fileBelongsToService(file.key, row.app_name))
     .filter((file) => isBackupFileName(file.key.slice(prefix.length), kind))
+    .filter((file) => !isFileOfVolumes(file.key.slice(prefix.length), hidden))
     .map((file) => ({
       key: file.key,
       name: file.key.slice(prefix.length),
@@ -237,6 +247,19 @@ export async function startRestore(
       return { run: runView(earlier, actor.access), message: BACKUP_MESSAGES.restoreStarted };
   }
   checkRestoreKey(row, input.key);
+  // A volume shared with an app the person wasn't given, or a backup of one, isn't theirs to
+  // restore: answered as a volume this service doesn't mount, or a file not in the list (32.23a).
+  const hidden = await hiddenVolumes(services.db, row, actor.access);
+  if (isFileOfVolumes(input.key.slice(input.key.lastIndexOf("/") + 1), hidden)) {
+    throw new AppError("invalid_request", BACKUP_MESSAGES.wrongFileKind, {
+      fields: { key: BACKUP_MESSAGES.wrongFileKind },
+    });
+  }
+  if (input.volume && hidden.has(input.volume)) {
+    throw new AppError("forbidden", BACKUP_MESSAGES.notMounted, {
+      fields: { volume: BACKUP_MESSAGES.notMounted },
+    });
+  }
   if (input.confirm.trim() !== row.name) {
     throw new AppError("invalid_request", confirmServiceNameMessage(row.name), {
       fields: { confirm: confirmServiceNameMessage(row.name) },

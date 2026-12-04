@@ -1073,7 +1073,7 @@ describe("a volume shared by two apps (spec 32.15, 31b G2-08)", () => {
     expect(text).not.toContain("worker");
   });
 
-  test("a member who may back up only one of the apps is refused, and the other app is never named", async () => {
+  test("a member who may see only one of the apps doesn't see the volume, and the other app is never named", async () => {
     const pair = await sharedPair();
     const made = await schedule(pair.web.id, {
       destinationId: pair.destination.id,
@@ -1084,39 +1084,40 @@ describe("a volume shared by two apps (spec 32.15, 31b G2-08)", () => {
     const key = [...runner.bucket("acme-backups").keys()][0] as string;
     const sam = await memberFor(pair, [pair.web.id]);
 
-    // The panel says it is shared, without saying with what.
+    // A shared volume shows only to someone who may see every app using it (32.23a): not in
+    // the panel, its schedules or its runs.
     const panel = await sam.get(`/services/${pair.web.id}/backups`);
     expect(panel.status).toBe(200);
     expect(JSON.stringify(panel.body)).not.toContain("worker");
+    expect(JSON.stringify(panel.body)).not.toContain(pair.volume);
+    expect(panel.body.schedules).toEqual([]);
     const refused = await schedule(
       pair.web.id,
       { destinationId: pair.destination.id, volume: pair.volume, folder: "mine" },
       sam,
     );
     expect(refused.status).toBe(403);
-    expect(refused.body.error.message).toBe(BACKUP_MESSAGES.sharedVolumeBackupRights);
+    expect(refused.body.error.message).toBe(BACKUP_MESSAGES.notMounted);
     expect(JSON.stringify(refused.body)).not.toContain("worker");
-    // Run now, a change and a restore of the owner's schedule are refused the same way.
+    // Run now, a change, pausing and a restore of the owner's schedule: it doesn't exist to him.
     const now = await sam.post(`/backup-schedules/${made.body.schedule.id}/run`, {});
-    expect(now.status).toBe(403);
-    expect(now.body.error.message).toBe(BACKUP_MESSAGES.sharedVolumeBackupRights);
+    expect(now.status).toBe(404);
     const changed = await sam.patch(`/backup-schedules/${made.body.schedule.id}`, {
       cron: "0 4 * * *",
     });
-    expect(changed.status).toBe(403);
-    // Pausing it is not backing anything up.
+    expect(changed.status).toBe(404);
     const paused = await sam.patch(`/backup-schedules/${made.body.schedule.id}`, {
       enabled: false,
     });
-    expect(paused.status).toBe(200);
+    expect(paused.status).toBe(404);
     const restore = await sam.post(`/services/${pair.web.id}/restores`, {
       destinationId: pair.destination.id,
       key,
       confirm: "web",
       volume: pair.volume,
     });
-    expect(restore.status).toBe(403);
-    expect(restore.body.error.message).toBe(BACKUP_MESSAGES.sharedVolumeRestoreRights);
+    expect(restore.status).toBe(400);
+    expect(restore.body.error.message).toBe(BACKUP_MESSAGES.wrongFileKind);
     expect(JSON.stringify(restore.body)).not.toContain("worker");
 
     // Given both apps, the same member may.

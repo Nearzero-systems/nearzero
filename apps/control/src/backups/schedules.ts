@@ -45,6 +45,7 @@ import type { BackupScheduleKind, BackupScheduleTable } from "./tables.ts";
 import {
   checkSharerRights,
   discoverVolumes,
+  hiddenVolumes,
   type VolumeDiscovery,
   volumeSharers,
 } from "./volumes.ts";
@@ -249,7 +250,7 @@ export async function backupsPanel(
   const { row } = await serviceFor(services, actor, serviceId);
   const kind = backupKindOf(row.kind);
   const rights = destinationRights(actor);
-  const [schedules, all, timeZone, volumes, restores] = await Promise.all([
+  const [schedules, all, timeZone, discovered, restores, hidden] = await Promise.all([
     scheduleViews(services.db, row, actor.access),
     destinationChoices(services, actor),
     serverTimeZone(services.db, row.server_id),
@@ -262,7 +263,10 @@ export async function backupsPanel(
       .orderBy("created_at", "desc")
       .limit(5)
       .execute(),
+    hiddenVolumes(services.db, row, actor.access),
   ]);
+  // A volume shared with an app this person wasn't given isn't theirs to see (32.23a).
+  const volumes = discovered && hideVolumes(discovered, hidden);
   // "All" is only what this person was given (32.13): without the right to back up, that is
   // what they're told, since whether the workspace has destinations isn't theirs to know.
   let notice: BackupsPanel["notice"] = null;
@@ -276,7 +280,7 @@ export async function backupsPanel(
   return {
     kind,
     service: { id: row.id, name: row.name, appName: row.app_name, kind: row.kind },
-    schedules,
+    schedules: schedules.filter((item) => !item.volume || !hidden.has(item.volume)),
     destinations: rights.use ? all : [],
     hasDestinations: all.length > 0,
     notice,
@@ -284,12 +288,28 @@ export async function backupsPanel(
     timeZoneHint: timeZoneHint(timeZone),
     defaultDatabase: kind === "database" ? ownDatabase(row) : null,
     volumes,
-    recentRestores: restores.map((run) => runView(run, actor.access)),
+    recentRestores: restores
+      .filter((run) => !run.volume_name || !hidden.has(run.volume_name))
+      .map((run) => runView(run, actor.access)),
     can: {
       manage: rights.use,
       restore: actor.access.can("service.restore", serviceTarget(row)),
       addDestination: rights.manage,
     },
+  };
+}
+
+/** The discovery without the volumes the person may not see (32.23a). */
+function hideVolumes(discovery: VolumeDiscovery, hidden: ReadonlySet<string>): VolumeDiscovery {
+  if (hidden.size === 0) return discovery;
+  const volumes = discovery.volumes.filter((item) => !hidden.has(item.name));
+  return {
+    ...discovery,
+    volumes,
+    excluded: discovery.excluded.filter((item) => !hidden.has(item.name)),
+    note:
+      discovery.note ??
+      (volumes.length === 0 && discovery.volumes.length > 0 ? BACKUP_MESSAGES.noVolumes : null),
   };
 }
 
@@ -338,6 +358,12 @@ async function checkVolumeChoice(
   if (!volume) {
     throw new AppError("invalid_request", "Pick a volume.", {
       fields: { volume: "Pick a volume." },
+    });
+  }
+  // One shared with an app the person wasn't given is answered as one it doesn't mount (32.23a).
+  if ((await hiddenVolumes(services.db, row, actor.access)).has(volume)) {
+    throw new AppError("forbidden", BACKUP_MESSAGES.notMounted, {
+      fields: { volume: BACKUP_MESSAGES.notMounted },
     });
   }
   const discovery = await discoverVolumes(services, row);
@@ -487,14 +513,23 @@ async function scheduleFor(
     .where("workspace_id", "=", actor.workspace.id)
     .executeTakeFirst();
   if (!schedule) throw new AppError("not_found", SCHEDULE_NOT_FOUND);
+  let service: ServiceContext;
   try {
-    return { schedule, service: await serviceFor(services, actor, schedule.service_id) };
+    service = await serviceFor(services, actor, schedule.service_id);
   } catch (error) {
     if (error instanceof AppError && error.code === "not_found") {
       throw new AppError("not_found", SCHEDULE_NOT_FOUND);
     }
     throw error;
   }
+  // A schedule of a volume shared with an app the person wasn't given doesn't exist to them.
+  if (
+    schedule.volume_name &&
+    (await hiddenVolumes(services.db, service.row, actor.access)).has(schedule.volume_name)
+  ) {
+    throw new AppError("not_found", SCHEDULE_NOT_FOUND);
+  }
+  return { schedule, service };
 }
 
 export async function updateSchedule(

@@ -17,6 +17,7 @@ import { type WorkspaceActor, workspaceActorFor } from "../http/actor.ts";
 import type { AppEnv } from "../http/context.ts";
 import { check, readBody } from "../http/validate.ts";
 import { isOurId } from "../projects/objects.ts";
+import { loadService } from "../services/records.ts";
 import type { ControlServices } from "../services.ts";
 import {
   addDestination,
@@ -38,6 +39,7 @@ import {
   serviceFor,
   updateSchedule,
 } from "./schedules.ts";
+import { hiddenVolumes } from "./volumes.ts";
 
 /**
  * Backups (spec 08 8.3, 17): destinations, schedules, runs and their live logs, finding backups
@@ -72,6 +74,13 @@ async function runFor(
   } catch (error) {
     if (error instanceof AppError) throw new AppError("not_found", RUN_NOT_FOUND);
     throw error;
+  }
+  // A run of a volume shared with an app the person wasn't given doesn't exist to them (32.23a).
+  if (row.volume_name) {
+    const service = await loadService(services.db, actor.workspace.id, row.service_id);
+    if (service && (await hiddenVolumes(services.db, service, actor.access)).has(row.volume_name)) {
+      throw new AppError("not_found", RUN_NOT_FOUND);
+    }
   }
   return row;
 }
@@ -201,6 +210,12 @@ export function backupRoutes(services: ControlServices): Hono<AppEnv> {
       .limit(limit);
     const scheduleId = c.req.query("scheduleId");
     if (scheduleId && isOurId(scheduleId)) query = query.where("schedule_id", "=", scheduleId);
+    const hidden = await hiddenVolumes(services.db, row, actor.access);
+    if (hidden.size > 0) {
+      query = query.where((eb) =>
+        eb.or([eb("volume_name", "is", null), eb("volume_name", "not in", [...hidden])]),
+      );
+    }
     const runs = await query.execute();
     return c.json({ runs: runs.map((run) => runView(run, actor.access)) });
   });
@@ -209,6 +224,8 @@ export function backupRoutes(services: ControlServices): Hono<AppEnv> {
   app.get("/services/:serviceId/backup-runs/events", async (c) => {
     const actor = await workspaceActorFor(c, services);
     const { row } = await serviceFor(services, actor, c.req.param("serviceId"));
+    // Runs of a volume shared with an app the person wasn't given are never sent (32.23a).
+    const hidden = await hiddenVolumes(services.db, row, actor.access);
     return sseResponse(c, async (writer, aborted) => {
       const queue = new EventQueue<RunView>();
       const unsubscribe = runBus.subscribeService(row.id, (run) => queue.push(run));
@@ -232,6 +249,7 @@ export function backupRoutes(services: ControlServices): Hono<AppEnv> {
           const next = await queue.next(aborted, 60_000);
           if (next === "aborted") return;
           if (next === "timeout") continue;
+          if (next.volume && hidden.has(next.volume)) continue;
           await writer.send("run", { run: named(next) });
         }
       } finally {

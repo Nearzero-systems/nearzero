@@ -30,6 +30,7 @@ import {
   readAppSettings,
   readSource,
   registryHost,
+  seesSharedFrom,
 } from "./app-settings.ts";
 import { checkMountsOnSave } from "./host-mounts.ts";
 import { serviceForAction } from "./runtime.ts";
@@ -383,6 +384,18 @@ export async function saveMounts(
     files[id] = kept;
     return { type: "file", id, containerPath: mount.containerPath };
   });
+  // A mount of another app's volume isn't shown to someone who doesn't see that app (32.23a), so
+  // it isn't in what they send: it stays as it is, and its container path stays taken.
+  for (const mount of current.mounts) {
+    if (mount.type !== "volume" || !mount.sharedFrom) continue;
+    if (seesSharedFrom(actor.access, row, mount.sharedFrom)) continue;
+    if (mounts.some((item) => item.id === mount.id)) continue;
+    if (mounts.some((item) => item.containerPath === mount.containerPath)) {
+      const message = `${mount.containerPath} is already mounted. Pick another container path.`;
+      throw new AppError("invalid_request", message, { fields: { mounts: message } });
+    }
+    mounts.push(mount);
+  }
   // Bind mounts on the Nearzero host are for instance administrators (spec 24 G3, 30b R2-07).
   const warnings = checkMountsOnSave({
     onHost: row.server_id === null,
