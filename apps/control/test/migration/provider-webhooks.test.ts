@@ -85,7 +85,8 @@ beforeAll(async () => {
   const bytes = await createBundle(content(), PASSPHRASE, { N: 2 ** 14 });
   const result = await importBundle(h.services, await openBundle(bytes, PASSPHRASE), {
     dryRun: false,
-    inPlace: false,
+    // The service ran on the 0.1.x host, which only an in-place move keeps it on (32.23b).
+    inPlace: true,
   });
   report = result.report;
   serviceId = (

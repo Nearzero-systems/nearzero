@@ -766,6 +766,15 @@ async function importService(run: ImportRun, record: BundleRecord<"services">): 
     .executeTakeFirstOrThrow();
   const target = placeTarget(run, record.place);
   if (!target) throw new NotImported(label, "its server wasn't imported.");
+  // The move from 0.1.x isn't available (spec 32.8, 32.23b): an export imported anywhere but on
+  // the 0.1.x host itself never puts a service on the Nearzero host, nor lets a workspace deploy
+  // there. Only the in-place move, where those services already ran, keeps them on it.
+  if (target === "host" && !run.options.inPlace) {
+    throw new NotImported(
+      label,
+      "it ran on the 0.1.x host, and an import never puts a service on the Nearzero host. Add it again on one of your servers.",
+    );
+  }
   const serverId = target === "host" ? null : target;
   if (serverId !== null) {
     // The database no longer refuses it (migration 0153): a service only runs on its own

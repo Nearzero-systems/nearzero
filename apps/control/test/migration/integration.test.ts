@@ -65,7 +65,7 @@ afterAll(async () => {
 
 describe("nearzero import, end to end in the control plane", () => {
   test("the dry run prints the report and changes nothing", async () => {
-    const [code, out, err] = await cli(["import", "--dry-run", file]);
+    const [code, out, err] = await cli(["import", "--dry-run", "--in-place", file]);
     expect(err).toBe("");
     expect(code).toBe(0);
     expect(out).toStartWith("Dry run of the import from Nearzero 0.1.80. Nothing was changed.\n");
@@ -76,6 +76,26 @@ describe("nearzero import, end to end in the control plane", () => {
     );
     expect(out).not.toContain("pg-pass-1");
     expect(await h.db.selectFrom("person").select("id").execute()).toEqual([]);
+  });
+
+  test("help offers neither import nor migrate: the move isn't available (32.8, 32.23b)", async () => {
+    const [code, out] = await cli(["help"]);
+    expect(code).toBe(0);
+    expect(out).toContain("servers-uninstall list");
+    expect(out).not.toMatch(/^ {2}(import|migrate)\b/m);
+    expect(out).not.toContain("0.1.x export");
+  });
+
+  test("onto another machine, it never puts a service on the Nearzero host (32.23b)", async () => {
+    const [code, out] = await cli(["import", "--dry-run", file]);
+    expect(code).toBe(0);
+    expect(out).toContain(
+      "  - Service api: it ran on the 0.1.x host, and an import never puts a service on the Nearzero host. Add it again on one of your servers.",
+    );
+    expect(out).not.toContain("ran services on the Nearzero host, so it may deploy there");
+    expect(out).toContain(
+      "2 services will be redeployed on the 1.0 runner, oldest deployed first.",
+    );
   });
 
   test("the import moves everything in; a second run changes nothing", async () => {

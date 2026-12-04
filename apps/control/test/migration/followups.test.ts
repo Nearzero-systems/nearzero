@@ -122,7 +122,9 @@ function content(installId: string, keys: Keys): BundleContent {
           kind: "Application",
           name: "web",
           appName: "web-q1w2e3",
-          place: { host: true },
+          // On a server: an import onto another machine never puts a service on the Nearzero
+          // host (spec 32.23b).
+          place: { serverRef: "srv_1" },
           variables: "",
           settings: {
             source: { type: "Container image", image: "example/web:1" },
@@ -372,21 +374,21 @@ describe("volume archives (moving to another machine)", () => {
     expect(Buffer.concat(opened).equals(Buffer.from(ARCHIVE))).toBe(true);
 
     const path = `/api/v1/runner/migration-archives/${archive.id}`;
-    const host = await redeemJoinToken(h.db, (await createJoinToken(h.db, null)).token);
-    const download = await h.app.request(path, {
-      headers: { authorization: `Bearer ${host.credential}` },
-    });
-    expect(download.status).toBe(200);
-    expect(new Uint8Array(await download.arrayBuffer())).toEqual(ARCHIVE);
-    expect((await h.app.request(path)).status).toBe(401);
     const server = await h.db
       .selectFrom("server")
       .select("id")
       .where("name", "=", "elsewhere")
       .executeTakeFirstOrThrow();
-    const other = await redeemJoinToken(h.db, (await createJoinToken(h.db, server.id)).token);
+    const own = await redeemJoinToken(h.db, (await createJoinToken(h.db, server.id)).token);
+    const download = await h.app.request(path, {
+      headers: { authorization: `Bearer ${own.credential}` },
+    });
+    expect(download.status).toBe(200);
+    expect(new Uint8Array(await download.arrayBuffer())).toEqual(ARCHIVE);
+    expect((await h.app.request(path)).status).toBe(401);
+    const host = await redeemJoinToken(h.db, (await createJoinToken(h.db, null)).token);
     const refused = await h.app.request(path, {
-      headers: { authorization: `Bearer ${other.credential}` },
+      headers: { authorization: `Bearer ${host.credential}` },
     });
     expect(refused.status).toBe(404);
   });
@@ -401,8 +403,13 @@ describe("volume archives (moving to another machine)", () => {
       driver,
       signal: new AbortController().signal,
     };
+    const { id: server } = await h.db
+      .selectFrom("server")
+      .select("id")
+      .where("name", "=", "elsewhere")
+      .executeTakeFirstOrThrow();
     expect(await runMove(context)).toEqual({ moved: 0, failed: 1 });
-    expect(driver.calls).toEqual(["runner host", "restore web-q1w2e3-data (5018 bytes) on host"]);
+    expect(driver.calls).toEqual([`restore web-q1w2e3-data (5018 bytes) on ${server}`]);
     const failed = await h.db
       .selectFrom("migration_move")
       .select(["state", "reason"])
@@ -422,8 +429,11 @@ describe("volume archives (moving to another machine)", () => {
     driver.failRestore = null;
     driver.calls.length = 0;
     expect(await runMove(context)).toEqual({ moved: 1, failed: 0 });
-    // The host was prepared on the first run; only the service's own steps run again.
-    expect(driver.calls).toEqual(["restore web-q1w2e3-data (5018 bytes) on host", "deploy web"]);
+    // The server was prepared on the first run; only the service's own steps run again.
+    expect(driver.calls).toEqual([
+      `restore web-q1w2e3-data (5018 bytes) on ${server}`,
+      "deploy web",
+    ]);
     const archive = await h.db
       .selectFrom("migration_volume_archive")
       .select("restored_at")

@@ -28,8 +28,16 @@ import { markFinalized, migrationStatus, serviceLine, statusText } from "./statu
  * The passphrase comes from NEARZERO_MIGRATION_PASSPHRASE, or is asked on the terminal.
  */
 
-export const MIGRATION_USAGE = [
-  "  import [--dry-run] <file>  Import a 0.1.x export (passphrase from NEARZERO_MIGRATION_PASSPHRASE or asked)",
+/**
+ * Lines for `nearzero-control help`: none. The move from 0.1.x isn't available (spec 32.8,
+ * 32.23b): the 0.1.80 release that exports a 0.1.x install isn't published, so help offers
+ * neither `import` nor `migrate`. An import onto another machine never puts a service on the
+ * Nearzero host (import-projects.ts).
+ */
+export const MIGRATION_USAGE: readonly string[] = [];
+
+/** What `migrate` takes, said when it is given something else. */
+const MIGRATE_USAGE = [
   "  migrate status [--wait]    Show how the move to 1.0 stands",
   "  migrate retry              Try the services that failed to move again",
   "  migrate finalize --yes     Mark the move finished and remove the stopped 0.1.x workloads",
@@ -350,7 +358,7 @@ async function migrateCommand(
     }
     default:
       io.err(`Unknown migrate command: ${sub}`);
-      for (const line of MIGRATION_USAGE) io.err(line);
+      for (const line of MIGRATE_USAGE) io.err(line);
       return MIGRATION_EXIT.failed;
   }
 }
