@@ -7,7 +7,7 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
-import { SERVICE_KINDS } from "@nearzero/shared";
+import { ACCESS_MESSAGES, SERVICE_KINDS } from "@nearzero/shared";
 import { sql } from "kysely";
 import { setUpNamedOwner } from "./support/harness.ts";
 import {
@@ -214,9 +214,7 @@ describe("creating services and their copies (spec 05 5.4)", () => {
       serverId: await p.serverFor(owner),
     });
     expect(again.status).toBe(409);
-    expect(again.body.error.message).toBe(
-      'This environment already has a service called "Cache". Pick another name.',
-    );
+    expect(again.body.error.message).toBe(ACCESS_MESSAGES.nameTaken);
     // Only staging's copy goes, so staging alone has a "cache" afterwards.
     const stagingCache = (await owner.get(`/environments/${environments.staging}/services`)).body
       .services[0];
@@ -237,7 +235,7 @@ describe("creating services and their copies (spec 05 5.4)", () => {
       {
         environmentId: environments.development,
         environmentName: "development",
-        reason: 'It already has a service called "cache".',
+        reason: ACCESS_MESSAGES.nameTaken,
       },
     ]);
     expect(clash.message).toBeNull();

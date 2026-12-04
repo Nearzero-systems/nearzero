@@ -1,4 +1,5 @@
 import {
+  ACCESS_MESSAGES,
   type AgentFormAnswer,
   AppError,
   appSourceRequestSchema,
@@ -711,13 +712,9 @@ async function createStep(run: FlowRun, state: ImportState): Promise<FlowResult 
   // A name the request gave is used as it is, never changed into another (31d R4-01).
   const asked = state.want.name ?? null;
   if (asked && (await freeName(run, environment.id, asked)) !== asked) {
-    run.say(
-      `${bold(projectName)} / ${environment.name} already has a service called ${bold(asked)}, so nothing was created. Ask again with another name.`,
-    );
-    return {
-      kind: "done",
-      summary: `${asked} already exists in ${projectName}; nothing was created.`,
-    };
+    // The service with that name may be one the person wasn't given, so nothing is named (32.23a).
+    run.say(`${ACCESS_MESSAGES.nameTaken} Nothing was created. Ask again with another name.`);
+    return { kind: "done", summary: `${ACCESS_MESSAGES.nameTaken} Nothing was created.` };
   }
   const name = asked ?? (await freeName(run, environment.id, serviceNameFor(state)));
   const where = `${name} on ${server.name}`;

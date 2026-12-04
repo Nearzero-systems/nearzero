@@ -434,7 +434,7 @@ describe("a member given only Nolimit sees and uses only Nolimit (32.11)", () =>
     });
     expect(twice.status).toBe(409);
     expect(twice.body.error.message).toBe(
-      "Another server in this workspace already uses 198.51.100.22:22. Ask an owner or admin about it instead of adding the same machine twice.",
+      "That address and port are already used in this workspace.",
     );
 
     // A new environment copies the project's services, but never onto Superblocks.

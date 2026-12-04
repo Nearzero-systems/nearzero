@@ -5,6 +5,8 @@
  * the control plane checks with the same ones.
  */
 
+import { ACCESS_MESSAGES } from "./access.ts";
+
 export const CHANNEL_TYPES = [
   "slack",
   "telegram",
@@ -400,7 +402,8 @@ export const NOTIFICATION_MESSAGES = {
   deleted: "Notification channel deleted",
   secretSaved: "Saved, leave blank to keep",
   nameRequired: "Name is required.",
-  nameTaken: "A channel with this name already exists in this workspace. Pick another name.",
+  // Names nothing: the channel it clashes with may be one the person wasn't given (32.23a).
+  nameTaken: ACCESS_MESSAGES.nameTaken,
   notFound: "This channel doesn't exist in this workspace, or you don't have access to it.",
   keysUnreadable:
     "This channel's secrets can't be read any more (the install's secret changed). Edit it and enter them again.",

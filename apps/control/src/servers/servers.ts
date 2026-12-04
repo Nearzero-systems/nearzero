@@ -2,15 +2,12 @@ import {
   ACCESS_MESSAGES,
   AppError,
   type createServerRequestSchema,
-  duplicateServerAddressMessage,
-  duplicateServerNameMessage,
   HOST_SERVER_ID,
   isIPv4,
   labelCandidates,
   SERVER_MESSAGES,
   type ServerReadiness,
   serverLabelBase,
-  unseenServerAddressMessage,
   type updateServerRequestSchema,
 } from "@nearzero/shared";
 import { sql } from "kysely";
@@ -348,10 +345,8 @@ async function checkUnique(
     .where(sql<string>`lower(name)`, "=", input.name.toLowerCase());
   if (exceptId) byName = byName.where("id", "<>", exceptId);
   const sameName = await byName.executeTakeFirst();
-  if (sameName) {
-    const message = duplicateServerNameMessage(input.name);
-    throw new AppError("conflict", message, { fields: { name: message } });
-  }
+  // The other server may be one the person wasn't given: nothing about it is said (32.23a).
+  if (sameName) throw nameTaken();
   let byAddress = db
     .selectFrom("server")
     .select(["id", "name"])
@@ -360,13 +355,21 @@ async function checkUnique(
     .where("port", "=", input.port);
   if (exceptId) byAddress = byAddress.where("id", "<>", exceptId);
   const sameAddress = await byAddress.executeTakeFirst();
-  if (sameAddress) {
-    // A server the person can't see is never named (32.11).
-    const message = actor.access.seesServer(sameAddress.id)
-      ? duplicateServerAddressMessage(sameAddress.name, input.address, input.port)
-      : unseenServerAddressMessage(input.address, input.port);
-    throw new AppError("conflict", message, { fields: { address: message } });
-  }
+  if (sameAddress) throw addressTaken();
+}
+
+/** A taken name, the same words whatever holds it (32.23a). */
+function nameTaken(): AppError {
+  return new AppError("conflict", ACCESS_MESSAGES.nameTaken, {
+    fields: { name: ACCESS_MESSAGES.nameTaken },
+  });
+}
+
+/** A taken address and port, the same words whatever holds it (32.23a). */
+function addressTaken(): AppError {
+  return new AppError("conflict", ACCESS_MESSAGES.addressTaken, {
+    fields: { address: ACCESS_MESSAGES.addressTaken },
+  });
 }
 
 /** The first free label for a name; run inside the transaction that saves it. */
@@ -390,17 +393,11 @@ export async function chooseLabel(db: Db, serverName: string): Promise<string> {
   throw new Error("unreachable");
 }
 
-function uniqueViolation(error: unknown, input: { name: string; address: string; port: number }) {
+function uniqueViolation(error: unknown) {
   const { code, constraint } = error as { code?: string; constraint?: string };
   if (code !== "23505") return null;
-  if (constraint === "server_name_idx") {
-    const message = duplicateServerNameMessage(input.name);
-    return new AppError("conflict", message, { fields: { name: message } });
-  }
-  if (constraint === "server_address_idx") {
-    const message = duplicateServerAddressMessage("Another server", input.address, input.port);
-    return new AppError("conflict", message, { fields: { address: message } });
-  }
+  if (constraint === "server_name_idx") return nameTaken();
+  if (constraint === "server_address_idx") return addressTaken();
   return null;
 }
 
@@ -495,7 +492,7 @@ export async function createServer(
       return row.id;
     });
   } catch (error) {
-    throw uniqueViolation(error, input) ?? error;
+    throw uniqueViolation(error) ?? error;
   }
   return loadView(services, actor.workspace.id, id, actor.access);
 }
@@ -567,7 +564,7 @@ export async function updateServer(
         });
       });
     } catch (error) {
-      throw uniqueViolation(error, next) ?? error;
+      throw uniqueViolation(error) ?? error;
     }
   }
   const addressChanged =

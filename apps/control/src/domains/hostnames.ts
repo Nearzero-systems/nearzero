@@ -1,10 +1,10 @@
 import {
+  ACCESS_MESSAGES,
   AppError,
   type ConnectServiceInput,
   type CreateHostnameInput,
   checkHostnameInput,
   dnsSourceLabel,
-  duplicateHostnameMessage,
   GENERATED_LABEL_LENGTH,
   generatedLabel,
   type HostnameSource,
@@ -564,11 +564,11 @@ async function addressRecordAt(
   db: Db,
   zone: { id: string; name: string },
   host: string,
-): Promise<{ name: string; type: string; value: string } | null> {
+): Promise<{ name: string; type: string; value: string; hostname_id: string | null } | null> {
   return (
     (await db
       .selectFrom("dns_record")
-      .select(["name", "type", "value"])
+      .select(["name", "type", "value", "hostname_id"])
       .where("zone_id", "=", zone.id)
       .where("name", "=", nameInZone(host, zone.name))
       .where("type", "in", ["A", "AAAA", "CNAME"])
@@ -586,9 +586,17 @@ function addressRecordMessage(
 }
 
 /**
- * Refuses a hostname that is already added. One added in another workspace says so, instead of
- * pointing at a Hostnames list where it isn't (B1-15).
+ * What a hostname that is already added answers. One in this workspace names nothing, since the
+ * service that has it may be one the person wasn't given (32.23a); one added in another
+ * workspace says so, instead of pointing at a Hostnames list where it isn't (B1-15).
  */
+function takenMessage(host: string, takenIn: string, workspaceId?: string): string {
+  return workspaceId !== undefined && takenIn !== workspaceId
+    ? `${host} is already added in another workspace on this Nearzero. If the domain is yours, ask a Nearzero administrator to remove it there.`
+    : ACCESS_MESSAGES.nameTaken;
+}
+
+/** Refuses a hostname that is already added ({@link takenMessage}). */
 async function ensureFree(db: Db, host: string, workspaceId?: string): Promise<void> {
   const taken = await db
     .selectFrom("hostname")
@@ -596,10 +604,7 @@ async function ensureFree(db: Db, host: string, workspaceId?: string): Promise<v
     .where("host", "=", host)
     .executeTakeFirst();
   if (taken) {
-    const message =
-      workspaceId !== undefined && taken.workspace_id !== workspaceId
-        ? `${host} is already added in another workspace on this Nearzero. If the domain is yours, ask a Nearzero administrator to remove it there.`
-        : duplicateHostnameMessage(host);
+    const message = takenMessage(host, taken.workspace_id, workspaceId);
     throw new AppError("conflict", message, { fields: { hostname: message } });
   }
 }
@@ -661,7 +666,11 @@ async function saveHostname(services: ControlServices, plan: NewHostname): Promi
           plan.host,
         );
         if (existing) {
-          const message = addressRecordMessage(plan.host, plan.zoneName, existing);
+          // A record of a service's hostname may be one the person wasn't given (32.23a).
+          const message =
+            existing.hostname_id === null
+              ? addressRecordMessage(plan.host, plan.zoneName, existing)
+              : ACCESS_MESSAGES.nameTaken;
           throw new AppError("conflict", message, { fields: { hostname: message } });
         }
       }
@@ -727,7 +736,7 @@ async function saveHostname(services: ControlServices, plan: NewHostname): Promi
   } catch (error) {
     if (wrote && routeKey) await dropRoute(services, plan.target, routeKey).catch(() => {});
     if ((error as { code?: string }).code === "23505") {
-      const message = duplicateHostnameMessage(plan.host);
+      const message = ACCESS_MESSAGES.nameTaken;
       throw new AppError("conflict", message, { fields: { hostname: message } });
     }
     throw error;
@@ -1206,11 +1215,13 @@ export async function previewHostname(
   if (reserved) return { valid: false, hostname: host, message: reserved, canAdd: false };
   const taken = await services.db
     .selectFrom("hostname")
-    .select("id")
+    .select(["id", "workspace_id"])
     .where("host", "=", host)
     .executeTakeFirst();
-  if (taken)
-    return { valid: false, hostname: host, message: duplicateHostnameMessage(host), canAdd: false };
+  if (taken) {
+    const message = takenMessage(host, taken.workspace_id, actor.workspace.id);
+    return { valid: false, hostname: host, message, canAdd: false };
+  }
   let target = input.serverId ?? HOST_TARGET;
   if (input.serviceId) {
     const service = (await loadServices(services.db, actor.workspace.id, [input.serviceId])).get(

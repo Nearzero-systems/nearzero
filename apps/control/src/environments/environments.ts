@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import {
+  ACCESS_MESSAGES,
   AppError,
   blankValues,
   type createEnvironmentRequestSchema,
-  duplicateEnvironmentMessage,
   HOST_NOT_A_DEPLOY_TARGET,
   isProductionEnvironment,
   type updateEnvironmentRequestSchema,
@@ -184,9 +184,11 @@ export async function getEnvironment(
   return { ...environmentView(row, actor.access, counts.get(row.id) ?? 0), project };
 }
 
-function duplicate(name: string): AppError {
-  const message = duplicateEnvironmentMessage(name);
-  return new AppError("conflict", message, { fields: { name: message } });
+/** A taken name, the same words whatever holds it: maybe one the person wasn't given (32.23a). */
+function duplicate(): AppError {
+  return new AppError("conflict", ACCESS_MESSAGES.nameTaken, {
+    fields: { name: ACCESS_MESSAGES.nameTaken },
+  });
 }
 
 async function nameInUse(
@@ -253,7 +255,7 @@ export async function createEnvironment(
       .forUpdate()
       .executeTakeFirstOrThrow();
     await refuseWhileProjectDeleting(trx, project);
-    if (await nameInUse(trx, projectId, input.name)) throw duplicate(input.name);
+    if (await nameInUse(trx, projectId, input.name)) throw duplicate();
 
     const environment = await trx
       .insertInto("environment")
@@ -431,7 +433,7 @@ export async function updateEnvironment(
       input.name !== undefined &&
       (await nameInUse(trx, before.project_id, input.name, before.id))
     ) {
-      throw duplicate(input.name);
+      throw duplicate();
     }
     return trx
       .updateTable("environment")

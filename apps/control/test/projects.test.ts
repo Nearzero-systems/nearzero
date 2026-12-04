@@ -7,6 +7,7 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
+import { ACCESS_MESSAGES } from "@nearzero/shared";
 import { setUpNamedOwner } from "./support/harness.ts";
 import {
   createProjectsHarness,
@@ -138,9 +139,7 @@ describe("environments (spec 05 5.3)", () => {
 
     const again = await owner.post(`/projects/${projectId}/environments`, { name: "Staging" });
     expect(again.status).toBe(409);
-    expect(again.body.error.message).toBe(
-      'This project already has an environment called "staging".',
-    );
+    expect(again.body.error.message).toBe(ACCESS_MESSAGES.nameTaken);
 
     const long = await owner.post(`/projects/${projectId}/environments`, {
       name: "a".repeat(33),

@@ -171,7 +171,7 @@ export const FLAT_SCOPE_INFO = {
     title: "Servers",
     allLabel: "All servers, including new ones",
     covers:
-      "A server given is theirs to see and deploy to; it doesn't give the services that run on it.",
+      "A server given is theirs to see and deploy to; managing it, with Add and remove servers, includes its terminal and containers, so it reaches everything on it.",
     empty: "No servers yet. Servers you add appear here.",
   },
   git_account: {
@@ -199,7 +199,7 @@ export const FLAT_SCOPE_INFO = {
     title: "Notification channels",
     allLabel: "All notification channels, including new ones",
     covers:
-      "A channel given is theirs to see, and to change with Manage notification channels; it gives nothing it reports on.",
+      "A channel given shows to them only with Manage notification channels, which also lets them change it; it gives nothing it reports on.",
     empty: "No notification channels yet. Channels added later appear here.",
   },
   dns_zone: {
@@ -208,7 +208,7 @@ export const FLAT_SCOPE_INFO = {
     title: "DNS zones",
     allLabel: "All DNS zones, including new ones",
     covers:
-      "A DNS zone given is theirs to see and to put their services' hostnames in, and its records theirs to change with Manage DNS; it doesn't give the services whose hostnames are in it.",
+      "A DNS zone given can hold their services' hostnames; they also need Manage DNS to see it and change its records, and records of services they weren't given stay hidden.",
     empty: "No DNS zones yet. Zones connected later appear here.",
   },
   ssh_key: {

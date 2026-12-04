@@ -340,14 +340,11 @@ describe("servers (spec 9.2, 9.6, 10.2)", () => {
     expect((await addServer(owner, key.id)).status).toBe(201);
     const sameName = await addServer(owner, key.id, { name: "PROD-1", address: "203.0.113.11" });
     expect(sameName.status).toBe(409);
-    // 0.1.x's sentences (G3-08).
-    expect(sameName.body.error.message).toBe(
-      'A server named "PROD-1" already exists. Use another name, or change that server instead.',
-    );
+    // The same words whatever holds it, for the owner too (32.23a).
+    expect(sameName.body.error.message).toBe(ACCESS_MESSAGES.nameTaken);
     const sameAddress = await addServer(owner, key.id, { name: "prod-2" });
-    expect(sameAddress.body.error.message).toBe(
-      '"prod-1" already uses 203.0.113.10:22. Change that server instead of adding the same machine twice.',
-    );
+    expect(sameAddress.status).toBe(409);
+    expect(sameAddress.body.error.message).toBe(ACCESS_MESSAGES.addressTaken);
     expect((await addServer(owner, key.id, { name: "prod-2", port: 2222 })).status).toBe(201);
   });
 

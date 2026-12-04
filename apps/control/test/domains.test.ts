@@ -385,9 +385,8 @@ describe("Add domain (spec 10.5, 10.6)", () => {
       connect: { serviceId: service.id },
     });
     expect(again.status).toBe(409);
-    expect(again.body.error.message).toBe(
-      "shop.example.org is already added. Find it in the Hostnames list.",
-    );
+    // The same words whatever service has it: maybe one the person wasn't given (32.23a).
+    expect(again.body.error.message).toBe(ACCESS_MESSAGES.nameTaken);
   });
 
   test("R3-17: a name that points here still warns about other A records and an AAAA record, and shows its alias", async () => {

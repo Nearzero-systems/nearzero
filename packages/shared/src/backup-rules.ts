@@ -5,6 +5,8 @@
  * browser-safe (no zod), so the console shows the same words the control plane checks with.
  */
 
+import { ACCESS_MESSAGES } from "./access.ts";
+
 // ---- Destinations (spec 17.1)
 
 export const BACKUP_PROVIDERS = [
@@ -124,8 +126,9 @@ export function destinationNotPublicMessage(host: string): string {
   return `Nearzero tests this destination from the Nearzero host, which only reaches stores on the public internet, and ${host} isn't one. Test it from one of your servers instead.`;
 }
 
-export function duplicateDestinationMessage(name: string): string {
-  return `A destination named "${name}" already exists in this workspace. Pick another name.`;
+/** Names nothing: the destination it clashes with may be one the person wasn't given (32.23a). */
+export function duplicateDestinationMessage(_name?: string): string {
+  return ACCESS_MESSAGES.nameTaken;
 }
 
 export function destinationDeletedMessage(schedules: number): string {

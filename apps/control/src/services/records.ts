@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  ACCESS_MESSAGES,
   AppError,
   blankValues,
   type CreateServiceRequest,
@@ -323,9 +324,11 @@ async function nameTaken(db: Db, environmentId: string, name: string): Promise<b
   return row !== undefined;
 }
 
-export function duplicateServiceName(name: string): AppError {
-  const message = `This environment already has a service called "${name}". Pick another name.`;
-  return new AppError("conflict", message, { fields: { name: message } });
+/** A taken name, the same words whatever holds it: maybe one the person wasn't given (32.23a). */
+export function duplicateServiceName(): AppError {
+  return new AppError("conflict", ACCESS_MESSAGES.nameTaken, {
+    fields: { name: ACCESS_MESSAGES.nameTaken },
+  });
 }
 
 /** Refuses changes to a project while it is being deleted. */
@@ -381,10 +384,10 @@ interface PgError {
   constraint?: string;
 }
 
-function translateUniqueViolation(error: unknown, name: string): unknown {
+function translateUniqueViolation(error: unknown): unknown {
   const pg = error as PgError;
   if (pg?.code !== "23505") return error;
-  if (pg.constraint === "service_name_idx") return duplicateServiceName(name);
+  if (pg.constraint === "service_name_idx") return duplicateServiceName();
   if (pg.constraint === "service_app_name_key") {
     return new AppError("conflict", DUPLICATE_APP_NAME, {
       fields: { appName: DUPLICATE_APP_NAME },
@@ -483,7 +486,7 @@ export async function createServiceAt(
         id: environment.project_id,
         name: environment.project_name,
       });
-      if (await nameTaken(trx, environment.id, input.name)) throw duplicateServiceName(input.name);
+      if (await nameTaken(trx, environment.id, input.name)) throw duplicateServiceName();
 
       const original = await insertService(trx, services, {
         environment,
@@ -536,7 +539,7 @@ export async function createServiceAt(
           notAddedTo.push({
             environmentId: other.id,
             environmentName: other.name,
-            reason: `It already has a service called "${input.name}".`,
+            reason: ACCESS_MESSAGES.nameTaken,
           });
           continue;
         }
@@ -555,7 +558,7 @@ export async function createServiceAt(
       return { original, copies, notAddedTo };
     });
   } catch (error) {
-    throw translateUniqueViolation(error, input.name);
+    throw translateUniqueViolation(error);
   }
 
   const granted = await grantToCreator(db, actor, [
