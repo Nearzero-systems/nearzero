@@ -33,7 +33,8 @@ import { DindHost, eventually, PLATFORM } from "../runner/dind.ts";
  * nginx:alpine as an image, and a Postgres reached by its internal URL from the app and by its
  * public port from outside the app network. Then a failing build and a crashing container leave
  * the old version serving, two webhook calls during a running build make exactly two deploys,
- * a cancel stops a build, and deleting the project leaves nothing behind on the host.
+ * a cancel stops a build, a Nixpacks build that fails on its Node.js version is tried once more
+ * with the next one (spec 32.15), and deleting the project leaves nothing behind on the host.
  */
 
 const ROOT = resolve(import.meta.dir, "..", "..");
@@ -744,6 +745,50 @@ describe("deploying to a server through its runner", () => {
     );
     expect(unlabelled.trim()).toBe("");
   }, 120_000);
+
+  test("a Nixpacks build that fails on its Node.js version is tried once more with the next one (spec 32.15)", async () => {
+    // A package of the app's own needs Node.js 22, and engine-strict is on: on the Node.js
+    // Nixpacks picks by default (18) npm stops with EBADENGINE. Nothing comes from the network
+    // but Nixpacks' own packages, so the failure is the same every time.
+    await commit("node-retry: a package that needs Node.js 22", {
+      "node-retry/package.json": `${JSON.stringify(
+        {
+          name: "node-retry",
+          version: "1.0.0",
+          private: true,
+          scripts: { start: "node server.js" },
+          dependencies: { "needs-node-22": "file:./needs-node-22" },
+        },
+        null,
+        2,
+      )}\n`,
+      "node-retry/.npmrc": "engine-strict=true\n",
+      "node-retry/needs-node-22/package.json": `${JSON.stringify(
+        { name: "needs-node-22", version: "1.0.0", engines: { node: ">=22" } },
+        null,
+        2,
+      )}\n`,
+      "node-retry/server.js": SERVER_JS("node-retry"),
+    });
+    const id = await createApp("node-retry", { servicePort: 3000 });
+    await useLocalRepository(id, "node-retry");
+    await owner.put(`/services/${id}/build`, { builder: { type: "nixpacks" } });
+    const done = await deployAndWait("node-retry", 1_700_000);
+    const text = await deployLog(done.id);
+    expect(text).toContain("The build failed on its Node.js version: npm needs Node.js >=22");
+    expect(text).toContain(
+      "Trying once more with Node.js 22, the next version Nixpacks supports (NIXPACKS_NODE_VERSION=22).",
+    );
+    expect(text).toContain("The build with Node.js 22 worked.");
+    expect(done.status).toBe("active");
+    await serves("node-retry.test.localhost", "hello from node-retry");
+    const container = (
+      await HOST.must(
+        `docker ps --filter label=dev.nearzero.service=${id} --format '{{.ID}}' | head -n 1`,
+      )
+    ).trim();
+    expect((await HOST.must(`docker exec ${container} node --version`)).trim()).toStartWith("v22.");
+  }, 1_800_000);
 
   test("deleting the project leaves nothing of it on the server", async () => {
     const plan = await owner.get(`/projects/${projectId}/delete-plan`);

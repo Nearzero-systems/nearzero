@@ -669,3 +669,122 @@ describe("builders and their caches (B2-18, B2-22)", () => {
     );
   });
 });
+
+/** npm with engine-strict on Node.js 18, for a package that needs 20. */
+const EBADENGINE = [
+  "#11 [stage-0 7/11] RUN npm ci",
+  "#11 4.120 npm error code EBADENGINE",
+  "#11 4.121 npm error engine Unsupported engine",
+  '#11 4.122 npm error notsup Required: {"node":">=20"}',
+  '#11 4.123 npm error notsup Actual:   {"npm":"10.8.2","node":"v18.20.4"}',
+  '#11 ERROR: process "/bin/sh -c npm ci" did not complete successfully: exit code: 1',
+].join("\n");
+
+const NODE_APP = {
+  "package.json": JSON.stringify({ name: "web", scripts: { start: "node server.js" } }),
+};
+
+/** A FAKE_BUILD_OUTPUT file: the next `left` buildx builds fail with `output`. */
+async function failingBuilds(left: number, output: string): Promise<string> {
+  const file = join(root, `build-output-${crypto.randomUUID()}`);
+  await writeFile(file, JSON.stringify({ left, output }));
+  return file;
+}
+
+describe("a build that fails on its Node.js version is tried once more (spec 32.15, 30b R2-08)", () => {
+  test("Nixpacks: once more with the next major, through NIXPACKS_NODE_VERSION, and the log says so", async () => {
+    const { error, output, result, calls } = await build({
+      builder: { type: "nixpacks" },
+      files: NODE_APP,
+      env: { FAKE_BUILD_OUTPUT: await failingBuilds(1, EBADENGINE) },
+    });
+    expect(error).toBeNull();
+    expect(output).toContain(
+      "The build failed on its Node.js version: npm needs Node.js >=20, and the build ran on 18.20.4. Trying once more with Node.js 20, the next version Nixpacks supports (NIXPACKS_NODE_VERSION=20).",
+    );
+    expect(output).toContain("The build with Node.js 20 worked.");
+    expect(result?.notes).toContain(
+      "The build failed on Node.js 18.20.4, so it was built again with Node.js 20 (NIXPACKS_NODE_VERSION). Set NIXPACKS_NODE_VERSION in the service's variables to keep that version.",
+    );
+    const plans = calls.filter((call) => call.tool === "nixpacks");
+    expect(plans).toHaveLength(2);
+    expect(plans[0]?.env.NIXPACKS_NODE_VERSION).toBeUndefined();
+    expect(plans[1]?.env.NIXPACKS_NODE_VERSION).toBe("20");
+    expect(plans[1]?.args.join(" ")).toContain("--env NIXPACKS_NODE_VERSION");
+    const builds = buildxOf(calls);
+    expect(builds).toHaveLength(2);
+    expect(builds[0]?.args).not.toContain("NIXPACKS_NODE_VERSION=20");
+    expect(builds[1]?.args).toContain("NIXPACKS_NODE_VERSION=20");
+  });
+
+  test("Railpack: planned again with RAILPACK_NODE_VERSION, which the build also gets", async () => {
+    const { error, output, calls } = await build({
+      builder: { type: "railpack" },
+      files: NODE_APP,
+      env: { FAKE_BUILD_OUTPUT: await failingBuilds(1, EBADENGINE) },
+    });
+    expect(error).toBeNull();
+    expect(output).toContain(
+      "Trying once more with Node.js 20, the next version Railpack supports (RAILPACK_NODE_VERSION=20).",
+    );
+    const plans = calls.filter((call) => call.tool === "railpack");
+    expect(plans).toHaveLength(2);
+    expect(plans[0]?.env.RAILPACK_NODE_VERSION).toBeUndefined();
+    expect(plans[1]?.env.RAILPACK_NODE_VERSION).toBe("20");
+    expect(plans[1]?.args.join(" ")).toContain("--env RAILPACK_NODE_VERSION");
+    // The plan's builds (one more build afterwards adds Nearzero's labels).
+    const builds = buildxOf(calls).filter((call) =>
+      call.args.some((arg) => arg.endsWith("railpack-plan.json")),
+    );
+    expect(builds).toHaveLength(2);
+    expect(builds[0]?.secrets?.RAILPACK_NODE_VERSION).toBeUndefined();
+    expect(builds[1]?.secrets?.RAILPACK_NODE_VERSION).toBe("20");
+  });
+
+  test("only once: a second failure fails the build", async () => {
+    const { error, output, calls } = await build({
+      builder: { type: "nixpacks" },
+      files: NODE_APP,
+      env: { FAKE_BUILD_OUTPUT: await failingBuilds(5, EBADENGINE) },
+    });
+    expect(error?.message).toContain("The Nixpacks build failed");
+    expect(buildxOf(calls)).toHaveLength(2);
+    expect(output.match(/Trying once more with Node\.js/g)).toHaveLength(1);
+    expect(output).toContain("The build with Node.js 20 failed too.");
+  });
+
+  test("other failures, other builders and a version the person set are never retried", async () => {
+    const compile = await build({
+      builder: { type: "nixpacks" },
+      files: NODE_APP,
+      env: {
+        FAKE_BUILD_OUTPUT: await failingBuilds(
+          5,
+          "#11 9.000 src/app.ts(3,1): error TS2304: Cannot find name 'x'.\n#11 ERROR: exit code: 2",
+        ),
+      },
+    });
+    expect(compile.error?.message).toContain("The Nixpacks build failed");
+    expect(buildxOf(compile.calls)).toHaveLength(1);
+    expect(compile.output).not.toContain("Node.js");
+
+    const dockerfile = await build({
+      env: { FAKE_BUILD_OUTPUT: await failingBuilds(5, EBADENGINE) },
+    });
+    expect(dockerfile.error?.message).toContain("The Docker build failed");
+    expect(buildxOf(dockerfile.calls)).toHaveLength(1);
+    expect(dockerfile.output).not.toContain("Trying once more");
+
+    const theirs = await build({
+      builder: { type: "nixpacks" },
+      files: NODE_APP,
+      buildEnv: { NIXPACKS_NODE_VERSION: "18" },
+      env: { FAKE_BUILD_OUTPUT: await failingBuilds(5, EBADENGINE) },
+    });
+    expect(theirs.error?.message).toContain("The Nixpacks build failed");
+    expect(buildxOf(theirs.calls)).toHaveLength(1);
+    expect(theirs.output).toContain(
+      "The service's variables set NIXPACKS_NODE_VERSION, so Nearzero doesn't pick another version. Change NIXPACKS_NODE_VERSION and deploy again.",
+    );
+  });
+});

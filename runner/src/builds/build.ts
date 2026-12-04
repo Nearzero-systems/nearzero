@@ -26,6 +26,7 @@ import { runCommand } from "../exec/command.ts";
 import { dropOutsideLinks, isInside, resolvePath } from "../sources/links.ts";
 import { within } from "../sources/zip.ts";
 import { automaticBuilder, detect, findDockerfile } from "./detect.ts";
+import { failureWords, nodeRetryFor } from "./node-version.ts";
 import { BUILDER_OVERRIDES } from "./overrides.ts";
 import { ensureLabelled, ownLabels, pullAsOwn } from "./own-image.ts";
 import { localImageLabels, recordPulledImages, runImagesOf } from "./pulled-images.ts";
@@ -90,6 +91,8 @@ export interface BuildResult {
 export class BuildError extends Error {
   /** The failing program's output ends like a passing network or registry problem. */
   transient = false;
+  /** The end of the failing program's output, to tell why it failed (spec 32.15). */
+  outputTail = "";
   constructor(message: string) {
     super(message);
     this.name = "BuildError";
@@ -108,6 +111,11 @@ interface BuildInputs {
   values: BuildValues;
   /** The build secrets' files, by name. */
   secretFiles: Record<string, string>;
+  /**
+   * The builder's Node.js version variable for a retry after a build failed on its Node.js
+   * version (spec 32.15), like { NIXPACKS_NODE_VERSION: "20" }; empty otherwise.
+   */
+  node: Record<string, string>;
 }
 
 const BUILD_TIMEOUT_MS = 60 * 60_000;
@@ -232,6 +240,7 @@ async function run(
     const message = `${options.what} failed (exit code ${result.exitCode ?? "none"}).`;
     const error = options.plan ? new PlanError(message) : new BuildError(message);
     error.transient = looksTransient(result.output);
+    error.outputTail = result.output.split("\n").slice(-400).join("\n");
     throw error;
   }
 }
@@ -596,6 +605,15 @@ async function buildRailpack(
   if (params.commands.install) variables.RAILPACK_INSTALL_CMD = params.commands.install;
   if (params.commands.build) variables.RAILPACK_BUILD_CMD = params.commands.build;
   if (params.commands.start) variables.RAILPACK_START_CMD = params.commands.start;
+  // A retry's Node.js version (spec 32.15): planned with it, and given to the build as a
+  // secret file too, in case the plan asks for it there.
+  Object.assign(variables, inputs.node);
+  const nodeFiles: Record<string, string> = {};
+  for (const [name, value] of Object.entries(inputs.node)) {
+    const file = join(scratch, `${name}.value`);
+    await writeFile(file, value, { mode: 0o600 });
+    nodeFiles[name] = file;
+  }
   const plan = join(scratch, "railpack-plan.json");
   const prepare = [
     railpack,
@@ -632,7 +650,7 @@ async function buildRailpack(
         "secrets-hash": hash.digest("hex"),
         "cache-key": params.appKey,
       },
-      secretFiles: inputs.secretFiles,
+      secretFiles: { ...inputs.secretFiles, ...nodeFiles },
       noCache: params.noCache,
       ...(builder ? { builder } : {}),
     },
@@ -746,12 +764,14 @@ async function buildNixpacks(
   if (params.commands.install) argv.push("--install-cmd", params.commands.install);
   if (params.commands.build) argv.push("--build-cmd", params.commands.build);
   if (params.commands.start) argv.push("--start-cmd", params.commands.start);
-  // Nixpacks reads the values from its environment (`--env NAME` with no value).
-  for (const key of Object.keys(inputs.values.tool)) argv.push("--env", key);
+  // Nixpacks reads the values from its environment (`--env NAME` with no value), a retry's
+  // Node.js version (spec 32.15) among them.
+  const planEnv = { ...inputs.values.tool, ...inputs.node };
+  for (const key of Object.keys(planEnv)) argv.push("--env", key);
   context.out("Planning the build with Nixpacks\n");
   await run(argv, context, {
     cwd: folder,
-    env: inputs.values.tool,
+    env: planEnv,
     secrets: secretsOf(params),
     what: "Nixpacks' plan",
   });
@@ -1061,7 +1081,7 @@ export async function buildApp(params: BuildParams, context: BuildContext): Prom
     );
   }
   const secretFiles = await SecretFiles.write(context.folder, values.secret);
-  const inputs: BuildInputs = { values, secretFiles: secretFiles.files };
+  const inputs: BuildInputs = { values, secretFiles: secretFiles.files, node: {} };
   const monorepoParams: BuildParams | null = workspace
     ? {
         ...params,
@@ -1160,9 +1180,65 @@ export async function buildApp(params: BuildParams, context: BuildContext): Prom
     }
   };
 
+  // A Railpack or Nixpacks build that fails on its Node.js version is tried once more with the
+  // next Node.js major the builder supports, and the log says so (spec 32.15, 30b R2-08). Only
+  // the refusals node-version.ts recognises count, in the build step (a plan that can't be made
+  // goes on as before); anything else fails as it did. Once per build, whichever builder.
+  let nodeRetried = false;
+  const attemptWithNode = async (choice: string) => {
+    try {
+      await attempt(choice);
+    } catch (error) {
+      if (
+        !(error instanceof BuildError) ||
+        error instanceof PlanError ||
+        nodeRetried ||
+        context.signal.aborted
+      ) {
+        throw error;
+      }
+      const retry = nodeRetryFor(choice, error.outputTail, params.buildEnv);
+      if (!retry) throw error;
+      const tool = choice === "railpack" ? "Railpack" : "Nixpacks";
+      const why = `\nThe build failed on its Node.js version: ${failureWords(retry.failure)}.`;
+      if (retry.kind === "theirs") {
+        context.out(
+          `${why} The service's variables set ${retry.variable}, so Nearzero doesn't pick another version. Change ${retry.variable} and deploy again.\n`,
+        );
+        throw error;
+      }
+      if (retry.kind === "none") {
+        context.out(
+          `${why} ${tool} has no newer Node.js version that meets it, so the build isn't tried again.\n`,
+        );
+        throw error;
+      }
+      context.out(
+        `${why} Trying once more with Node.js ${retry.major}, the next version ${tool} supports (${retry.variable}=${retry.major}).\n`,
+      );
+      nodeRetried = true;
+      inputs.node = { [retry.variable]: String(retry.major) };
+      try {
+        await attempt(choice);
+      } catch (again) {
+        // Once only: whatever the second build fails on, it isn't tried again.
+        if (!context.signal.aborted) {
+          context.out(`The build with Node.js ${retry.major} failed too.\n`);
+        }
+        throw again;
+      } finally {
+        inputs.node = {};
+      }
+      context.out(`The build with Node.js ${retry.major} worked.\n`);
+      notes.push(
+        `The build failed on Node.js ${retry.failure.found}, so it was built again with Node.js ${retry.major} (${retry.variable}). Set ${retry.variable} in the service's variables to keep that version.`,
+      );
+    }
+  };
+
   try {
     try {
-      await attempt(builder);
+      await attemptWithNode(builder);
     } catch (error) {
       // Automatic mode: a Railpack plan that can't be made goes on with Nixpacks (R2-08).
       if (
@@ -1174,7 +1250,7 @@ export async function buildApp(params: BuildParams, context: BuildContext): Prom
       context.out("Railpack plan was not usable before compilation. Continuing with Nixpacks.\n");
       notes.push("Railpack couldn't plan this build, so Nixpacks built it.");
       builder = "nixpacks";
-      await attempt(builder);
+      await attemptWithNode(builder);
     }
   } catch (error) {
     // A language build that fails falls back to a Dockerfile in the repository (spec 6.4).

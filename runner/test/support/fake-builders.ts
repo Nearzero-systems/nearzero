@@ -96,6 +96,16 @@ if (process.env.FAKE_BUILD_FAILURES && args[0] === "buildx" && args[1] === "buil
     process.exit(1);
   }
 }
+// A build that fails with the given output, as many times as the file says (spec 32.15).
+if (process.env.FAKE_BUILD_OUTPUT && args[0] === "buildx" && args[1] === "build") {
+  const spec = JSON.parse(readFileSync(process.env.FAKE_BUILD_OUTPUT, "utf8"));
+  if (spec.left > 0) {
+    spec.left -= 1;
+    writeFileSync(process.env.FAKE_BUILD_OUTPUT, JSON.stringify(spec));
+    console.log(spec.output);
+    process.exit(1);
+  }
+}
 if (args[0] === "buildx" && args[1] === "version") {
   console.log("github.com/docker/buildx v0.29.1");
   process.exit(0);
