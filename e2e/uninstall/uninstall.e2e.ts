@@ -202,13 +202,25 @@ async function setupLog(name: string): Promise<void> {
   await log(name, reply.body.text ?? JSON.stringify(reply.body));
 }
 
-async function deploy(environmentId: string, name: string, body: Record<string, unknown>) {
+async function deploy(
+  environmentId: string,
+  name: string,
+  body: Record<string, unknown>,
+  onHost = false,
+) {
   const created = await must<{ service: { id: string } }>(
     "POST",
     `/environments/${environmentId}/services`,
     { name, ...body },
   );
   const id = created.service.id;
+  if (onHost) {
+    // A service from before spec 32.21, when new services could still go on the host: the API
+    // refuses that now, so it is moved there directly in Nearzero's database.
+    await mustInHost(
+      `docker exec nearzero1-postgres psql -q -U nearzero -d nearzero -c "update service set server_id = null where id = '${id}'"`,
+    );
+  }
   if (body.kind === "application") {
     await must("PATCH", `/services/${id}/deploy-settings`, { stabilitySeconds: 0 });
     await must("PUT", `/services/${id}/mounts`, {
@@ -415,12 +427,13 @@ describe("apps, databases and volumes on both", () => {
       },
     );
     const environment = project.environmentId;
-    await deploy(environment, "web-host", {
-      kind: "application",
-      serverId: "host",
-      settings: { image: "nginx:alpine", servicePort: 80 },
-    });
-    await deploy(environment, "db-host", { kind: "postgres", serverId: "host" });
+    await deploy(
+      environment,
+      "web-host",
+      { kind: "application", serverId, settings: { image: "nginx:alpine", servicePort: 80 } },
+      true,
+    );
+    await deploy(environment, "db-host", { kind: "postgres", serverId }, true);
     await deploy(environment, "web-edge", {
       kind: "application",
       serverId,

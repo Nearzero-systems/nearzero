@@ -280,11 +280,18 @@ describe("M10 on a real server", () => {
     const reply = await owner.post(`/environments/${project.body.environmentId}/services`, {
       kind: "application",
       name: "web",
-      serverId: "host",
+      serverId,
       settings: { image: APP_IMAGE, servicePort: 80 },
     });
     if (reply.status !== 201) throw new Error(JSON.stringify(reply.body));
     appId = reply.body.service.id;
+    // An app from before spec 32.21, when new services could still go on the host: the API
+    // refuses that now, so it is moved there directly, behind the host's router.
+    await harness.test.db
+      .updateTable("service")
+      .set({ server_id: null })
+      .where("id", "=", appId)
+      .execute();
     await owner.patch(`/services/${appId}/deploy-settings`, { stabilitySeconds: 3 });
     const deploy = await owner.post(`/services/${appId}/deployments`, {});
     expect(deploy.status).toBe(202);

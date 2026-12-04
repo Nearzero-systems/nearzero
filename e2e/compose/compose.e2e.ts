@@ -503,8 +503,14 @@ describe("Compose stacks on a server through its runner", () => {
     const id = await createStack(
       "agent",
       "services:\n  agent:\n    image: alpine\n    volumes: ['/var/run/docker.sock:/var/run/docker.sock']\n",
-      "host",
     );
+    // A stack from before spec 32.21, when new services could still go on the host: the API
+    // refuses that now, so it is moved there directly.
+    await harness.test.db
+      .updateTable("service")
+      .set({ server_id: null })
+      .where("id", "=", id)
+      .execute();
     const member = await addMember(harness, owner, "mia@example.com", {
       scope: { serviceIds: [id] },
     });
