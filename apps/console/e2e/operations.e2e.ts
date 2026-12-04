@@ -2,18 +2,21 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { $ } from "bun";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
-import { connectFakeHost, type FakeHost, handoffFolder } from "../test-support/fake-runner-link.ts";
+import { addFakeServer, type FakeServer } from "../test-support/fake-runner-link.ts";
 import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
 
 /**
  * Deploys, domains, servers and deployments end to end (spec 6.1–6.3, 10.5, 9.2, 9.7, 11.1–11.2)
- * against a running control plane with a pretend host runner that speaks the real protocol
- * (test-support/fake-runner-link.ts), so deploys finish without Docker:
- * - an app from a container image is created with Create & deploy; the build panel follows it to
+ * against a running control plane, so deploys finish without Docker:
+ * - an SSH key is generated and saved, and a server is added after the API refused a bad address;
+ *   members open keys and add servers with only those rights; the server, without services, is
+ *   deleted and the Servers page is empty again;
+ * - a server joins with a pretend runner that speaks the real protocol
+ *   (test-support/fake-runner-link.ts), since new services go on servers (spec 32.21), and an app
+ *   from a container image is created on it with Create & deploy; the build panel follows it to
  *   "Deployment complete. It's live at: …", the service page shows the "Live at" banner once, and
  *   the Deployments list's log dialog has the whole log;
  * - a hostname is added through the Domains page's wizard, inside a managed DNS zone;
- * - an SSH key is generated and saved, and a server is added after the API refused a bad address;
  * - the Deployments page lists the deploy and its detail shows the build log.
  *
  *   bun test e2e/operations.e2e.ts --timeout=300000      (builds the console first)
@@ -33,7 +36,8 @@ const INSECURE_CONTEXT = `(() => {
 })();`;
 
 let stack: Stack;
-let host: FakeHost;
+let server: FakeServer | undefined;
+let api: ApiSession;
 let browser: Browser;
 let context: BrowserContext;
 let page: Page;
@@ -69,7 +73,6 @@ beforeAll(async () => {
       .env({ ...process.env, ASTRO_TELEMETRY_DISABLED: "1" })
       .quiet();
   }
-  const handoff = await handoffFolder("ops");
   stack = await startStack({
     console: process.env.E2E_CONSOLE === "dev" ? "dev" : "built",
     consoleEntry: `./${BUILD}/server/entry.mjs`,
@@ -78,7 +81,6 @@ beforeAll(async () => {
     controlPort: Number(process.env.E2E_CONTROL_PORT) || 4200,
     consolePort: Number(process.env.E2E_CONSOLE_PORT) || 4500,
     env: {
-      NEARZERO_RUNNER_HANDOFF_DIR: handoff,
       NEARZERO_PLATFORM_DOMAIN: "apps.e2e.test",
       NEARZERO_PUBLIC_IP: "203.0.113.10",
       NEARZERO_DNS_RESOLVERS: "127.0.0.1:9",
@@ -86,8 +88,7 @@ beforeAll(async () => {
   });
   base = `${stack.consoleUrl}/acme/dashboard`;
   await stack.createOwner(OWNER.email, OWNER.password);
-  host = await connectFakeHost(stack.controlUrl, handoff);
-  const api = await ApiSession.signIn(stack.consoleUrl, OWNER.email, OWNER.password);
+  api = await ApiSession.signIn(stack.consoleUrl, OWNER.email, OWNER.password);
   await api.call("POST", "/onboarding/workspace", { name: "Maya Lopez", workspaceName: "Acme" });
   await api.call("POST", "/onboarding/skip-invitations");
   // The project (its own flow is projects.e2e.ts) and a managed zone, so the wizard can add a
@@ -110,141 +111,13 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await browser?.close();
-  await host?.close();
+  await server?.close();
   await stack?.stop();
 });
 
 describe("deploys, domains, servers and deployments, end to end", () => {
   let serviceUrl = "";
   let liveUrl = "";
-
-  test("Create & deploy follows the build to its address, and the service page shows Live at", async () => {
-    await page.goto(`${base}/projects`);
-    await page.locator(".nz-project-card", { hasText: "storefront" }).first().click();
-    await page.waitForURL(/\/overview$/, { waitUntil: "commit" });
-    await page.getByRole("button", { name: "Add New" }).click();
-    await page.getByRole("menuitem", { name: "Application" }).click();
-    await page.waitForURL(/\/new-application$/, { waitUntil: "commit" });
-    await page.locator("[data-app-without-git]").waitFor();
-    await page.locator("[data-app-without-git]").check();
-    const form = page.locator("[data-app-image]");
-    await form.locator('input[name="name"]').fill("web");
-    await form.locator('input[name="settings.image"]').fill("nginx:alpine");
-    await form.getByRole("button", { name: "Create & deploy" }).click();
-
-    const panel = page.locator("[data-build-panel]");
-    await panel.waitFor({ state: "visible", timeout: 20_000 });
-    await panel
-      .locator("[data-log-state]", { hasText: "Deployment complete" })
-      .waitFor({ timeout: 90_000 });
-    await panel.locator("[data-build-url]:not([hidden])").waitFor({ timeout: 20_000 });
-    expect(await panel.locator("[data-build-message]").textContent()).toBe(
-      "Deployment complete. It's live at:",
-    );
-    liveUrl = (await panel.locator("[data-build-url-text]").textContent()) ?? "";
-    // The managed zone is every environment's default, so the app is named after itself in it
-    // (spec 10.1), rather than a random label under the platform domain.
-    expect(liveUrl).toBe("https://web.e2e-zone.test");
-    const log = (await panel.locator("[data-log-lines]").textContent()) ?? "";
-    expect(log).toContain("Initializing deployment (Nearzero");
-    expect(log).toContain(`It's live at: ${liveUrl}`);
-
-    await panel.getByRole("link", { name: "Open service" }).click();
-    // In-app navigation: the address changes without a new document.
-    await page.waitForURL(/\/services\/[^/]+$/, { waitUntil: "commit" });
-    await page.locator(".nz-service-head").waitFor();
-    serviceUrl = page.url();
-    const banner = page.locator("[data-live-at]");
-    await banner.waitFor({ state: "visible" });
-    expect(await banner.locator("[data-live-at-url]").textContent()).toBe(liveUrl);
-    await banner.getByRole("button", { name: "Dismiss" }).click();
-    expect(await banner.isHidden()).toBe(true);
-
-    // The Deployments list (spec 6.3) and its log dialog.
-    const row = page.locator(".nz-deploy-row").first();
-    expect(await row.locator(".nz-pill").textContent()).toBe("Active");
-    await row.click();
-    const dialog = page.locator("#nz-deployment-log");
-    await dialog.locator(".nz-log-line", { hasText: "Deployment complete" }).waitFor();
-    await dialog.locator(".nz-dialog-foot").getByRole("button", { name: "Close" }).click();
-
-    // The banner shows once: not again after a reload.
-    await page.reload();
-    expect(await page.locator("[data-live-at]").isHidden()).toBe(true);
-  }, 180_000);
-
-  test("the terminal opens through the console's WebSocket bridge", async () => {
-    await page.goto(serviceUrl);
-    await page.getByRole("button", { name: "Terminal" }).click();
-    const terminal = page.locator("#nz-terminal");
-    await terminal
-      .locator("[data-terminal-container] option")
-      .first()
-      .waitFor({ state: "attached" });
-    await terminal.getByRole("button", { name: "Connect" }).click();
-    // The pretend runner's shell ends at once: the exit frame came back through the bridge.
-    await terminal
-      .locator("[data-terminal-status]", { hasText: "The shell ended" })
-      .waitFor({ timeout: 20_000 });
-    await terminal.getByRole("button", { name: "Close" }).click();
-    // Closed at once; it fades out over 120ms (spec 21.7).
-    expect(await terminal.evaluate((dialog: HTMLDialogElement) => dialog.open)).toBe(false);
-    await terminal.waitFor({ state: "hidden", timeout: 2_000 });
-  }, 60_000);
-
-  test("a hostname is added through the Add domain wizard", async () => {
-    await page.goto(`${base}/domains`);
-    await page.locator("[data-automatic-card]").waitFor();
-    await page.getByRole("button", { name: "Add domain" }).first().click();
-    const wizard = page.locator("#nz-domain-wizard");
-    await wizard.locator("[data-wizard-host]").fill("http://shop.e2e-zone.test");
-    await wizard.getByRole("button", { name: "Next" }).click();
-    await wizard.locator("text=Leave out http:// or https://.").waitFor();
-    await wizard.locator("[data-wizard-host]").fill("shop.e2e-zone.test");
-    await wizard.getByRole("button", { name: "Next" }).click();
-    await wizard.locator('[data-wizard-step="service"]:not([hidden])').waitFor();
-    await wizard
-      .locator('[data-pick="service"] option', { hasText: "web" })
-      .waitFor({ state: "attached" });
-    await wizard.getByRole("button", { name: "Next" }).click();
-    await wizard.locator('[data-wizard-step="dns"]:not([hidden])').waitFor();
-    await wizard.locator("[data-wizard-managed]:not([hidden])").waitFor();
-    const add = wizard.locator("[data-wizard-add]");
-    await expect(add.isDisabled()).resolves.toBe(false);
-    await add.click();
-    await wizard.locator('[data-wizard-step="https"]:not([hidden])').waitFor({ timeout: 30_000 });
-    expect(await toast("Added shop.e2e-zone.test")).toContain("Added shop.e2e-zone.test");
-    await wizard.locator("[data-wizard-done]").click();
-    await page
-      .locator("[data-hostname-row] a", { hasText: "shop.e2e-zone.test" })
-      .first()
-      .waitFor();
-  }, 120_000);
-
-  test("App Settings → Domains: the Hostnames block runs the card's width, left-aligned (B3-05)", async () => {
-    await page.goto(`${serviceUrl}/settings`);
-    await page.locator(".nz-fold-row--block").first().waitFor({ state: "attached" });
-    const edges = await page.evaluate(() => {
-      for (const fold of document.querySelectorAll("details")) fold.open = true;
-      const rect = (element: Element | null) => {
-        if (!element) throw new Error("A Domains row isn't on the page.");
-        const { left, right } = element.getBoundingClientRect();
-        return { left: Math.round(left), right: Math.round(right) };
-      };
-      const block = document.querySelector(".nz-fold-row--block");
-      const rows = block?.closest(".nz-fold-rows") ?? block?.parentElement ?? null;
-      const sibling = [...(rows?.children ?? [])].find(
-        (row) => row.classList.contains("nz-fold-row") && row !== block,
-      );
-      return {
-        block: rect(block),
-        head: rect(block?.querySelector(".nz-fold-row-head") ?? null),
-        sibling: rect(sibling ?? null),
-      };
-    });
-    expect(edges.block).toEqual(edges.sibling);
-    expect(edges.head).toEqual(edges.sibling);
-  }, 60_000);
 
   test("the console answers 0.1.x's /api/health with the version (R4-11)", async () => {
     const answer = await fetch(`${stack.consoleUrl}/api/health`);
@@ -405,6 +278,148 @@ describe("deploys, domains, servers and deployments, end to end", () => {
     }
   }, 120_000);
 
+  test("a server without services is deleted from its card", async () => {
+    await page.goto(`${base}/servers`);
+    await page.getByRole("button", { name: "Actions for prod-1" }).click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+    const dialog = page.locator("#nz-server-delete");
+    await dialog.locator("text=This will delete the server and all associated data.").waitFor();
+    await dialog.getByRole("button", { name: "Delete server" }).click();
+    expect(await toast("Server deleted")).toContain("Server deleted");
+    await page.locator("text=No servers yet").first().waitFor({ timeout: 20_000 });
+  }, 60_000);
+
+  test("Create & deploy follows the build to its address, and the service page shows Live at", async () => {
+    // New services go on a server (spec 32.21): one that is ready, whose runner is the pretend
+    // one. It comes after the Servers page's own checks above, which start and end empty.
+    server = await addFakeServer(stack.controlUrl, api);
+    await page.goto(`${base}/projects`);
+    await page.locator(".nz-project-card", { hasText: "storefront" }).first().click();
+    await page.waitForURL(/\/overview$/, { waitUntil: "commit" });
+    await page.getByRole("button", { name: "Add New" }).click();
+    await page.getByRole("menuitem", { name: "Application" }).click();
+    await page.waitForURL(/\/new-application$/, { waitUntil: "commit" });
+    await page.locator("[data-app-without-git]").waitFor();
+    await page.locator("[data-app-without-git]").check();
+    const form = page.locator("[data-app-image]");
+    await form.locator('input[name="name"]').fill("web");
+    await form.locator('input[name="settings.image"]').fill("nginx:alpine");
+    await form.getByRole("button", { name: "Create & deploy" }).click();
+
+    const panel = page.locator("[data-build-panel]");
+    await panel.waitFor({ state: "visible", timeout: 20_000 });
+    await panel
+      .locator("[data-log-state]", { hasText: "Deployment complete" })
+      .waitFor({ timeout: 90_000 });
+    await panel.locator("[data-build-url]:not([hidden])").waitFor({ timeout: 20_000 });
+    expect(await panel.locator("[data-build-message]").textContent()).toBe(
+      "Deployment complete. It's live at:",
+    );
+    liveUrl = (await panel.locator("[data-build-url-text]").textContent()) ?? "";
+    // The managed zone is every environment's default, so the app is named after itself in it
+    // (spec 10.1), rather than a random label under the platform domain.
+    expect(liveUrl).toBe("https://web.e2e-zone.test");
+    const log = (await panel.locator("[data-log-lines]").textContent()) ?? "";
+    expect(log).toContain("Initializing deployment (Nearzero");
+    expect(log).toContain(`It's live at: ${liveUrl}`);
+
+    await panel.getByRole("link", { name: "Open service" }).click();
+    // In-app navigation: the address changes without a new document.
+    await page.waitForURL(/\/services\/[^/]+$/, { waitUntil: "commit" });
+    await page.locator(".nz-service-head").waitFor();
+    serviceUrl = page.url();
+    const banner = page.locator("[data-live-at]");
+    await banner.waitFor({ state: "visible" });
+    expect(await banner.locator("[data-live-at-url]").textContent()).toBe(liveUrl);
+    await banner.getByRole("button", { name: "Dismiss" }).click();
+    expect(await banner.isHidden()).toBe(true);
+
+    // The Deployments list (spec 6.3) and its log dialog.
+    const row = page.locator(".nz-deploy-row").first();
+    expect(await row.locator(".nz-pill").textContent()).toBe("Active");
+    await row.click();
+    const dialog = page.locator("#nz-deployment-log");
+    await dialog.locator(".nz-log-line", { hasText: "Deployment complete" }).waitFor();
+    await dialog.locator(".nz-dialog-foot").getByRole("button", { name: "Close" }).click();
+
+    // The banner shows once: not again after a reload.
+    await page.reload();
+    expect(await page.locator("[data-live-at]").isHidden()).toBe(true);
+  }, 180_000);
+
+  test("the terminal opens through the console's WebSocket bridge", async () => {
+    await page.goto(serviceUrl);
+    await page.getByRole("button", { name: "Terminal" }).click();
+    const terminal = page.locator("#nz-terminal");
+    await terminal
+      .locator("[data-terminal-container] option")
+      .first()
+      .waitFor({ state: "attached" });
+    await terminal.getByRole("button", { name: "Connect" }).click();
+    // The pretend runner's shell ends at once: the exit frame came back through the bridge.
+    await terminal
+      .locator("[data-terminal-status]", { hasText: "The shell ended" })
+      .waitFor({ timeout: 20_000 });
+    await terminal.getByRole("button", { name: "Close" }).click();
+    // Closed at once; it fades out over 120ms (spec 21.7).
+    expect(await terminal.evaluate((dialog: HTMLDialogElement) => dialog.open)).toBe(false);
+    await terminal.waitFor({ state: "hidden", timeout: 2_000 });
+  }, 60_000);
+
+  test("a hostname is added through the Add domain wizard", async () => {
+    await page.goto(`${base}/domains`);
+    await page.locator("[data-automatic-card]").waitFor();
+    await page.getByRole("button", { name: "Add domain" }).first().click();
+    const wizard = page.locator("#nz-domain-wizard");
+    await wizard.locator("[data-wizard-host]").fill("http://shop.e2e-zone.test");
+    await wizard.getByRole("button", { name: "Next" }).click();
+    await wizard.locator("text=Leave out http:// or https://.").waitFor();
+    await wizard.locator("[data-wizard-host]").fill("shop.e2e-zone.test");
+    await wizard.getByRole("button", { name: "Next" }).click();
+    await wizard.locator('[data-wizard-step="service"]:not([hidden])').waitFor();
+    await wizard
+      .locator('[data-pick="service"] option', { hasText: "web" })
+      .waitFor({ state: "attached" });
+    await wizard.getByRole("button", { name: "Next" }).click();
+    await wizard.locator('[data-wizard-step="dns"]:not([hidden])').waitFor();
+    await wizard.locator("[data-wizard-managed]:not([hidden])").waitFor();
+    const add = wizard.locator("[data-wizard-add]");
+    await expect(add.isDisabled()).resolves.toBe(false);
+    await add.click();
+    await wizard.locator('[data-wizard-step="https"]:not([hidden])').waitFor({ timeout: 30_000 });
+    expect(await toast("Added shop.e2e-zone.test")).toContain("Added shop.e2e-zone.test");
+    await wizard.locator("[data-wizard-done]").click();
+    await page
+      .locator("[data-hostname-row] a", { hasText: "shop.e2e-zone.test" })
+      .first()
+      .waitFor();
+  }, 120_000);
+
+  test("App Settings → Domains: the Hostnames block runs the card's width, left-aligned (B3-05)", async () => {
+    await page.goto(`${serviceUrl}/settings`);
+    await page.locator(".nz-fold-row--block").first().waitFor({ state: "attached" });
+    const edges = await page.evaluate(() => {
+      for (const fold of document.querySelectorAll("details")) fold.open = true;
+      const rect = (element: Element | null) => {
+        if (!element) throw new Error("A Domains row isn't on the page.");
+        const { left, right } = element.getBoundingClientRect();
+        return { left: Math.round(left), right: Math.round(right) };
+      };
+      const block = document.querySelector(".nz-fold-row--block");
+      const rows = block?.closest(".nz-fold-rows") ?? block?.parentElement ?? null;
+      const sibling = [...(rows?.children ?? [])].find(
+        (row) => row.classList.contains("nz-fold-row") && row !== block,
+      );
+      return {
+        block: rect(block),
+        head: rect(block?.querySelector(".nz-fold-row-head") ?? null),
+        sibling: rect(sibling ?? null),
+      };
+    });
+    expect(edges.block).toEqual(edges.sibling);
+    expect(edges.head).toEqual(edges.sibling);
+  }, 60_000);
+
   test("the Deployments page lists the deploy, and its detail shows the build log", async () => {
     await page.goto(`${base}/deployments`, { waitUntil: "load" });
     const row = page.locator("[data-deployment-row]", { hasText: "web" }).first();
@@ -417,17 +432,6 @@ describe("deploys, domains, servers and deployments, end to end", () => {
     await page.getByRole("link", { name: "Open service" }).click();
     await page.waitForURL(serviceUrl, { waitUntil: "commit" });
   }, 90_000);
-
-  test("a server without services is deleted from its card", async () => {
-    await page.goto(`${base}/servers`);
-    await page.getByRole("button", { name: "Actions for prod-1" }).click();
-    await page.getByRole("menuitem", { name: "Delete" }).click();
-    const dialog = page.locator("#nz-server-delete");
-    await dialog.locator("text=This will delete the server and all associated data.").waitFor();
-    await dialog.getByRole("button", { name: "Delete server" }).click();
-    expect(await toast("Server deleted")).toContain("Server deleted");
-    await page.locator("text=No servers yet").first().waitFor({ timeout: 20_000 });
-  }, 60_000);
 
   test("no page logged a script error or put a secret in an address", () => {
     expect(problems).toEqual([]);

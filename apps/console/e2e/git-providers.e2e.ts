@@ -3,6 +3,7 @@ import { createHmac } from "node:crypto";
 import { resolve } from "node:path";
 import { $ } from "bun";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
+import { addFakeServer, type FakeServer } from "../test-support/fake-runner-link.ts";
 import { type FakeGitea, startFakeGitea } from "../test-support/git-seed.ts";
 import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
 
@@ -12,8 +13,9 @@ import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
  * providers with the Gitea dialog open, saves an OAuth application, goes through Gitea's
  * authorization (a fake Gitea that consents at once) and comes back to the new-application page
  * on the Repository step; filters, picks a repository, sees its branch and app folders, creates
- * the application, and finds the Gitea tab of its Source panel filled in with the webhook Nearzero
- * registered. Then "Gitea" pushes, signed with that webhook's secret, and a deploy is queued.
+ * the application on the workspace's server (new services go on servers, spec 32.21), and finds the
+ * Gitea tab of its Source panel filled in with the webhook Nearzero registered. Then "Gitea"
+ * pushes, signed with that webhook's secret, and a deploy is queued.
  *
  *   bun test e2e/git-providers.e2e.ts             (the dev console)
  *   E2E_CONSOLE=built bun test e2e/git-providers.e2e.ts   (builds and runs the production build)
@@ -32,6 +34,7 @@ const INSECURE_CONTEXT = `(() => {
 
 let stack: Stack;
 let gitea: FakeGitea;
+let server: FakeServer;
 let browser: Browser;
 let context: BrowserContext;
 let page: Page;
@@ -56,6 +59,8 @@ beforeAll(async () => {
   api = await ApiSession.signIn(stack.consoleUrl, OWNER.email, OWNER.password);
   await api.call("POST", "/onboarding/workspace", { name: "Maya Lopez", workspaceName: "Acme" });
   await api.call("POST", "/onboarding/skip-invitations");
+  // The server the new-application page offers, chosen by default.
+  server = await addFakeServer(stack.controlUrl, api);
   const project = await api.call<{ project: { id: string }; environmentId: string }>(
     "POST",
     "/projects",
@@ -88,6 +93,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await browser?.close();
+  await server?.close();
   await stack?.stop();
   gitea?.stop();
 });

@@ -1,11 +1,13 @@
 import { FakeModel } from "./fake-model.ts";
+import { serviceOnHost } from "./servers.ts";
 import { ApiSession, type Stack, startStack } from "./stack.ts";
 
 /**
  * A throwaway Nearzero for the Agent chat (M11b): the control plane on 4250 and the console on
  * 4550 (or the ports given), a database named nz_m11b_*, and the scripted model server, so no
  * real model provider is ever called. Seeds an owner (Maya) in the workspace "Acme" with the
- * workspace's model key and a project "Shop" holding the app "web", and a member (Sam).
+ * workspace's model key and a project "Shop" holding the app "web" on the Nearzero host, and a
+ * member (Sam).
  *
  *   bun test-support/agent-stack.ts     (keeps running; Ctrl+C stops it and drops the database)
  */
@@ -67,11 +69,14 @@ export async function startAgentStack(options: {
       "/projects",
       { name: "Shop", description: "The storefront" },
     );
-    const app = await owner.call<{ service: { id: string } }>(
-      "POST",
-      `/environments/${project.environmentId}/services`,
-      { kind: "application", name: "web", serverId: "host", settings: { servicePort: 3000 } },
-    );
+    // "web" is an app from before spec 32.21, already on the Nearzero host: the suites on this
+    // stack count on the host being the one server and on there being no SSH key. The API puts
+    // no new service there, so it is set up directly (servers.ts).
+    const app = await serviceOnHost(stack, owner, project.environmentId, {
+      kind: "application",
+      name: "web",
+      settings: { servicePort: 3000 },
+    });
     await owner.call("POST", "/workspace/members", {
       email: MEMBER.email,
       role: "member",

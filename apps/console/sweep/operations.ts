@@ -4,10 +4,11 @@ import { OWNER_EMAIL, PASSWORD, type Seeded } from "./seed.ts";
 
 /**
  * The operations area's seed for the sweep (spec 6, 9, 10, 11, 18.2), on top of seed.ts: with
- * the pretend host runner connected, the storefront app and its database deploy for real, a
- * second app ("api", from a Git URL) is left building so its page shows a deploy in progress,
- * a managed DNS zone with a hostname in it, an SSH key and a server. Everything goes through the
- * API as a browser would.
+ * web-1, the storefront's server, joined by the pretend runner (sweep/run.ts), the storefront app
+ * and its database deploy for real, a second app ("api", from a Git URL, on web-1 too) is left
+ * building so its page shows a deploy in progress, a managed DNS zone with a hostname in it, and
+ * another SSH key and a server not set up yet. Everything goes through the API as a browser
+ * would.
  */
 
 export interface OperationsSeed {
@@ -49,19 +50,26 @@ async function finished(owner: ApiSession, serviceId: string): Promise<Deploymen
   });
 }
 
-export async function seedOperations(
-  base: string,
-  ids: Seeded,
-  host: FakeHost,
-): Promise<OperationsSeed> {
+/** The owner, signed in through the API in Acme, where the seed lives. */
+export async function ownerInAcme(base: string): Promise<ApiSession> {
   const owner = await ApiSession.signIn(base, OWNER_EMAIL, PASSWORD);
-  // A new session may open in the owner's other workspace; the seed lives in Acme.
+  // A new session may open in the owner's other workspace.
   const { workspaces } = await owner.call<{ workspaces: { id: string; slug: string }[] }>(
     "GET",
     "/workspaces",
   );
   const acme = workspaces.find((workspace) => workspace.slug === "acme");
   if (acme) await owner.call("POST", `/workspaces/${acme.id}/switch`);
+  return owner;
+}
+
+/** `server` is web-1 (ids.server), joined by the pretend runner. */
+export async function seedOperations(
+  base: string,
+  ids: Seeded,
+  server: FakeHost,
+): Promise<OperationsSeed> {
+  const owner = await ownerInAcme(base);
 
   // A managed zone first, so hostnames can be added in it without waiting for real DNS.
   const zone = await owner.call<{ zone: { id: string } }>("POST", "/domains/zones", {
@@ -89,14 +97,14 @@ export async function seedOperations(
   const api = await owner.call<{ service: { id: string } }>(
     "POST",
     `/environments/${ids.development}/services`,
-    { kind: "application", name: "api", serverId: "host", settings: { servicePort: 3000 } },
+    { kind: "application", name: "api", serverId: ids.server.id, settings: { servicePort: 3000 } },
   );
   await owner.call("PUT", `/services/${api.service.id}/source`, {
     type: "git",
     url: "https://github.com/acme/api.git",
     branch: "main",
   });
-  host.runner.holdBuilds();
+  server.runner.holdBuilds();
   const started = await owner.call<{ deployment: { id: string } }>(
     "POST",
     `/services/${api.service.id}/deployments`,

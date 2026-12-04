@@ -1,10 +1,11 @@
 /**
  * The Compose page's browser sweep (spec 07 7.2, 21.2, 21.8, 21.9). Starts its own throwaway
- * Nearzero (control plane on 4220, console on 4520, database nz_m7_*) with a pretend host runner
- * that answers Docker Compose's commands (apps/control/test/support/fake-compose.ts), deploys a
- * three-service stack, and loads its Compose page (with Preview Compose open, and with a
- * container's row menu open), an idle Stack with privileged options (Preview's warnings), and the
- * same stack as a member (Preview's refusal on the Nearzero host), in Light, Dark and Dusk at
+ * Nearzero (control plane on 4220, console on 4520, database nz_m7_*) with a server whose pretend
+ * runner answers Docker Compose's commands (apps/control/test/support/fake-compose.ts), deploys a
+ * three-service stack there, and loads its Compose page (with Preview Compose open, and with a
+ * container's row menu open), an idle Stack with privileged options already on the Nearzero host
+ * (Preview's warnings), and the same stack as a member (Preview's refusal on the host; new
+ * services go on servers since spec 32.21, so it is set up directly), in Light, Dark and Dusk at
  * 375, 768, 1024 and 1440px, with the insecure-context APIs removed (as on plain HTTP). It fails
  * on a script or console error, horizontal page scroll, a dialog off screen, a wrong status, or a
  * secret in an address. Screenshots (Dusk and Light, 375 and 1440) go to test-artifacts/m7/.
@@ -16,8 +17,15 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { type Browser, chromium, type Page } from "playwright";
 import { installFakeCompose } from "../../control/test/support/fake-compose.ts";
-import { connectFakeHost, type FakeHost, handoffFolder } from "../test-support/fake-runner-link.ts";
+import {
+  addFakeServer,
+  connectFakeHost,
+  type FakeHost,
+  type FakeServer,
+  handoffFolder,
+} from "../test-support/fake-runner-link.ts";
 import { addPlainMember } from "../test-support/git-seed.ts";
+import { serviceOnHost } from "../test-support/servers.ts";
 import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
 import { controlProblems, hoverProblems } from "./controls.ts";
 
@@ -226,9 +234,16 @@ export interface ComposeSeed {
   edge: string;
 }
 
-/** A project with a deployed three-service stack and an idle privileged Stack on the host. */
-export async function seedCompose(owner: ApiSession, host: FakeHost): Promise<ComposeSeed> {
-  installFakeCompose(host.runner);
+/**
+ * A project with a three-service stack deployed on the server, and an idle privileged Stack from
+ * before spec 32.21 on the Nearzero host.
+ */
+export async function seedCompose(
+  stack: Stack,
+  owner: ApiSession,
+  server: FakeServer,
+): Promise<ComposeSeed> {
+  installFakeCompose(server.runner);
   const workspace = await owner.call<{ workspace: { slug: string } }>("GET", "/workspace");
   const project = await owner.call<{ project: { id: string }; environmentId: string }>(
     "POST",
@@ -237,19 +252,27 @@ export async function seedCompose(owner: ApiSession, host: FakeHost): Promise<Co
       name: "Shop",
     },
   );
-  const create = async (name: string, format: "compose" | "stack", composeFile: string) => {
-    const created = await owner.call<{ service: { id: string } }>(
-      "POST",
-      `/environments/${project.environmentId}/services`,
-      { kind: "compose", name, serverId: "host", settings: { format, composeFile } },
-    );
+  const create = async (
+    name: string,
+    format: "compose" | "stack",
+    composeFile: string,
+    onHost = false,
+  ) => {
+    const body = { kind: "compose", name, settings: { format, composeFile } };
+    const created = onHost
+      ? await serviceOnHost(stack, owner, project.environmentId, body)
+      : await owner.call<{ service: { id: string } }>(
+          "POST",
+          `/environments/${project.environmentId}/services`,
+          { ...body, serverId: server.id },
+        );
     await owner.call("PATCH", `/services/${created.service.id}/deploy-settings`, {
       stabilitySeconds: 0,
     });
     return created.service.id;
   };
   const shop = await create("shop", "compose", SHOP_STACK);
-  const edge = await create("edge-agent", "stack", EDGE_STACK);
+  const edge = await create("edge-agent", "stack", EDGE_STACK, true);
   await owner.call("PUT", `/services/${shop}/variables`, {
     text: "POSTGRES_PASSWORD=sweep-pg-secret\n",
   });
@@ -307,6 +330,7 @@ async function main(): Promise<void> {
   await mkdir(SHOTS, { recursive: true });
   let stack: Stack | null = null;
   let host: FakeHost | null = null;
+  let server: FakeServer | null = null;
   let browser: Browser | null = null;
   try {
     const handoff = await handoffFolder("m7");
@@ -332,7 +356,8 @@ async function main(): Promise<void> {
     });
     await owner.call("POST", "/onboarding/skip-invitations");
     host = await connectFakeHost(stack.controlUrl, handoff);
-    const seed = await seedCompose(owner, host);
+    server = await addFakeServer(stack.controlUrl, owner);
+    const seed = await seedCompose(stack, owner, server);
     const member = await addPlainMember(stack, owner, "sam@example.com", "member-password-1");
     const members = await owner.call<{ members: { person: { id: string; email: string } }[] }>(
       "GET",
@@ -358,6 +383,7 @@ async function main(): Promise<void> {
     await sweep(browser, stack, composeRoutes(seed), sessions);
   } finally {
     await browser?.close();
+    await server?.close();
     await host?.close();
     await stack?.stop();
   }

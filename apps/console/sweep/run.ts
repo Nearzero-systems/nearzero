@@ -39,11 +39,17 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { type Browser, chromium, type Page } from "playwright";
 import { brandUrlProblems, headTags } from "../test-support/brand.ts";
-import { connectFakeHost, type FakeHost, handoffFolder } from "../test-support/fake-runner-link.ts";
+import {
+  connectFakeHost,
+  type FakeHost,
+  type FakeServer,
+  handoffFolder,
+  joinFakeServer,
+} from "../test-support/fake-runner-link.ts";
 import { shadowsMidway } from "../test-support/motion-probe.ts";
 import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
 import { controlProblems, hoverProblems, metadataProblems } from "./controls.ts";
-import { operationsRoutes, seedOperations } from "./operations.ts";
+import { operationsRoutes, ownerInAcme, seedOperations } from "./operations.ts";
 import { menuProblems, phoneProblems } from "./phone.ts";
 import { OWNER_EMAIL, PASSWORD, type People, Seeder } from "./seed.ts";
 
@@ -1526,13 +1532,15 @@ async function main(): Promise<void> {
   );
   const handoff = await handoffFolder("sweep");
   let host: FakeHost | null = null;
+  let server: FakeServer | null = null;
   const stack: Stack = await startStack({
     console: "dev",
     label: "sweep",
     controlPort,
     consolePort,
     ...(process.env.SWEEP_DB_PREFIX ? { databasePrefix: process.env.SWEEP_DB_PREFIX } : {}),
-    // A pretend host runner (deploys finish without Docker) and a platform domain (spec 10.1).
+    // A pretend host runner and a platform domain (spec 10.1). Deploys go to web-1 (seed.ts),
+    // whose runner is pretend too, so they finish without Docker.
     env: {
       NEARZERO_RUNNER_HANDOFF_DIR: handoff,
       NEARZERO_PLATFORM_DOMAIN: "apps.acme.test",
@@ -1573,11 +1581,15 @@ async function main(): Promise<void> {
     // SWEEP_MATCH=backups sweeps only the routes whose address contains it.
     const match = process.env.SWEEP_MATCH;
     // SWEEP_NO_OPS=1 leaves out the operations seed (deploys through a pretend runner) and its
-    // pages, sweeping Deployments, Domains and Servers empty instead: for a machine too busy for
-    // the seed.
+    // pages, sweeping Deployments and Domains empty and Servers with web-1 not set up instead:
+    // for a machine too busy for the seed.
     const noOps = process.env.SWEEP_NO_OPS === "1";
     host = noOps ? null : await connectFakeHost(stack.controlUrl, handoff);
-    const operations = host ? await seedOperations(BASE, people.projects, host) : null;
+    // web-1, where the storefront's services are (seed.ts), joins with a pretend runner too.
+    server = noOps
+      ? null
+      : await joinFakeServer(stack.controlUrl, await ownerInAcme(BASE), people.projects.server);
+    const operations = server ? await seedOperations(BASE, people.projects, server) : null;
     // SWEEP_OPS_ONLY=1 sweeps only the operations pages (deploys, domains, servers, About).
     const opsRoutes = operations
       ? operationsRoutes(people.projects, operations)
@@ -1596,7 +1608,8 @@ async function main(): Promise<void> {
     if (only !== "pages") await behaviors(browser, people);
   } finally {
     await browser.close();
-    host?.runner.releaseBuilds();
+    server?.runner.releaseBuilds();
+    await server?.close();
     await host?.close();
     await stack.stop();
   }

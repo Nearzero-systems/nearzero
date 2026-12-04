@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { $ } from "bun";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
-import { connectFakeHost, type FakeHost, handoffFolder } from "../test-support/fake-runner-link.ts";
+import { addFakeServer, type FakeServer } from "../test-support/fake-runner-link.ts";
 import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
 
 /**
@@ -10,9 +10,10 @@ import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
  * an environment, renames it, is refused "prod", deletes it; adds production, then a Postgres
  * database whose copy in production has its own password and port; reveals the password; edits
  * the service's and the environment's variables with comments and sees "(its own wins)"; is
- * blocked by a name set twice; deletes the service with its copy; deletes the project. The
- * Nearzero host is a pretend runner over the real WebSocket (test-support/fake-runner-link.ts),
- * so the database's first deploy finishes and deleting it reaches its server.
+ * blocked by a name set twice; deletes the service with its copy; deletes the project. Services go
+ * on a server, as new services do (spec 32.21), whose runner is a pretend one over the real
+ * WebSocket (test-support/fake-runner-link.ts), so the database's first deploy finishes and
+ * deleting it reaches its server.
  *
  *   bun test e2e/projects.e2e.ts            (builds the console and runs the production build)
  *   E2E_CONSOLE=dev bun test e2e/...        (uses the dev server instead)
@@ -29,7 +30,7 @@ const INSECURE_CONTEXT = `(() => {
 })();`;
 
 let stack: Stack;
-let host: FakeHost | undefined;
+let server: FakeServer | undefined;
 let browser: Browser;
 let context: BrowserContext;
 let page: Page;
@@ -86,22 +87,18 @@ beforeAll(async () => {
   if (process.env.E2E_CONSOLE !== "dev") {
     await $`bun run build`.cwd(CONSOLE_ROOT).quiet();
   }
-  const handoff = await handoffFolder("e2e");
   stack = await startStack({
     console: process.env.E2E_CONSOLE === "dev" ? "dev" : "built",
     label: "e2e",
-    env: {
-      NEARZERO_RUNNER_HANDOFF_DIR: handoff,
-      // The host's public address, as an install knows it, so a database has a public URL (8.2).
-      NEARZERO_PUBLIC_IP: "203.0.113.10",
-    },
   });
   await stack.createOwner(OWNER.email, OWNER.password);
-  host = await connectFakeHost(stack.controlUrl, handoff);
   // Onboarding is the people flow's business (people.e2e.ts); here it is done through the API.
   api = await ApiSession.signIn(stack.consoleUrl, OWNER.email, OWNER.password);
   await api.call("POST", "/onboarding/workspace", { name: "Maya Lopez", workspaceName: "Acme" });
   await api.call("POST", "/onboarding/skip-invitations");
+  // The server the create dialogs offer, chosen by default. A database on it has a public URL
+  // at the server's address (8.2).
+  server = await addFakeServer(stack.controlUrl, api);
   browser = await chromium.launch();
   context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   await context.addInitScript(INSECURE_CONTEXT);
@@ -115,7 +112,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await browser?.close();
-  await host?.close();
+  await server?.close();
   await stack?.stop();
 });
 
@@ -437,7 +434,7 @@ describe("projects, environments, services and variables, end to end", () => {
       "POST",
       `/environments/${development}/services`,
       {
-        serverId: "host",
+        serverId: server?.id,
         kind: "application",
         name: "imaged",
         settings: { image: "nginx:alpine", servicePort: 80 },
@@ -504,7 +501,7 @@ describe("projects, environments, services and variables, end to end", () => {
   test("an app mounts another app's volume from its Advanced tab (G2-08)", async () => {
     const make = (name: string) =>
       api.call<{ service: { id: string } }>("POST", `/environments/${development}/services`, {
-        serverId: "host",
+        serverId: server?.id,
         kind: "application",
         name,
         settings: { image: "nginx:alpine", servicePort: 80 },

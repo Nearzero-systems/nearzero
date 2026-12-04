@@ -1,11 +1,14 @@
+import { addServer } from "../test-support/servers.ts";
 import { ApiSession, type Stack } from "../test-support/stack.ts";
 
 /**
  * The people the sweep signs in as, made through the API on a fresh stack (spec 04):
  * - Maya, the owner from `create-owner`, of "Acme" (slug acme) and of "Side projects";
  * - in Acme, the project "storefront" (development and production) with an application, a
- *   Compose service, PostgreSQL and Redis (each copied into production) and variables with
- *   comments, and an empty project "marketing-site";
+ *   Compose service, PostgreSQL and Redis (each copied into production) on the server web-1, and
+ *   variables with comments, and an empty project "marketing-site". New services go on servers,
+ *   never on the Nearzero host (spec 32.21); web-1 isn't set up until the operations seed
+ *   (operations.ts) joins it with the pretend runner;
  * - Sam, a member of Acme with the "Developers" policy and the one-project "Storefront team"
  *   policy;
  * - Lee, a member of Acme with a pending invitation to Side projects (the bell, the invitation
@@ -23,6 +26,8 @@ interface Invitation {
 }
 
 export interface Seeded {
+  /** web-1, the server the storefront's services are on. */
+  server: { id: string; name: string };
   project: string;
   development: string;
   production: string;
@@ -97,12 +102,13 @@ export class Seeder {
       `/projects/${shop.project.id}/environments`,
       { name: "production" },
     );
+    const server = await addServer(owner, { name: "web-1" });
     const service = async (body: Record<string, unknown>) =>
       (
         await owner.call<{ service: { id: string } }>(
           "POST",
           `/environments/${shop.environmentId}/services`,
-          { serverId: "host", ...body },
+          { serverId: server.id, ...body },
         )
       ).service.id;
     const app = await service({
@@ -233,6 +239,7 @@ export class Seeder {
 
     return {
       projects: {
+        server: { id: server.id, name: server.name },
         project: shop.project.id,
         development: shop.environmentId,
         production: production.environment.id,

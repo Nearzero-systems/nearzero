@@ -1,5 +1,6 @@
 import { type Server, SQL } from "bun";
 import { FakeGitHosts, giteaRoutes } from "../../control/test/support/fake-git-hosts.ts";
+import { addServer } from "./servers.ts";
 import { ApiSession, type Stack } from "./stack.ts";
 
 /**
@@ -7,7 +8,8 @@ import { ApiSession, type Stack } from "./stack.ts";
  * port that auto-consents to OAuth (so the real redirect flow runs in a browser), and a seed that
  * connects it, adds GitHub and Bitbucket rows the way the control plane stores them (their hosts
  * can't be reached from a test), and gives a project an application and a Compose service with a
- * provider source. Nothing here talks to a real Git host.
+ * provider source, on a server (new services go on servers, spec 32.21; nothing is deployed, so
+ * it isn't set up). Nothing here talks to a real Git host.
  */
 
 export interface FakeGitea {
@@ -141,10 +143,11 @@ export async function seedGit(
     { name: "Shop", description: "The storefront" },
   );
   const environment = project.environmentId;
+  const server = await addServer(owner, { name: "web-1" });
   const app = await owner.call<{ service: { id: string } }>(
     "POST",
     `/environments/${environment}/services`,
-    { kind: "application", name: "web", serverId: "host", settings: { servicePort: 3000 } },
+    { kind: "application", name: "web", serverId: server.id, settings: { servicePort: 3000 } },
   );
   await owner.call("PUT", `/services/${app.service.id}/git-source`, {
     providerId: connected.provider.id,
@@ -154,7 +157,7 @@ export async function seedGit(
   const compose = await owner.call<{ service: { id: string } }>(
     "POST",
     `/environments/${environment}/services`,
-    { kind: "compose", name: "stack", serverId: "host", settings: { format: "compose" } },
+    { kind: "compose", name: "stack", serverId: server.id, settings: { format: "compose" } },
   );
   await owner.call("PUT", `/services/${compose.service.id}/git-source`, {
     providerId: connected.provider.id,

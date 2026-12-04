@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { $ } from "bun";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
 import { type FakeCompose, installFakeCompose } from "../../control/test/support/fake-compose.ts";
-import { connectFakeHost, type FakeHost, handoffFolder } from "../test-support/fake-runner-link.ts";
+import { addFakeServer, type FakeServer } from "../test-support/fake-runner-link.ts";
 import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
 
 /**
@@ -12,9 +12,9 @@ import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
  * three-service Compose file in Add New → Compose, lands on its Compose page, deploys it from
  * the header and follows the live deploy log to "Deployment complete", sees the three
  * containers in the Containers table, opens a container's logs from its row menu, and opens
- * Preview Compose to see their file and Nearzero's additions. The server is the pretend host
- * runner with a pretend Docker Compose (apps/control/test/support/fake-compose.ts); the DinD
- * suite in e2e/compose covers real Docker.
+ * Preview Compose to see their file and Nearzero's additions. The stack goes on a server, as new
+ * services do (spec 32.21), whose runner is the pretend one with a pretend Docker Compose
+ * (apps/control/test/support/fake-compose.ts); the DinD suite in e2e/compose covers real Docker.
  *
  *   bun test e2e/compose.e2e.ts             (builds the console and runs the production build)
  *   E2E_CONSOLE=dev bun test e2e/...        (uses the dev server instead)
@@ -38,7 +38,7 @@ const FILE = `services:
 `;
 
 let stack: Stack;
-let host: FakeHost;
+let server: FakeServer;
 let compose: FakeCompose;
 let browser: Browser;
 let context: BrowserContext;
@@ -58,21 +58,21 @@ beforeAll(async () => {
   if (process.env.E2E_CONSOLE !== "dev") {
     await $`bun run build`.cwd(CONSOLE_ROOT).quiet();
   }
-  const handoff = await handoffFolder("m7-e2e");
   stack = await startStack({
     console: process.env.E2E_CONSOLE === "dev" ? "dev" : "built",
     label: "compose",
     controlPort: 4220,
     consolePort: 4520,
     databasePrefix: "nz_m7",
-    env: { NEARZERO_RUNNER_HANDOFF_DIR: handoff, NEARZERO_DNS_RESOLVERS: "127.0.0.1:9" },
+    env: { NEARZERO_DNS_RESOLVERS: "127.0.0.1:9" },
   });
   await stack.createOwner(OWNER.email, OWNER.password);
   api = await ApiSession.signIn(stack.consoleUrl, OWNER.email, OWNER.password);
   await api.call("POST", "/onboarding/workspace", { name: "Maya Lopez", workspaceName: "Acme" });
   await api.call("POST", "/onboarding/skip-invitations");
-  host = await connectFakeHost(stack.controlUrl, handoff);
-  compose = installFakeCompose(host.runner);
+  // The server the Compose dialog offers, chosen by default.
+  server = await addFakeServer(stack.controlUrl, api);
+  compose = installFakeCompose(server.runner);
   const workspace = await api.call<{ workspace: { slug: string } }>("GET", "/workspace");
   const project = await api.call<{ project: { id: string }; environmentId: string }>(
     "POST",
@@ -97,7 +97,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await browser?.close();
-  await host?.close();
+  await server?.close();
   await stack?.stop();
 });
 
