@@ -47,18 +47,48 @@ export class DindHost {
     await $`docker rm --force --volumes ${this.name}`.quiet().nothrow();
   }
 
-  async exec(command: string, env: Record<string, string> = {}): Promise<Result> {
+  /**
+   * Runs `command` in the host. With `timeoutMs`, a call that hasn't finished by then fails and
+   * its `docker exec` is killed. The whole call is timed, reading the output included, so it
+   * gives up in time even if the output never ends after the process has exited.
+   */
+  async exec(
+    command: string,
+    env: Record<string, string> = {},
+    timeoutMs?: number,
+  ): Promise<Result> {
     const envFlags = Object.entries(env).flatMap(([key, value]) => ["-e", `${key}=${value}`]);
     const child = Bun.spawn(["docker", "exec", ...envFlags, this.name, "sh", "-c", command], {
       stdin: "ignore",
       stdout: "pipe",
       stderr: "pipe",
     });
-    const [out, err] = await Promise.all([
-      new Response(child.stdout).text(),
-      new Response(child.stderr).text(),
-    ]);
-    return { code: await child.exited, out: out + err };
+    const finished = (async () => {
+      const [out, err] = await Promise.all([
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+      ]);
+      return { code: await child.exited, out: out + err };
+    })();
+    if (timeoutMs === undefined) return finished;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        const state =
+          child.exitCode === null
+            ? "docker exec was still running and was killed"
+            : "docker exec had exited but its output never ended";
+        child.kill("SIGKILL");
+        reject(
+          new Error(`"${command}" in ${this.name} didn't finish within ${timeoutMs} ms: ${state}.`),
+        );
+      }, timeoutMs);
+    });
+    try {
+      return await Promise.race([finished, late]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async must(command: string, env: Record<string, string> = {}): Promise<string> {

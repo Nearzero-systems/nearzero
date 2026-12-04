@@ -184,6 +184,12 @@ async function deployAndWait(
 }
 
 /**
+ * How long one sample of the server's command lines may take. A sample that takes longer (a
+ * `docker exec` that never returns) is killed and skipped, and the watcher carries on.
+ */
+const SAMPLE_TIMEOUT_MS = 5_000;
+
+/**
  * Watches every process command line on the server while `run` goes, and answers the ones that
  * contained `secret` (spec 23.4, 30b R2-05: build variables never reach a command line).
  */
@@ -192,20 +198,40 @@ async function commandLinesWith<T>(
   run: () => Promise<T>,
 ): Promise<{ result: T; seen: string[] }> {
   const seen: string[] = [];
-  let watching = true;
+  let finished = 0;
+  let skipped = 0;
+  // A signal, not a `let watching` flag: on Bun 1.3.10 a loop like this, which spawns a process
+  // each time round, can go on reading the flag as true after it was set to false.
+  const stop = new AbortController();
   const watcher = (async () => {
-    while (watching) {
-      const list = await HOST.exec("ps -eo args");
-      for (const line of list.out.split("\n")) if (line.includes(secret)) seen.push(line);
+    while (!stop.signal.aborted) {
+      try {
+        const list = await HOST.exec("ps -eo args", {}, SAMPLE_TIMEOUT_MS);
+        if (list.code !== 0) throw new Error(list.out);
+        for (const line of list.out.split("\n")) if (line.includes(secret)) seen.push(line);
+        finished++;
+      } catch {
+        skipped++;
+      }
       await Bun.sleep(300);
     }
   })();
+  let result: T;
   try {
-    return { result: await run(), seen };
+    result = await run();
   } finally {
-    watching = false;
-    await watcher;
+    stop.abort();
+    // The sample under way ends within SAMPLE_TIMEOUT_MS; never wait much longer than that.
+    await Promise.race([watcher, Bun.sleep(SAMPLE_TIMEOUT_MS + 2_000)]);
   }
+  // It watched if more samples finished (`ps` answered) than were skipped (timed out or failed):
+  // a stray hung sample is fine, but losing most of them leaves gaps a command line could slip
+  // through, and with none finished it saw nothing at all.
+  if (finished <= skipped)
+    throw new Error(
+      `The command lines weren't watched while the build ran: ${finished} samples finished and ${skipped} were skipped.${seen.length > 0 ? ` Lines with the secret: ${seen.join(" | ")}` : ""}`,
+    );
+  return { result, seen };
 }
 
 /** The image's configuration and history as text, to look for values in. */
