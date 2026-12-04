@@ -46,6 +46,10 @@ docker() {
       done ;;
     "service ls -q") gone swarm || rows "$SERVICES" | while IFS='|' read -r id x; do gone "$id" || echo "$id"; done ;;
     "service ls --format "*) gone swarm || rows "$SERVICES" | while IFS='|' read -r id name x; do gone "$id" || echo "$name"; done ;;
+    # Whole ids from shortened ones (the tables' ids are whole already).
+    "service inspect --format {{.ID}} "* | "config inspect --format {{.ID}} "* | "secret inspect --format {{.ID}} "*)
+      shift 4
+      printf '%s\n' "$@" ;;
     "service inspect --format {{.ID}}|"*)
       shift 3
       for x in "$@"; do

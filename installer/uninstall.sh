@@ -6,17 +6,29 @@
 #   curl -fsSL https://cdn.nearzero.dev/uninstall.sh | sudo bash -s -- --yes     (no question)
 #   curl -fsSL https://cdn.nearzero.dev/uninstall.sh | sudo bash -s -- --remove-0.1.x
 #                                                     (removes Nearzero 0.1.x without its question)
+#   curl -fsSL https://cdn.nearzero.dev/uninstall.sh | sudo bash -s -- --keep-servers
+#                                     (leaves Nearzero on the servers it manages, spec 32.10)
 #   NEARZERO_UNINSTALL_YES=true works like --yes.
 #
 # Nearzero's folder is /opt/nearzero, or the one the installed nearzero command names when it was
 # installed with NEARZERO_INSTALL_DIR (or INSTALL_DIR); either setting names it here too.
 #
-# Of Nearzero 1.0 it removes only what 1.0 created: containers, volumes, networks and images
-# carrying the label dev.nearzero.edition=1 (or belonging to its Compose project, nearzero1), the
-# images the installer downloaded and those the runner recorded pulling for builds (buildpacks), Nearzero's build
-# cache, its files and its command. On the Nearzero host and on servers set up from it alike.
-# Database dumps made with `nearzero backup-db` are kept, and the last lines say where. Anything
-# else is left alone.
+# Of Nearzero 1.0 it removes everything 1.0 created and only that (spec 32.10): containers,
+# volumes (data included), networks and images carrying the label dev.nearzero.edition=1 (or
+# belonging to its Compose project, nearzero1); the networks of the Compose stacks it deployed,
+# found by their projects (named by its labelled containers and volumes, and by the stack folders
+# in its runner's work folder); the images the installer downloaded and those the runner
+# recorded bringing onto the server (buildpacks' images, and the images Compose stacks pulled or
+# built that weren't there before); the build cache records the runner recorded its
+# builds making, and Railpack's builder; its files, its command and the runner. On the Nearzero
+# host and on servers set up from it alike. Database dumps made with `nearzero backup-db` are
+# kept, and the last lines say where. Anything else is left alone.
+#
+# On the Nearzero host it first lists the servers Nearzero manages whose runner is connected and
+# asks to remove Nearzero from them too (--yes says yes; --keep-servers skips it). Each runner
+# then tears down what Nearzero created on its server (the runner command server.uninstall) and
+# the uninstaller waits for each result. A server that is offline or fails is named with the one
+# command to run on it: this uninstaller.
 #
 # It stops before removing anything when Docker is installed but not running (Nearzero's
 # containers would come back when it starts), or when a move from 0.1.x isn't finalized, and
@@ -62,6 +74,8 @@ NZU_LABEL="dev.nearzero.edition=1"
 NZU_PROJECT_LABEL="com.docker.compose.project=nearzero1"
 # The buildx builder Railpack builds use (its BuildKit container and cache carry the label).
 NZU_BUILDER="nearzero-railpack"
+# The control plane's container, which lists the servers and asks their runners (spec 32.10).
+NZU_CONTROL="nearzero-control"
 NZU_MARK_OK="✓"
 
 nzu_say() { printf '%s\n' "$*"; }
@@ -158,9 +172,11 @@ nzu_confirm() {
       "To remove Nearzero without the question, run: $NZU_COMMAND_URL -s -- --yes"
   fi
   printf '%s\n' \
-    "This deletes Nearzero and everything it deployed on this server: the control plane and its" \
-    "database, the router, monitoring and DNS, every app, Compose project and database with their" \
-    "volumes and data, and $NZU_DIR. This cannot be undone." >/dev/tty
+    "This deletes Nearzero and everything it deployed on this server, data included: the control" \
+    "plane and its database, the router, monitoring and DNS, every app, Compose project and" \
+    "database with their volumes and data, the images it pulled or built, its build cache, and" \
+    "$NZU_DIR. This cannot be undone." \
+    "To keep a copy of Nearzero's database, answer N and run first: sudo nearzero backup-db" >/dev/tty
   printf 'Remove Nearzero? [y/N] ' >/dev/tty
   IFS= read -r answer </dev/tty || answer=""
   case "$answer" in
@@ -268,6 +284,15 @@ NZU_LEGACY_SWARM_NOTE=""
 #   and they hold nothing of 1.0's (1.0's server setup writes runner.env and its runner; 1.0's
 #   command names its folder on an NZC_DIR line).
 # NZU_LEGACY_FOUND is set when any of these is on the server.
+# The whole ids of a Swarm's services, configs or secrets (never shortened).
+nzu_swarm_ids() {
+  local ids
+  ids=$(docker "$1" ls -q 2>/dev/null) || return 0
+  [ -n "$ids" ] || return 0
+  # shellcheck disable=SC2086
+  docker "$1" inspect --format '{{.ID}}' $ids 2>/dev/null
+}
+
 nzu_legacy_inventory() {
   NZU_LEGACY_FOUND="" NZU_LEGACY_CONTAINERS="" NZU_LEGACY_CONTAINER_LABELS="" NZU_LEGACY_SERVICES=""
   NZU_LEGACY_SERVICE_LABELS="" NZU_LEGACY_PROJECTS="" NZU_LEGACY_VOLUMES="" NZU_LEGACY_NETWORKS=""
@@ -371,14 +396,15 @@ nzu_legacy_inventory() {
         NZU_LEGACY_SWARM_NOTE="This server stays in its Swarm, which has other servers in it."
       else
         other=""
-        for id in $(docker service ls -q 2>/dev/null); do
+        # `ls -q` shortens ids on some Docker versions; inspect gives them whole, as compared.
+        for id in $(nzu_swarm_ids service); do
           case " $NZU_LEGACY_SERVICES " in *" $id "*) ;; *) other=1 ;; esac
         done
         used=""
         for id in $NZU_LEGACY_SERVICES; do
           used="$used $(docker service inspect --format '{{range .Spec.TaskTemplate.ContainerSpec.Configs}}{{.ConfigID}} {{end}}{{range .Spec.TaskTemplate.ContainerSpec.Secrets}}{{.SecretID}} {{end}}' "$id" 2>/dev/null)"
         done
-        for id in $(docker config ls -q 2>/dev/null) $(docker secret ls -q 2>/dev/null); do
+        for id in $(nzu_swarm_ids config) $(nzu_swarm_ids secret); do
           case " $used " in *" $id "*) ;; *) other=1 ;; esac
         done
         if [ -n "$other" ]; then
@@ -423,22 +449,53 @@ nzu_join() {
   printf '%s' "$out"
 }
 
+# What Nearzero 0.1.x has on this server, one line each ("Containers: …").
+nzu_legacy_lines() {
+  # shellcheck disable=SC2086
+  {
+    [ -z "$NZU_LEGACY_CONTAINER_LABELS" ] || nzu_say "Containers: $(nzu_join $NZU_LEGACY_CONTAINER_LABELS)"
+    [ -z "$NZU_LEGACY_SERVICE_LABELS" ] || nzu_say "Swarm services: $(nzu_join $NZU_LEGACY_SERVICE_LABELS)"
+    [ -z "$NZU_LEGACY_VOLUMES" ] || nzu_say "Volumes: $(nzu_join $NZU_LEGACY_VOLUMES)"
+    [ -z "$NZU_LEGACY_NETWORKS" ] || nzu_say "Networks: $(nzu_join $NZU_LEGACY_NETWORKS)"
+    [ -z "$NZU_LEGACY_FOLDERS" ] || nzu_say "Folders: $(nzu_join $NZU_LEGACY_FOLDERS)"
+    [ -z "$NZU_LEGACY_COMMAND" ] || nzu_say "Command: $NZU_LEGACY_COMMAND"
+  }
+  case "$NZU_LEGACY_SWARM" in
+    leave) nzu_say "Swarm: this server leaves the Swarm, which holds nothing else." ;;
+    stay | worker) nzu_say "$NZU_LEGACY_SWARM_NOTE" ;;
+  esac
+}
+
 # Names what Nearzero 0.1.x has on this server.
 nzu_legacy_describe() {
   nzu_say "Nearzero 0.1.x is on this server. It has:"
-  # shellcheck disable=SC2086
-  {
-    [ -z "$NZU_LEGACY_CONTAINER_LABELS" ] || nzu_say "  Containers: $(nzu_join $NZU_LEGACY_CONTAINER_LABELS)"
-    [ -z "$NZU_LEGACY_SERVICE_LABELS" ] || nzu_say "  Swarm services: $(nzu_join $NZU_LEGACY_SERVICE_LABELS)"
-    [ -z "$NZU_LEGACY_VOLUMES" ] || nzu_say "  Volumes: $(nzu_join $NZU_LEGACY_VOLUMES)"
-    [ -z "$NZU_LEGACY_NETWORKS" ] || nzu_say "  Networks: $(nzu_join $NZU_LEGACY_NETWORKS)"
-    [ -z "$NZU_LEGACY_FOLDERS" ] || nzu_say "  Folders: $(nzu_join $NZU_LEGACY_FOLDERS)"
-    [ -z "$NZU_LEGACY_COMMAND" ] || nzu_say "  Command: $NZU_LEGACY_COMMAND"
-  }
-  case "$NZU_LEGACY_SWARM" in
-    leave) nzu_say "  Swarm: this server leaves the Swarm, which holds nothing else." ;;
-    stay | worker) nzu_say "  $NZU_LEGACY_SWARM_NOTE" ;;
-  esac
+  nzu_legacy_lines | sed 's/^/  /'
+}
+
+# For Nearzero's server setup (spec 32.10, --list-0.1.x): the same inventory, read-only, as
+# key=value lines. legacy= is found or none; each legacy_name= names one part for the message
+# (its well-known containers first, the router holding 80 and 443 leading), each legacy_line= is
+# one line of the list shown before removing.
+nzu_legacy_list() {
+  local name names="" known
+  if [ -z "$NZU_LEGACY_FOUND" ]; then
+    nzu_say "legacy=none"
+    return 0
+  fi
+  nzu_say "legacy=found"
+  for known in $NZU_LEGACY_CONTAINER_NAMES; do
+    case " $NZU_LEGACY_CONTAINER_LABELS $NZU_LEGACY_SERVICE_LABELS " in
+      *" $known "*) names=$(nzu_add "$names" "$known") ;;
+    esac
+  done
+  for name in $NZU_LEGACY_CONTAINER_LABELS $NZU_LEGACY_SERVICE_LABELS $NZU_LEGACY_NETWORKS $NZU_LEGACY_FOLDERS $NZU_LEGACY_COMMAND; do
+    names=$(nzu_add "$names" "$name")
+  done
+  for name in $names; do
+    nzu_say "legacy_name=$name"
+  done
+  [ "$NZU_LEGACY_SWARM" != leave ] || nzu_say "legacy_name=its Swarm membership"
+  nzu_legacy_lines | sed 's/^/legacy_line=/'
 }
 
 # The command that removes 0.1.x without the question, with the folder when it isn't the default.
@@ -495,9 +552,18 @@ nzu_remove_legacy() {
   fi
   # shellcheck disable=SC2086
   [ -z "$NZU_LEGACY_CONTAINERS" ] || docker rm --force --volumes $NZU_LEGACY_CONTAINERS >/dev/null 2>&1
-  if [ "$NZU_LEGACY_SWARM" = leave ] && ! docker swarm leave --force >/dev/null 2>&1; then
-    NZU_LEGACY_KEPT="$NZU_LEGACY_KEPT
+  if [ "$NZU_LEGACY_SWARM" = leave ]; then
+    if docker swarm leave --force >/dev/null 2>&1; then
+      # The bridge Docker made for the Swarm stays after leaving it; it goes too unless a
+      # container still uses it (spec 32.10: nothing of 0.1.x's Swarm is left).
+      if docker network inspect docker_gwbridge >/dev/null 2>&1 &&
+        [ -z "$(docker network inspect --format '{{range $id, $c := .Containers}}{{$id}} {{end}}' docker_gwbridge 2>/dev/null | tr -d ' ')" ]; then
+        docker network rm docker_gwbridge >/dev/null 2>&1 || true
+      fi
+    else
+      NZU_LEGACY_KEPT="$NZU_LEGACY_KEPT
   this server's place in its Swarm (docker swarm leave --force failed)"
+    fi
   fi
 
   # Volumes and networks something else still uses stay, and are named.
@@ -624,10 +690,21 @@ nzu_remove_files() {
 # volumes: their networks (<project>_default and any a stack declares) carry only Compose's own
 # labels, so they are found by project (C2-13). Read before the containers go.
 nzu_stack_projects() {
+  local work stack
   {
     docker ps -a --filter "label=$NZU_LABEL" --format '{{.Label "com.docker.compose.project"}}'
     docker volume ls --filter "label=$NZU_LABEL" --format '{{.Label "com.docker.compose.project"}}'
-  } 2>/dev/null | sed '/^$/d' | grep -vx 'nearzero1' | sort -u
+    # Each stack's folder in the runner's work folder is named after its project (spec 32.10):
+    # its networks are found even when its containers are already gone.
+    while IFS= read -r work; do
+      [ -d "$work/compose" ] || continue
+      for stack in "$work"/compose/*/; do
+        [ -d "$stack" ] || continue
+        stack="${stack%/}"
+        printf '%s\n' "${stack##*/}"
+      done
+    done < <(nzu_work_dirs)
+  } 2>/dev/null | grep -E '^[a-z0-9][a-z0-9_-]{0,62}$' | grep -vx 'nearzero1' | sort -u
 }
 
 nzu_remove_docker_objects() {
@@ -657,34 +734,49 @@ nzu_remove_docker_objects() {
   fi
 }
 
-# Docker's own builder keeps the cache of Dockerfile, Nixpacks and static builds without any
-# label saying whose builds they were, so it can't be told from the person's own: it is left, and
-# said so with its size and the command that empties it (spec 03 3.3 "lists anything else it
-# left", C2-12). Railpack's builder, which is Nearzero's own, is removed above.
-nzu_build_cache_note() {
-  local size
-  nzu_docker || return 0
-  size=$(docker system df --format '{{.Type}} {{.Size}}' 2>/dev/null | sed -n 's/^Build Cache //p' | head -n 1)
-  case "$size" in '' | 0 | 0B) return 0 ;; esac
-  nzu_say "Docker's build cache ($size) was kept: it holds the cache of Nearzero's Dockerfile and"
-  nzu_say "Nixpacks builds together with any of your own, which can't be told apart. Empty it with:"
-  nzu_say "  docker builder prune"
+# The runner's work folders: on the host in its state volume, on a server in its state folder.
+NZU_RUNNER_STATE_VOLUME="nearzero-runner-state"
+
+nzu_work_dirs() {
+  local mount
+  mount=$(docker volume inspect --format '{{.Mountpoint}}' "$NZU_RUNNER_STATE_VOLUME" 2>/dev/null)
+  [ -z "$mount" ] || printf '%s\n' "$mount/work"
+  printf '%s\n' "$NZU_RUNNER_STATE_DIR/work"
 }
 
-# Images the host's runner pulled for builds that can't carry Nearzero's label (the buildpacks'
-# builder and run images, which pack uses by name). The runner lists them in pulled-images in
-# its work folder, inside its state volume; read before the volumes go.
-NZU_RUNNER_STATE_VOLUME="nearzero-runner-state"
+# What the runner recorded in its work folder; read before the volumes go:
+# - pulled-images: images it pulled for builds that can't carry Nearzero's label (the
+#   buildpacks' builder and run images, which pack uses by name);
+# - build-cache: the cache records its builds made in Docker's own builder, which carry no label
+#   either (spec 32.10). Only those are removed; the rest of the builder's cache is the person's.
 NZU_RUNNER_PULLED=""
+NZU_RUNNER_CACHE=""
 
 nzu_read_runner_pulled() {
-  local mount file
-  mount=$(docker volume inspect --format '{{.Mountpoint}}' "$NZU_RUNNER_STATE_VOLUME" 2>/dev/null)
-  # On the host, the runner's work folder is in its volume; on a server, in its state folder.
-  for file in "${mount:+$mount/work/pulled-images}" "$NZU_RUNNER_STATE_DIR/work/pulled-images"; do
-    [ -n "$file" ] && [ -r "$file" ] || continue
-    NZU_RUNNER_PULLED="$NZU_RUNNER_PULLED
-$(grep -v '^[[:space:]]*$' "$file" 2>/dev/null)"
+  local work
+  while IFS= read -r work; do
+    if [ -r "$work/pulled-images" ]; then
+      NZU_RUNNER_PULLED="$NZU_RUNNER_PULLED
+$(grep -v '^[[:space:]]*$' "$work/pulled-images" 2>/dev/null)"
+    fi
+    if [ -r "$work/build-cache" ]; then
+      NZU_RUNNER_CACHE="$NZU_RUNNER_CACHE
+$(grep -E '^[A-Za-z0-9]{1,128}$' "$work/build-cache" 2>/dev/null)"
+    fi
+  done < <(nzu_work_dirs)
+  return 0
+}
+
+# Removes the build cache records the runner recorded, each by its exact id. A record another
+# one builds on goes once that one has, so a few rounds; one something else uses stays.
+nzu_remove_build_cache() {
+  local id ids _
+  ids=$(printf '%s\n' "$NZU_RUNNER_CACHE" | grep -E '^[A-Za-z0-9]{1,128}$' | sort -u)
+  [ -n "$ids" ] || return 0
+  for _ in 1 2 3; do
+    for id in $ids; do
+      docker builder prune --force --all --filter "id=^$id\$" >/dev/null 2>&1
+    done
   done
   return 0
 }
@@ -732,26 +824,167 @@ nzu_images_found_before() {
   done
 }
 
+# --- The servers Nearzero manages (spec 32.10) ------------------------------------------------
+
+# Lines "<name>\t<address>" of the servers whose runner is connected, and of the others.
+NZU_SERVERS_CONNECTED=""
+NZU_SERVERS_OFFLINE=""
+# Said at the end: servers Nearzero stays on, with the command to run on each.
+NZU_SERVERS_LEFT=""
+
+nzu_control() { docker exec -i "$NZU_CONTROL" nearzero-control "$@"; }
+
+# Whether this is a Nearzero host (it runs the control plane) and whether that runs now.
+nzu_is_host() {
+  [ -f "$NZU_DIR/compose.yml" ] && return 0
+  [ "$(docker inspect --format '{{index .Config.Labels "dev.nearzero.component"}}' "$NZU_CONTROL" 2>/dev/null)" = control ]
+}
+
+nzu_control_running() {
+  [ "$(docker inspect --format '{{.State.Running}}' "$NZU_CONTROL" 2>/dev/null)" = true ]
+}
+
+# Asks the control plane which servers it manages. Fails when it can't be asked.
+nzu_servers_list() {
+  local answer kind state name address
+  NZU_SERVERS_CONNECTED="" NZU_SERVERS_OFFLINE=""
+  nzu_control_running || return 1
+  answer=$(nzu_control servers-uninstall list </dev/null 2>/dev/null) || return 1
+  while IFS=$'\t' read -r kind state name address; do
+    [ "$kind" = server ] && [ -n "$name" ] || continue
+    if [ "$state" = connected ]; then
+      NZU_SERVERS_CONNECTED="$NZU_SERVERS_CONNECTED$name"$'\t'"$address"$'\n'
+    else
+      NZU_SERVERS_OFFLINE="$NZU_SERVERS_OFFLINE$name"$'\t'"$address"$'\n'
+    fi
+  done <<<"$answer"
+  return 0
+}
+
+# "  name (address)" for each line of a list.
+nzu_servers_named() {
+  local name address
+  while IFS=$'\t' read -r name address; do
+    [ -n "$name" ] || continue
+    printf '  %s (%s)%s\n' "$name" "$address" "$2"
+  done <<<"$1"
+}
+
+nzu_servers_leave() {
+  local name address
+  while IFS=$'\t' read -r name address; do
+    [ -n "$name" ] || continue
+    NZU_SERVERS_LEFT="$NZU_SERVERS_LEFT  $name ($address)$2"$'\n'
+  done <<<"$1"
+}
+
+nzu_confirm_servers() {
+  local answer
+  (exec 3</dev/tty) 2>/dev/null || return 1
+  printf '%s\n' \
+    "Remove Nearzero from these servers too? Each one's runner deletes what Nearzero created there," \
+    "data included: its apps, databases, router, DNS server, volumes and files, then itself." >/dev/tty
+  printf 'Remove Nearzero from these servers? [y/N] ' >/dev/tty
+  IFS= read -r answer </dev/tty || answer=""
+  case "$answer" in
+    y | Y | yes | Yes | YES) return 0 ;;
+  esac
+  return 1
+}
+
+# Before the control plane goes: lists the servers whose runner is connected, asks to remove
+# Nearzero from them too (yes with --yes), has each runner tear down what Nearzero created on
+# its server and waits for each result. --keep-servers skips this. A server that is offline or
+# fails is named with the command to run on it.
+nzu_servers_step() {
+  local yes="$1" keep="$2" kind state name address message
+  nzu_docker && nzu_is_host || return 0
+  if ! nzu_servers_list; then
+    NZU_SERVERS_LEFT="  any server Nearzero manages: its control plane isn't running, so they couldn't be listed or reached"$'\n'
+    return 0
+  fi
+  [ -n "$NZU_SERVERS_CONNECTED$NZU_SERVERS_OFFLINE" ] || return 0
+  if [ "$keep" = 1 ]; then
+    nzu_servers_leave "$NZU_SERVERS_CONNECTED$NZU_SERVERS_OFFLINE" ", kept with --keep-servers"
+    return 0
+  fi
+  nzu_say ""
+  nzu_say "Nearzero manages these servers:"
+  nzu_servers_named "$NZU_SERVERS_CONNECTED" ""
+  nzu_servers_named "$NZU_SERVERS_OFFLINE" ": offline, so Nearzero can't be removed from it from here"
+  nzu_servers_leave "$NZU_SERVERS_OFFLINE" ", offline"
+  [ -n "$NZU_SERVERS_CONNECTED" ] || return 0
+  if [ "$yes" != 1 ] && ! nzu_confirm_servers; then
+    nzu_servers_leave "$NZU_SERVERS_CONNECTED" ""
+    return 0
+  fi
+  nzu_say ""
+  nzu_say "  Removing Nearzero from the servers it manages (this waits for each one)..."
+  local answered=""
+  while IFS=$'\t' read -r kind state name address message; do
+    [ "$kind" = result ] && [ -n "$name" ] || continue
+    answered=1
+    case "$state" in
+      removed)
+        printf '%s Removed Nearzero from %s (%s)%s\n' "$NZU_MARK_OK" "$name" "$address" "${message:+: $message}"
+        ;;
+      offline)
+        nzu_say "  $name ($address) is offline, so Nearzero wasn't removed from it."
+        nzu_servers_leave "$name"$'\t'"$address" ", offline"
+        ;;
+      *)
+        nzu_say "  Nearzero couldn't be removed from $name ($address)${message:+: $message}"
+        nzu_servers_leave "$name"$'\t'"$address" ", which failed"
+        ;;
+    esac
+  done < <(nzu_control servers-uninstall run </dev/null 2>/dev/null)
+  if [ -z "$answered" ]; then
+    nzu_say "  Nearzero's control plane didn't answer, so Nearzero wasn't removed from its servers."
+    nzu_servers_leave "$NZU_SERVERS_CONNECTED" ""
+  fi
+}
+
+# The servers Nearzero stays on, each with the one command that removes it there.
+nzu_servers_left_note() {
+  [ -n "$NZU_SERVERS_LEFT" ] || return 0
+  nzu_say ""
+  nzu_say "Nearzero is still on these servers:"
+  printf '%s' "$NZU_SERVERS_LEFT"
+  nzu_say "To remove it from one, run this on that server: $NZU_COMMAND_URL"
+}
+
 main() {
-  local yes=0 remove_legacy=0 argument
+  local yes=0 remove_legacy=0 keep_servers=0 list_legacy=0 only_legacy=0 argument
   case "${NEARZERO_UNINSTALL_YES:-}" in true | 1 | yes) yes=1 ;; esac
   for argument in "$@"; do
     case "$argument" in
       --yes | -y) yes=1 ;;
       --remove-0.1.x) remove_legacy=1 ;;
+      --keep-servers) keep_servers=1 ;;
+      # For Nearzero's server setup (spec 32.10): list 0.1.x's parts, or remove only those.
+      --list-0.1.x) list_legacy=1 ;;
+      --only-0.1.x) only_legacy=1 ;;
       -h | --help)
-        nzu_say "Usage: $NZU_COMMAND_URL [-s -- [--yes] [--remove-0.1.x]]"
+        nzu_say "Usage: $NZU_COMMAND_URL [-s -- [--yes] [--remove-0.1.x] [--keep-servers]]"
         nzu_say "  --yes           Remove Nearzero without the question. Never removes Nearzero 0.1.x."
         nzu_say "  --remove-0.1.x  Remove Nearzero 0.1.x, when it is on the server, without its question."
+        nzu_say "  --keep-servers  Leave Nearzero on the servers it manages (on the Nearzero host)."
         exit 0
         ;;
-      *) nzu_die "Unknown option: $argument. The options are --yes and --remove-0.1.x." ;;
+      *) nzu_die "Unknown option: $argument. The options are --yes, --remove-0.1.x and --keep-servers." ;;
     esac
   done
   [ "$(id -u)" = 0 ] || nzu_die "Run the uninstaller as root: $NZU_COMMAND_URL"
   nzu_choose_dir
 
-  if ! nzu_anything_installed; then
+  # Server setup reads 0.1.x's parts with these same rules, changing nothing (spec 32.10).
+  if [ "$list_legacy" = 1 ]; then
+    nzu_legacy_inventory
+    nzu_legacy_list
+    exit 0
+  fi
+
+  if [ "$only_legacy" = 0 ] && ! nzu_anything_installed; then
     # Only 0.1.x's containers may be left, with no files of either version.
     nzu_docker && nzu_legacy_inventory
     if [ -z "$NZU_LEGACY_FOUND" ]; then
@@ -785,6 +1018,7 @@ main() {
     fi
     [ "$remove_legacy" = 1 ] || nzu_confirm_legacy
     nzu_remove_legacy
+    [ "$only_legacy" = 0 ] || exit 0
     if ! nzu_anything_installed; then
       nzu_kept_backups_note
       nzu_say ""
@@ -793,10 +1027,14 @@ main() {
     fi
     nzu_say ""
     nzu_say "Nearzero 1.0 is on this server too."
-  elif [ "$remove_legacy" = 1 ]; then
+  elif [ "$remove_legacy" = 1 ] || [ "$only_legacy" = 1 ]; then
     nzu_say "Nearzero 0.1.x isn't on this server."
   fi
+  # Removing only 0.1.x (server setup's "Remove 0.1.x from this server"): 1.0 stays as it is.
+  [ "$only_legacy" = 0 ] || exit 0
   [ "$yes" = 1 ] || nzu_confirm
+  # The servers it manages, before the control plane goes (spec 32.10).
+  nzu_servers_step "$yes" "$keep_servers"
 
   local docker_ok=0 left_before=""
   nzu_docker && docker_ok=1
@@ -808,6 +1046,7 @@ main() {
     nzu_stop_runner
     nzu_remove_docker_objects
     nzu_remove_images
+    nzu_remove_build_cache
     # Files stay while containers that use them remain (R4-02).
     local remaining
     remaining=$(nzu_ids container)$(nzu_ids volume)$(nzu_ids network)
@@ -824,9 +1063,8 @@ main() {
   nzu_kept_backups_note
   nzu_say ""
   nzu_say "Left in place: Docker, and what server setup may have added (a swap file, rclone, SSH"
-  nzu_say "hardening). External databases weren't touched. Run this uninstaller on each of your other"
-  nzu_say "servers too, or delete them in Nearzero first, which removes Nearzero from them."
-  nzu_build_cache_note
+  nzu_say "hardening). External databases weren't touched."
+  nzu_servers_left_note
   local leftover
   # shellcheck disable=SC2086
   leftover=$(printf '%s\n' $left_before $NZU_KEPT_IMAGES | sed '/^$/d' | sort -u)

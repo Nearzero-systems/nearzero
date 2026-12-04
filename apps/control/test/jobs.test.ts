@@ -514,6 +514,7 @@ describe("lanes (R2-15, R4-03, B1-12)", () => {
     expect([...w.kindsOf("delete")].sort()).toEqual([
       "deletion.remove-services",
       "servers.remove",
+      "servers.uninstall-nearzero",
       "servers.uninstall-runner",
     ]);
     expect(w.kindsOf("cleanup")).toEqual(["servers.docker-cleanup"]);

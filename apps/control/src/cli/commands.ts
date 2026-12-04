@@ -16,6 +16,10 @@ import {
   type MigrationCliOptions,
   runMigrationCommand,
 } from "../migration/cli.ts";
+import {
+  SERVERS_UNINSTALL_USAGE,
+  serversUninstallCommand,
+} from "../server-setup/uninstall-servers.ts";
 import type { ControlServices } from "../services.ts";
 import { AUDIT_USAGE, exportAudit } from "./audit-export.ts";
 import { RUNNER_LINK_USAGE, runnerLinkCommand } from "./runner-link.ts";
@@ -52,6 +56,7 @@ export const USAGE = [
   "  reset-2fa [email] [--yes] Turn off two-factor sign-in for an account (defaults to the owner)",
   AUDIT_USAGE,
   ...RUNNER_LINK_USAGE,
+  ...SERVERS_UNINSTALL_USAGE,
   ...MIGRATION_USAGE,
   "  help                      Show this help",
   "",
@@ -507,6 +512,9 @@ export async function runCommand(
       return exportAudit(services, io, rest);
     case "runner-link":
       return runnerLinkCommand(rest, services, io, runnerTlsDirectory);
+    case "servers-uninstall":
+      // The uninstaller on the Nearzero host (spec 32.10): its servers go too.
+      return serversUninstallCommand(positional, services, io);
     case "help":
     case "--help":
     case undefined:

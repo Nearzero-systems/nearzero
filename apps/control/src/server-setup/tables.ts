@@ -27,6 +27,8 @@ export interface ServerSetupRunTable {
   ssh_user: string;
   job_id: number | null;
   requested_by: string | null;
+  /** Remove Nearzero 0.1.x when setup finds it, then go on (0982, spec 32.10). */
+  remove_legacy: ColumnType<boolean, boolean | undefined, boolean>;
   log_seq: ColumnType<number, number | undefined, number>;
   started_at: DbTime;
   last_activity_at: DbTime;
@@ -72,6 +74,20 @@ export interface ServerRemovalTable {
   finished_at: Date | null;
 }
 
+export type ServerUninstallState = "waiting" | "removing" | "removed" | "failed" | "offline";
+
+/** One server of one uninstall of the Nearzero host (0982, spec 32.10). */
+export interface ServerUninstallTable {
+  batch_id: string;
+  server_id: string;
+  server_name: string;
+  address: string;
+  state: ColumnType<ServerUninstallState, ServerUninstallState | undefined, ServerUninstallState>;
+  message: string | null;
+  created_at: DbTime;
+  finished_at: Date | null;
+}
+
 declare module "../db/schema.ts" {
   interface Database {
     server_setup_run: ServerSetupRunTable;
@@ -79,5 +95,6 @@ declare module "../db/schema.ts" {
     server_inspection: ServerInspectionTable;
     docker_cleanup: DockerCleanupTable;
     server_removal: ServerRemovalTable;
+    server_uninstall: ServerUninstallTable;
   }
 }

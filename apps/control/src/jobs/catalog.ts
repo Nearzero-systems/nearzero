@@ -12,6 +12,7 @@ import { pruneServerMetrics } from "../runners/metrics.ts";
 import { cleanupRunJob, cleanupTickJob } from "../server-setup/cleanup.ts";
 import { runSetupJob } from "../server-setup/job.ts";
 import { removeServerJob, uninstallRunnerJob } from "../server-setup/removal.ts";
+import { uninstallServersJob } from "../server-setup/uninstall-servers.ts";
 import { runnerTeardown } from "../service-runtime/teardown.ts";
 import type { ControlServices } from "../services.ts";
 import { runTaskJob } from "../tasks/runs.ts";
@@ -43,6 +44,8 @@ export function createJobCatalog(services: ControlServices): AnyJobDefinition[] 
     cleanupRunJob(services),
     removeServerJob(services, runnerTeardown(services)),
     uninstallRunnerJob(services),
+    // Uninstalling the Nearzero host removes Nearzero from its servers too (spec 32.10).
+    uninstallServersJob(services),
     // Tasks: the one scheduler and every run; the request log's cleanup (spec 12, 13.1).
     taskTickJob(services),
     runTaskJob(services),
