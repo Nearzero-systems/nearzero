@@ -7,6 +7,7 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
+import { ACCESS_MESSAGES } from "@nearzero/shared";
 import { type Browser, personIdOf, setUpNamedOwner } from "./support/harness.ts";
 import {
   addMember,
@@ -322,25 +323,27 @@ describe("a member with capabilities", () => {
     expect((await w.owner.get(`/projects/${created.body.project.id}`)).status).toBe(200);
   });
 
-  test("a project delete with services they can't access shows why, and nothing is deleted", async () => {
+  test("a project delete with services they weren't given is refused, listing and counting none of them (32.23a)", async () => {
     const w = await world();
     const member = await addMember(p.h, w.owner, "mia@example.com", {
       capabilities: ["projects.delete"],
       scope: { environmentIds: [w.development] },
     });
     const plan = (await member.get(`/projects/${w.projectId}/delete-plan`)).body.plan;
-    expect(plan.counts).toMatchObject({ services: 4, noAccess: 2 });
+    // Only the two in development, which they were given, are listed and counted.
+    expect(plan.counts).toMatchObject({ services: 2, noAccess: 0 });
     expect(plan.canDelete).toBe(false);
-    expect(plan.blockers[0]).toBe(
-      "You can't delete 2 services in this list, so nothing will be deleted. Ask an owner or admin.",
-    );
-    const hidden = plan.services.filter((item: { access: boolean }) => !item.access);
+    expect(plan.blockers).toEqual([ACCESS_MESSAGES.projectHasUngiven]);
     expect(
-      hidden.every(
-        (item: { id: unknown; name: unknown; environment: unknown }) =>
-          item.id === null && item.name === null && item.environment === null,
-      ),
-    ).toBe(true);
+      plan.services.map((item: { name: string; environment: { name: string } }) => [
+        item.name,
+        item.environment.name,
+      ]),
+    ).toEqual([
+      ["api", "development"],
+      ["db", "development"],
+    ]);
+    expect(JSON.stringify(plan)).not.toContain("staging");
     const refused = await member.post(`/projects/${w.projectId}/delete`, {
       fingerprint: plan.fingerprint,
       confirm: "Web",

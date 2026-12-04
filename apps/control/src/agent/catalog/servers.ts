@@ -1,4 +1,5 @@
 import {
+  ACCESS_MESSAGES,
   createServerRequestSchema,
   HOST_NOT_A_DEPLOY_TARGET,
   portNumberSchema,
@@ -443,17 +444,19 @@ export const removeServerCapability = defineCapability({
           )
           .map((target) => target.id),
       );
-      const seen = rows.filter((row) => visible.has(row.id));
+      // A service the person wasn't given is neither named nor counted: it keeps the server,
+      // and the refusal says only that (32.23a).
+      if (rows.some((row) => !visible.has(row.id))) {
+        throw new InputRefusal(ACCESS_MESSAGES.serverHasUngiven);
+      }
       // Copies share a name across environments, so a repeated name says which one.
-      const named = seen.map((row) =>
-        seen.filter((other) => other.name === row.name).length > 1
+      const named = rows.map((row) =>
+        rows.filter((other) => other.name === row.name).length > 1
           ? `${row.name} (${row.environment})`
           : row.name,
       );
-      const others = rows.filter((row) => !visible.has(row.id)).length;
-      const list = [...named, ...(others > 0 ? [`${count(others, "other service")}`] : [])];
       throw new InputRefusal(
-        `${server.name} still has ${count(serviceIds.length, "service")} (${list.join(", ")}). Delete those services or move them to another server first.`,
+        `${server.name} still has ${count(rows.length, "service")} (${named.join(", ")}). Delete those services or move them to another server first.`,
       );
     };
     const existing = await ctx.services.db
@@ -544,8 +547,8 @@ export const listSshKeysCapability = defineCapability({
           name: key.name,
           type: key.type,
           fingerprint: key.fingerprint,
+          // Only the servers the person was given; others are neither named nor counted (32.23a).
           usedBy: key.usedBy.map((server) => server.name),
-          ...(key.onHiddenServers ? { alsoUsedByServersYouCantSee: true } : {}),
         })),
       },
     };

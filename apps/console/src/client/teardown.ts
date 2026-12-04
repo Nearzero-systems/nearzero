@@ -116,7 +116,8 @@ function renderPlan(plan: DeletePlan, problem?: string): void {
       row.className = "nz-teardown-row";
       const name = document.createElement("span");
       name.className = "nz-truncate font-medium";
-      name.textContent = service.access ? (service.name ?? "") : "A service you can't see";
+      // A plan lists only services the person was given (32.23a).
+      name.textContent = service.name ?? "";
       const detail = document.createElement("span");
       detail.className = "nz-dim nz-truncate";
       detail.textContent = planRowDetail(service, serverName);
@@ -176,7 +177,7 @@ function renderRun(run: DeleteRun, intro?: string): void {
       row.className = "nz-teardown-row";
       const name = document.createElement("span");
       name.className = "nz-truncate font-medium";
-      name.textContent = item.name ?? "A service you can't see";
+      name.textContent = item.name ?? "";
       const where = document.createElement("span");
       where.className = "nz-dim nz-truncate";
       where.textContent = item.reason

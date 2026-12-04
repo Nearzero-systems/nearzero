@@ -98,11 +98,25 @@ export async function runView(db: Db, actor: WorkspaceActor, run: RunRow): Promi
     .execute();
   const tracked = await isRunTracked(db, run);
   const mine = run.requested_by === actor.personId;
+  // Someone following another person's delete sees only the services they were given, and
+  // counts only those (32.23a).
+  const shown = rows.filter(
+    (row) =>
+      mine ||
+      actor.access.can(
+        "service.see",
+        serviceTarget({
+          id: row.service_id,
+          project_id: run.project_id,
+          environment_id: row.environment_id,
+        }),
+      ),
+  );
   const counts = {
-    waiting: rows.filter((row) => row.state === "waiting").length,
-    removing: rows.filter((row) => row.state === "removing").length,
-    removed: rows.filter((row) => row.state === "removed").length,
-    notRemoved: rows.filter((row) => row.state === "not_removed").length,
+    waiting: shown.filter((row) => row.state === "waiting").length,
+    removing: shown.filter((row) => row.state === "removing").length,
+    removed: shown.filter((row) => row.state === "removed").length,
+    notRemoved: shown.filter((row) => row.state === "not_removed").length,
   };
   return {
     id: run.id,
@@ -114,27 +128,15 @@ export async function runView(db: Db, actor: WorkspaceActor, run: RunRow): Promi
       name: run.project_name,
       kept: run.scope === "services" || run.state !== "succeeded",
     },
-    items: rows.map((row) => {
-      const seen =
-        mine ||
-        actor.access.can(
-          "service.see",
-          serviceTarget({
-            id: row.service_id,
-            project_id: run.project_id,
-            environment_id: row.environment_id,
-          }),
-        );
-      return {
-        serviceId: seen ? row.service_id : null,
-        name: seen ? row.service_name : null,
-        kind: seen ? row.kind : null,
-        environmentName: row.environment_name,
-        production: row.production,
-        state: row.state,
-        reason: row.reason,
-      };
-    }),
+    items: shown.map((row) => ({
+      serviceId: row.service_id,
+      name: row.service_name,
+      kind: row.kind,
+      environmentName: row.environment_name,
+      production: row.production,
+      state: row.state,
+      reason: row.reason,
+    })),
     counts,
     message: runMessage(run, tracked, counts),
     createdAt: run.created_at.toISOString(),

@@ -10,7 +10,7 @@ import {
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { CertificateStatus, ControlMessage } from "@nearzero/shared";
+import { ACCESS_MESSAGES, type CertificateStatus, type ControlMessage } from "@nearzero/shared";
 import { sql } from "kysely";
 import { ObjectRegistry } from "../src/access/objects.ts";
 import { onRunnerReady, sweepOrphanRoutes } from "../src/domains/background.ts";
@@ -871,7 +871,7 @@ describe("managed DNS zones (spec 10.8)", () => {
     expect(
       (await owner.post("/domains/zones", { domain: "example.net", adminEmail: "dns@example.net" }))
         .body.error.message,
-    ).toBe("This DNS zone is already connected. Find it in the DNS zones tab.");
+    ).toBe(ACCESS_MESSAGES.nameTaken);
     const other = await harness.test.db
       .insertInto("workspace")
       .values({ name: "Other", slug: `other-${Date.now()}` })

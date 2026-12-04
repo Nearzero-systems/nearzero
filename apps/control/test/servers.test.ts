@@ -1,5 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { SERVER_MESSAGES, SSH_KEY_MESSAGES, sshKeyInUseMessage } from "@nearzero/shared";
+import {
+  ACCESS_MESSAGES,
+  SERVER_MESSAGES,
+  SSH_KEY_MESSAGES,
+  sshKeyInUseMessage,
+} from "@nearzero/shared";
 import { sql } from "kysely";
 import { ObjectRegistry } from "../src/access/objects.ts";
 import { registerProjectObjects } from "../src/projects/objects.ts";
@@ -21,6 +26,7 @@ import {
   personIdOf,
   setUpNamedOwner,
 } from "./support/harness.ts";
+import { giveAccess } from "./support/projects.ts";
 
 /**
  * Servers and SSH keys as records (spec 09 9.2, 9.6, 9.7, 9.8; 10.2 labels; 22.3; 24 G3), the
@@ -227,7 +233,7 @@ describe("SSH keys (spec 9.7)", () => {
     expect((await member.post("/ssh-keys", { name: "mine", ...ed25519 })).status).toBe(201);
   });
 
-  test("C1-13: a key's servers are named only when the person can see them", async () => {
+  test("C1-13, 32.23a: a key's servers are named only when the person can see them, and the others are never hinted at", async () => {
     const key = await addKey(owner);
     const s1 = await addServer(owner, key.id, { name: "edge-1", address: "203.0.113.11" });
     const s2 = await addServer(owner, key.id, { name: "secret-db-box", address: "203.0.113.12" });
@@ -236,18 +242,24 @@ describe("SSH keys (spec 9.7)", () => {
     const member = await memberWith(["ssh-keys.use", "ssh-keys.manage"], [s1.body.server.id]);
     const listed = (await member.get("/ssh-keys")).body.keys[0];
     expect(listed.usedBy).toEqual([{ id: s1.body.server.id, name: "edge-1" }]);
-    // Others are there, but never named or counted (32.11).
-    expect(listed.onHiddenServers).toBe(true);
+    // Others are there, but never named, counted or hinted at (32.11, 32.23a).
+    expect(listed).not.toHaveProperty("onHiddenServers");
     expect(JSON.stringify(listed)).not.toContain(s2.body.server.id);
     const refused = await member.delete(`/ssh-keys/${key.id}`);
     expect(refused.status).toBe(409);
-    expect(refused.body.error.message).toBe(
-      "This SSH key is attached to servers: edge-1, at least one you can't see. Remove those servers first.",
-    );
+    expect(refused.body.error.message).toBe(ACCESS_MESSAGES.sshKeyUsedByUngiven);
     expect(refused.body.error.message).not.toContain("secret-db-box");
-    // Someone who sees neither is told they're there, not what they are.
-    expect(sshKeyInUseMessage([], true)).toBe(
-      "This SSH key is attached to at least one server you can't see. Ask an owner or admin to remove it from those servers first.",
+    // Someone who sees neither gets the same words.
+    await giveAccess(harness, owner, "mia@example.com", {
+      capabilities: ["ssh-keys.use", "ssh-keys.manage"],
+      scope: { allSshKeys: true },
+    });
+    const unseen = await member.delete(`/ssh-keys/${key.id}`);
+    expect(unseen.status).toBe(409);
+    expect(unseen.body.error.message).toBe(ACCESS_MESSAGES.sshKeyUsedByUngiven);
+    // With only servers they see, they're named (C1-13).
+    expect(sshKeyInUseMessage(["edge-1"])).toBe(
+      "This SSH key is attached to server: edge-1. Remove that server first.",
     );
     // The owner sees both.
     expect((await owner.get(`/ssh-keys/${key.id}`)).body.key.usedBy).toHaveLength(2);
@@ -286,12 +298,16 @@ describe("SSH keys (spec 9.7)", () => {
         environment: "development",
       },
     ]);
-    expect(viewed.hiddenGitUsers).toBe(0);
-    // A member who manages keys but can't see the app gets a count, not its name.
+    expect(viewed).not.toHaveProperty("hiddenGitUsers");
+    // A member who manages keys but can't see the app gets neither its name nor a count of it
+    // (32.23a), and can't delete the key from under it.
     const member = await memberWith(["ssh-keys.use", "ssh-keys.manage"]);
     const theirs = (await member.get(`/ssh-keys/${key.id}`)).body.key;
     expect(theirs.gitUsers).toEqual([]);
-    expect(theirs.hiddenGitUsers).toBe(1);
+    expect(theirs).not.toHaveProperty("hiddenGitUsers");
+    const refused = await member.delete(`/ssh-keys/${key.id}`);
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.message).toBe(ACCESS_MESSAGES.sshKeyUsedByUngiven);
     expect((await owner.delete(`/ssh-keys/${key.id}`)).status).toBe(200);
     const audit = await harness.test.db
       .selectFrom("audit_event")

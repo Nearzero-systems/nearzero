@@ -1,4 +1,5 @@
 import {
+  ACCESS_MESSAGES,
   AppError,
   type createSshKeyRequestSchema,
   type generateSshKeyRequestSchema,
@@ -33,16 +34,15 @@ export interface SshKeyView {
   createdAt: string;
   updatedAt: string;
   /**
-   * Servers that sign in with it, among those the person can see; while there are any (seen or
-   * not), the key can't be deleted. `onHiddenServers` says some server the person can't see
-   * uses it too (C1-13), never which or how many (32.11).
+   * Servers that sign in with it, among those the person was given; while there are any, the
+   * key can't be deleted. Servers they weren't given are neither named nor counted, here or
+   * anywhere (32.11, 32.23a).
    */
   usedBy: { id: string; name: string }[];
-  onHiddenServers: boolean;
   /**
    * Apps and Compose services that clone their Git URL source with it (spec 9.7), among those
-   * the person can see. Deleting the key stops them deploying from Git until another key is
-   * chosen; `hiddenGitUsers` counts the ones the person can't see.
+   * the person was given. Deleting the key stops them deploying from Git until another key is
+   * chosen.
    */
   gitUsers: {
     id: string;
@@ -51,7 +51,6 @@ export interface SshKeyView {
     project: string;
     environment: string;
   }[];
-  hiddenGitUsers: number;
 }
 
 function privateKeyContext(workspaceId: string, keyId: string): string {
@@ -175,7 +174,6 @@ async function views(
     usedBy: users
       .filter((server) => server.ssh_key_id === row.id && seenServer(server))
       .map((server) => ({ id: server.id, name: server.name })),
-    onHiddenServers: users.some((server) => server.ssh_key_id === row.id && !seenServer(server)),
     gitUsers: cloners
       .filter((service) => service.key_id === row.id && seen(service))
       .map((service) => ({
@@ -185,8 +183,43 @@ async function views(
         project: service.project,
         environment: service.environment,
       })),
-    hiddenGitUsers: cloners.filter((service) => service.key_id === row.id && !seen(service)).length,
   }));
+}
+
+/**
+ * Whether a server or a Git source the person wasn't given uses the key (32.23a). Then they
+ * can't delete it: deleting it would lock that server out, or stop that service deploying, and
+ * the refusal says only that something not given uses it.
+ */
+async function usedByUngiven(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  keyId: string,
+): Promise<boolean> {
+  const [servers, cloners] = await Promise.all([
+    services.db
+      .selectFrom("server")
+      .select("id")
+      .where("workspace_id", "=", actor.workspace.id)
+      .where("ssh_key_id", "=", keyId)
+      .execute(),
+    services.db
+      .selectFrom("service as s")
+      .select(["s.id", "s.project_id", "s.environment_id"])
+      .where("s.workspace_id", "=", actor.workspace.id)
+      .where("s.kind", "in", ["application", "compose"])
+      .where(sql<string>`s.settings -> 'source' ->> 'type'`, "=", "git")
+      .where(sql<string>`s.settings -> 'source' ->> 'sshKeyId'`, "=", keyId)
+      .execute(),
+  ]);
+  return (
+    servers.some((server) => !actor.access.seesServer(server.id)) ||
+    cloners.some((service) => !actor.access.can("service.see", serviceTarget(service)))
+  );
+}
+
+function inUse(servers: string[]): AppError {
+  return new AppError("conflict", sshKeyInUseMessage(servers));
 }
 
 async function one(
@@ -291,14 +324,11 @@ export async function deleteSshKey(
 ): Promise<void> {
   const current = await one(services, actor.workspace.id, id, actor);
   actor.access.check("ssh-key.manage", sshKeyTarget(id), NOT_FOUND);
-  if (current.usedBy.length > 0 || current.onHiddenServers) {
-    throw new AppError(
-      "conflict",
-      sshKeyInUseMessage(
-        current.usedBy.map((server) => server.name),
-        current.onHiddenServers,
-      ),
-    );
+  if (await usedByUngiven(services, actor, id)) {
+    throw new AppError("conflict", ACCESS_MESSAGES.sshKeyUsedByUngiven);
+  }
+  if (current.usedBy.length > 0) {
+    throw inUse(current.usedBy.map((server) => server.name));
   }
   try {
     await services.db.transaction().execute(async (trx) => {
@@ -322,14 +352,11 @@ export async function deleteSshKey(
   } catch (error) {
     // A server picked the key meanwhile; the database refuses, and so do we.
     if ((error as { code?: string }).code === "23503") {
+      if (await usedByUngiven(services, actor, id)) {
+        throw new AppError("conflict", ACCESS_MESSAGES.sshKeyUsedByUngiven);
+      }
       const [again] = await views(services, actor.workspace.id, [id], actor);
-      throw new AppError(
-        "conflict",
-        sshKeyInUseMessage(
-          again?.usedBy.map((server) => server.name) ?? [],
-          again?.onHiddenServers ?? false,
-        ),
-      );
+      throw inUse(again?.usedBy.map((server) => server.name) ?? []);
     }
     throw error;
   }

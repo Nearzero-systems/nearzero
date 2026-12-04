@@ -327,7 +327,7 @@ describe("removing a server through the Agent (G4-01, spec 9.6)", () => {
     ).toEqual([{ name: "edge-1" }]);
   });
 
-  test("the refusal names what the person can see and counts the rest", async () => {
+  test("the refusal names and counts nothing when something on it wasn't given (32.23a)", async () => {
     const browser = await owner();
     await browser.put("/workspace/agent-policies", { switches: { "servers.remove": true } });
     const serverId = await readyServer(browser, "edge-1");
@@ -347,9 +347,10 @@ describe("removing a server through the Agent (G4-01, spec 9.6)", () => {
       (event) => event.type === "step.finished",
     );
     expect(row?.data.reason).toBe(
-      "edge-1 still has 2 services (cache, 1 other service). Delete those services or move them to another server first.",
+      "This server runs services you weren't given, so it can't be removed.",
     );
     expect(JSON.stringify(row)).not.toContain("payroll-db");
+    expect(JSON.stringify(row)).not.toContain("other service");
     expect((await a.db.selectFrom("service").select("id").execute()).length).toBe(2);
   });
 });

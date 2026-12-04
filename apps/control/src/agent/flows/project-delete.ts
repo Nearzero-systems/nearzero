@@ -135,7 +135,8 @@ export async function prepareDelete(
       project: { id: project.id, name: project.name },
       summary: `${changed ? `The services of ${project.name} changed since you were asked. ` : ""}Delete ${project.name} and remove these ${n} from their servers? Their containers, volumes, files, logs, images, domains and DNS records are wiped. This cannot be undone.`,
       services: plan.services.map((service) => ({
-        line: `${service.name ?? "A service you can't see"} — ${service.kindLabel ?? "service"} on ${(service.id && servers[service.id]) || "its server"} (${service.environment?.name ?? "an environment you can't see"})`,
+        // A plan lists only services the person was given (32.23a).
+        line: `${service.name ?? "service"} — ${service.kindLabel ?? "service"} on ${(service.id && servers[service.id]) || "its server"}${service.environment ? ` (${service.environment.name})` : ""}`,
       })),
       confirmLabel: `Delete ${project.name} and ${n}`,
       confirmHint: "Wipes their data from the servers",
@@ -184,7 +185,7 @@ export function deleteTable(run: DeleteRunView, confirmation: DeleteConfirmation
       item.reason ??
       (resultWord(item, confirmation) === "Already gone" ? "It was never deployed." : "");
     lines.push(
-      `| ${cell(item.name ?? "A service you can't see")} | ${cell(server)} | ${resultWord(item, confirmation)} | ${cell(note)} |`,
+      `| ${cell(item.name ?? "—")} | ${cell(server)} | ${resultWord(item, confirmation)} | ${cell(note)} |`,
     );
   }
   return lines.join("\n");

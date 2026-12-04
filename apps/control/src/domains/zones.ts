@@ -1,4 +1,5 @@
 import {
+  ACCESS_MESSAGES,
   AppError,
   caaText,
   checkRecord,
@@ -153,6 +154,13 @@ export interface ZoneView {
 const ZONE_NOT_FOUND =
   "This DNS zone doesn't exist in this workspace, or you don't have access to it.";
 
+/** A name taken by something the person may not see, said without naming it (32.23a). */
+function nameTaken(): AppError {
+  return new AppError("conflict", ACCESS_MESSAGES.nameTaken, {
+    fields: { name: ACCESS_MESSAGES.nameTaken },
+  });
+}
+
 export function zoneTarget(id: string): AccessTarget {
   return { kind: "dns_zone", id };
 }
@@ -210,6 +218,69 @@ export async function recordsOf(db: Db, zoneIds: readonly string[]): Promise<Rec
     .orderBy("type")
     .orderBy("created_at")
     .execute()) as RecordRow[];
+}
+
+/** A record with the service its hostname belongs to, if any. */
+type OwnedRecord = RecordRow & {
+  service_id: string | null;
+  project_id: string | null;
+  environment_id: string | null;
+};
+
+async function ownedRecordsOf(db: Db, zoneIds: readonly string[]): Promise<OwnedRecord[]> {
+  if (zoneIds.length === 0) return [];
+  return (await db
+    .selectFrom("dns_record as r")
+    .leftJoin("hostname as h", "h.id", "r.hostname_id")
+    .leftJoin("service as s", "s.id", "h.service_id")
+    .select([
+      "r.id",
+      "r.zone_id",
+      "r.name",
+      "r.type",
+      "r.value",
+      "r.ttl",
+      "r.priority",
+      "r.managed",
+      "r.hostname_id",
+      "s.id as service_id",
+      "s.project_id",
+      "s.environment_id",
+    ])
+    .where("r.zone_id", "in", [...zoneIds])
+    .orderBy("r.name")
+    .orderBy("r.type")
+    .orderBy("r.created_at")
+    .execute()) as OwnedRecord[];
+}
+
+/** Whether a record shows to this person: it belongs to no service, or to one they were given. */
+function recordShows(access: WorkspaceAccess | undefined, record: OwnedRecord): boolean {
+  if (!access || record.service_id === null) return true;
+  return access.can(
+    "service.see",
+    serviceTarget({
+      id: record.service_id,
+      project_id: record.project_id ?? "",
+      environment_id: record.environment_id ?? "",
+    }),
+  );
+}
+
+/**
+ * The records of zones a person sees (32.23a): the ones that belong to no service and the ones
+ * of services they were given. Other services' records, counts included, don't show.
+ */
+export async function visibleRecordsOf(
+  db: Db,
+  zoneIds: readonly string[],
+  access?: WorkspaceAccess,
+): Promise<RecordRow[]> {
+  return (await ownedRecordsOf(db, zoneIds))
+    .filter((record) => recordShows(access, record))
+    .map(
+      ({ service_id: _service, project_id: _project, environment_id: _environment, ...row }) => row,
+    );
 }
 
 function healthOf(row: ZoneRow, records: number): { text: string; ok: boolean | null } {
@@ -365,9 +436,10 @@ export async function zoneChecklist(
     (row) => !viewer || viewer.can("dns-zone.see", zoneTarget(row.id)),
   );
   if (rows.length === 0) return null;
-  const records = await recordsOf(
+  const records = await visibleRecordsOf(
     services.db,
     rows.map((row) => row.id),
+    viewer,
   );
   const views = rows.map((row) =>
     zoneView(row, records.filter((record) => record.zone_id === row.id).length),
@@ -400,16 +472,19 @@ export async function listZones(
   const rows = (await zoneRows(services.db, actor.workspace.id)).filter((row) =>
     actor.access.can("dns-zone.see", zoneTarget(row.id)),
   );
-  const records = await recordsOf(
+  // Each zone counts only the records the person sees (32.23a).
+  const records = await visibleRecordsOf(
     services.db,
     rows.map((row) => row.id),
+    actor.access,
   );
   return rows.map((row) => zoneView(row, records.filter((r) => r.zone_id === row.id).length));
 }
 
 export async function getZone(services: ControlServices, actor: WorkspaceActor, id: string) {
   const row = await zoneOrThrow(services, actor, id);
-  const records = await recordsOf(services.db, [row.id]);
+  // A zone given shows only its own records and those of services given (32.23a).
+  const records = await visibleRecordsOf(services.db, [row.id], actor.access);
   return { zone: zoneView(row, records.length), records: records.map(recordView) };
 }
 
@@ -838,7 +913,7 @@ export async function connectZone(
     ? await followFirstZone(services, actor.workspace.id)
     : { moved: 0, pending: 0 };
   const [row] = await zoneRows(services.db, actor.workspace.id, id);
-  const records = await recordsOf(services.db, [id]);
+  const records = await visibleRecordsOf(services.db, [id], actor.access);
   return {
     zone: zoneView(row as ZoneRow, records.length),
     moved,
@@ -863,8 +938,9 @@ export function overlapOf(
 ): string | null {
   const same = zones.find((zone) => zone.name === name);
   if (same) {
+    // In this workspace, the zone may be one the person wasn't given: nothing says which (32.23a).
     return same.workspace_id === workspaceId
-      ? ZONE_MESSAGES.takenHere
+      ? ACCESS_MESSAGES.nameTaken
       : ZONE_MESSAGES.takenElsewhere;
   }
   const other = zones.find(
@@ -1045,8 +1121,10 @@ export async function removeZone(services: ControlServices, actor: WorkspaceActo
     .orderBy("h.host")
     .execute();
   if (used.length > 0) {
-    // Services the person can't see are neither named nor counted (32.13).
+    // Services the person wasn't given are neither named nor counted: one of them in the zone
+    // refuses the removal, and the refusal says only that (32.13, 32.23a).
     const seen = used.filter((item) => actor.access.can("service.see", serviceTarget(item)));
+    if (seen.length < used.length) throw new AppError("conflict", ACCESS_MESSAGES.zoneHasUngiven);
     const list = seen
       .slice(0, 10)
       .map((item) => `${item.host} (${item.name})`)
@@ -1054,9 +1132,7 @@ export async function removeZone(services: ControlServices, actor: WorkspaceActo
     const more = seen.length > 10 ? `, and ${seen.length - 10} more` : "";
     throw new AppError(
       "conflict",
-      seen.length === 0
-        ? `Services you can't see still use hostnames in ${row.name}. Ask an owner or admin to remove them first.`
-        : `Services still use hostnames in ${row.name}: ${list}${more}.${seen.length < used.length ? " Services you can't see use it too." : ""} Remove those hostnames first.`,
+      `Services still use hostnames in ${row.name}: ${list}${more}. Remove those hostnames first.`,
     );
   }
   await services.db.transaction().execute(async (trx) => {
@@ -1079,18 +1155,26 @@ export async function removeZone(services: ControlServices, actor: WorkspaceActo
 
 async function recordChecks(
   services: ControlServices,
+  actor: WorkspaceActor,
   zone: ZoneRow,
   input: z.output<typeof recordSchema>,
   exceptId?: string,
 ) {
-  const others = (await recordsOf(services.db, [zone.id])).filter(
+  const others = (await ownedRecordsOf(services.db, [zone.id])).filter(
     (record) => record.id !== exceptId,
   );
-  const problems = checkRecord(input, zone.name, others);
+  // Checked against the records the person sees first, so a clash with one of those reads as
+  // it always did; one with a record they can't see says only that the name is taken (32.23a).
+  const problems = checkRecord(
+    input,
+    zone.name,
+    others.filter((record) => recordShows(actor.access, record)),
+  );
   if (problems) {
     const first = Object.values(problems)[0] as string;
     throw new AppError("invalid_request", first, { fields: problems });
   }
+  if (checkRecord(input, zone.name, others)) throw nameTaken();
   const name = input.name.trim().toLowerCase();
   const relative =
     name === "" || name === "@" || name === zone.name || name === `${zone.name}.`
@@ -1100,10 +1184,14 @@ async function recordChecks(
         : name;
   // Nearzero's own address record at a name (a hostname's, or a nameserver's) is the only one
   // there: another A, an AAAA or a CNAME beside it would split or break its traffic.
+  const managed = others.filter(
+    (record) => record.managed && record.type === "A" && record.name === relative,
+  );
   if (
     (input.type === "A" || input.type === "AAAA" || input.type === "CNAME") &&
-    others.some((record) => record.managed && record.type === "A" && record.name === relative)
+    managed.length > 0
   ) {
+    if (managed.some((record) => !recordShows(actor.access, record))) throw nameTaken();
     const full = relative === "@" ? zone.name : `${relative}.${zone.name}`;
     const message = `Nearzero manages the address of ${full}. Remove that hostname under Domains first, or use another name.`;
     throw new AppError("conflict", message, { fields: { name: message } });
@@ -1122,7 +1210,7 @@ export async function addRecord(
   input: z.output<typeof recordSchema>,
 ) {
   const zone = await zoneOrThrow(services, actor, zoneId);
-  const { relative, value } = await recordChecks(services, zone, input);
+  const { relative, value } = await recordChecks(services, actor, zone, input);
   const row = await services.db
     .insertInto("dns_record")
     .values({
@@ -1147,18 +1235,17 @@ export async function addRecord(
 
 async function editableRecord(
   services: ControlServices,
+  actor: WorkspaceActor,
   zone: ZoneRow,
   recordId: string,
 ): Promise<RecordRow> {
   const record = /^[0-9a-f-]{36}$/.test(recordId)
-    ? ((await services.db
-        .selectFrom("dns_record")
-        .select(RECORD_COLUMNS)
-        .where("id", "=", recordId)
-        .where("zone_id", "=", zone.id)
-        .executeTakeFirst()) as RecordRow | undefined)
+    ? (await ownedRecordsOf(services.db, [zone.id])).find((row) => row.id === recordId)
     : undefined;
-  if (!record) throw new AppError("not_found", "That record isn't in this zone any more.");
+  // Another service's record is not in this zone for someone who wasn't given it (32.23a).
+  if (!record || !recordShows(actor.access, record)) {
+    throw new AppError("not_found", "That record isn't in this zone any more.");
+  }
   if (record.managed) {
     throw new AppError(
       "forbidden",
@@ -1176,8 +1263,8 @@ export async function updateRecord(
   input: z.output<typeof recordSchema>,
 ) {
   const zone = await zoneOrThrow(services, actor, zoneId);
-  await editableRecord(services, zone, recordId);
-  const { relative, value } = await recordChecks(services, zone, input, recordId);
+  await editableRecord(services, actor, zone, recordId);
+  const { relative, value } = await recordChecks(services, actor, zone, input, recordId);
   const row = await services.db
     .updateTable("dns_record")
     .set({
@@ -1207,7 +1294,7 @@ export async function deleteRecord(
   recordId: string,
 ) {
   const zone = await zoneOrThrow(services, actor, zoneId);
-  const record = await editableRecord(services, zone, recordId);
+  const record = await editableRecord(services, actor, zone, recordId);
   await services.db.deleteFrom("dns_record").where("id", "=", recordId).execute();
   await recordAudit(services.db, services.log, auditActor(actor), {
     action: "dns-record.deleted",

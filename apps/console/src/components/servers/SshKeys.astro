@@ -28,14 +28,14 @@ interface Props {
 const { keys, canManage } = Astro.props;
 const now = new Date();
 
-/** The apps and Compose services that clone with a key (spec 9.7), for its delete dialog. */
+/**
+ * The apps and Compose services that clone with a key (spec 9.7), for its delete dialog: only
+ * those the person was given, never a count of the rest (32.23a).
+ */
 const gitUsersText = (key: SshKeyRecord): string =>
-  [
-    ...key.gitUsers.map(
-      (service) => `${service.name} (${service.project} / ${service.environment})`,
-    ),
-    ...(key.hiddenGitUsers > 0 ? [`${key.hiddenGitUsers} more you can't see`] : []),
-  ].join(", ");
+  key.gitUsers
+    .map((service) => `${service.name} (${service.project} / ${service.environment})`)
+    .join(", ");
 ---
 
 {
@@ -58,13 +58,9 @@ const gitUsersText = (key: SshKeyRecord): string =>
       <tbody>
         {keys.map((key) => {
           const menuId = `nz-key-menu-${key.id}`;
-          const onHiddenServers = key.onHiddenServers ?? false;
           const blocked =
-            key.usedBy.length > 0 || onHiddenServers
-              ? sshKeyInUseMessage(
-                  key.usedBy.map((server) => server.name),
-                  onHiddenServers,
-                )
+            key.usedBy.length > 0
+              ? sshKeyInUseMessage(key.usedBy.map((server) => server.name))
               : null;
           return (
             <tr data-ssh-key={key.id}>

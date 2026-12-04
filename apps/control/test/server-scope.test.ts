@@ -323,7 +323,8 @@ describe("a member given only Nolimit sees and uses only Nolimit (32.11)", () =>
     // SSH keys: the key's servers, without the other one's name or a count of it.
     const key = (await asMember("get", "/ssh-keys")).body.keys[0];
     expect(key.usedBy).toEqual([{ id: nolimit, name: "Nolimit" }]);
-    expect(key.onHiddenServers).toBe(true);
+    // Nor a sign that other servers use it (32.23a).
+    expect(key).not.toHaveProperty("onHiddenServers");
 
     // Uploaded certificates on Superblocks: not listed, not counted, not found by id.
     const upload = await harness.test.db

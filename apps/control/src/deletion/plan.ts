@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  ACCESS_MESSAGES,
   AppError,
   isProductionEnvironment,
   SERVICE_KIND_LABELS,
@@ -18,12 +19,14 @@ import { isRunTracked, runningProjectRun } from "./state.ts";
 /**
  * Delete plans (spec 05 5.1, 5.2): what a delete would remove, shown before anything happens.
  * Every service is listed with its server and marked production or no access; a member who
- * can't delete one of them sees why, and nothing is deleted. The fingerprint changes whenever
- * the plan would, so a delete confirmed against an old plan is refused.
+ * can't delete one of them sees why, and nothing is deleted. A project holding anything the
+ * person wasn't given is refused, with nothing about it listed or counted (32.23a). The
+ * fingerprint changes whenever the plan would, so a delete confirmed against an old plan is
+ * refused.
  */
 
 export interface PlanService {
-  /** Hidden (null) when the viewer has no access to the service. */
+  /** Null when the viewer has no access to the service (a plan lists only services given). */
   id: string | null;
   name: string | null;
   kind: ServiceKind | null;
@@ -139,7 +142,20 @@ interface BuildInput {
 
 function buildPlan(input: BuildInput): DeletePlan {
   const { access } = input;
-  const items: PlanService[] = input.candidates.map((row) => {
+  // A project's plan never lists or counts what the person wasn't given: a service, or an
+  // environment, of the project they can't see refuses the whole delete instead (32.23a). The
+  // services plan only ever holds services they chose, which they see.
+  const whole = input.scope === "project";
+  const given = input.candidates.filter(
+    (row) => !whole || access.can("service.see", serviceTarget(row)),
+  );
+  const ungiven =
+    whole &&
+    (given.length < input.candidates.length ||
+      input.environments.some(
+        (environment) => !access.can("environment.see", environmentTarget(environment)),
+      ));
+  const items: PlanService[] = given.map((row) => {
     const allowed = input.accessCheck(row);
     const environmentVisible = access.can(
       "environment.see",
@@ -173,6 +189,7 @@ function buildPlan(input: BuildInput): DeletePlan {
   };
 
   const blockers: string[] = [];
+  if (ungiven) blockers.push(ACCESS_MESSAGES.projectHasUngiven);
   if (counts.noAccess > 0) {
     blockers.push(
       `You can't delete ${plural(counts.noAccess, "service", "services")} in this list, so nothing will be deleted. Ask an owner or admin.`,
@@ -221,14 +238,14 @@ function buildPlan(input: BuildInput): DeletePlan {
     input.project.id,
     input.project.name,
     input.environments.map((environment) => [environment.id, environment.name]),
-    input.candidates.map((row, index) => [
+    input.candidates.map((row) => [
       row.id,
       row.environment_id,
       row.name,
       row.status,
       row.server_id,
-      items[index]?.access,
-      items[index]?.beingDeleted,
+      input.accessCheck(row),
+      row.deleting_run_id !== null && input.trackedRuns.has(row.deleting_run_id),
     ]),
   ]);
 

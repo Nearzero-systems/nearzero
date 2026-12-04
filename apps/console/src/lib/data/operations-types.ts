@@ -464,10 +464,9 @@ export interface SshKeyRecord {
   fingerprint: string;
   createdAt: string;
   updatedAt: string;
+  /** Servers that sign in with it, among those given; others are never named or counted. */
   usedBy: { id: string; name: string }[];
-  /** Servers the person can't see use it too (C1-13), never which or how many (32.11). */
-  onHiddenServers?: boolean;
-  /** Apps and Compose services that clone over SSH with it (spec 9.7), among those visible. */
+  /** Apps and Compose services that clone over SSH with it (spec 9.7), among those given. */
   gitUsers: {
     id: string;
     name: string;
@@ -475,7 +474,6 @@ export interface SshKeyRecord {
     project: string;
     environment: string;
   }[];
-  hiddenGitUsers: number;
 }
 
 export interface HostView {

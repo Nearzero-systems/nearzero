@@ -1,4 +1,5 @@
 import {
+  ACCESS_MESSAGES,
   AppError,
   type createServerRequestSchema,
   duplicateServerAddressMessage,
@@ -638,7 +639,16 @@ export async function deleteServer(
 ): Promise<void> {
   await actor.access.require("server.manage", { kind: "server", id });
   const current = await loadView(services, actor.workspace.id, id);
-  if (current.services > 0) throw new AppError("conflict", SERVER_MESSAGES.hasServices);
+  if (current.services > 0) {
+    // Services the person wasn't given are neither named nor counted (32.23a).
+    const seen = await loadView(services, actor.workspace.id, id, actor.access);
+    throw new AppError(
+      "conflict",
+      seen.services < current.services
+        ? ACCESS_MESSAGES.serverHasUngiven
+        : SERVER_MESSAGES.hasServices,
+    );
+  }
   let zones: string[] = [];
   try {
     await services.db.transaction().execute(async (trx) => {

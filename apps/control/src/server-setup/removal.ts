@@ -1,4 +1,10 @@
-import { AppError, isProductionEnvironment, RUNNER_CLOSE, SETUP_MESSAGES } from "@nearzero/shared";
+import {
+  ACCESS_MESSAGES,
+  AppError,
+  isProductionEnvironment,
+  RUNNER_CLOSE,
+  SETUP_MESSAGES,
+} from "@nearzero/shared";
 import { z } from "zod";
 import { recordAudit } from "../audit/audit.ts";
 import type { Db } from "../db/database.ts";
@@ -200,6 +206,10 @@ export async function startServerRemoval(
     if (ids.length > 0 && options.onlyEmpty) await options.onlyEmpty(ids);
     const candidates =
       ids.length === 0 ? [] : await chosenCandidates(trx, actor.workspace.id, ids, { lock: true });
+    // One the person wasn't given keeps the server, and is neither named nor counted (32.23a).
+    if (candidates.some((item) => !actor.access.can("service.see", serviceTarget(item)))) {
+      throw new AppError("conflict", ACCESS_MESSAGES.serverHasUngiven);
+    }
     const refused = candidates.filter(
       (item) => !actor.access.can("service.delete", serviceTarget(item)),
     );
