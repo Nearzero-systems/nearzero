@@ -1,6 +1,6 @@
 # 33. Owner's requests after 1.1.0-dev (2026-12-04)
 
-The owner asked to bring back three things 1.0 left out: preview deployments for pull requests, rollbacks, and servers working together. Each bullet is an acceptance line. Version: **1.2.0-dev**. It starts after 1.1.0-dev (32) is released, so 32 ships as planned.
+The owner asked to bring back three things 1.0 left out: preview deployments for pull requests, rollbacks, and servers working together. On 2026-12-05 they added Analytics for every server (33.4). Each bullet is an acceptance line. Version: **1.2.0-dev**. It starts after 1.1.0-dev (32) is released, so 32 ships as planned.
 
 This changes these earlier decisions:
 - [27-dropped.md](27-dropped.md) no longer drops "Preview deployments for pull requests", "Rollbacks" or "Multi-server clusters". 33 replaces those lines.
@@ -103,6 +103,26 @@ The look rules of 21 apply, phone width included (21.8, 32.9). Until 1.2.0-dev i
 - A deploy of that app has no failed requests in a simple load test.
 - An app on 2 servers behind the managed DNS zone keeps serving when one server is powered off.
 - After the server is powered back on, it catches up to the current version.
+
+## 33.4 Analytics counts every server (added 2026-12-05)
+
+Since 32.21, nothing new is deployed on the Nearzero host. Analytics (13) reads only the host's router, so apps deployed after that change aren't counted. The owner chose to fix this in 1.2.0-dev rather than delay 1.1.0-dev.
+
+- **Every server's requests.** Each server's runner reads its own router's request log and sends the requests to Nearzero over the runner link (D1), in batches. Analytics shows them with the host's, with the same columns, filters, long-text cuts (32.19) and countries (32.20).
+- **Which server.** A Server column and filter show which server answered. Members see only requests to services they were given (32.13), and a server they weren't given reads "another server" (32.11).
+- **One switch.** Turning request logging on or off applies to every server. A server that's offline gets the setting when it reconnects.
+- **Offline servers catch up.**
+  - While the link is down, the runner keeps requests up to a fixed size and age, and sends them when it reconnects.
+  - Past that, the oldest are dropped, and the page says so for that server.
+- **Cleanup.** Retention, cleanup and "Delete all" apply to every server's requests.
+- **The old note goes.** "Requests to apps on other servers are not counted yet." is removed.
+- **Light on the server.** Reading the log adds little CPU, and the router's log stays rotated, so disk use stays bounded.
+
+**Acceptance**
+
+- A request to an app on a server shows in Analytics within a minute, with its country.
+- A server whose link was down for an hour sends that hour's requests when it's back.
+- A member sees only their services' requests from any server.
 
 ## Open questions for the owner
 

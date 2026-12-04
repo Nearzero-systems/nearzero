@@ -254,7 +254,7 @@ The owner found "Nearzero (local)" first in the Server picker of the create dial
 - **The host's own monitoring stays where it is**, under Settings → About (it was never on the Servers page). Host tasks stay too (spec 12): tasks aren't services. Only deploying onto the host goes away.
 - **Nothing else puts a service there either.** Copies into a new environment skip services on the host. `sudo nearzero import` puts nothing on the host.
 - **What this changes elsewhere:** 06 6.1, 08 8.1, 09 (the host as a deploy target, and the "Use the Nearzero host" row of 9.8), 19 (the guided Git import's server step), 22.2 and 24 G3. The host runs Nearzero only. The "Use the Nearzero host" right now covers only services that were already there.
-- **Analytics (spec 13) still counts only requests through the Nearzero host's router**, so apps deployed after this change aren't counted until Analytics reads each server's router. That is an open question for the owner.
+- **Analytics (spec 13) still counts only requests through the Nearzero host's router**, so apps deployed after this change aren't counted in 1.1.0-dev. The owner decided on 2026-12-05 that Analytics reads every server's router in 1.2.0-dev ([33](33-owner-requests-1-2.md) 33.4).
 
 ## 32.22 Builds work on Docker 29 servers (added 2026-12-04)
 
