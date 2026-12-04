@@ -6,7 +6,7 @@ Rounds U1, U2 and U3 are merged into main (2026-12-04). They built 32.1 to 32.9.
 
 | # | Item | Status |
 |---|---|---|
-| 1 | 32.18 Deployments list: one-line descriptions, Status never cut | Not started |
+| 1 | 32.18 Deployments list: one-line descriptions, Status never cut | Done (65e57c6). Between 1024 and 1279px, names are cut sooner so every column fits. |
 | 2 | 32.19 Analytics request log: long paths cut with an ellipsis | Not started |
 | 3 | 32.20 Countries for request traffic from a built-in table | Not started |
 | 4 | 32.10 One uninstall removes everything | Not started |
