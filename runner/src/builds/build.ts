@@ -942,11 +942,15 @@ async function buildBuildpacks(
   ];
   for (const tag of params.tags.slice(1)) argv.push("--tag", tag);
   // pack's caches are volumes it would name at random, without labels: they get the service's
-  // own names and Nearzero's labels, so teardown and uninstall find them (B2-22).
+  // own names and Nearzero's labels, so teardown and uninstall find them (B2-22). One --cache
+  // each: pack reads only the first type= of a value, so one value naming both gave the build
+  // cache the launch volume's name, and the launch cache a new unlabelled volume every build.
   const caches = await packCaches(params, context);
   argv.push(
     "--cache",
-    `type=build;format=volume;name=${caches.build};type=launch;format=volume;name=${caches.launch}`,
+    `type=build;format=volume;name=${caches.build}`,
+    "--cache",
+    `type=launch;format=volume;name=${caches.launch}`,
   );
   if (params.noCache) argv.push("--clear-cache");
   // pack reads the values from its environment (`--env NAME` with no value).

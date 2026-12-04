@@ -755,9 +755,15 @@ describe("builders and their caches (B2-18, B2-22)", () => {
     const pack = calls.find((call) => call.tool === "pack")?.args ?? [];
     // Paketo's full Jammy builder, with PHP among its languages (R2-14).
     expect(pack[pack.indexOf("--builder") + 1]).toBe("paketobuildpacks/builder-jammy-full");
-    expect(pack[pack.indexOf("--cache") + 1]).toBe(
-      "type=build;format=volume;name=nearzero-pack-web-x1y2z3-build;type=launch;format=volume;name=nearzero-pack-web-x1y2z3-launch",
-    );
+    // One --cache per cache: pack 0.40 reads only the first type= of a value. Given both in one,
+    // it used the launch volume as its build cache and made an unlabelled launch volume
+    // (pack-cache-…launch) on every build, which teardown and uninstall never found (spec 32.24).
+    const caches = pack.flatMap((arg, index) => (arg === "--cache" ? [pack[index + 1]] : []));
+    expect(caches).toEqual([
+      "type=build;format=volume;name=nearzero-pack-web-x1y2z3-build",
+      "type=launch;format=volume;name=nearzero-pack-web-x1y2z3-launch",
+    ]);
+    for (const value of caches) expect(value?.match(/type=/g)).toHaveLength(1);
   });
 });
 

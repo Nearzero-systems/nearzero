@@ -477,6 +477,8 @@ describe("deploying to a server through its runner", () => {
       "dev.nearzero.service": id,
       "dev.nearzero.deployment": done.id,
     });
+    // pack kept its caches in the service's own labelled volumes and made none of its own.
+    expect((await HOST.must("docker volume ls -q --filter name=pack-cache-")).trim()).toBe("");
     const page = await eventually("the buildpacks app to answer", async () => {
       const body = await curlHost("web-buildpacks.test.localhost");
       return body.includes("hello from v1") ? body : null;
