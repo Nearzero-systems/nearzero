@@ -15,10 +15,10 @@ Rounds U1, U2 and U3 are merged into main (2026-12-04). They built 32.1 to 32.9.
 | 7 | 32.11 Members get the servers they're given, and the Agent respects it | Done (5a0c072, 0d75fd7). A service the member was given stays usable on a server they weren't given, with the server shown as "another server" in names, logs, errors and the Agent. Still open for 32.13: automatic hostnames carry a slug of the server's name, and failed-deploy notifications aren't redacted. |
 | 8 | 32.13 Give access to specific things, and show only what's given | Done (be4873d, 3036228, 3721ec8). One test matrix covers every kind on every surface, and fails when a filter is removed. Migration 0983 keeps what existing grants could see. Analytics opens to members holding the new "See Analytics" capability, counting only their services' traffic, which changes spec 13. Known limits: automatic hostnames carry a slug of their server's name, and hostnames in a zone not given carry the zone's name. |
 | 9 | 32.15 Leftovers from round 3 | Done (8d078f6, 4cf1cdb, ec6caed). `test:backups` passes 12/12, `test:deploys` 17/17. A shared volume is backed up or restored only by someone who may do that to every app using it, checked again when the run starts. The Node.js retry covers npm, Yarn, pnpm and Next.js refusals; only npm's was seen in a real build, and the Railpack retry has no end-to-end case. The deploys suite's secrets test no longer hangs (d68ed61): on Bun 1.3.10 its watcher loop could miss its stop flag. |
-| 10 | 32.22 Builds work on Docker 29 servers (added 2026-12-04, found by the owner) | In progress |
-| 11 | 32.21 Nothing new is deployed on the Nearzero host (added 2026-12-04) | In progress |
-| 12 | 32.16 Third-party notices | Not started |
-| 13 | 32.17 Repository basics (the parts inside this repository) | Not started |
+| 10 | 32.22 Builds work on Docker 29 servers (added 2026-12-04, found by the owner) | On main (d373dd0, b92faf0, 3b8b377, ad7efb7); being checked. On Docker 29 before the fix, the Railpack test failed with the owner's exact message. |
+| 11 | 32.21 Nothing new is deployed on the Nearzero host (added 2026-12-04) | On main (eede599, 0abd71c); being checked. Unit suite passes on main (2724). |
+| 12 | 32.16 Third-party notices | In progress |
+| 13 | 32.17 Repository basics (the parts inside this repository) | In progress |
 
 After these: an independent check of every line of spec 32 (32.1 to 32.20), the full suites, sweeps and Docker-host tests, then version 1.1.0-dev.
 
