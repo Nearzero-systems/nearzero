@@ -30,6 +30,7 @@ Three reviewers checked 32.1 to 32.22 against the code, and the console's 22 bro
 | 15 | 32.23b Installing and uninstalling (control plane down, setup leftovers, 0.1.x leftovers, the move commands, safe output) | In progress |
 | 16 | 32.23c Server setup and the console (Settings → Domain wording, Ready without reload, stale runs, Checks wording, Docker answers, reach edge cases, DNS tab, email field, country names) | In progress |
 | 17 | 32.23c The console's browser suites pass with 32.21 | In progress |
+| 18 | 32.24 Tests run on the newest Docker too (asked by the owner, 2026-12-05) | In progress |
 
 Decided by the owner (2026-12-05): in 1.1.0-dev, Analytics counts only the Nearzero host's router (spec 13), so apps deployed after 32.21 aren't counted. Counting every server's requests is 1.2.0-dev work, spec 33.4.
 

@@ -364,3 +364,30 @@ An independent review of 32.1 to 32.22 found the problems below. Each bullet is 
 - **Add user's email field.** Empty, it says "Enter their email address." Addresses with an empty or doubled dot in the domain are refused.
 - **Country names at 640 to 1279px.** The cell shows the flag and code, and the country's name on hover and focus.
 - **The console's browser tests pass.** Every suite in `apps/console/e2e` and the sweep's seed work with 32.21, creating services on a server and setting up "already on the host" cases directly. Every suite passes.
+
+## 32.24 Tests run on the newest Docker too (added 2026-12-05, asked by the owner)
+
+32.22 happened because server setup installs Docker's newest release, while the tests ran an older one. 32.22 moved the tests to Docker 29. Setup still installs whatever is newest, so the next Docker release could do the same thing.
+
+- **One setting picks the test servers' Docker.** Every suite whose test server is a Docker-in-Docker host takes its Docker from `NZ1_E2E_DOCKER`. Today the image is named in two files (`e2e/runner/dind.ts`, `e2e/install/host.ts`). After this, it's named in one place.
+  - Unset, or `29`: Docker 29 with the containerd image store. This is today's default and what a new server gets.
+  - `newest`: Docker's newest stable release (`docker:dind`), with the image store a new install of it uses.
+  - `29-classic`: Docker 29 with the classic image store. Servers upgraded from Docker 28 keep this store, and 32.22 left it untested end to end.
+  - Any other value stops the run and lists the accepted values.
+- **A run says what it tested.** Before its first test, each suite prints its test server's Docker version and image store, for example "Test server: Docker 29.2.1, containerd image store". If the store doesn't match what was asked, the run fails before any test.
+- **The setup suite builds from source.** The server-setup suite's Ubuntu server gets Docker from setup itself, as people's servers do. Besides its image app, it builds an app from source with Railpack there, deploys it, and checks that it answers. This alone would have caught 32.22, since that suite's server already ran Docker 29.
+- **CI runs it every week.**
+  - A new GitHub Actions workflow, "Newest Docker", runs every Monday and on demand.
+  - It runs every Docker-in-Docker suite (runner, deploys, domains, backups, m10, compose, install, uninstall) with `newest` and with `29-classic`.
+  - Each suite and setting is its own job, so one failure doesn't hide the others.
+  - Each job's summary names the Docker version and image store it tested.
+- **Releases wait for it.** The release workflow runs the deploys suite with `newest` next to the install suite, and doesn't publish if it fails.
+- **A failure that is a real Nearzero bug** is fixed under 32.22's rules, with a unit test fed that Docker's answer.
+- **Documented.** CONTRIBUTING.md lists `NZ1_E2E_DOCKER` and its values.
+
+**Acceptance**
+
+- The deploys, install and uninstall suites pass locally with `newest` and with `29-classic`. Each run prints the Docker version and store it used, and the Railpack case deploys and serves.
+- The server-setup suite passes with its Railpack app.
+- Every suite still passes with the default.
+- The workflows are checked for errors locally. They are proven on GitHub only once they run there, which needs the repository pushed.
