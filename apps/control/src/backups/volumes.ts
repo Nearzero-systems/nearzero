@@ -486,6 +486,22 @@ export function checkSharerRights(
 }
 
 /**
+ * The workspace's owner, whom a notification channel or a backup schedule with no known person
+ * goes by (spec 32.23a).
+ */
+export async function workspaceOwner(db: Db, workspaceId: string): Promise<string | null> {
+  const row = await db
+    .selectFrom("membership")
+    .select("person_id")
+    .where("workspace_id", "=", workspaceId)
+    .where("role", "=", "owner")
+    .orderBy("created_at")
+    .limit(1)
+    .executeTakeFirst();
+  return row?.person_id ?? null;
+}
+
+/**
  * The access of the person a background run acts for (spec 32.15): who asked for it, or who set
  * up its schedule. Null when there is no such person or they've left the workspace.
  */

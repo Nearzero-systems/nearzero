@@ -462,6 +462,8 @@ export async function createSchedule(
           enabled: input.enabled,
           next_run_at: next,
           created_by: actor.personId,
+          // It runs for whoever added it, until someone edits it (spec 32.23a).
+          runs_for: actor.personId,
         })
         .returning("id")
         .executeTakeFirstOrThrow();
@@ -577,8 +579,11 @@ export async function updateSchedule(
     if (choice.stopService !== schedule.stop_service) changes.stop_service = choice.stopService;
   } else if (schedule.kind === "volume" && schedule.volume_name && !pausesOnly(input)) {
     // Changing a shared volume's schedule needs the rights its choice needed; pausing doesn't.
+    // Saving it unchanged takes it over (below), so that needs them too.
     await requireSharerRights(services, actor, row, schedule.volume_name);
   }
+  // Editing a schedule makes the editor the person it runs for (spec 32.23a).
+  if (schedule.runs_for !== actor.personId) changes.runs_for = actor.personId;
   const enabled = (changes.enabled as boolean | undefined) ?? schedule.enabled;
   const cron = (changes.cron as string | undefined) ?? schedule.cron;
   let next: Date | null = null;
@@ -612,10 +617,11 @@ export async function updateSchedule(
   return oneSchedule(services.db, row, schedule.id, actor.access);
 }
 
-/** An update that only pauses the schedule (or changes nothing). */
+/** An update that only pauses the schedule. */
 function pausesOnly(input: UpdateScheduleRequest): boolean {
-  return Object.entries(input).every(
-    ([key, value]) => value === undefined || (key === "enabled" && value === false),
+  return (
+    input.enabled === false &&
+    Object.entries(input).every(([key, value]) => value === undefined || key === "enabled")
   );
 }
 

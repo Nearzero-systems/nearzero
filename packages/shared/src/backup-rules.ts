@@ -866,6 +866,12 @@ export const BACKUP_MESSAGES = {
     "Other apps mount this volume too, and the person this backup runs for may no longer back up every one of them, so Nearzero didn't back it up. Someone who may back up every app that uses the volume can run it or add the schedule again.",
   sharedVolumeRestoreRunRights:
     "Other apps mount this volume too, and the person who asked for this restore may no longer restore every one of them, so nothing was overwritten.",
+  /**
+   * A shared volume's scheduled run whose person (whoever last edited the schedule, else who
+   * added it) is no longer in the workspace (spec 32.23a).
+   */
+  schedulePersonLeft:
+    "The person this schedule runs for has left the workspace; edit the schedule to take it over.",
   reservedVolume: "This volume is Nearzero's own, so no service can back it up or restore over it.",
   foreignVolume:
     "This volume belongs to another service, so this service can't back it up or restore over it.",

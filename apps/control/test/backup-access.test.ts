@@ -7,10 +7,15 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
+import { copyFile, mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { BACKUP_MESSAGES, DESTINATION_MESSAGES } from "@nearzero/shared";
 import { sql } from "kysely";
 import { ObjectRegistry } from "../src/access/objects.ts";
 import { registerDestinationObjects } from "../src/backups/destinations.ts";
+import { startDueSchedules } from "../src/backups/scheduler.ts";
+import { migrate } from "../src/db/migrate.ts";
 import { createJobCatalog } from "../src/jobs/catalog.ts";
 import { JobQueue } from "../src/jobs/queue.ts";
 import { JobWorker } from "../src/jobs/worker.ts";
@@ -18,14 +23,16 @@ import { silentLogger } from "../src/log.ts";
 import { registerProjectObjects } from "../src/projects/objects.ts";
 import { registerServerObjects } from "../src/servers/servers.ts";
 import { BackupRunner } from "./support/backup-runner.ts";
+import { createTestDatabase, MIGRATIONS_DIR, type TestDatabase } from "./support/database.ts";
 import {
   type Browser,
   createHarness,
   type Harness,
   INSTANCE_RESEND,
+  personIdOf,
   setUpNamedOwner,
 } from "./support/harness.ts";
-import { addMember, makeProject, makeService } from "./support/projects.ts";
+import { addMember, giveAccess, makeProject, makeService } from "./support/projects.ts";
 
 /**
  * Spec 32.23a's backup lines, each with a hidden thing beside a given one: a destination given
@@ -558,5 +565,192 @@ describe("a shared volume shows only to someone who may see every app using it (
     expect(JSON.stringify(panel.body)).not.toContain(pair.worker.id);
     expect(JSON.stringify(panel.body)).not.toContain("worker");
     expect((await sam.post(`/backup-schedules/${f.webShared}/run`, {})).status).toBe(404);
+  });
+});
+
+describe("a volume schedule shared with other apps keeps running (spec 32.23a)", () => {
+  const LEFT =
+    "The person this schedule runs for has left the workspace; edit the schedule to take it over.";
+
+  async function fixture() {
+    const pair = await sharedPair();
+    const destination = await addDestination(owner, "Volumes", "vol-backups");
+    return { pair, destination };
+  }
+
+  /** The schedule's next run, started by the scheduler as if it were due, and how it ended. */
+  async function dueRun(scheduleId: string) {
+    await h.test.db
+      .updateTable("backup_schedule")
+      .set({ next_run_at: new Date(Date.now() - 60_000) })
+      .where("id", "=", scheduleId)
+      .execute();
+    expect(await startDueSchedules(h.services)).toBe(1);
+    await runJobs();
+    return h.test.db
+      .selectFrom("backup_run")
+      .select(["status", "error", "requested_by"])
+      .where("schedule_id", "=", scheduleId)
+      .orderBy("created_at", "desc")
+      .limit(1)
+      .executeTakeFirstOrThrow();
+  }
+
+  async function runsFor(scheduleId: string): Promise<string | null> {
+    const row = await h.test.db
+      .selectFrom("backup_schedule")
+      .select("runs_for")
+      .where("id", "=", scheduleId)
+      .executeTakeFirstOrThrow();
+    return row.runs_for;
+  }
+
+  test("a schedule with no known person runs with the workspace owner's rights", async () => {
+    expect(BACKUP_MESSAGES.schedulePersonLeft).toBe(LEFT);
+    const { pair, destination } = await fixture();
+    const made = await schedule(pair.web.id, {
+      destinationId: destination.id,
+      volume: pair.volume,
+    });
+    expect(made.status).toBe(201);
+    const id = made.body.schedule.id as string;
+    // As one moved from 0.1.x, or whose person's account was deleted.
+    await h.test.db
+      .updateTable("backup_schedule")
+      .set({ runs_for: null, created_by: null })
+      .where("id", "=", id)
+      .execute();
+    const done = await dueRun(id);
+    expect(done).toMatchObject({ status: "succeeded", requested_by: null });
+
+    // Beside it: the same schedule running for a member given only web, not worker, fails.
+    await addMember(h, owner, "sam@example.com", pairAccess(pair, [pair.web.id], destination.id));
+    await h.test.db
+      .updateTable("backup_schedule")
+      .set({ runs_for: await personIdOf(h, "sam@example.com") })
+      .where("id", "=", id)
+      .execute();
+    expect(await dueRun(id)).toMatchObject({
+      status: "failed",
+      error: BACKUP_MESSAGES.sharedVolumeRunRights,
+    });
+  });
+
+  test("editing a schedule makes the editor the person it runs for", async () => {
+    const { pair, destination } = await fixture();
+    const both = await addMember(
+      h,
+      owner,
+      "both@example.com",
+      pairAccess(pair, [pair.web.id, pair.worker.id], destination.id),
+    );
+    const made = await schedule(
+      pair.web.id,
+      { destinationId: destination.id, volume: pair.volume },
+      both,
+    );
+    expect(made.status).toBe(201);
+    const id = made.body.schedule.id as string;
+    const bothId = await personIdOf(h, "both@example.com");
+    expect(await runsFor(id)).toBe(bothId);
+
+    // Narrowed to web only, the schedule that runs for them stops backing up the shared volume.
+    await giveAccess(h, owner, "both@example.com", pairAccess(pair, [pair.web.id], destination.id));
+    expect(await dueRun(id)).toMatchObject({
+      status: "failed",
+      error: BACKUP_MESSAGES.sharedVolumeRunRights,
+    });
+    // They can't take it over: to them it doesn't exist any more.
+    expect((await both.patch(`/backup-schedules/${id}`, {})).status).toBe(404);
+    expect(await runsFor(id)).toBe(bothId);
+
+    // An admin who saves it unchanged takes it over, and it runs again.
+    const ada = await addMember(h, owner, "ada@example.com", { role: "admin" });
+    expect((await ada.patch(`/backup-schedules/${id}`, {})).status).toBe(200);
+    expect(await runsFor(id)).toBe(await personIdOf(h, "ada@example.com"));
+    expect(await dueRun(id)).toMatchObject({ status: "succeeded" });
+
+    // The owner changing its time makes it the owner's.
+    expect((await owner.patch(`/backup-schedules/${id}`, { cron: "0 4 * * *" })).status).toBe(200);
+    expect(await runsFor(id)).toBe(await personIdOf(h, "owner@example.com"));
+  });
+
+  test("a schedule whose person has left fails with the message, until someone edits it", async () => {
+    const { pair, destination } = await fixture();
+    const lee = await addMember(
+      h,
+      owner,
+      "lee@example.com",
+      pairAccess(pair, [pair.web.id, pair.worker.id], destination.id),
+    );
+    const shared = await schedule(
+      pair.web.id,
+      { destinationId: destination.id, volume: pair.volume },
+      lee,
+    );
+    expect(shared.status).toBe(201);
+    const id = shared.body.schedule.id as string;
+    const leeId = await personIdOf(h, "lee@example.com");
+    expect((await owner.delete(`/workspace/members/${leeId}`)).status).toBe(200);
+
+    const failed = await dueRun(id);
+    expect(failed).toMatchObject({ status: "failed", error: LEFT });
+    const log = await owner.get(`/services/${pair.web.id}/backup-runs?scheduleId=${id}`);
+    expect(log.body.runs[0].error).toBe(LEFT);
+
+    // The owner edits it and takes it over; it runs again.
+    expect((await owner.patch(`/backup-schedules/${id}`, { keep: 7 })).status).toBe(200);
+    expect(await runsFor(id)).toBe(await personIdOf(h, "owner@example.com"));
+    expect(await dueRun(id)).toMatchObject({ status: "succeeded" });
+  });
+});
+
+describe("0985: existing backup schedules (spec 32.23a)", () => {
+  let current: TestDatabase;
+  let folder = "";
+
+  beforeAll(async () => {
+    current = await createTestDatabase();
+    folder = await mkdtemp(join(tmpdir(), "nearzero-0985-schedules-"));
+    for (const name of await readdir(MIGRATIONS_DIR)) {
+      if (name.endsWith(".sql") && Number(name.slice(0, 4)) < 985)
+        await copyFile(join(MIGRATIONS_DIR, name), join(folder, name));
+    }
+    await migrate(current.db, { directory: folder });
+  });
+
+  afterAll(async () => {
+    await current?.drop();
+    if (folder) await rm(folder, { recursive: true, force: true });
+  });
+
+  test("a schedule runs for whoever added it; one with no known creator for the owner", async () => {
+    const db = current.db;
+    const creator = (
+      await sql<{ id: string }>`insert into person (email) values ('maker@example.com')
+        returning id`.execute(db)
+    ).rows[0]?.id as string;
+    // Only the schedules matter here: their service and destination rows aren't made.
+    await db.transaction().execute(async (trx) => {
+      await sql`set local session_replication_role = replica`.execute(trx);
+      await sql`insert into backup_schedule
+          (workspace_id, service_id, destination_id, kind, volume_name, folder, cron, created_by)
+        values
+          (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'volume', 'v1', 'made',
+            '0 3 * * *', ${creator}),
+          (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'volume', 'v2', 'moved',
+            '0 3 * * *', null)`.execute(trx);
+    });
+
+    await migrate(db, { directory: MIGRATIONS_DIR });
+
+    const rows = await sql<{
+      folder: string;
+      runs_for: string | null;
+    }>`select folder, runs_for from backup_schedule order by folder`.execute(db);
+    expect(rows.rows).toEqual([
+      { folder: "made", runs_for: creator },
+      { folder: "moved", runs_for: null },
+    ]);
   });
 });

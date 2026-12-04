@@ -33,12 +33,14 @@ import {
   type RunOutcome,
   type RunRow,
 } from "./runs.ts";
+import type { ScheduleRow } from "./schedules.ts";
 import {
   accessOfPerson,
   belongsTo,
   checkSharerRights,
   checkVolume,
   type VolumeCheck,
+  workspaceOwner,
 } from "./volumes.ts";
 
 /**
@@ -270,8 +272,8 @@ async function backup(
     // Reading a volume another service also uses would hand its data to this one (B1-03).
     if (check.others.length > 0) throw new RunFailure(BACKUP_MESSAGES.sharedVolumeBackup);
     // Shared with other apps of the workspace (32.15): the person it runs for, who asked for it
-    // or set up the schedule, must still be able to back up every one of them.
-    await requireRunRights(services, run, check, schedule.created_by);
+    // or else the schedule's person (32.23a), must still be able to back up every one of them.
+    await requireRunRights(services, run, check, schedule);
     const running = (container: VolumeUserContainer) =>
       container.state === "running" &&
       (belongsTo(container, row) || check.sharerContainers.includes(container));
@@ -400,27 +402,35 @@ async function restore(
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /**
- * For a volume other apps share (spec 32.15): the run's person, who asked for it or else who set
- * up its schedule, must still be allowed to back up (or restore) every app that uses it. Rights
- * can change between the request and the run, and a scheduled run has no one asking.
+ * For a volume other apps share (spec 32.15): the run's person must still be allowed to back up
+ * (or restore) every app that uses it. Rights can change between the request and the run, and a
+ * scheduled run has no one asking. The person is who asked for the run; else the schedule's
+ * person (32.23a: whoever last edited it, else who added it), or the workspace's owner when it
+ * has no known person. A schedule whose person has left fails until someone edits it.
  */
 async function requireRunRights(
   services: ControlServices,
   run: RunRow,
   check: VolumeCheck,
-  scheduleOwner: string | null,
+  schedule: Pick<ScheduleRow, "runs_for"> | null,
 ): Promise<void> {
   if (check.sharers.length === 0) return;
   const restore = run.operation === "restore";
   const refusal = restore
     ? BACKUP_MESSAGES.sharedVolumeRestoreRunRights
     : BACKUP_MESSAGES.sharedVolumeRunRights;
-  const access = await accessOfPerson(
-    services,
-    run.workspace_id,
-    run.requested_by ?? scheduleOwner,
-  );
-  if (!access) throw new RunFailure(refusal);
+  const personId =
+    run.requested_by ??
+    (schedule
+      ? (schedule.runs_for ?? (await workspaceOwner(services.db, run.workspace_id)))
+      : null);
+  const access = await accessOfPerson(services, run.workspace_id, personId);
+  if (!access) {
+    if (!run.requested_by && schedule?.runs_for) {
+      throw new RunFailure(BACKUP_MESSAGES.schedulePersonLeft);
+    }
+    throw new RunFailure(refusal);
+  }
   try {
     checkSharerRights(access, check.sharers, restore ? "service.restore" : "service.backups");
   } catch {

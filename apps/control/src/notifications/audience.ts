@@ -2,7 +2,7 @@ import { HOST_SERVER_ID } from "@nearzero/shared";
 import { isWorkspaceAdmin } from "../access/evaluate.ts";
 import { UNSEEN_NAMES, type WorkspaceAccess } from "../access/grants.ts";
 import type { AccessTarget } from "../access/objects.ts";
-import { accessOfPerson, volumeSharers } from "../backups/volumes.ts";
+import { accessOfPerson, volumeSharers, workspaceOwner } from "../backups/volumes.ts";
 import type { Db } from "../db/database.ts";
 import { isOurId, serviceTarget } from "../projects/objects.ts";
 import { loadService } from "../services/records.ts";
@@ -169,19 +169,6 @@ export async function payloadFor(
 
 /** A channel's person: their access in the workspace, or "left" when they're no member. */
 export type ChannelPerson = WorkspaceAccess | "left";
-
-/** The workspace's owner, whom a channel or schedule with no known person goes by. */
-export async function workspaceOwner(db: Db, workspaceId: string): Promise<string | null> {
-  const row = await db
-    .selectFrom("membership")
-    .select("person_id")
-    .where("workspace_id", "=", workspaceId)
-    .where("role", "=", "owner")
-    .orderBy("created_at")
-    .limit(1)
-    .executeTakeFirst();
-  return row?.person_id ?? null;
-}
 
 /**
  * The people channels send for, looked up once per pass: a channel's `sends_for`, or the
