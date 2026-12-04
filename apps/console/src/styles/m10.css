@@ -382,6 +382,12 @@
     min-width: 0;
   }
 
+  /* The country filter (spec 32.20); a whole line on phones. */
+  .nz-analytics-country {
+    flex: 0 1 11rem;
+    min-width: 0;
+  }
+
   .nz-status-toggles {
     display: flex;
     flex-wrap: wrap;
@@ -504,10 +510,22 @@
     font-weight: 500;
   }
 
+  /* The chart, then the Busiest hosts and Top countries cards (spec 32.20) beside it on wide
+     screens; below it, side by side, from 640 to 1279px; one column on phones. */
   .nz-analytics-grid {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 256px;
+    grid-template-columns: minmax(0, 1fr) 256px 256px;
     gap: 12px;
+  }
+
+  @media (max-width: 1279.98px) {
+    .nz-analytics-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .nz-analytics-grid > .nz-analytics-chart {
+      grid-column: 1 / -1;
+    }
   }
 
   .nz-analytics-grid > .nz-card,
@@ -621,8 +639,9 @@
   }
 
   /* Tablets and narrow desktops (640 to 1279px): cells are padded 8px at the sides, the other
-     columns keep only their natural width and a client address is cut at 8rem, so the Request
-     cell keeps room for the hostname and the file name's end. */
+     columns keep only their natural width and a client address is cut at 6rem (8rem before the
+     Country column, spec 32.20), so the Request cell keeps room for the hostname and the file
+     name's end. */
   @media (min-width: 640px) and (max-width: 1279.98px) {
     .nz-requests-table .nz-table th,
     .nz-requests-table .nz-table td {
@@ -635,7 +654,7 @@
     }
 
     .nz-requests-table .nz-request-client .nz-cut {
-      max-width: 8rem;
+      max-width: 6rem;
     }
   }
 
@@ -802,6 +821,91 @@
     flex: 0 1 auto;
   }
 
+  /* A country (spec 32.20; components/analytics/CountryName.astro): the flag and the name on
+     one line, the name cut with an ellipsis when the room runs out; the code shows on hover. */
+  .nz-country {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .nz-flag {
+    flex: none;
+    font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+    font-size: 13px;
+    line-height: 16px;
+  }
+
+  .nz-country-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .nz-busy-host > .nz-country {
+    flex: 0 1 auto;
+  }
+
+  .nz-country-code {
+    display: none;
+  }
+
+  .nz-requests-table .nz-request-country .nz-country {
+    max-width: 10rem;
+  }
+
+  /* Tablets and narrow desktops (640 to 1279px): a country's flag and code, so the Request cell
+     keeps room for the hostname and the file name's end (spec 32.19); the name shows in the
+     drawer, the filter and the Top countries card, Private and Unknown as words. */
+  @media (min-width: 640px) and (max-width: 1279.98px) {
+    .nz-requests-table .nz-request-country .nz-country {
+      max-width: 3.5rem;
+    }
+
+    .nz-requests-table .nz-request-country .nz-country[data-coded] .nz-country-name {
+      display: none;
+    }
+
+    .nz-requests-table .nz-request-country .nz-country-code {
+      display: inline;
+    }
+  }
+
+  /* Narrow desktops (1280 to 1439px): the name, cut at 6.5rem, and the client cut at 9rem,
+     for the same reason. */
+  @media (min-width: 1280px) and (max-width: 1439.98px) {
+    .nz-requests-table .nz-request-country .nz-country {
+      max-width: 6.5rem;
+    }
+
+    .nz-requests-table .nz-request-client .nz-cut {
+      max-width: 9rem;
+    }
+  }
+
+  /* Phones: the country sits between the client and the duration, and gives way (cut) before
+     the time does. */
+  @media (max-width: 639.98px) {
+    .nz-requests-table .nz-request-country .nz-country {
+      max-width: 5.5rem;
+    }
+
+    .nz-analytics-country {
+      flex: 1 1 100%;
+    }
+  }
+
+  .nz-analytics-countries-note {
+    margin-top: 8px;
+    color: var(--nz-text-dim);
+    font-size: 11px;
+    line-height: 16px;
+  }
+
   /* The drawer's first line: the method and the request on one line, then Copy URL. */
   .nz-request-line {
     display: flex;
@@ -825,8 +929,9 @@
     flex: none;
   }
 
-  /* Phones (spec 21.8, 32.19): each request is a stacked row, the method, the request on one
-     line and the status, then the time, the client and the duration in grey. The header keeps
+  /* Phones (spec 21.8, 32.19, 32.20): each request is a stacked row, the method, the request on
+     one line and the status, then the time, the client, the country and the duration in grey;
+     the time is never cut, the client and then the country give way first. The header keeps
      only the Time sort. */
   @media (max-width: 639.98px) {
     .nz-requests-table .nz-table,
@@ -851,10 +956,10 @@
 
     .nz-requests-table .nz-table tbody tr {
       display: grid;
-      grid-template-columns: auto minmax(0, 1fr) minmax(0, auto) auto;
+      grid-template-columns: auto auto minmax(0, 1fr) minmax(0, max-content) auto;
       grid-template-areas:
-        "method request request status"
-        "time time client duration";
+        "method request request request status"
+        "time time client country duration";
       align-items: center;
       gap: 2px 8px;
       padding: 8px 12px;
@@ -901,6 +1006,11 @@
 
     .nz-requests-table .nz-request-client .nz-cut {
       max-width: 9rem;
+    }
+
+    .nz-requests-table td.nz-request-country {
+      grid-area: country;
+      color: var(--nz-text-dim);
     }
 
     .nz-requests-table td.nz-request-duration {
@@ -1270,7 +1380,6 @@
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
-    .nz-analytics-grid,
     .nz-monitoring-charts {
       grid-template-columns: minmax(0, 1fr);
     }

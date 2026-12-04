@@ -1,0 +1,7 @@
+2|afrinic|20261204|4|00000000|20261204|00000
+afrinic|*|ipv4|*|3|summary
+afrinic|*|ipv6|*|1|summary
+afrinic|ZA|ipv4|196.216.0.0|1024|20050101|allocated|F1
+afrinic|KE|ipv4|196.216.2.0|256|20060101|assigned|F2
+afrinic|EG|ipv4|41.32.0.0|16384|20070101|allocated|F3
+afrinic|ZA|ipv6|2001:4200::|32|20051021|allocated|F1

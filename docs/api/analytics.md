@@ -1,6 +1,6 @@
 # Analytics (M10)
 
-The requests the Nearzero host's router handled, for every workspace on the install. Implements spec 13 (all), 22.2 ("See Analytics" is for instance administrators), 24 G8 (the sidebar item is hidden for everyone else), 23.9 (nothing leaves the install).
+The requests the Nearzero host's router handled, for every workspace on the install. Implements spec 13 (all), 32.20 (countries, below), 22.2 ("See Analytics" is for instance administrators), 24 G8 (the sidebar item is hidden for everyone else), 23.9 (nothing leaves the install).
 
 Scope in 1.0: the host's router. Requests to apps on other servers aren't counted ("Requests to apps on other servers are not counted yet."); other routers don't log requests.
 
@@ -13,11 +13,18 @@ Scope in 1.0: the host's router. Requests to apps on other servers aren't counte
 - **Delete all request logs** empties the file (`access-log.clear`) and is audited (`analytics.request-logs-deleted`).
 - **Reading**: the control plane reads the file through the runner in whole-line pieces of at most 2 MB (`access-log.read`), remembering where it stopped, so a page load reads only what is new. A first read starts at most 32 MB before the end; entries older than the last 32 MB are dropped. A replaced or shortened file is read again from its end.
 
+## Countries (spec 32.20)
+
+- **No third party.** Each request's country comes from a table that ships inside Nearzero, at `/app/country-table/countries.bin` in the image (about 2.3 MB; the build refuses more than 8 MB). No address is ever sent anywhere and nothing needs an account or key. `SOURCES.txt` beside it names the files and their dates.
+- **The data**: built at release time from the five regional internet registries' public delegation files (AFRINIC, APNIC, ARIN, LACNIC, RIPE NCC, the extended "latest" files), IPv4 and IPv6, by `scripts/country-table/build.ts`. Only allocated or assigned blocks with a country count. The release (`.github/workflows/release.yml`, job "Country table") builds it once and both images carry it; a plain `docker build` builds it in the Dockerfile's `country-table` stage. The table records each file's date (its version line's end date). Sources and terms: `notices/country-table.txt` (for THIRD_PARTY_NOTICES, spec 32.16).
+- **Lookups**: a binary search over sorted runs of addresses (IPv4 by address, IPv6 by its first 64 bits). Addresses that are never public clients (private, loopback, link-local, carrier-grade NAT, documentation, multicast, reserved; IPv6 outside 2000::/3 and documentation) are `"private"`; an address in no registered block, or a value that isn't an address, is `"unknown"`. IPv4 carried in IPv6 (`::ffff:a.b.c.d`, `64:ff9b::/96`, 6to4) is looked up as IPv4. A copy of Nearzero without the table (a checkout that hasn't run the builder) looks nothing up: public addresses are `"unknown"`. `NEARZERO_COUNTRY_TABLE` points at another table file.
+- **Saved with the request.** The country is worked out when a request is recorded and saved in `request_country` (migration 0981): a 16-byte hash of the request's log line, the request's time and the country, never the address. A newer table never changes a saved country. "Recorded" is when Nearzero first reads the line: the `analytics.countries` job reads the host's log every minute from where it stopped (`analytics_setting.country_file_id`, `country_offset`), and a page load saves any line the job hasn't reached. Requests made before the upgrade (before `analytics_setting.countries_since`) have no country: `null`, shown "—". The newest 200,000 saved countries are kept; a cleanup moves the job's place with the cut; "Delete all request logs" deletes the saved countries too.
+
 ## Endpoints (instance administrators; others get 403 "Only Nearzero administrators can see Analytics.")
 
 | Endpoint | Request | Response |
 | --- | --- | --- |
-| `GET /analytics?range=24h\|3d\|7d\|30d\|custom&from=&to=&q=&status=2xx,4xx&page=&sort=time-desc\|time-asc` | | below |
+| `GET /analytics?range=24h\|3d\|7d\|30d\|custom&from=&to=&q=&status=2xx,4xx&country=DE\|private\|unknown&page=&sort=time-desc\|time-asc` | | below; 400 with `fields.country` "Pick a country from the list." for any other country value |
 | `GET /analytics/settings` | | `{ settings }` |
 | `PATCH /analytics/settings` | `{ enabled?, cleanupCron? }` | `{ settings, message }` |
 | `POST /analytics/delete-all` | | `{ message: "Deleted every recorded request" }`; 503 when the host's runner is away |
@@ -29,14 +36,18 @@ Scope in 1.0: the host's router. Requests to apps on other servers aren't counte
   window: { range, from, to },
   stats: { requests, errors, errorRate /* 0–1 */, clientErrors /* 4xx */, serverErrors /* 5xx */, medianMs, p95Ms },
   chart: { bucketMs, label /* "Requests per hour" | "Requests per 4 hours" | "Requests per day" … */, buckets: { start, requests, errors }[] },
-  hosts: { host, requests }[],            // top 5
-  table: { entries: { id, at, method, host, path, status, durationMs, client, fields }[], page, pages, pageSize: 25, total, rangeText /* "1–25 of N" */, sort },
+  hosts: { host, requests, errors }[],    // top 5
+  countries: { country, requests, errors }[],       // "Top countries": top 5; records without a country left out
+  countryChoices: { country, requests, errors }[],  // every country in the range under the other filters (what the filter offers)
+  countryTable: { available, builtAt, sources: { registry, name, date /* YYYY-MM-DD */ }[] },
+  table: { entries: { id, at, method, host, path, status, durationMs, client, country /* "DE" | "private" | "unknown" | null */, fields }[], page, pages, pageSize: 25, total, rangeText /* "1–25 of N" */, sort },
   source: { sizeBytes, limited /* the 32 MB limit cut older requests */, error },
   note: "Requests to apps on other servers are not counted yet.",
 }
 ```
 
-- **Filters**: the range (custom `from`/`to` are ISO times), `q` matches host and path together ("app.example.com/api"), `status` is any of 2xx, 3xx, 4xx, 5xx. Every figure on the page follows the filters.
+- **Filters**: the range (custom `from`/`to` are ISO times), `q` matches host and path together ("app.example.com/api"), `status` is any of 2xx, 3xx, 4xx, 5xx, `country` is one two-letter code (either case), `private` or `unknown`. Every figure on the page follows the filters, except `countryChoices`, which leaves out the country filter.
+- **Countries on the page**: a Country column (flag and name, the code on hover; "Private", "Unknown", or "—" for requests from before countries were saved), a country filter, and a "Top countries" card beside Busiest hosts with requests and errors per country and the note "Countries come from where each address block is registered, so VPNs, cloud networks and some mobile networks may show another country." Names come from the runtime's own `Intl.DisplayNames`, flags from Unicode regional indicator letters (`packages/shared/src/countries.ts`).
 - **Stats**: errors are 4xx plus 5xx; the median and the 95th percentile interpolate between the nearest ranks (the median of 1, 2, 3, 4 ms is 2.5 ms).
 - **Chart**: the smallest bucket of 1, 2, 3, 4, 6, 8, 12 hours, 1, 2, 3, 7, 14 or 30 days that gives at most 200 buckets, aligned in UTC, zero-filled.
 - The pure rules (parsing Traefik's lines, the quantiles, the buckets, the summary) are `packages/shared/src/analytics-rules.ts`.
@@ -53,4 +64,4 @@ Scope in 1.0: the host's router. Requests to apps on other servers aren't counte
 
 ## Code map
 
-`apps/control/src/analytics/`: `tables.ts`, `reader.ts` (the incremental reader), `area.ts` (page, settings, delete all, cleanup job, host-runner hook), `routes.ts`. Migration 0501. `runner/src/access-log/`: `runtime.ts`, `file.ts`, `handlers.ts`; the router's flags in `runner/src/router/router.ts`. Console: `src/pages/[workspace]/dashboard/analytics/index.astro`, `src/components/analytics/AnalyticsDialogs.astro`, `src/client/analytics.ts`, `src/lib/line-chart.ts`, `src/client/charts.ts` (the crosshair, pointer and arrow keys). Tests: `packages/shared/test/analytics.test.ts`, `runner/test/tasks.test.ts` (the file), `apps/console/e2e/m10.e2e.ts`, `e2e/m10/m10.e2e.ts` (100 real requests through Traefik).
+`apps/control/src/analytics/`: `tables.ts`, `reader.ts` (the incremental reader), `countries.ts` (the table, saving countries, the recorder job), `area.ts` (page, settings, delete all, cleanup job, host-runner hook), `routes.ts`. Migrations 0501 and 0981. Country table: `packages/shared/src/country-table.ts` (reading the registries' files, building runs, the binary file, lookups), `scripts/country-table/build.ts`. `runner/src/access-log/`: `runtime.ts`, `file.ts`, `handlers.ts`; the router's flags in `runner/src/router/router.ts`. Console: `src/pages/[workspace]/dashboard/analytics/index.astro`, `src/components/analytics/AnalyticsDialogs.astro`, `src/client/analytics.ts`, `src/lib/line-chart.ts`, `src/client/charts.ts` (the crosshair, pointer and arrow keys). Tests: `packages/shared/test/analytics.test.ts`, `packages/shared/test/country-table.test.ts` (fixture registry files, no network), `apps/control/test/analytics-countries.test.ts`, `apps/console/e2e/countries.e2e.ts`, `runner/test/tasks.test.ts` (the file), `apps/console/e2e/m10.e2e.ts`, `e2e/m10/m10.e2e.ts` (100 real requests through Traefik).

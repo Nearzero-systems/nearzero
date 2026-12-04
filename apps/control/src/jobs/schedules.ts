@@ -1,4 +1,5 @@
 import { scheduleCleanup as scheduleRequestLogCleanup } from "../analytics/area.ts";
+import { COUNTRIES_JOB, scheduleCountries } from "../analytics/countries.ts";
 import { TICK_KIND as BACKUP_TICK_KIND, wakeScheduler } from "../backups/scheduler-wake.ts";
 import type { Db } from "../db/database.ts";
 import { HEALTH_WATCH_JOB, scheduleHealthWatch } from "../deploys/health-watch.ts";
@@ -63,6 +64,13 @@ export function controlSchedules(options: { metricsRetentionDays?: number } = {}
       name: "request log cleanup",
       async ensure(db) {
         await scheduleRequestLogCleanup(db);
+      },
+    },
+    // Each new request's country, saved within a minute of the request (spec 32.20).
+    {
+      name: "request countries",
+      async ensure(db) {
+        if (!(await chainAlive(db, COUNTRIES_JOB))) await scheduleCountries(db);
       },
     },
     {

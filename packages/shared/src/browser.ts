@@ -12,6 +12,7 @@ export * from "./agent-rules.ts";
 export * from "./analytics-rules.ts";
 export * from "./backup-rules.ts";
 export * from "./bytes.ts";
+export * from "./countries.ts";
 export * from "./deploy-rules.ts";
 export * from "./email-address.ts";
 export * from "./git-provider-rules.ts";

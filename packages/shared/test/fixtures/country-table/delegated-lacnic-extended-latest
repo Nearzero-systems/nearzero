@@ -1,0 +1,6 @@
+2.3|lacnic|20261204|3|19870101|20261203|-0300
+lacnic|*|ipv4|*|2|summary
+lacnic|*|ipv6|*|1|summary
+lacnic|BR|ipv4|200.160.0.0|4096|19980101|allocated|L1
+lacnic|AR|ipv4|200.3.0.0|256|19990101|assigned|L2
+lacnic|MX|ipv6|2001:1200::|32|20030110|allocated|L3

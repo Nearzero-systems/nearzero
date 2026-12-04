@@ -6,6 +6,7 @@ import {
   type AnalyticsRange,
   type AnalyticsSettingsRequest,
   AppError,
+  COUNTRY_VALUE_PATTERN,
   describeTaskSchedule,
   nextRunAfter,
   pageRangeText,
@@ -28,6 +29,13 @@ import type { Logger } from "../log.ts";
 import { HOST_TARGET } from "../runners/hub.ts";
 import { reasonOf } from "../service-runtime/server-ops.ts";
 import type { ControlServices } from "../services.ts";
+import {
+  countryResolver,
+  countryTableInfo,
+  forgetCountries,
+  movedByCleanup,
+  recordCountries,
+} from "./countries.ts";
 import { readerFor } from "./reader.ts";
 // The table types this area adds to the database type.
 import type {} from "./tables.ts";
@@ -98,6 +106,16 @@ export const analyticsQuerySchema = z.object({
           (STATUS_CLASSES as readonly string[]).includes(item),
         ),
     ),
+  /** One country: a two-letter code, "private" or "unknown" (spec 32.20). */
+  country: z
+    .string()
+    .trim()
+    .max(10)
+    .optional()
+    .transform((value) => (value && /^[a-z]{2}$/i.test(value) ? value.toUpperCase() : value))
+    .refine((value) => !value || COUNTRY_VALUE_PATTERN.test(value), {
+      message: "Pick a country from the list.",
+    }),
   page: z.coerce.number().int().min(1).max(100_000).default(1),
   sort: z.enum(["time-desc", "time-asc"]).default("time-desc"),
 });
@@ -116,7 +134,14 @@ export async function analyticsPage(
   await requireAnalytics(actor);
   const parsed = analyticsQuerySchema.safeParse(input);
   if (!parsed.success) {
-    throw new AppError("invalid_request", "Check the filters and try again.");
+    const country = parsed.error.issues.some((issue) => issue.path[0] === "country");
+    throw new AppError(
+      "invalid_request",
+      country
+        ? "That isn't a country the filter knows. Pick one from the list."
+        : "Check the filters and try again.",
+      country ? { fields: { country: "Pick a country from the list." } } : undefined,
+    );
   }
   const query = parsed.data;
   const now = Date.now();
@@ -142,6 +167,13 @@ export async function analyticsPage(
   } else {
     readError = ANALYTICS_MESSAGES.runnerAway;
   }
+  // Each request's country, saved when it was recorded; any the recorder hasn't reached yet
+  // are recorded now (spec 32.20).
+  try {
+    await reader.fillCountries(countryResolver(services));
+  } catch (error) {
+    services.log.warn("couldn't read the countries of requests", { error });
+  }
   // The console's own requests are never counted (spec 13.1, R3-26).
   const consoleHost = await consoleHostname(services);
   const summary = summarize(reader.entries(), {
@@ -149,6 +181,7 @@ export async function analyticsPage(
     to: window.to,
     ...(query.q ? { search: query.q } : {}),
     statuses: query.status,
+    ...(query.country ? { country: query.country } : {}),
     excludeHosts: consoleHost ? [consoleHost.toLowerCase()] : [],
   });
   const ordered = query.sort === "time-asc" ? [...summary.entries].reverse() : summary.entries;
@@ -171,6 +204,9 @@ export async function analyticsPage(
     stats: summary.stats,
     chart: summary.chart,
     hosts: summary.hosts,
+    countries: summary.countries,
+    countryChoices: summary.countryChoices,
+    countryTable: countryTableInfo(services.log),
     table: {
       entries: rows.map((entry) => ({
         id: entry.id,
@@ -181,6 +217,7 @@ export async function analyticsPage(
         status: entry.status,
         durationMs: entry.durationMs,
         client: entry.client,
+        country: entry.country ?? null,
         fields: entry.fields,
       })),
       page,
@@ -287,6 +324,7 @@ export async function deleteAllRequests(
     throw new AppError("unavailable", ANALYTICS_MESSAGES.runnerAway);
   await services.runners.command(HOST_TARGET, "access-log.clear", {}, { timeoutMs: 60_000 });
   readerFor(HOST_TARGET).reset();
+  await forgetCountries(services.db);
   await recordAudit(services.db, services.log, auditActor(actor), {
     action: "analytics.request-logs-deleted",
     workspaceId: null,
@@ -326,6 +364,8 @@ export async function runCleanup(
   // A schedule changed since this job was booked: the newer booking does the work.
   if (!row.next_cleanup_at || new Date(row.next_cleanup_at).toISOString() !== dueAt) return;
   try {
+    // The recorder reads to the end first, so its place moves with the cut (spec 32.20).
+    await recordCountries(services).catch(() => {});
     const result = (await services.runners.command(
       HOST_TARGET,
       "access-log.trim",
@@ -333,6 +373,7 @@ export async function runCleanup(
       { timeoutMs: 5 * 60_000 },
     )) as { kept: number; removedBytes: number };
     readerFor(HOST_TARGET).reset();
+    await movedByCleanup(services.db, result.removedBytes);
     await services.db
       .updateTable("analytics_setting")
       .set({ last_cleanup_at: sql<Date>`now()`, last_cleanup_error: null })

@@ -6,6 +6,8 @@ export * from "./analytics-rules.ts";
 export * from "./backups.ts";
 export * from "./bytes.ts";
 export * from "./config.ts";
+export * from "./countries.ts";
+export * from "./country-table.ts";
 export * from "./deploys.ts";
 export * from "./domains.ts";
 export * from "./errors.ts";

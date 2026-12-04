@@ -1,6 +1,6 @@
 import type { ColumnType } from "kysely";
 
-/** Types for migration 0501 (spec 13), added to the control plane's `Database` type. */
+/** Types for migrations 0501 (spec 13) and 0981 (spec 32.20), added to the control plane's `Database` type. */
 
 export interface AnalyticsSettingTable {
   id: ColumnType<boolean, boolean | undefined, never>;
@@ -13,10 +13,23 @@ export interface AnalyticsSettingTable {
   changed_at: Date | null;
   applied_at: Date | null;
   apply_error: string | null;
+  /** Migration 0981 (spec 32.20). */
+  countries_since: ColumnType<Date, Date | undefined, Date>;
+  country_file_id: string | null;
+  country_offset: ColumnType<number | null, number | null | undefined, number | null>;
+}
+
+/** Migration 0981 (spec 32.20): each recorded request's country, by its log line's hash. */
+export interface RequestCountryTable {
+  line_key: Buffer;
+  at: Date;
+  country: string;
+  saved_at: ColumnType<Date, Date | undefined, never>;
 }
 
 declare module "../db/schema.ts" {
   interface Database {
     analytics_setting: AnalyticsSettingTable;
+    request_country: RequestCountryTable;
   }
 }

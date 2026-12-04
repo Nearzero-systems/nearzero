@@ -1,0 +1,32 @@
+Country table: regional internet registries' delegation statistics
+=====================================================================
+
+For THIRD_PARTY_NOTICES (spec 32.16). Nearzero's country table (spec 32.20; built by
+scripts/country-table/build.ts, shipped at /app/country-table/countries.bin) is derived from
+the public delegation statistics the five regional internet registries publish daily in the
+RIR statistics exchange format. Only the country code of each allocated or assigned IPv4 and
+IPv6 block is used. The table's own SOURCES.txt lists the date of each file it was built from.
+
+Sources
+  AFRINIC   https://ftp.afrinic.net/pub/stats/afrinic/delegated-afrinic-extended-latest
+  APNIC     https://ftp.apnic.net/stats/apnic/delegated-apnic-extended-latest
+  ARIN      https://ftp.arin.net/pub/stats/arin/delegated-arin-extended-latest
+  LACNIC    https://ftp.lacnic.net/pub/stats/lacnic/delegated-lacnic-extended-latest
+  RIPE NCC  https://ftp.ripe.net/pub/stats/ripencc/delegated-ripencc-extended-latest
+
+Format
+  RIR statistics exchange format, as described by the registries (for example
+  https://www.apnic.net/about-apnic/corporate-documents/documents/resource-guidelines/rir-statistics-exchange-format/).
+  The format's description says the data is publicly visible and world-readable.
+
+Terms
+  APNIC's file carries its conditions of use: the files are freely available for download and
+  use on the condition that APNIC is not held responsible for any loss or damage arising from
+  their use; APNIC makes no guarantee of their accuracy; and the reports show where a resource
+  was first allocated or assigned, not an authoritative statement of where it is in use now.
+  The AFRINIC, ARIN, LACNIC and RIPE NCC files state no separate license in the file itself;
+  they are published by each registry for public download, under that registry's own terms of
+  use for its published statistics.
+
+  Each registry's data is used unmodified apart from keeping the country code of each block.
+  No registry endorses Nearzero.

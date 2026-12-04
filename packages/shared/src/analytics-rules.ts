@@ -32,6 +32,8 @@ export type StatusClass = (typeof STATUS_CLASSES)[number];
 export const ANALYTICS_PAGE_SIZE = 25;
 export const ANALYTICS_MAX_BUCKETS = 200;
 export const ANALYTICS_TOP_HOSTS = 5;
+/** The "Top countries" card (spec 32.20). */
+export const ANALYTICS_TOP_COUNTRIES = 5;
 
 export const ANALYTICS_MESSAGES = {
   recording: "Recording requests",
@@ -82,6 +84,12 @@ export interface RequestEntry {
   status: number;
   durationMs: number;
   client: string;
+  /**
+   * The client's country as saved when the request was recorded (spec 32.20): a two-letter
+   * code, "private" or "unknown"; null for requests recorded before countries were; undefined
+   * while it hasn't been looked up.
+   */
+  country?: string | null;
   /** Every field the router wrote, for the drawer. */
   fields: Record<string, unknown>;
 }
@@ -210,6 +218,8 @@ export interface AnalyticsFilter {
    * shows, even in lines logged before its routes stopped logging.
    */
   excludeHosts?: readonly string[];
+  /** One country ("DE", "private" or "unknown"); empty means every country (spec 32.20). */
+  country?: string;
 }
 
 export interface AnalyticsStats {
@@ -229,11 +239,24 @@ export interface ChartBucket {
   errors: number;
 }
 
+export interface CountryCount {
+  country: string;
+  requests: number;
+  errors: number;
+}
+
 export interface AnalyticsSummary {
   stats: AnalyticsStats;
   chart: { bucketMs: number; label: string; buckets: ChartBucket[] };
   /** The busiest hosts, each with its 4xx and 5xx answers (R3-27). */
   hosts: { host: string; requests: number; errors: number }[];
+  /** The top countries, each with its 4xx and 5xx answers (spec 32.20). */
+  countries: CountryCount[];
+  /**
+   * Every country in the range with the other filters applied but not the country one, the
+   * busiest first: what the country filter offers.
+   */
+  countryChoices: CountryCount[];
   /** The filtered entries, newest first. */
   entries: RequestEntry[];
 }
@@ -258,7 +281,26 @@ export function matchesFilter(entry: RequestEntry, filter: AnalyticsFilter): boo
     const target = `${entry.host}${entry.path}`.toLowerCase();
     if (!target.includes(search)) return false;
   }
+  if (filter.country && entry.country !== filter.country) return false;
   return true;
+}
+
+/** Requests and errors per country, the busiest first; records without a country left out. */
+function countByCountry(entries: readonly RequestEntry[]): CountryCount[] {
+  const counts = new Map<string, CountryCount>();
+  for (const entry of entries) {
+    if (!entry.country) continue;
+    let count = counts.get(entry.country);
+    if (!count) {
+      count = { country: entry.country, requests: 0, errors: 0 };
+      counts.set(entry.country, count);
+    }
+    count.requests++;
+    if (entry.status >= 400 && entry.status < 600) count.errors++;
+  }
+  return [...counts.values()].sort(
+    (a, b) => b.requests - a.requests || a.country.localeCompare(b.country),
+  );
 }
 
 /** Everything the page shows about the entries that match the filter. */
@@ -266,7 +308,11 @@ export function summarize(
   entries: readonly RequestEntry[],
   filter: AnalyticsFilter,
 ): AnalyticsSummary {
-  const matching = entries.filter((entry) => matchesFilter(entry, filter));
+  const { country, ...others } = filter;
+  const unfiltered = entries.filter((entry) => matchesFilter(entry, others));
+  const matching = country
+    ? unfiltered.filter((entry) => entry.country === country)
+    : [...unfiltered];
   matching.sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1));
   let clientErrors = 0;
   let serverErrors = 0;
@@ -316,6 +362,8 @@ export function summarize(
     },
     chart: { bucketMs: plan.bucketMs, label: plan.label, buckets },
     hosts,
+    countries: countByCountry(matching).slice(0, ANALYTICS_TOP_COUNTRIES),
+    countryChoices: countByCountry(unfiltered),
     entries: matching,
   };
 }

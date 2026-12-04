@@ -1,0 +1,16 @@
+######################################################################
+#
+# 	CONDITIONS OF USE (fixture)
+#
+######################################################################
+
+2.3|apnic|20261204|5||20261203|+1000
+# a comment between lines
+apnic|*|ipv4|*|3|summary
+apnic|*|ipv6|*|1|summary
+
+apnic|AU|ipv4|1.1.1.0|256|20110811|assigned|A1
+apnic|jp|ipv4|133.0.0.0|65536|19970303|allocated|A2
+apnic|CN|ipv4|1.2.0.0|512|20110412|allocated|A3
+apnic|JP|ipv6|2001:200::|35|19990813|allocated|A2
+apnic|AU|ipv4|1.1.1.0|256|20110811

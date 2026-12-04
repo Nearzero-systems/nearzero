@@ -3,10 +3,15 @@ import {
   ANALYTICS_MESSAGES,
   ANALYTICS_RANGE_LABELS,
   ANALYTICS_RANGES,
+  COUNTRY_MESSAGES,
+  COUNTRY_VALUE_PATTERN,
+  countryFlag,
+  countryName,
   durationText,
   STATUS_CLASSES,
 } from "@nearzero/shared/browser";
 import AnalyticsDialogs from "../../../../components/analytics/AnalyticsDialogs.astro";
+import CountryName from "../../../../components/analytics/CountryName.astro";
 import NoAccess from "../../../../components/settings/NoAccess.astro";
 import Button from "../../../../components/ui/Button.astro";
 import CutText from "../../../../components/ui/CutText.astro";
@@ -39,6 +44,12 @@ const statuses = params
   .filter((value) => (STATUS_CLASSES as readonly string[]).includes(value));
 params.delete("status");
 if (statuses.length > 0) params.set("status", statuses.join(","));
+// One country (spec 32.20): a two-letter code, "private" or "unknown".
+const countryParam = (params.get("country") ?? "").trim();
+const countryValue = /^[a-z]{2}$/i.test(countryParam) ? countryParam.toUpperCase() : countryParam;
+const country = COUNTRY_VALUE_PATTERN.test(countryValue) ? countryValue : "";
+if (country) params.set("country", country);
+else params.delete("country");
 const range = (ANALYTICS_RANGES as readonly string[]).includes(params.get("range") ?? "")
   ? (params.get("range") as string)
   : "24h";
@@ -78,7 +89,7 @@ const href = (changes: Record<string, string | null>) => {
   const text = next.toString();
   return text ? `${base}?${text}` : base;
 };
-const filtered = Boolean(search) || statuses.length > 0 || range !== "24h";
+const filtered = Boolean(search) || statuses.length > 0 || range !== "24h" || Boolean(country);
 const stats = page?.stats;
 const percent = stats && stats.requests > 0 ? `${Math.round(stats.errorRate * 1000) / 10}%` : "0%";
 const chart = page
@@ -104,6 +115,20 @@ const chart = page
     )
   : "";
 const topHost = page?.hosts[0]?.requests ?? 1;
+const topCountry = page?.countries[0]?.requests ?? 1;
+// The filter offers every country in the range, and keeps the one picked even with no requests.
+const countryOptions = page
+  ? [
+      ...(country && !page.countryChoices.some((item) => item.country === country)
+        ? [{ country, requests: 0, errors: 0 }]
+        : []),
+      ...page.countryChoices,
+    ]
+  : [];
+const optionText = (value: string) => {
+  const flag = countryFlag(value);
+  return `${flag ? `${flag} ` : ""}${countryName(value)}`;
+};
 // The two date fields always show the window's days (redrawn in the browser's own zone).
 const dayOf = (iso: string | undefined) => (iso ? iso.slice(0, 10) : "");
 ---
@@ -173,6 +198,18 @@ const dayOf = (iso: string | undefined) => (iso ? iso.slice(0, 10) : "");
             <span class="nz-visually-hidden">Filter by host or path</span>
             <input type="search" name="q" class="nz-input nz-input--filled" placeholder={ANALYTICS_MESSAGES.searchPlaceholder} value={search} autocomplete="off" />
           </label>
+          <label class="nz-analytics-country">
+            <span class="nz-visually-hidden">Country</span>
+            <span class="nz-select-wrap">
+              <select name="country" class="nz-select nz-select--toolbar" data-analytics-auto data-analytics-country>
+                <option value="" selected={!country}>{COUNTRY_MESSAGES.all}</option>
+                {countryOptions.map((item) => (
+                  <option value={item.country} selected={item.country === country}>{optionText(item.country)}</option>
+                ))}
+              </select>
+              <Icon name="chevron-down" />
+            </span>
+          </label>
           <div class="nz-status-toggles" role="group" aria-label="Status">
             {STATUS_CLASSES.map((value) => (
               <label class="nz-status-chip" data-active={statuses.includes(value) ? "true" : undefined}>
@@ -238,6 +275,28 @@ const dayOf = (iso: string | undefined) => (iso ? iso.slice(0, 10) : "");
               </ol>
             )}
           </section>
+          <section class="nz-card nz-analytics-hosts nz-analytics-countries" aria-labelledby="nz-analytics-countries-title" data-top-countries>
+            <h2 class="nz-analytics-card-title" id="nz-analytics-countries-title">{COUNTRY_MESSAGES.topTitle}</h2>
+            {page.countries.length === 0 ? (
+              <p class="nz-dim">{COUNTRY_MESSAGES.none}</p>
+            ) : (
+              <ol class="nz-busy-hosts">
+                {page.countries.map((item) => (
+                  <li>
+                    <a class="nz-busy-host" href={href({ country: item.country })} aria-label={`Filter by ${countryName(item.country)}: ${item.requests} requests, ${item.errors} errors`} data-top-country={item.country}>
+                      <CountryName country={item.country} />
+                      <span class="nz-dim">
+                        {item.requests.toLocaleString("en-US")}
+                        {item.errors > 0 && <span class="nz-danger-text" data-country-errors> · {item.errors.toLocaleString("en-US")} err</span>}
+                      </span>
+                      <span class="nz-busy-host-bar" style={`--share:${Math.max(2, Math.round((item.requests / topCountry) * 100))}%`} aria-hidden="true"></span>
+                    </a>
+                  </li>
+                ))}
+              </ol>
+            )}
+            <p class="nz-analytics-countries-note" data-country-note>{COUNTRY_MESSAGES.note}</p>
+          </section>
         </div>
 
         <div class="nz-card nz-requests-card">
@@ -252,6 +311,7 @@ const dayOf = (iso: string | undefined) => (iso ? iso.slice(0, 10) : "");
                 <th>Status</th>
                 <th>Duration</th>
                 <th>Client</th>
+                <th>Country</th>
               </tr>
             </thead>
             <tbody>
@@ -265,6 +325,7 @@ const dayOf = (iso: string | undefined) => (iso ? iso.slice(0, 10) : "");
                     <td class="nz-request-status"><StatusPill status={statusPill(entry.status)} label={String(entry.status)} /></td>
                     <td class="nz-nowrap nz-request-duration">{durationText(entry.durationMs)}</td>
                     <td class="nz-code nz-request-client"><CutText text={valueText(entry.client)} /></td>
+                    <td class="nz-request-country"><CountryName country={entry.country} /></td>
                   </tr>
                 );
               })}

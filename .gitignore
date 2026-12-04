@@ -21,3 +21,6 @@ coverage/
 .vscode/*
 !.vscode/extensions.json
 *.log
+
+# The country table a checkout builds (scripts/country-table/build.ts)
+scripts/country-table/out/

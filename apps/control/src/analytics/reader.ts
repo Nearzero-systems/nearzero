@@ -6,6 +6,7 @@ import {
   type RequestEntry,
 } from "@nearzero/shared";
 import type { RunnerHub } from "../runners/hub.ts";
+import { type CountryItem, lineKey } from "./countries.ts";
 
 /**
  * The host router's request log as this process holds it (spec 13.1): entries parsed from the
@@ -22,6 +23,8 @@ interface Held {
   entry: RequestEntry;
   /** The line's byte offset in the file. */
   offset: number;
+  /** The line's hash, which its saved country is kept by (spec 32.20). */
+  key: string;
 }
 
 export class AccessLogReader {
@@ -55,6 +58,24 @@ export class AccessLogReader {
 
   entries(): RequestEntry[] {
     return this.#held.map((item) => item.entry);
+  }
+
+  /**
+   * Gives every entry read since the last call its saved country (spec 32.20); `resolve` saves
+   * one for each request that has none yet.
+   */
+  async fillCountries(
+    resolve: (items: readonly CountryItem[]) => Promise<Map<string, string | null>>,
+  ): Promise<void> {
+    const pending = this.#held.filter((item) => item.entry.country === undefined);
+    if (pending.length === 0) return;
+    const found = await resolve(
+      pending.map((item) => ({ key: item.key, at: item.entry.at, client: item.entry.client })),
+    );
+    for (const item of pending) {
+      const country = found.get(item.key);
+      if (country !== undefined) item.entry.country = country;
+    }
   }
 
   async sync(hub: Pick<RunnerHub, "command">, force = false): Promise<void> {
@@ -123,11 +144,9 @@ export class AccessLogReader {
 
   #line(bytes: Buffer, from: number, to: number, offset: number, fileId: string): void {
     if (to <= from) return;
-    const entry = parseAccessLine(
-      bytes.toString("utf8", from, to),
-      `${fileId.replace(/[^0-9]/g, "")}-${offset}`,
-    );
-    if (entry) this.#held.push({ entry, offset });
+    const line = bytes.toString("utf8", from, to);
+    const entry = parseAccessLine(line, `${fileId.replace(/[^0-9]/g, "")}-${offset}`);
+    if (entry) this.#held.push({ entry, offset, key: lineKey(line) });
   }
 }
 

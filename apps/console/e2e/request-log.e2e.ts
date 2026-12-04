@@ -320,6 +320,7 @@ describe("the request log (spec 32.19)", () => {
             "Status",
             "Duration",
             "Client",
+            "Country",
           ]);
           for (const head of table.heads) {
             expect(head.shown && head.whole, `${where}: ${head.text}`).toBe(true);

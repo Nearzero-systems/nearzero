@@ -1,0 +1,586 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import {
+  buildCountryTable,
+  COUNTRY_MESSAGES,
+  encodeCountryTable,
+  parseRegistryFile,
+  REGISTRY_SOURCES,
+} from "@nearzero/shared";
+import { $ } from "bun";
+import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
+import { handoffFolder } from "../test-support/fake-runner-link.ts";
+import { M10Runner } from "../test-support/m10-runner.ts";
+import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
+
+/**
+ * Spec 32.20 in the browser: countries in the Analytics request log.
+ * - In Light, Dark and Dusk at 375, 768, 1024 and 1440px: a Country column (flag and name, the
+ *   code on hover; Private, Unknown, and "—" for a request from before countries were saved)
+ *   with no cell drawing over another, nothing scrolling sideways, every header shown at 640px
+ *   and up and stacked rows on phones (32.19's layout kept); a long country name cut inside its
+ *   cell; the "Top countries" card beside Busiest hosts with requests and errors per country and
+ *   the accuracy note; and the country filter, which narrows the table.
+ * - Clicking a country in the card filters by it; the drawer shows the country with its code.
+ * - The same layout under reduced motion; no script or console errors.
+ *
+ *   bun test e2e/countries.e2e.ts      (builds the console and runs the build)
+ *   E2E_SKIP_BUILD=1 bun test …        (runs the build already in dist/)
+ *
+ * Needs the development PostgreSQL; uses ports 4192 and 4492 and a database named nz_ct_…. The
+ * country table is built from the small registry fixtures (packages/shared/test/fixtures), plus
+ * one long-named country, and given to the control plane with NEARZERO_COUNTRY_TABLE; the
+ * host's router log is a pretend one. Screenshots go to test-artifacts/countries/.
+ */
+
+const CONSOLE_ROOT = resolve(import.meta.dir, "..");
+const FIXTURES = resolve(CONSOLE_ROOT, "../../packages/shared/test/fixtures/country-table");
+const SHOTS = resolve(CONSOLE_ROOT, "test-artifacts", "countries");
+const OWNER = { email: "owner@example.com", password: "owner-password-1" };
+const THEMES = ["light", "dark", "dusk"] as const;
+type Theme = (typeof THEMES)[number];
+// The four widths the design rules name, and 1280, where the names come back.
+const WIDTHS = [375, 768, 1024, 1280, 1440];
+
+const LONG_PATH =
+  "/assets/aistudio/Tum_Prem_Ho_Tum_Preet_Ho_Full_Song_With_Lyrics_From_The_Album_Radha_Krishna_Official_Video_By_Saregama_Records_dOA98jg.mp3";
+const LONG_HOST = "preview-feature-branch-1234-checkout-redesign.apps.staging.example.com";
+const IPV6 = "2001:4860:85a3:0000:0000:8a2e:0370:7334";
+
+/** Each request's client, what the page should call its country, and its code on hover. */
+const ROWS = [
+  { client: "8.8.8.8", name: "United States", code: "US", flag: "\u{1F1FA}\u{1F1F8}" },
+  { client: "193.0.0.10", name: "Netherlands", code: "NL", flag: "\u{1F1F3}\u{1F1F1}" },
+  { client: "133.0.0.5", name: "Japan", code: "JP", flag: "\u{1F1EF}\u{1F1F5}", status: 404 },
+  { client: "200.160.0.9", name: "Brazil", code: "BR", flag: "\u{1F1E7}\u{1F1F7}", status: 502 },
+  {
+    client: IPV6,
+    name: "United States",
+    code: "US",
+    flag: "\u{1F1FA}\u{1F1F8}",
+    path: LONG_PATH,
+    host: "sp.example.in",
+  },
+  { client: "10.0.0.4", name: "Private", code: "", flag: "" },
+  { client: "9.9.9.9", name: "Unknown", code: "", flag: "" },
+  {
+    client: "45.0.0.9",
+    name: "U.S. Outlying Islands",
+    code: "UM",
+    flag: "\u{1F1FA}\u{1F1F2}",
+    host: LONG_HOST,
+  },
+  { client: "196.216.0.5", name: "South Africa", code: "ZA", flag: "\u{1F1FF}\u{1F1E6}" },
+] as const;
+const OLD_CLIENT = "1.1.1.1";
+
+let stack: Stack;
+let host: M10Runner;
+let api: ApiSession;
+let browser: Browser;
+let tableDir: string;
+const problems: string[] = [];
+
+/** The fixtures' table, plus a block for a country with a long name. */
+async function writeTable(): Promise<string> {
+  const files = await Promise.all(
+    REGISTRY_SOURCES.map(async (source) => {
+      let text = await readFile(join(FIXTURES, `delegated-${source.id}-extended-latest`), "utf8");
+      if (source.id === "arin") text += "arin|UM|ipv4|45.0.0.0|256|20200101|assigned|x\n";
+      return { source, parsed: parseRegistryFile(text) };
+    }),
+  );
+  tableDir = await mkdtemp(join(tmpdir(), "nz-ct-e2e-"));
+  const path = join(tableDir, "countries.bin");
+  await writeFile(path, encodeCountryTable(buildCountryTable(files, new Date().toISOString())));
+  return path;
+}
+
+function seedLog(): void {
+  const now = Date.now();
+  const line = (at: number, fields: Record<string, unknown>) =>
+    JSON.stringify({
+      ClientPort: "40000",
+      DownstreamStatus: 200,
+      DownstreamContentSize: 4096,
+      Duration: 12_000_000,
+      OriginStatus: 200,
+      RequestHost: "shop.example.com",
+      RequestMethod: "GET",
+      RequestPath: "/",
+      RequestProtocol: "HTTP/2.0",
+      RequestScheme: "https",
+      RouterName: "nz-web-https@file",
+      ServiceName: "nz-web@file",
+      StartUTC: new Date(at).toISOString(),
+      entryPointName: "websecure",
+      TLSVersion: "1.3",
+      ...fields,
+    });
+  const lines = [
+    // Recorded before countries were: two hours ago, before the control plane started.
+    line(now - 2 * 3_600_000, { ClientHost: OLD_CLIENT, RequestPath: "/old" }),
+    ...ROWS.map((row, index) =>
+      line(now - (ROWS.length - index) * 100, {
+        ClientHost: row.client,
+        RequestPath: "path" in row ? row.path : `/page/${index}`,
+        ...("host" in row ? { RequestHost: row.host } : {}),
+        ...("status" in row ? { DownstreamStatus: row.status, OriginStatus: row.status } : {}),
+      }),
+    ),
+  ];
+  host.log += `${lines.join("\n")}\n`;
+}
+
+async function newPage(
+  width: number,
+  theme: Theme,
+  options: { reducedMotion?: boolean } = {},
+): Promise<{ context: BrowserContext; page: Page }> {
+  const context = await browser.newContext({
+    viewport: { width, height: width < 700 ? 812 : width < 1024 ? 1024 : 900 },
+    reducedMotion: options.reducedMotion ? "reduce" : "no-preference",
+  });
+  await context.addCookies([
+    { name: "nz_session", value: api.sessionToken(), url: stack.consoleUrl },
+    { name: "nz_theme", value: theme, url: stack.consoleUrl },
+  ]);
+  const page = await context.newPage();
+  page.on("pageerror", (error) => problems.push(`${width}px ${theme}: ${error.message}`));
+  page.on("console", (message) => {
+    if (message.type() === "error" && !/status of 4\d\d/.test(message.text())) {
+      problems.push(`${width}px ${theme}: ${message.text()}`);
+    }
+  });
+  return { context, page };
+}
+
+async function openAnalytics(page: Page, query = ""): Promise<void> {
+  const response = await page.goto(`${stack.consoleUrl}/acme/dashboard/analytics${query}`, {
+    waitUntil: "load",
+    timeout: 120_000,
+  });
+  expect(response?.status()).toBe(200);
+  await page.locator("[data-request]").first().waitFor();
+  await page.waitForLoadState("networkidle", { timeout: 30_000 }).catch(() => {});
+}
+
+async function pageOverflow(page: Page): Promise<number> {
+  return page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+}
+
+/** Every row: drawn text inside its own cell, no two cells overlapping (as 32.19's check). */
+async function measureTable(page: Page) {
+  return page.evaluate(() => {
+    const wrap = document.querySelector<HTMLElement>(".nz-requests-table");
+    if (!wrap) throw new Error("no table");
+    const spills: string[] = [];
+    const rows = [...wrap.querySelectorAll<HTMLElement>("tbody tr[data-request]")];
+    rows.forEach((row, rowIndex) => {
+      const cells = [...row.querySelectorAll<HTMLElement>(":scope > td")];
+      const boxes = cells.map((cell) => cell.getBoundingClientRect());
+      cells.forEach((cell, cellIndex) => {
+        const box = boxes[cellIndex] as DOMRect;
+        const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if (!node.textContent?.trim()) continue;
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          for (const rect of range.getClientRects()) {
+            let left = rect.left;
+            let right = rect.right;
+            let top = rect.top;
+            let bottom = rect.bottom;
+            for (
+              let clip = node.parentElement;
+              clip && clip !== cell.parentElement;
+              clip = clip.parentElement
+            ) {
+              if (getComputedStyle(clip).overflowX === "visible") continue;
+              const edge = clip.getBoundingClientRect();
+              left = Math.max(left, edge.left);
+              right = Math.min(right, edge.right);
+              top = Math.max(top, edge.top);
+              bottom = Math.min(bottom, edge.bottom);
+            }
+            if (right - left < 0.5 || bottom - top < 0.5) continue;
+            if (
+              left < box.left - 0.5 ||
+              right > box.right + 0.5 ||
+              top < box.top - 0.5 ||
+              bottom > box.bottom + 0.5
+            ) {
+              spills.push(
+                `row ${rowIndex} cell ${cellIndex}: "${node.textContent.slice(0, 30)}" draws ${Math.round(left)}–${Math.round(right)} in ${Math.round(box.left)}–${Math.round(box.right)}`,
+              );
+            }
+          }
+        }
+      });
+      for (let a = 0; a < boxes.length; a++) {
+        for (let b = a + 1; b < boxes.length; b++) {
+          const one = boxes[a] as DOMRect;
+          const two = boxes[b] as DOMRect;
+          if (one.width === 0 || two.width === 0) continue;
+          const x = Math.min(one.right, two.right) - Math.max(one.left, two.left);
+          const y = Math.min(one.bottom, two.bottom) - Math.max(one.top, two.top);
+          if (x > 1 && y > 1) spills.push(`row ${rowIndex}: cells ${a} and ${b} overlap`);
+        }
+      }
+    });
+    const box = wrap.getBoundingClientRect();
+    const heads = [...wrap.querySelectorAll<HTMLElement>("thead th")].map((th) => {
+      const edge = th.getBoundingClientRect();
+      return {
+        text: th.textContent?.trim() ?? "",
+        shown:
+          getComputedStyle(th).display !== "none" &&
+          edge.width > 0 &&
+          edge.left >= box.left - 1 &&
+          edge.right <= box.right + 1,
+        whole: th.scrollWidth <= th.clientWidth + 1,
+      };
+    });
+    return {
+      scrolls: wrap.scrollWidth - wrap.clientWidth,
+      heads,
+      rows: rows.length,
+      spills,
+      display: getComputedStyle(rows[0] as HTMLElement).display,
+    };
+  });
+}
+
+/** The long mp3 request's cell: its hostname and its file name's end drawn whole, on one line. */
+async function requestKept(page: Page) {
+  return page.evaluate(() => {
+    const line = document.querySelector<HTMLElement>(
+      'tr[aria-label*="Records_dOA98jg.mp3"] .nz-request-cell .nz-cut',
+    );
+    if (!line) throw new Error("no long request");
+    const whole = [...line.querySelectorAll<HTMLElement>(":scope > [data-cut]")]
+      .filter((piece) => piece.scrollWidth <= piece.clientWidth + 1 && piece.clientWidth > 0)
+      .map((piece) => piece.textContent ?? "");
+    const height = Number.parseFloat(getComputedStyle(line).lineHeight) || 16;
+    const times = [...document.querySelectorAll<HTMLElement>("td.nz-request-time")];
+    return {
+      timesWhole: times.every((cell) => cell.scrollWidth <= cell.clientWidth + 1),
+      host: whole.includes("sp.example.in"),
+      file: whole.includes("_Records_dOA98jg.mp3"),
+      oneLine: line.getBoundingClientRect().height <= height * 1.5,
+    };
+  });
+}
+
+/** Each row's Country cell: what it says, its flag, its hover, whether it's cut and inside. */
+async function countryCells(page: Page) {
+  return page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>("tbody tr[data-request]")].map((row) => {
+      const entry = JSON.parse(row.dataset.request ?? "{}") as { client: string };
+      const cell = row.querySelector<HTMLElement>("td.nz-request-country") as HTMLElement;
+      const country = cell.querySelector<HTMLElement>(".nz-country") as HTMLElement;
+      const name = country.querySelector<HTMLElement>(".nz-country-name") as HTMLElement;
+      const flag = country.querySelector<HTMLElement>(".nz-flag");
+      const cellBox = cell.getBoundingClientRect();
+      const box = country.getBoundingClientRect();
+      const nameBox = name.getBoundingClientRect();
+      const height = Number.parseFloat(getComputedStyle(name).lineHeight) || 18;
+      return {
+        client: entry.client,
+        /** What shows: the flag and the name, or (640 to 1279px) the flag and the code. */
+        shownText: [...country.children]
+          .filter((part) => getComputedStyle(part).display !== "none")
+          .map((part) => part.textContent ?? "")
+          .join("")
+          .replace(/\s+/g, ""),
+        name: name.textContent ?? "",
+        flag: flag?.textContent ?? "",
+        title: country.title,
+        shown: getComputedStyle(cell).display !== "none" && box.width > 0,
+        cut: name.scrollWidth > name.clientWidth + 1,
+        oneLine: nameBox.height <= height * 1.5,
+        inside:
+          box.left >= cellBox.left - 0.5 &&
+          box.right <= cellBox.right + 0.5 &&
+          nameBox.right <= cellBox.right + 0.5,
+      };
+    }),
+  );
+}
+
+/** The Top countries card: its place beside Busiest hosts, its lines, and the note. */
+async function topCard(page: Page) {
+  return page.evaluate(() => {
+    const card = document.querySelector<HTMLElement>("[data-top-countries]");
+    const hosts = document.querySelector<HTMLElement>(
+      ".nz-analytics-hosts:not([data-top-countries])",
+    );
+    const chart = document.querySelector<HTMLElement>(".nz-analytics-chart");
+    if (!card || !hosts || !chart) throw new Error("no cards");
+    const box = card.getBoundingClientRect();
+    const hostsBox = hosts.getBoundingClientRect();
+    const chartBox = chart.getBoundingClientRect();
+    const items = [...card.querySelectorAll<HTMLElement>("[data-top-country]")].map((link) => {
+      const linkBox = link.getBoundingClientRect();
+      const name = link.querySelector<HTMLElement>(".nz-country") as HTMLElement;
+      const count = name.nextElementSibling as HTMLElement;
+      const nameBox = name.getBoundingClientRect();
+      const countBox = count.getBoundingClientRect();
+      return {
+        country: link.dataset.topCountry ?? "",
+        name: name.querySelector(".nz-country-name")?.textContent ?? "",
+        count: count.textContent?.trim() ?? "",
+        inside:
+          linkBox.left >= box.left - 0.5 &&
+          linkBox.right <= box.right + 0.5 &&
+          nameBox.left >= linkBox.left - 0.5 &&
+          countBox.right <= linkBox.right + 0.5 &&
+          countBox.left >= nameBox.right - 0.5,
+        oneLine: nameBox.height <= 22,
+      };
+    });
+    const note = card.querySelector<HTMLElement>("[data-country-note]") as HTMLElement;
+    const noteBox = note.getBoundingClientRect();
+    return {
+      title: card.querySelector("h2")?.textContent ?? "",
+      items,
+      note: note.textContent ?? "",
+      noteInside: noteBox.left >= box.left && noteBox.right <= box.right + 0.5,
+      // Beside Busiest hosts (same row), or below it on phones.
+      besideHosts: Math.abs(box.top - hostsBox.top) < 1 && box.left >= hostsBox.right - 0.5,
+      belowHosts: box.top >= hostsBox.bottom - 0.5,
+      besideChart: Math.abs(box.top - chartBox.top) < 1,
+      insideScreen: box.left >= -0.5 && box.right <= window.innerWidth + 0.5,
+    };
+  });
+}
+
+async function filterGeometry(page: Page) {
+  return page.evaluate(() => {
+    const select = document.querySelector<HTMLSelectElement>("[data-analytics-country]");
+    if (!select) throw new Error("no country filter");
+    const box = select.getBoundingClientRect();
+    const style = getComputedStyle(select);
+    return {
+      options: [...select.options].map((option) => [option.value, option.textContent ?? ""]),
+      value: select.value,
+      label: select.closest("label")?.textContent?.trim() ?? "",
+      inside: box.left >= -0.5 && box.right <= window.innerWidth + 0.5 && box.width >= 80,
+      padding: `${style.paddingTop} ${style.paddingLeft}`,
+      radius: style.borderTopLeftRadius,
+    };
+  });
+}
+
+beforeAll(async () => {
+  await mkdir(SHOTS, { recursive: true });
+  if (process.env.E2E_CONSOLE !== "dev" && process.env.E2E_SKIP_BUILD !== "1") {
+    await $`bun run build`.cwd(CONSOLE_ROOT).quiet();
+  }
+  const tablePath = await writeTable();
+  const folder = await handoffFolder("ct");
+  stack = await startStack({
+    console: process.env.E2E_CONSOLE === "dev" ? "dev" : "built",
+    label: "ct",
+    controlPort: 4192,
+    consolePort: 4492,
+    databasePrefix: "nz_ct",
+    env: { NEARZERO_RUNNER_HANDOFF_DIR: folder, NEARZERO_COUNTRY_TABLE: tablePath },
+  });
+  await stack.createOwner(OWNER.email, OWNER.password);
+  api = await ApiSession.signIn(stack.consoleUrl, OWNER.email, OWNER.password);
+  await api.call("POST", "/onboarding/workspace", { name: "Maya Lopez", workspaceName: "Acme" });
+  await api.call("POST", "/onboarding/skip-invitations");
+  host = await M10Runner.joinHost(stack.controlUrl, folder);
+  // The requests come after the upgrade that added countries (the control plane's migration):
+  // well after it, within the last second.
+  await Bun.sleep(1_500);
+  seedLog();
+  browser = await chromium.launch();
+}, 600_000);
+
+afterAll(async () => {
+  host?.stop();
+  await browser?.close();
+  await stack?.stop();
+  if (tableDir) await rm(tableDir, { recursive: true, force: true });
+});
+
+const EXPECTED_TOP = [
+  ["US", "United States", "2"],
+  ["BR", "Brazil", "1 · 1 err"],
+  ["JP", "Japan", "1 · 1 err"],
+  ["NL", "Netherlands", "1"],
+  ["private", "Private", "1"],
+];
+
+describe("countries in the request log (spec 32.20)", () => {
+  test("the Country column, the Top countries card and the filter, in every theme and width", async () => {
+    for (const theme of THEMES) {
+      for (const width of WIDTHS) {
+        const { context, page } = await newPage(width, theme);
+        await openAnalytics(page);
+        const where = `${width}px ${theme}`;
+        expect(await pageOverflow(page), where).toBeLessThanOrEqual(0);
+        const table = await measureTable(page);
+        expect(table.rows, where).toBe(ROWS.length + 1);
+        expect(table.scrolls, where).toBeLessThanOrEqual(0);
+        expect(table.spills, where).toEqual([]);
+        // 32.19 kept: the long request still shows its hostname and its file name's end.
+        expect(await requestKept(page), where).toEqual({
+          timesWhole: true,
+          host: true,
+          file: true,
+          oneLine: true,
+        });
+        if (width >= 640) {
+          expect(table.display, where).toBe("table-row");
+          expect(table.heads.map((head) => head.text)).toEqual([
+            "Time",
+            "Method",
+            "Request",
+            "Status",
+            "Duration",
+            "Client",
+            "Country",
+          ]);
+          for (const head of table.heads) {
+            expect(head.shown && head.whole, `${where}: ${head.text}`).toBe(true);
+          }
+        } else {
+          expect(table.display, where).toBe("grid");
+        }
+        // Each row's country: flag and name, the code on hover; Private, Unknown and "—".
+        const cells = await countryCells(page);
+        const codes = width >= 640 && width < 1280;
+        for (const row of ROWS) {
+          const cell = cells.find((item) => item.client === row.client);
+          expect(cell, `${where} ${row.client}`).toMatchObject({
+            shownText: `${row.flag}${codes && row.code ? row.code : row.name}`.replace(/\s+/g, ""),
+            name: row.name,
+            flag: row.flag,
+            title: row.code,
+            shown: true,
+            oneLine: true,
+            inside: true,
+          });
+        }
+        expect(
+          cells.find((item) => item.client === OLD_CLIENT),
+          where,
+        ).toMatchObject({
+          name: "—",
+          flag: "",
+          title: "",
+          shown: true,
+          inside: true,
+        });
+        // The card: beside Busiest hosts on wide screens, below it on phones; its note.
+        const card = await topCard(page);
+        expect(card.title).toBe("Top countries");
+        expect(
+          card.items.map((item) => [item.country, item.name, item.count]),
+          where,
+        ).toEqual(EXPECTED_TOP);
+        for (const item of card.items) {
+          expect(item.inside && item.oneLine, `${where} ${item.country}`).toBe(true);
+        }
+        expect(card.note).toBe(COUNTRY_MESSAGES.note);
+        expect(card.noteInside, where).toBe(true);
+        expect(card.insideScreen, where).toBe(true);
+        if (width >= 640) expect(card.besideHosts, where).toBe(true);
+        else expect(card.belowHosts, where).toBe(true);
+        expect(card.besideChart, where).toBe(width >= 1280);
+        // The filter: every country in the range, compact like every other control.
+        const filter = await filterGeometry(page);
+        expect(filter.label).toContain("Country");
+        expect(filter.options[0]).toEqual(["", "All countries"]);
+        expect(filter.options.map(([value]) => value).slice(1)).toEqual([
+          "US",
+          "BR",
+          "JP",
+          "NL",
+          "private",
+          "UM",
+          "unknown",
+          "ZA",
+        ]);
+        expect(filter.options.find(([value]) => value === "JP")?.[1]).toBe(
+          "\u{1F1EF}\u{1F1F5} Japan",
+        );
+        expect(filter, where).toMatchObject({ value: "", inside: true, radius: "6px" });
+        expect(filter.padding.startsWith("4px"), where).toBe(true);
+        await page.locator(".nz-requests-card").scrollIntoViewIfNeeded();
+        await page.screenshot({ path: resolve(SHOTS, `countries-${theme}-${width}.png`) });
+        await page.locator(".nz-analytics-grid").scrollIntoViewIfNeeded();
+        await page.screenshot({ path: resolve(SHOTS, `cards-${theme}-${width}.png`) });
+        // Picking Japan narrows the table at once.
+        await Promise.all([
+          page.waitForURL(/country=JP/),
+          page.locator("[data-analytics-country]").selectOption("JP"),
+        ]);
+        await page.locator("[data-request]").first().waitFor();
+        const filtered = await countryCells(page);
+        expect(
+          filtered.map((item) => item.name),
+          where,
+        ).toEqual(["Japan"]);
+        expect((await filterGeometry(page)).value).toBe("JP");
+        expect(await page.locator("a", { hasText: "Clear filters" }).count()).toBe(1);
+        const narrowed = await measureTable(page);
+        expect(narrowed.spills, `${where} filtered`).toEqual([]);
+        expect(await pageOverflow(page), `${where} filtered`).toBeLessThanOrEqual(0);
+        await context.close();
+      }
+    }
+  }, 900_000);
+
+  test("a country in the card filters by it; the drawer shows the country and its code", async () => {
+    for (const width of [375, 1440]) {
+      const { context, page } = await newPage(width, "dusk");
+      await openAnalytics(page);
+      await Promise.all([
+        page.waitForURL(/country=BR/),
+        page.locator('[data-top-country="BR"]').click(),
+      ]);
+      await page.locator("[data-request]").first().waitFor();
+      expect((await countryCells(page)).map((item) => item.client)).toEqual(["200.160.0.9"]);
+      await page.locator("[data-request]").first().click();
+      const drawer = page.locator("#nz-request-drawer");
+      await drawer.waitFor({ state: "visible" });
+      const country = await page.evaluate(() => {
+        const term = [...document.querySelectorAll("#nz-request-drawer dt")].find(
+          (dt) => dt.textContent === "Country",
+        );
+        return term?.nextElementSibling?.textContent ?? "";
+      });
+      expect(country).toBe("\u{1F1E7}\u{1F1F7} Brazil (BR)");
+      await page.screenshot({ path: resolve(SHOTS, `drawer-dusk-${width}.png`) });
+      await context.close();
+    }
+  }, 120_000);
+
+  test("under reduced motion the layout is the same", async () => {
+    for (const width of [375, 1440]) {
+      const { context, page } = await newPage(width, "dark", { reducedMotion: true });
+      await openAnalytics(page);
+      const table = await measureTable(page);
+      expect(table.spills).toEqual([]);
+      expect(table.scrolls).toBeLessThanOrEqual(0);
+      expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
+      const cells = await countryCells(page);
+      expect(cells.every((cell) => cell.inside && cell.shown)).toBe(true);
+      const card = await topCard(page);
+      expect(card.items).toHaveLength(5);
+      await context.close();
+    }
+  }, 120_000);
+
+  test("no script or console errors", () => {
+    expect(problems).toEqual([]);
+  });
+});

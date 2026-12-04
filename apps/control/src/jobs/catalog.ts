@@ -1,4 +1,5 @@
 import { cleanupJob as analyticsCleanupJob } from "../analytics/area.ts";
+import { countriesJob } from "../analytics/countries.ts";
 import { runBackupJob } from "../backups/job.ts";
 import { backupTickJob } from "../backups/scheduler.ts";
 import { removeServicesJob } from "../deletion/job.ts";
@@ -46,6 +47,7 @@ export function createJobCatalog(services: ControlServices): AnyJobDefinition[] 
     taskTickJob(services),
     runTaskJob(services),
     analyticsCleanupJob(services),
+    countriesJob(services),
     // Moving a 0.1.x install to 1.0: services onto the runner, then the old workloads (spec 29).
     moveJob(services),
     finalizeJob(services),

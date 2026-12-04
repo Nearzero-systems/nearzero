@@ -1,0 +1,14 @@
+2.3|arin|1796306422411|9|19700101|20261203|-0500
+arin|*|asn|*|1|summary
+arin|*|ipv4|*|6|summary
+arin|*|ipv6|*|2|summary
+arin|US|asn|15169|1|20000330|assigned|aaaa
+arin|US|ipv4|8.8.8.0|256|19920301|allocated|bbbb
+arin|CA|ipv4|24.0.0.0|1024|19950101|assigned|cccc
+arin||ipv4|23.0.0.0|256||available|
+arin|ZZ|ipv4|23.1.0.0|256|20200101|reserved|dddd
+arin|US|ipv4|not-an-address|256|20200101|allocated|eeee
+arin|US|ipv4|8.8.4.0|256|19920301|allocated|bbbb
+arin|US|ipv6|2001:4860::|32|20050314|allocated|bbbb
+arin|US|ipv6|2001:4:112::|48|20240912|allocated|ffff
+garbage line without fields

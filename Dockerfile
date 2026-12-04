@@ -54,6 +54,27 @@ RUN --mount=type=cache,target=/root/.bun/install/cache \
  && cp SHA256SUMS /out/runner-binaries/SHA256SUMS
 
 # ---------------------------------------------------------------------------------------------
+# The country table Analytics looks request countries up in (spec 32.20): which country each
+# IPv4 and IPv6 block is registered to, from the five regional internet registries' public
+# delegation files, about 2.3 MB. A release builds it once and leaves it in
+# scripts/country-table/out/ before building the images (release.yml), so both architectures
+# carry the same table; without one there, this stage downloads the files and builds it (layer
+# caching keeps it until the builder changes). Either way the table is checked: it reads back,
+# names all five registries with their files' dates, and is at most 8 MB. Needs no packages.
+FROM oven/bun:${BUN_VERSION}-alpine AS country-table
+WORKDIR /src
+COPY packages/shared/src/country-table.ts ./packages/shared/src/country-table.ts
+COPY notices ./notices
+COPY scripts/country-table ./scripts/country-table
+RUN mkdir -p /out/country-table \
+ && if [ -f scripts/country-table/out/countries.bin ]; then \
+      bun scripts/country-table/build.ts --check scripts/country-table/out/countries.bin \
+      && cp scripts/country-table/out/countries.bin scripts/country-table/out/SOURCES.txt /out/country-table/; \
+    else \
+      bun scripts/country-table/build.ts --out /out/country-table; \
+    fi
+
+# ---------------------------------------------------------------------------------------------
 FROM deps AS build
 WORKDIR /src
 ENV ASTRO_TELEMETRY_DISABLED=1
@@ -115,6 +136,7 @@ COPY --from=build /out/app /app
 COPY --from=build /out/nearzero-control /usr/local/bin/nearzero-control
 COPY --from=build /out/builders /usr/local/lib/nearzero/builders
 COPY --from=runner-binaries /out/runner-binaries /app/runner-binaries
+COPY --from=country-table /out/country-table /app/country-table
 
 ENV NEARZERO_ENV=production \
     NODE_ENV=production \

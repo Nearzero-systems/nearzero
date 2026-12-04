@@ -2,6 +2,7 @@ import type {
   AnalyticsStats,
   ChannelType,
   ChannelValue,
+  CountryCount,
   NotificationEvent,
   TaskPlace,
   TaskRunStatus,
@@ -92,6 +93,8 @@ export interface AnalyticsEntryView {
   status: number;
   durationMs: number;
   client: string;
+  /** A two-letter code, "private" or "unknown"; null before countries were saved (32.20). */
+  country: string | null;
   fields: Record<string, unknown>;
 }
 
@@ -117,6 +120,14 @@ export interface AnalyticsPageView {
   };
   /** Each with its 4xx and 5xx answers. */
   hosts: { host: string; requests: number; errors: number }[];
+  /** The top countries, and every country the filter offers (spec 32.20). */
+  countries: CountryCount[];
+  countryChoices: CountryCount[];
+  countryTable: {
+    available: boolean;
+    builtAt: string | null;
+    sources: { registry: string; name: string; date: string }[];
+  };
   table: {
     entries: AnalyticsEntryView[];
     page: number;
@@ -179,7 +190,7 @@ export function m10Data(ctx: DataContext): M10Data {
     taskPlaces: async () => (await api.get<{ places: TaskPlaces }>("/tasks/places")).places,
     async analytics(query) {
       const allowed = new URLSearchParams();
-      for (const key of ["range", "from", "to", "q", "status", "page", "sort"]) {
+      for (const key of ["range", "from", "to", "q", "status", "country", "page", "sort"]) {
         const value = query.get(key);
         if (value) allowed.set(key, value);
       }

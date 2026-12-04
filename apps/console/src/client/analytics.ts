@@ -1,4 +1,4 @@
-import { durationText } from "@nearzero/shared/browser";
+import { countryFlag, countryName, countryTitle, durationText } from "@nearzero/shared/browser";
 import {
   browserCopyEnvironment,
   COPIED_MESSAGE,
@@ -27,7 +27,15 @@ interface RequestRow {
   status: number;
   durationMs: number;
   client: string;
+  country?: string | null;
   fields: Record<string, unknown>;
+}
+
+/** "🇩🇪 Germany (DE)", "Private", "Unknown" or "—" (spec 32.20). */
+function countryText(value: string | null | undefined): string {
+  const flag = countryFlag(value);
+  const code = countryTitle(value);
+  return `${flag ? `${flag} ` : ""}${countryName(value)}${code ? ` (${code})` : ""}`;
 }
 
 let current: RequestRow | null = null;
@@ -117,6 +125,7 @@ function openDrawer(row: HTMLElement): void {
   ]);
   facts(slot("client"), [
     ["Address", entry.client || "—"],
+    ["Country", countryText(entry.country)],
     ["Port", text(f.ClientPort)],
     ["User agent", text(f["request_User-Agent"])],
     ["Referer", text(f.request_Referer)],

@@ -1,0 +1,12 @@
+2|ripencc|1796338799|8|19700101|20261203|+0100
+ripencc|*|ipv4|*|5|summary
+ripencc|*|asn|*|0|summary
+ripencc|*|ipv6|*|3|summary
+ripencc|DE|ipv4|5.1.0.0|65536|20100101|allocated|r1
+ripencc|DE|ipv4|5.2.0.0|65536|20110101|allocated|r1
+ripencc|NL|ipv4|193.0.0.0|2048|19930901|allocated|r2
+ripencc|FR|ipv4|2.0.0.0|1536|20100701|allocated|r3
+ripencc|GB|ipv4|81.2.0.0|512|20010101|assigned|r4
+ripencc|NL|ipv6|2001:610::|32|19990826|allocated|r2
+ripencc|IE|ipv6|2a00:1450::|29|20090101|allocated|r5
+ripencc|GB|ipv6|2a01:4f8:1:2::|96|20120101|assigned|r6
