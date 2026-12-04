@@ -11,7 +11,9 @@ name: Release
 #      image the installer references is confirmed for both architectures;
 #   5. THIRD_PARTY_NOTICES (spec 32.16), checked against what the release really bundles; the
 #      image carries it at /app/THIRD_PARTY_NOTICES and the GitHub release attaches it;
-#   6. publishing, behind the "release" environment's approval.
+#   6. publishing, behind the "release" environment's approval. A version with a pre-release part
+#      (v1.1.0-dev, v1.2.0-rc.1) is published as a GitHub pre-release and never marked Latest; a
+#      plain version (v1.1.0) is a normal release (spec 32.17, scripts/release/version.ts).
 
 on:
   push:
@@ -31,21 +33,23 @@ jobs:
     timeout-minutes: 5
     outputs:
       version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+      release-flags: ${{ steps.version.outputs.release-flags }}
       repository: ${{ steps.version.outputs.repository }}
     steps:
       - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
       - id: version
-        name: The tag matches the product version
+        name: The tag matches the product version, and says whether it is a pre-release
         env:
           REPOSITORY: ${{ github.repository }}
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          product=$(sed -n 's/^export const VERSION = "\(.*\)";$/\1/p' packages/shared/src/version.ts)
-          if [ "$version" != "$product" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME doesn't match VERSION \"$product\" in packages/shared/src/version.ts."
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+          # version=, prerelease= and release-flags= (the gh release flags for that kind of
+          # release); stops when the tag isn't a version or doesn't match VERSION in
+          # packages/shared/src/version.ts. Tested in scripts/release/version.test.ts.
+          bun scripts/release/version.ts "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
           # GHCR names are lowercase: Nearzero-systems/nearzero publishes
           # ghcr.io/nearzero-systems/nearzero, the installer's default (NZ_IMAGE_REPOSITORY in
           # installer/install.sh).
@@ -292,13 +296,18 @@ jobs:
         with:
           name: notices
           path: notices
+      # RELEASE_FLAGS is empty for a plain version, and "--prerelease --latest=false" for one
+      # with a pre-release part, so a pre-release is never marked Latest (spec 32.17).
       - name: GitHub release with the installer, the runner binaries and THIRD_PARTY_NOTICES
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          RELEASE_FLAGS: ${{ needs.version.outputs.release-flags }}
         run: |
+          read -r -a flags <<<"$RELEASE_FLAGS"
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Nearzero ${TAG#v}" \
             --notes "Install: curl -fsSL https://cdn.nearzero.dev/install.sh | sudo bash" \
+            "${flags[@]}" \
             release/install.sh release/install.sh.sha256 release/uninstall.sh release/uninstall.sh.sha256 \
             runner/* notices/THIRD_PARTY_NOTICES
       # The CDN that serves cdn.nearzero.dev is configured per deployment. The versioned folder
