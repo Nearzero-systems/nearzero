@@ -20,6 +20,7 @@ import { isOurId } from "../projects/objects.ts";
 import { HOST_TARGET } from "../runners/hub.ts";
 import type { ControlServices } from "../services.ts";
 import { setupBus } from "./log.ts";
+import { controlAddressView } from "./reach.ts";
 import type { SetupRunState, StoredStep } from "./tables.ts";
 
 /**
@@ -252,6 +253,7 @@ export async function setupView(
     run: run ? runView(run) : null,
     notice: shownNotice,
     canManage: actor.access.can("server.manage", { kind: "server", id: serverId }),
+    controlAddress: await controlAddressView(services),
   };
 }
 

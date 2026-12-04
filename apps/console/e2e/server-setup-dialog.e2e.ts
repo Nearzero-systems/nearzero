@@ -2,7 +2,12 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { SETUP_MESSAGES, serverStatus } from "@nearzero/shared";
+import {
+  controlAddressLine,
+  controlAddressWarning,
+  SETUP_MESSAGES,
+  serverStatus,
+} from "@nearzero/shared";
 import { $, type Socket, type TCPSocketListener } from "bun";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
 import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
@@ -12,6 +17,9 @@ import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
  *
  * - Spec 32.12: "Setup is already running…" shows while a run is going, and goes the moment the
  *   run fails, with no reload, leaving "Setup stopped." and the Failed badge on their own.
+ * - Spec 32.14: Add server and the Setup tab show "Servers reach Nearzero at <address>", here a
+ *   private address (the install's NEARZERO_PUBLIC_IP is 10.20.30.40), with its warning, and
+ *   nothing scrolls sideways.
  *
  *   bun test e2e/server-setup-dialog.e2e.ts      (builds the console and runs the build)
  *   E2E_SKIP_BUILD=1 bun test …                  (runs the build already in dist/)
@@ -28,6 +36,7 @@ const THEMES = ["light", "dark", "dusk"] as const;
 const WIDTHS = [375, 1440] as const;
 type Theme = (typeof THEMES)[number];
 const OWNER = { email: "owner@example.com", password: "dialog-password-1" };
+const LINK = "https://10.20.30.40:3443";
 
 let stack: Stack;
 let owner: ApiSession;
@@ -166,6 +175,77 @@ afterAll(async () => {
   await browser?.close();
   await stack?.stop();
   if (tlsDirectory) await rm(tlsDirectory, { recursive: true, force: true });
+});
+
+/** Nothing wider than the screen inside `selector`. */
+async function sideways(page: Page, selector: string): Promise<string[]> {
+  return page.evaluate((within) => {
+    const wide: string[] = [];
+    const root = document.documentElement;
+    if (root.scrollWidth > root.clientWidth) wide.push(`page ${root.scrollWidth}`);
+    for (const element of document.querySelectorAll<HTMLElement>(`${within}, ${within} *`)) {
+      if (element.offsetParent === null) continue;
+      const box = element.getBoundingClientRect();
+      if (box.width > 0 && (box.right > window.innerWidth + 0.5 || box.left < -0.5)) {
+        wide.push(`${element.tagName.toLowerCase()}.${element.className} ${box.left}–${box.right}`);
+      }
+    }
+    return wide;
+  }, selector);
+}
+
+describe("Servers reach Nearzero at <address> (spec 32.14)", () => {
+  test("in Add server and on the Setup tab, in each theme at 375 and 1440px, with the private-address warning", async () => {
+    const line = controlAddressLine(LINK);
+    const warning = controlAddressWarning("10.20.30.40", "private") as string;
+    for (const theme of THEMES) {
+      for (const width of WIDTHS) {
+        await settled();
+        const { context, page } = await newPage(theme, width);
+        try {
+          await serversPage(page);
+          // Add server.
+          await page.locator('[data-dialog-open="nz-server-add"]').first().click();
+          const add = page.locator("#nz-server-add");
+          await add.waitFor({ state: "visible" });
+          const reach = add.locator("[data-control-address]");
+          expect(await reach.isVisible()).toBe(true);
+          expect((await reach.locator("[data-control-address-line]").textContent())?.trim()).toBe(
+            line,
+          );
+          const addWarning = reach.locator("[data-control-address-warning]");
+          expect(await addWarning.isVisible()).toBe(true);
+          expect((await addWarning.textContent())?.trim()).toBe(warning);
+          await reach.scrollIntoViewIfNeeded();
+          expect(await sideways(page, "#nz-server-add"), `${theme} ${width} add`).toEqual([]);
+          const colors = await addWarning.evaluate((element) => {
+            const style = getComputedStyle(element);
+            return { color: style.color, background: style.backgroundColor };
+          });
+          expect(colors.color).not.toBe(colors.background);
+          await page.screenshot({ path: resolve(SHOTS, `address-${width}-${theme}-add.png`) });
+          await add.locator("[data-dialog-close]").first().click();
+          await add.waitFor({ state: "hidden" });
+
+          // The Setup tab of the server dialog.
+          const dialog = await openSetupTab(page);
+          const tab = dialog.locator("[data-control-address]");
+          await tab.waitFor({ state: "visible" });
+          expect((await tab.locator("[data-control-address-line]").textContent())?.trim()).toBe(
+            line,
+          );
+          expect((await tab.locator("[data-control-address-warning]").textContent())?.trim()).toBe(
+            warning,
+          );
+          expect(await sideways(page, "#nz-server-details"), `${theme} ${width} setup`).toEqual([]);
+          await page.screenshot({ path: resolve(SHOTS, `address-${width}-${theme}-setup.png`) });
+        } finally {
+          await context.close();
+        }
+      }
+    }
+    expect(problems).toEqual([]);
+  }, 600_000);
 });
 
 describe("the Setup tab's banner tells the truth (spec 32.12)", () => {

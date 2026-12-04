@@ -277,6 +277,36 @@
     align-self: start;
   }
 
+  /* ---------- Where servers reach Nearzero (spec 32.14) ---------- */
+  .nz-reach {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .nz-reach[hidden],
+  .nz-reach-warning[hidden] {
+    display: none;
+  }
+
+  .nz-reach-line {
+    margin: 0;
+    color: var(--nz-text-dim);
+    font-size: 12px;
+    line-height: 18px;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-reach-url {
+    color: var(--nz-text);
+    overflow-wrap: anywhere;
+  }
+
+  .nz-reach-warning {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
   /* ---------- Setup ---------- */
   .nz-setup-notice {
     display: flex;

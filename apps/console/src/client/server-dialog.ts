@@ -1,6 +1,7 @@
 import {
   AUDIT_STATE_LABELS,
   type AuditView,
+  type ControlAddressView,
   type DockerCleanupView,
   LEGACY_REMOVAL,
   openingTab,
@@ -556,10 +557,34 @@ async function finished(root: HTMLElement, run: SetupRunView): Promise<void> {
   }, 1200);
 }
 
+/**
+ * "Servers reach Nearzero at <address>", with its warning (spec 32.14): the same markup Add
+ * server renders (components/servers/ControlAddress.astro).
+ */
+function paintControlAddress(box: HTMLElement | null, view: ControlAddressView | null): void {
+  if (!box) return;
+  box.hidden = !view;
+  const line = q(box, "[data-control-address-line]");
+  if (line) {
+    if (view?.url && view.line.endsWith(view.url)) {
+      const code = document.createElement("code");
+      code.className = "nz-code nz-reach-url";
+      code.textContent = view.url;
+      line.replaceChildren(view.line.slice(0, view.line.length - view.url.length), code);
+    } else line.textContent = view?.line ?? "";
+  }
+  const warning = q(box, "[data-control-address-warning]");
+  if (warning) {
+    warning.textContent = view?.warning ?? "";
+    warning.hidden = !view?.warning;
+  }
+}
+
 function renderSetup(root: HTMLElement, view: SetupView): void {
   if (!session) return;
   session.setupLoaded = true;
   session.canManage = view.canManage;
+  paintControlAddress(q(root, "[data-control-address]"), view.controlAddress ?? null);
   paintNotice(root, noticeForView(session.notice, view));
   if (view.run && view.run.id !== session.runId) {
     session.runId = view.run.id;
@@ -660,6 +685,7 @@ function reset(root: HTMLElement, server: ServerView | null): void {
   renderAudit(root, null);
   renderCleanup(root, null);
   noticeOf(root, null, "run");
+  paintControlAddress(q(root, "[data-control-address]"), null);
   show(q(root, "[data-setup-failure]"), false);
   for (const selector of [
     "[data-setup-use-user]",

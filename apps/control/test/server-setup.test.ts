@@ -42,6 +42,7 @@ import {
   createHarness,
   type Harness,
   INSTANCE_RESEND,
+  personIdOf,
   setUpNamedOwner,
 } from "./support/harness.ts";
 import { addMember } from "./support/projects.ts";
@@ -83,6 +84,10 @@ interface Script {
   /** Nearzero 0.1.x on the server (spec 32.10), and how often the uninstaller removed it. */
   legacy?: boolean;
   legacyRemovals?: number;
+  /** What setup's check that the server reaches Nearzero answers, per address tried (32.14). */
+  reach?: (host: string, port: number) => { rc: number; said?: string; ip?: string };
+  /** Every script setup sent, by its first meaningful line, in order. */
+  scripts: string[];
 }
 
 const server: Script = {
@@ -91,7 +96,31 @@ const server: Script = {
   commands: [],
   shells: [],
   probes: { validation: 0, audit: 0 },
+  scripts: [],
 };
+
+/** A name for a script setup sent: what it is, as far as these tests care. */
+function scriptName(command: string, input: string): string {
+  if (command.includes("cat > /tmp/nearzero-runner.upload")) return "upload runner";
+  if (input.includes("::os-release::begin")) return "facts";
+  if (input.includes('echo "reach_tool=$nz_tool"')) return "reach";
+  if (input.includes("command -v bash >/dev/null 2>&1; then exit 0; fi")) return "install bash";
+  if (input.startsWith("set -- --list-0.1.x")) return "list 0.1.x";
+  return input ? "step" : command;
+}
+
+/** Answers the reach check as the script would print it, from `server.reach`. */
+function reachAnswer(input: string): string {
+  const lines = ["reach_tool=bash"];
+  const tries = [...input.matchAll(/^nz_try (\d+) '([^']*)' (\d+)/gm)];
+  for (const [, index, host = "", port] of tries) {
+    const answer = server.reach?.(host, Number(port)) ?? { rc: 0 };
+    lines.push(`reach_${index}_rc=${answer.rc}`, `reach_${index}_said=${answer.said ?? ""}`);
+    if (answer.ip) lines.push(`reach_${index}_ip=${answer.ip}`);
+    if (answer.rc === 0) break;
+  }
+  return `${lines.join("\n")}\n`;
+}
 
 /** A login shell that echoes each line as "$ <line>" and ends on "exit". */
 function fakeShell(user: string, size: ShellSize): SshShell {
@@ -171,6 +200,9 @@ function connector() {
         },
         async exec(command: string, options: ExecOptions = {}) {
           server.commands.push(command);
+          const sent = typeof options.stdin === "string" ? options.stdin : "";
+          if (command !== "sudo -n true" && !command.startsWith("echo ::nz-ok::"))
+            server.scripts.push(scriptName(command, sent));
           if (user.kind === "wrong_user") {
             return result(
               `Please login as the user "${user.asks}" rather than the user "${target.user}".\n\n`,
@@ -194,6 +226,7 @@ function connector() {
               `uid=${target.user === "root" ? 0 : 1000}\nuser=${target.user}\narch=x86_64\nbash=/bin/bash\nsudo=/usr/bin/sudo\nsystemd=yes\nmem_kb=2000000\nswap_kb=0\ndisk_free_kb=40000000\n::os-release::begin\n${user.release ?? UBUNTU}::os-release::end\n`,
             );
           }
+          if (input.includes('echo "reach_tool=$nz_tool"')) return result(reachAnswer(input));
           // The uninstaller, which setup runs to find and remove Nearzero 0.1.x (spec 32.10).
           if (input.startsWith("set -- --list-0.1.x\n")) {
             return result(server.legacy ? LEGACY_LIST : "legacy=none\n");
@@ -257,6 +290,13 @@ beforeEach(async () => {
   server.audit = undefined;
   server.legacy = false;
   server.legacyRemovals = 0;
+  server.reach = undefined;
+  server.scripts = [];
+  harness.services.runnerLinkSettings.outright = {
+    url: "https://nearzero.example.com",
+    fingerprint: null,
+  };
+  harness.services.runnerLinkSettings.pinned = null;
   owner = await setUpNamedOwner(harness);
 }, 30_000);
 
@@ -510,6 +550,190 @@ describe("runs (spec 9.3)", () => {
     const reply = await owner.post(`/servers/${id}/setup`, { sshUser: "1bad user" });
     expect(reply.status).toBe(400);
     expect(reply.body.error.fields.sshUser).toContain("32 characters");
+  });
+});
+
+describe("the server must reach Nearzero, checked first (spec 32.14)", () => {
+  const PIN = "c".repeat(64);
+  // Runs that pass the check end at step 2 here (the steps run against real servers in e2e).
+  const STOP_AT_STEP_2 = {
+    kind: "ok" as const,
+    failStep: { marker: "Installing basic tools", code: 1, stderr: "stop here" },
+  };
+
+  function linkAt(url: string, fingerprint: string | null = PIN): void {
+    harness.services.runnerLinkSettings.outright = { url, fingerprint };
+  }
+
+  async function logOf(id: string): Promise<string> {
+    return (await owner.get(`/servers/${id}/setup/log`)).body.text as string;
+  }
+
+  test("the check runs before anything is installed or uploaded, bash included", async () => {
+    server.users.root = {
+      ...STOP_AT_STEP_2,
+      // Alpine without bash: setup would install bash first, after the check.
+      release: 'PRETTY_NAME="Alpine Linux v3.22"\nID=alpine\n',
+    };
+    linkAt("https://203.0.113.7:3443");
+    const id = await addServer("root");
+    const passed = await runSetup(id);
+    expect(passed.setup.run.step).toBe(2);
+    expect(server.scripts.slice(0, 2)).toEqual(["facts", "reach"]);
+    // Nothing that installs or uploads came before it.
+    const reachAt = server.scripts.indexOf("reach");
+    expect(server.scripts.indexOf("step")).toBeGreaterThan(reachAt);
+    expect(await logOf(id)).toContain(
+      "Checking that this server reaches Nearzero at https://203.0.113.7:3443\nThis server reaches Nearzero at 203.0.113.7:3443.",
+    );
+
+    // When it fails, setup stops at once: nothing after the check.
+    server.scripts = [];
+    server.reach = () => ({ rc: 124 });
+    const stopped = await runSetup(id);
+    expect(stopped.setup.run.state).toBe("failed");
+    expect(stopped.setup.run.failure.kind).toBe("nearzero_unreachable");
+    expect(stopped.setup.run.step).toBeNull();
+    expect(
+      stopped.setup.run.steps.every((step: { state: string }) => step.state === "waiting"),
+    ).toBe(true);
+    expect(server.scripts).toEqual(["facts", "reach"]);
+    expect(server.scripts).not.toContain("install bash");
+    expect(server.scripts).not.toContain("upload runner");
+    expect(stopped.setup.run.failure.message).toBe(
+      "Setup stopped before installing anything: this server couldn't reach Nearzero at https://203.0.113.7:3443 (TCP 3443: no answer within 5 seconds). A firewall or security group is blocking TCP 3443, or nothing answers there. Allow 3443/tcp from this server in the Nearzero host's firewall and in its cloud provider's security group, then run setup again.",
+    );
+    expect(await logOf(id)).toContain(stopped.setup.run.failure.message);
+  });
+
+  test("each kind of address gets its own reason, ending with what to do", async () => {
+    server.users.root = STOP_AT_STEP_2;
+    server.reach = () => ({ rc: 1, said: "bash: connect: Connection refused" });
+    const id = await addServer("root");
+    const cases: [string, string][] = [
+      ["https://127.0.0.1:3443", "127.0.0.1 is this server itself, not the Nearzero host"],
+      ["https://[::1]:3443", "::1 is this server itself"],
+      ["https://10.20.30.40:3443", "10.20.30.40 is a private address, so this server must be on"],
+      ["https://[fd00::7]:3443", "fd00::7 is a private address"],
+      ["https://100.64.3.4:3443", "100.64.3.4 is a shared address (carrier-grade NAT)"],
+      ["https://169.254.9.9:3443", "169.254.9.9 is a link-local address"],
+      ["https://[fe80::9]:3443", "fe80::9 is a link-local address"],
+      ["https://198.51.100.20:3443", "A firewall or security group is blocking TCP 3443"],
+    ];
+    for (const [url, reason] of cases) {
+      linkAt(url);
+      const { setup } = await runSetup(id);
+      const message = setup.run.failure.message as string;
+      expect(setup.run.failure.kind, url).toBe("nearzero_unreachable");
+      expect(message, url).toStartWith(
+        `Setup stopped before installing anything: this server couldn't reach Nearzero at ${url} (TCP 3443: the connection was refused).`,
+      );
+      expect(message, url).toContain(reason);
+      expect(message.toLowerCase(), url).toEndWith("run setup again.");
+    }
+  });
+
+  test("a name goes by what the server resolved it to, or says the server couldn't look it up", async () => {
+    server.users.root = STOP_AT_STEP_2;
+    const id = await addServer("root");
+    linkAt("https://nearzero.example.com", null);
+    server.reach = () => ({ rc: 1, said: "bash: connect: Connection refused", ip: "192.168.5.5" });
+    const privateName = await runSetup(id);
+    expect(privateName.setup.run.failure.message).toContain(
+      "nearzero.example.com is a private address",
+    );
+    server.reach = () => ({ rc: 1, said: "bash: nearzero.example.com: Name or service not known" });
+    const unknown = await runSetup(id);
+    expect(unknown.setup.run.failure.message).toContain(
+      "(TCP 443: its name couldn't be looked up). This server couldn't look up nearzero.example.com.",
+    );
+  });
+
+  test("a loopback address that answers is allowed (a tunnel), and so is the link port the runner falls back to", async () => {
+    server.users.root = STOP_AT_STEP_2;
+    const id = await addServer("root");
+    linkAt("https://127.0.0.1:3443");
+    const tunnel = await runSetup(id);
+    expect(tunnel.setup.run.failure.kind).toBe("step_failed");
+    expect(tunnel.setup.run.step).toBe(2);
+    expect(await logOf(id)).toContain(
+      "This server reaches Nearzero at 127.0.0.1:3443, its own loopback address (through a tunnel, for example).",
+    );
+
+    // The console's domain doesn't answer from here, but Nearzero's own link port does.
+    linkAt("https://nearzero.example.com", null);
+    harness.services.runnerLinkSettings.pinned = { port: 3443, fingerprint: PIN };
+    harness.services.runnerLinkSettings.publicIp = "203.0.113.7";
+    server.reach = (host) => (host === "nearzero.example.com" ? { rc: 124 } : { rc: 0 });
+    const fallback = await runSetup(id);
+    expect(fallback.setup.run.step).toBe(2);
+    expect(await logOf(id)).toContain(
+      "This server doesn't reach nearzero.example.com:443 (no answer within 5 seconds); it reaches Nearzero's own link port at https://203.0.113.7:3443, which the runner uses instead.",
+    );
+    // Neither answers: the message names the address, and that the link port didn't answer either.
+    server.reach = () => ({ rc: 124 });
+    const neither = await runSetup(id);
+    expect(neither.setup.run.failure.message).toContain(
+      "Its own link port at https://203.0.113.7:3443 didn't answer either.",
+    );
+    harness.services.runnerLinkSettings.publicIp = null;
+  });
+
+  test("the setup view and Add server say where servers reach Nearzero, with a warning when they may not", async () => {
+    server.users.root = STOP_AT_STEP_2;
+    const id = await addServer("root");
+    linkAt("https://10.20.30.40:3443");
+    const view = (await owner.get(`/servers/${id}/setup`)).body.setup.controlAddress;
+    expect(view).toMatchObject({
+      url: "https://10.20.30.40:3443",
+      kind: "private",
+      line: "Servers reach Nearzero at https://10.20.30.40:3443",
+    });
+    expect(view.warning).toStartWith("10.20.30.40 is a private address");
+    const added = await owner.get("/servers/control-address");
+    expect(added.status).toBe(200);
+    expect(added.body.controlAddress).toEqual(view);
+    linkAt("https://nearzero.example.com", null);
+    expect((await owner.get("/servers/control-address")).body.controlAddress).toMatchObject({
+      url: "https://nearzero.example.com",
+      warning: null,
+    });
+  });
+
+  test("GET /servers/control-address: who may add servers; refused without the right, and the right is the active workspace's", async () => {
+    linkAt("https://203.0.113.7:3443");
+    expect((await owner.get("/servers/control-address")).status).toBe(200);
+    const member = await addMemberThroughInvitation(harness, owner, "mia@example.com");
+    const refused = await member.get("/servers/control-address");
+    expect(refused.status).toBe(403);
+    expect(JSON.stringify(refused.body)).not.toContain("203.0.113.7");
+    // Given servers.manage (which adds servers), she may ask.
+    const personId = await personIdOf(harness, "mia@example.com");
+    const scope = {
+      allProjects: false,
+      projectIds: [],
+      environmentIds: [],
+      serviceIds: [],
+      allServers: false,
+      serverIds: [],
+      allGitAccounts: false,
+      gitAccountIds: [],
+    };
+    const given = await owner.put(`/workspace/members/${personId}/access`, {
+      policyIds: [],
+      capabilities: ["servers.manage"],
+      scope,
+    });
+    expect(given.status).toBe(200);
+    const allowed = await member.get("/servers/control-address");
+    expect(allowed.status).toBe(200);
+    expect(allowed.body.controlAddress.url).toBe("https://203.0.113.7:3443");
+    // Another workspace: a member there without the right is refused, whatever Acme gives.
+    const team = await owner.post("/workspaces", { name: "Team Two" });
+    expect(team.status).toBe(201);
+    await owner.post(`/workspaces/${team.body.workspace.id}/switch`);
+    const other = await addMemberThroughInvitation(harness, owner, "sam@example.com");
+    expect((await other.get("/servers/control-address")).status).toBe(403);
   });
 });
 

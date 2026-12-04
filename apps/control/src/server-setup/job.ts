@@ -1,6 +1,7 @@
 import {
   formatBytes,
   missingChecksMessage,
+  nearzeroUnreachableMessage,
   type RunnerLinkAddress,
   runnerMoveTarget,
   SETUP_MESSAGES,
@@ -49,6 +50,14 @@ import {
   section,
   swapPlan,
 } from "./parse.ts";
+import {
+  causeWords,
+  hostKind,
+  parseReach,
+  REACH_SECONDS,
+  reachScript,
+  reachTarget,
+} from "./reach.ts";
 import { loadRunnerBinary, MissingRunnerError } from "./runner-binaries.ts";
 import { loadRun, type RunRow, SETUP_JOB, touchRun } from "./runs.ts";
 import {
@@ -130,6 +139,11 @@ class SetupProcess {
   #runnerSince = 0;
   /** Where this server's runner reaches Nearzero, chosen once when setup connects. */
   #link: RunnerLinkAddress | null = null;
+  /**
+   * Nearzero's own TLS port with its fingerprint, which the runner tries when the address above
+   * stops answering (C4-06); null when there is none or it is the same address.
+   */
+  #fallback: RunnerLinkAddress | null = null;
 
   constructor(
     services: ControlServices,
@@ -232,6 +246,11 @@ class SetupProcess {
     if (!link || !runnerMoveTarget.safeParse(link).success)
       throw new SetupStop(failure("no_control_address", SETUP_MESSAGES.noControlAddress));
     this.#link = link;
+    const fallback = await pinnedRunnerLink(
+      this.#services,
+      this.#services.runnerLinkSettings,
+    ).catch(() => null);
+    this.#fallback = fallback?.fingerprint && fallback.url !== link.url ? fallback : null;
     this.#line(`Connecting to ${server.user}@${server.address}:${server.port}`);
     const opened = await openSession(this.#services, server, this.#signal);
     this.#session = opened.session;
@@ -265,6 +284,8 @@ class SetupProcess {
     this.#line(
       `System: ${facts.os.prettyName || facts.os.id} (${facts.architecture}, ${facts.libc}, ${facts.init === "none" ? "no init system" : facts.init})`,
     );
+    // Before anything is installed or uploaded, bash included (spec 32.14).
+    await this.#checkReach();
     if (!facts.hasBash) {
       this.#line("Installing bash first: setup's steps run under bash.");
       const result = await this.#session_.exec(remoteCommand({ shell: "sh", sudo: this.#sudo }), {
@@ -282,6 +303,84 @@ class SetupProcess {
         );
       }
     }
+  }
+
+  /**
+   * Spec 32.14: from the server, a TCP connection to the address its runner will use (then to
+   * Nearzero's own link port, which the runner falls back to), with a short timeout. When none
+   * answers, setup stops here, having installed and uploaded nothing. A loopback address that
+   * answers (a tunnel on the server) is fine.
+   */
+  async #checkReach(): Promise<void> {
+    const link = this.#link as RunnerLinkAddress;
+    const primary = reachTarget(link.url);
+    const targets = [primary];
+    if (this.#fallback) targets.push(reachTarget(this.#fallback.url));
+    this.#line(`Checking that this server reaches Nearzero at ${primary.url}`);
+    let out = "";
+    try {
+      const result = await this.#session_.exec(remoteCommand({ shell: "sh", sudo: false }), {
+        stdin: reachScript(targets),
+        timeoutMs: (REACH_SECONDS * targets.length + 30) * 1_000,
+        signal: this.#signal,
+      });
+      out = result.stdout;
+    } catch (error) {
+      if (this.#signal.aborted) throw error;
+      const detail =
+        error instanceof SshFailure ? `${error.kind}: ${error.detail}` : (error as Error).message;
+      throw new SetupStop(
+        failure(
+          "internal",
+          `Setup couldn't check that this server reaches Nearzero, so it stopped before installing anything: the SSH connection failed (${this.#log.clean(detail)}). Run setup again.`,
+        ),
+      );
+    }
+    const report = parseReach(out, targets.length);
+    if (!report.tool) {
+      this.#line(
+        "This server has neither bash nor nc, so setup couldn't check that it reaches Nearzero; going on.",
+      );
+      return;
+    }
+    const [first, second] = report.attempts;
+    const where = `${primary.host}:${primary.port}`;
+    if (first?.ok) {
+      this.#line(
+        hostKind(primary.host) === "loopback"
+          ? `This server reaches Nearzero at ${where}, its own loopback address (through a tunnel, for example).`
+          : `This server reaches Nearzero at ${where}.`,
+      );
+      return;
+    }
+    const cause = first ? causeWords(first) : "no answer";
+    const fallback = targets[1];
+    if (fallback && second?.ok) {
+      this.#line(
+        `This server doesn't reach ${where} (${cause}); it reaches Nearzero's own link port at ${fallback.url}, which the runner uses instead.`,
+      );
+      return;
+    }
+    const kind =
+      first?.cause === "lookup"
+        ? "lookup"
+        : (hostKind(primary.host) ??
+          (first?.ip ? hostKind(first.ip) : null) ??
+          // A name nobody can place: the firewall is the likeliest cause.
+          "public");
+    throw new SetupStop(
+      failure(
+        "nearzero_unreachable",
+        nearzeroUnreachableMessage({
+          url: primary.url,
+          host: primary.host,
+          port: primary.port,
+          kind,
+          cause,
+          fallbackUrl: fallback?.url ?? null,
+        }),
+      ),
+    );
   }
 
   get #inputs(): ScriptInputs {
@@ -590,12 +689,6 @@ class SetupProcess {
       await this.#script(installRunnerScript(upload, binary.sha256));
     }
     const link = this.#link as RunnerLinkAddress;
-    // Nearzero's own TLS port with its fingerprint, which the runner tries when the address above
-    // stops answering (C4-06): written also when that address is the console's domain.
-    const fallback = await pinnedRunnerLink(
-      this.#services,
-      this.#services.runnerLinkSettings,
-    ).catch(() => null);
     const { token } = await createJoinToken(this.#db, this.#server.id, {
       createdBy: this.#run.requested_by,
     });
@@ -605,7 +698,8 @@ class SetupProcess {
         environment: {
           controlUrl: link.url,
           controlFingerprint: link.fingerprint,
-          controlFallback: fallback?.fingerprint && fallback.url !== link.url ? fallback : null,
+          // Written also when the address above is the console's domain (C4-06).
+          controlFallback: this.#fallback,
           routerImage: settings.routerImage,
           // The email saved under About Nearzero wins, so the router starts with it (spec 10.1).
           acmeEmail: (await savedAcmeEmail(this.#services).catch(() => null)) ?? settings.acmeEmail,

@@ -6,6 +6,8 @@
  * console uses the same words for its states, so the two never drift apart.
  */
 
+import type { AddressKind } from "./addresses.ts";
+
 /** The numbered steps of a setup run, in order (spec 9.3). */
 export const SETUP_STEPS = [
   "Clean up leftovers from an earlier run",
@@ -94,6 +96,8 @@ export const SETUP_FAILURE_KINDS = [
   "no_control_address",
   /** Nearzero 0.1.x's parts are on the server (spec 32.10): "Remove 0.1.x from this server". */
   "legacy_found",
+  /** The server couldn't open a connection to the runner's address (spec 32.14). */
+  "nearzero_unreachable",
   "stalled",
   "internal",
 ] as const;
@@ -317,6 +321,85 @@ export function legacyFoundMessage(names: readonly string[]): string {
   return `This server still has Nearzero 0.1.x${list}. Remove 0.1.x from this server, then setup continues; or run the uninstaller there with --remove-0.1.x.`;
 }
 
+// ---- Where servers reach Nearzero (spec 32.14)
+
+/**
+ * The address servers' runners use, for Add server and the setup dialog: "Servers reach
+ * Nearzero at <address>", with a warning when servers elsewhere can't reach it.
+ */
+export interface ControlAddressView {
+  /** The runner link's origin, or null when Nearzero has none setup would give a server. */
+  url: string | null;
+  /** Its host name or address, without brackets. */
+  host: string | null;
+  /** What the address is ("localhost" is loopback), or null for another name. */
+  kind: AddressKind | null;
+  /** "Servers reach Nearzero at https://…". */
+  line: string;
+  /** Why servers may not reach it, ending with what to do; null for a public address. */
+  warning: string | null;
+}
+
+export function controlAddressLine(url: string): string {
+  return `Servers reach Nearzero at ${url}`;
+}
+
+export const CONTROL_ADDRESS_NONE = "Servers can't reach Nearzero yet: it has no address for them.";
+
+/** What gives Nearzero an address servers elsewhere reach. */
+const GIVE_ADDRESS =
+  "give Nearzero a domain under About Nearzero (Configure public domain), or its public IP address by running the install command again on the Nearzero host";
+
+const KIND_WORDS: Record<Exclude<AddressKind, "loopback" | "public">, string> = {
+  private: "a private address",
+  shared: "a shared address (carrier-grade NAT)",
+  link_local: "a link-local address",
+};
+
+/** The warning beside "Servers reach Nearzero at …": loopback, private, shared or link-local. */
+export function controlAddressWarning(host: string, kind: AddressKind): string | null {
+  switch (kind) {
+    case "public":
+      return null;
+    case "loopback":
+      return `${host} is a loopback address: on each server it means that server itself, so setup works only where a tunnel on the server forwards it to Nearzero. For servers to reach Nearzero directly, ${GIVE_ADDRESS}.`;
+    case "link_local":
+      return `${host} is ${KIND_WORDS.link_local}: only machines on the same network link as the Nearzero host reach it. For servers elsewhere, ${GIVE_ADDRESS}.`;
+    default:
+      return `${host} is ${KIND_WORDS[kind]}: only servers on the same network as the Nearzero host reach it. For servers elsewhere, ${GIVE_ADDRESS}.`;
+  }
+}
+
+/**
+ * Setup's stop when the server can't open a connection to Nearzero (spec 32.14): the address,
+ * why by its kind, and what to do. `kind` "lookup": the server couldn't look the name up.
+ */
+export function nearzeroUnreachableMessage(input: {
+  url: string;
+  host: string;
+  port: number;
+  kind: AddressKind | "lookup";
+  cause: string;
+  /** Nearzero's own link port, which didn't answer either. */
+  fallbackUrl?: string | null;
+}): string {
+  const { host, port } = input;
+  const either = input.fallbackUrl
+    ? ` Its own link port at ${input.fallbackUrl} didn't answer either.`
+    : "";
+  const head = `Setup stopped before installing anything: this server couldn't reach Nearzero at ${input.url} (TCP ${port}: ${input.cause}).${either}`;
+  switch (input.kind) {
+    case "lookup":
+      return `${head} This server couldn't look up ${host}. Check that the domain's DNS record exists and that this server's DNS settings work, then run setup again.`;
+    case "loopback":
+      return `${head} ${host} is this server itself, not the Nearzero host, so the runner would never connect. If a tunnel on this server should forward ${host}:${port} to Nearzero, start it; otherwise ${GIVE_ADDRESS}. Then run setup again.`;
+    case "public":
+      return `${head} A firewall or security group is blocking TCP ${port}, or nothing answers there. Allow ${port}/tcp from this server in the Nearzero host's firewall and in its cloud provider's security group, then run setup again.`;
+    default:
+      return `${head} ${host} is ${KIND_WORDS[input.kind]}, so this server must be on the same network as the Nearzero host to reach it. Put this server on that network (or join the two with a VPN), or ${GIVE_ADDRESS}, then run setup again.`;
+  }
+}
+
 export interface SetupRunView {
   id: string;
   state: "running" | "succeeded" | "failed";
@@ -348,6 +431,8 @@ export interface SetupView {
   /** "Setup is already running…" or "Previous setup looks stalled. Retrying…", when it applies. */
   notice: string | null;
   canManage: boolean;
+  /** Where the server's runner will reach Nearzero (spec 32.14). */
+  controlAddress: ControlAddressView;
 }
 
 /** "1 attached service", "3 attached services" (G3-08), for the delete dialog. */

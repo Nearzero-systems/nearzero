@@ -1,3 +1,4 @@
+import type { ControlAddressView } from "@nearzero/shared/browser";
 import type { ServiceKind } from "./types.ts";
 
 /**
@@ -592,6 +593,8 @@ export interface OperationsData {
   certificates(): Promise<UploadedCertificate[]>;
   servers(query: { q?: string; status?: string }): Promise<ServerRecord[]>;
   sshKeys(): Promise<SshKeyRecord[] | null>;
+  /** Where servers reach Nearzero (spec 32.14), for Add server; null without the right. */
+  controlAddress(): Promise<ControlAddressView | null>;
   host(): Promise<HostView | null>;
   allowedWorkspaces(): Promise<AllowedWorkspace[] | null>;
   dockerCleanup(serverId: string): Promise<DockerCleanup | null>;

@@ -36,6 +36,7 @@ import {
 import { hostRunnerView } from "../runners/records.ts";
 import type { StreamEvent } from "../runners/streams.ts";
 import { loadServerAccess } from "../server-setup/connection.ts";
+import { controlAddressView } from "../server-setup/reach.ts";
 import { queueRunnerUninstall, startServerRemoval } from "../server-setup/removal.ts";
 import type { ControlServices } from "../services.ts";
 import { hostView, listHostAllowances, setHostAllowance } from "./host.ts";
@@ -126,6 +127,16 @@ export function serverRoutes(services: ControlServices): Hono<AppEnv> {
       targets.push({ id: server.id, name: server.name, readiness: server.readiness, host: false });
     }
     return c.json({ targets });
+  });
+
+  /**
+   * Where servers reach Nearzero (spec 32.14), for Add server: "Servers reach Nearzero at
+   * <address>", with a warning when it is loopback, private, shared or link-local.
+   */
+  app.get("/servers/control-address", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    await actor.access.require("servers.add");
+    return c.json({ controlAddress: await controlAddressView(services) });
   });
 
   app.get("/host", async (c) => {

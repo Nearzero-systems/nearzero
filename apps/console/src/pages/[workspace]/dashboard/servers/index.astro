@@ -45,10 +45,12 @@ const status = SERVER_STATUS_FILTERS.some(
 
 let servers: ServerRecord[] = [];
 let problem: string | null = null;
-const [listed, keysListed] = await Promise.all([
+const [listed, keysListed, controlAddress] = await Promise.all([
   ctx.data.servers({ q: q || undefined, status }).catch((error: unknown) => error),
   // People who add servers pick a saved key in Add server, with or without the keys tab (G3-06).
   canSeeKeys || canManageServers ? ctx.data.sshKeys().catch(() => null) : Promise.resolve(null),
+  // Add server says where servers reach Nearzero (spec 32.14).
+  canManageServers ? ctx.data.controlAddress().catch(() => null) : Promise.resolve(null),
 ]);
 if (Array.isArray(listed)) servers = listed;
 else if (isApiError(listed) && listed.code === "forbidden")
@@ -135,7 +137,7 @@ const tabs = [
   </div>
 
   <Fragment slot="dialogs">
-    <ServerDialogs keys={keys} />
+    <ServerDialogs keys={keys} controlAddress={controlAddress} />
     <TerminalDialog />
   </Fragment>
 </AppShell>

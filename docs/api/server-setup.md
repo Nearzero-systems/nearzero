@@ -12,7 +12,41 @@ Code: `apps/control/src/server-setup/` (`ssh.ts` the SSH client, `connection.ts`
 - **First command.** `echo ::nz-ok::`. A cloud image that refuses the user answers with its own message and runs nothing; "Please login as the user "ubuntu" rather than the user "root"" becomes the wrong-user failure with `suggestedUser`.
 - **sudo.** Users other than root need passwordless sudo, checked with `sudo -n true` (never a prompt). Every step then runs through `sudo -n`.
 
-Failures (`failure.kind`, `failure.message`): `key_rejected` ("Couldn't connect to your server — the SSH key was not accepted." with hints), `unreachable` ("Couldn't connect to your server at <address>:<port> (<cause>). The address or port may be wrong, a firewall may block SSH from Nearzero, or the server may be off."), `wrong_user` (`This server does not allow logging in as "root". It asks for the user "ubuntu": change the server's SSH user to "ubuntu" and run setup again.`), `sudo_missing` (`The user "X" needs passwordless sudo for setup. On the server, run: echo 'X ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/X, then run setup again.`, with `fixCommand`; variants when sudo isn't installed or wants a terminal), `host_key_unknown`, `host_key_changed`, `unsupported_system` (the spec's sentence; also for CPUs other than amd64 and arm64), `no_control_address` (the install has no address servers can reach), `step_failed`, `validation_failed`, `stalled`, `internal`.
+Failures (`failure.kind`, `failure.message`): `key_rejected` ("Couldn't connect to your server — the SSH key was not accepted." with hints), `unreachable` ("Couldn't connect to your server at <address>:<port> (<cause>). The address or port may be wrong, a firewall may block SSH from Nearzero, or the server may be off."), `wrong_user` (`This server does not allow logging in as "root". It asks for the user "ubuntu": change the server's SSH user to "ubuntu" and run setup again.`), `sudo_missing` (`The user "X" needs passwordless sudo for setup. On the server, run: echo 'X ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/X, then run setup again.`, with `fixCommand`; variants when sudo isn't installed or wants a terminal), `host_key_unknown`, `host_key_changed`, `unsupported_system` (the spec's sentence; also for CPUs other than amd64 and arm64), `no_control_address` (the install has no address servers can reach), `nearzero_unreachable` (below), `step_failed`, `validation_failed`, `stalled`, `internal`.
+
+## The server must reach Nearzero, checked first (spec 32.14)
+
+Right after signing in and reading the system, before anything is installed or uploaded (bash on Alpine included), setup checks from the server that the address its runner will use answers: a TCP connection with a 5-second timeout to the runner link's host and port (`reach.ts`), then, if that fails and the install has one, to Nearzero's own link port, which the runner falls back to. It runs as the SSH user under `sh`, sends nothing on the connection, and uses only what every supported system has before setup adds anything:
+
+- **bash's `/dev/tcp/<host>/<port>`** where bash is installed: every supported system except Alpine has bash from the start (essential on Debian, Ubuntu and Raspberry Pi OS; the login shell on the Red Hat family, Fedora, SUSE, Arch and Amazon Linux). `/dev/tcp` is a feature of bash itself, not a file, so it isn't in the `sh` some systems use (dash on Debian and Ubuntu, BusyBox ash on Alpine); the check starts bash for it.
+- **BusyBox `nc -z -w 5`** where there is no bash (Alpine's base system).
+- **`timeout 5`** around either (GNU coreutils, or BusyBox on Alpine), with a plain-sh sleep-and-kill watchdog if it is missing.
+- The server's own `getent hosts` reads what a name resolves to there, for the message.
+
+Checked against minimal images of Debian 12 and 13, Ubuntu 22.04 and 24.04, Fedora 42, Rocky, Alma, Oracle Linux and CentOS Stream 9, Amazon Linux 2023, openSUSE Leap 15.6, Arch and Alpine 3.22: all have bash and `timeout` except Alpine, which has BusyBox `nc` and `timeout`.
+
+A loopback address that answers (a tunnel on the server) passes. When nothing answers, setup stops at once with `failure.kind: "nearzero_unreachable"`, uploads nothing, and the message names the address and gives the reason by its kind, ending with what to do:
+
+- loopback: "Setup stopped before installing anything: this server couldn't reach Nearzero at https://127.0.0.1:3443 (TCP 3443: the connection was refused). 127.0.0.1 is this server itself, not the Nearzero host, so the runner would never connect. If a tunnel on this server should forward 127.0.0.1:3443 to Nearzero, start it; otherwise give Nearzero a domain under About Nearzero (Configure public domain), or its public IP address by running the install command again on the Nearzero host. Then run setup again."
+- private, shared (100.64.0.0/10) or link-local: "… <host> is a private address, so this server must be on the same network as the Nearzero host to reach it. Put this server on that network (or join the two with a VPN), or give Nearzero a domain …, then run setup again."
+- public: "… A firewall or security group is blocking TCP <port>, or nothing answers there. Allow <port>/tcp from this server in the Nearzero host's firewall and in its cloud provider's security group, then run setup again."
+- a name the server can't look up: "… This server couldn't look up <name>. Check that the domain's DNS record exists and that this server's DNS settings work, then run setup again."
+
+A name goes by the address the server resolved it to; one it resolved to nothing Nearzero can place reads as public.
+
+**Where servers reach Nearzero.** `GET /servers/control-address` (who may add servers) → `{ controlAddress: ControlAddressView }`, and `SetupView.controlAddress` carries the same:
+
+```ts
+interface ControlAddressView {
+  url: string | null;      // the runner link's origin; null when setup would give a server none
+  host: string | null;
+  kind: "loopback" | "private" | "shared" | "link_local" | "public" | null;   // null for a name
+  line: string;            // "Servers reach Nearzero at https://…"
+  warning: string | null;  // loopback, private, shared or link-local: why, and what to do
+}
+```
+
+Add server and the setup dialog's Setup tab show the line and the warning (`components/servers/ControlAddress.astro`).
 
 ## Scripts
 
@@ -73,6 +107,7 @@ interface SetupView {
   run: SetupRunView | null;   // the newest run
   notice: string | null;
   canManage: boolean;
+  controlAddress: ControlAddressView;   // spec 32.14, above
 }
 interface SetupRunView {
   id; state: "running" | "succeeded" | "failed";
@@ -156,8 +191,9 @@ The dialog follows `GET /servers/:id/setup/events` while it is open and publishe
 ## Tests
 
 - `apps/control/test/server-setup-rules.test.ts`: messages, parsing (wrong user, sudo, facts, ports, audit), swap, verdicts, the cleanup time, redaction, and the script rules for every family, init system and user.
-- `apps/control/test/server-setup.test.ts`: runs against a scripted SSH server (wrong user and the button, sudo, key rejected, unreachable, unsupported, host keys and strict mode, a failed step's sentence, already running and stalled, the notice only while a run runs, permissions, the cleanup switch, deleting with services, Nearzero 0.1.x stopping step 3 and Remove 0.1.x).
+- `apps/control/test/server-setup.test.ts`: runs against a scripted SSH server (wrong user and the button, sudo, key rejected, unreachable, unsupported, host keys and strict mode, a failed step's sentence, already running and stalled, the notice only while a run runs, permissions, the cleanup switch, deleting with services, Nearzero 0.1.x stopping step 3 and Remove 0.1.x, the reach check first with each kind's message, a loopback tunnel and the link-port fallback, and who may read where servers reach Nearzero).
 - `apps/console/e2e/legacy-removal.e2e.ts`: the Remove 0.1.x panel in Light, Dark and Dusk at 375 px.
-- `apps/console/e2e/server-setup-dialog.e2e.ts`: the Setup tab in Light, Dark and Dusk at 375 and 1440 px: "Setup is already running…" while a run waits on a silent SSH port, gone with no reload the moment it fails (spec 32.12).
+- `apps/console/e2e/server-setup-dialog.e2e.ts`: the Setup tab in Light, Dark and Dusk at 375 and 1440 px: "Setup is already running…" while a run waits on a silent SSH port, gone with no reload the moment it fails (spec 32.12); "Servers reach Nearzero at <address>" with the private-address warning in Add server and on the Setup tab (spec 32.14).
+- `apps/control/test/server-reach.test.ts`: the reach script under a real `sh` against a listener and a closed port, reading its answers, and the address view; `packages/shared/test/address-kind.test.ts`: address kinds (IPv4 and IPv6) and the messages (spec 32.14).
 - `apps/console/test/servers.test.ts`: the banner's rule for each run state and the transitions (spec 32.12).
 - `e2e/server-setup/setup.e2e.ts` (`bun run --cwd e2e test:server-setup`, behind the DinD lock): Ubuntu 24.04 with systemd refusing root, a user without passwordless sudo, and Alpine without bash or an init system, as privileged containers with Docker inside.

@@ -10,6 +10,7 @@ import MonitoringPanel from "../monitoring/MonitoringPanel.astro";
 import Button from "../ui/Button.astro";
 import Icon from "../ui/Icon.astro";
 import Switch from "../ui/Switch.astro";
+import ControlAddress from "./ControlAddress.astro";
 
 /**
  * The server dialog (spec 09 9.3–9.5, 32.1): a header with the server's name, `user@address`
@@ -20,8 +21,8 @@ import Switch from "../ui/Switch.astro";
  * - Checks: the setup validation and Check again;
  * - Security: the security audit and Run audit;
  * - DNS: the server's hostname record in plain words, with the provider's steps folded;
- * - Setup: the last setup run's steps and live log, its failure with the next step, and Run
- *   setup again.
+ * - Setup: where servers reach Nearzero (32.14), the last setup run's steps and live log, its
+ *   failure with the next step, and Run setup again.
  * A server that needs setup opens on Setup, any other on Overview, and the chosen tab stays
  * while the dialog is open. Everything follows the server's one live state (client/
  * server-dialog.ts, client/server-state.ts). At phone width it is a full-height sheet whose tabs
@@ -145,6 +146,7 @@ const { domainsHref } = Astro.props;
           </div>
           <Button variant="primary" data-setup-again hidden>Run setup again</Button>
         </div>
+        <ControlAddress address={null} />
         <div class="nz-setup-notice" data-setup-notice hidden>
           <p data-setup-notice-text></p>
           <Button variant="outline" data-setup-show-dns hidden>Show DNS record</Button>

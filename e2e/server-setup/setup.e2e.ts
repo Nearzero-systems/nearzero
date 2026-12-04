@@ -45,7 +45,9 @@ import { e2eName, eventually, PLATFORM } from "../runner/dind.ts";
  *     leaves nothing of them or the runner behind; with ufw active, a deploy publishing ports
  *     opens them in ufw and a port no longer published is closed again, never touching the
  *     person's own rule (30b R2-13), and a server task runs as ubuntu in /home/ubuntu (R3-28);
- * (b) Alpine without bash or an init system, as root, whose tasks run as root in /root;
+ * (b) Alpine without bash or an init system, as root, whose tasks run as root in /root; given an
+ *     address it can't reach (its own loopback), setup stops before installing anything
+ *     (spec 32.14), and with the real one BusyBox nc finds Nearzero;
  * (c) a user without passwordless sudo, who gets the exact fix.
  * Servers reach the control plane only over its own TLS port (4211 here, 3443 on an install),
  * pinning the certificate's fingerprint that setup writes beside the address (spec 31 "Remote
@@ -522,6 +524,8 @@ describe("(a) a cloud image that refuses root", () => {
     for (const [index, title] of SETUP_STEPS.entries())
       expect(text).toContain(`[${index + 1}/15] ${title}`);
     expect(text).toContain("Setup Server: ✅");
+    // Spec 32.14: bash's /dev/tcp checked first that the server reaches Nearzero.
+    expect(text).toContain(`This server reaches Nearzero at host.docker.internal:${LINK_PORT}.`);
     // C2-06: Ubuntu's idle unattended-upgrade-shutdown made every package install wait 5 minutes.
     expect(text).not.toContain("Another package job is running");
     expect(text).not.toMatch(/nzj1\.[0-9a-f-]{36}\.[A-Za-z0-9_-]{16,}/);
@@ -776,13 +780,51 @@ describe("(a) a cloud image that refuses root", () => {
 
 describe("(b) Alpine without bash or an init system", () => {
   let alpineId = "";
+  test("32.14: an address the server can't reach stops setup first, before bash or anything else", async () => {
+    // As an install would give servers its loopback address: inside the server, 127.0.0.1 is
+    // the server itself, where nothing listens on the link port.
+    const { outright, pinned } = harness.services.runnerLinkSettings;
+    harness.services.runnerLinkSettings.outright = {
+      url: `https://127.0.0.1:${LINK_PORT}`,
+      fingerprint: LINK.fingerprint,
+    };
+    harness.services.runnerLinkSettings.pinned = null;
+    try {
+      alpineId = await addServer("alpine-1", ALPINE, "root");
+      const { view, log: text } = await runSetup(alpineId, {}, 300_000);
+      expect(view.run.state).toBe("failed");
+      expect(view.run.failure.kind).toBe("nearzero_unreachable");
+      expect(view.run.step).toBeNull();
+      expect(view.run.failure.message).toStartWith(
+        `Setup stopped before installing anything: this server couldn't reach Nearzero at https://127.0.0.1:${LINK_PORT} (TCP ${LINK_PORT}: `,
+      );
+      expect(view.run.failure.message).toContain(
+        "127.0.0.1 is this server itself, not the Nearzero host",
+      );
+      expect(text).toContain(
+        `Checking that this server reaches Nearzero at https://127.0.0.1:${LINK_PORT}`,
+      );
+      expect(text).not.toContain("Installing bash first");
+      // Nothing was installed or uploaded: still no bash, no runner, no upload left in /tmp.
+      expect((await ALPINE.exec("command -v bash")).code).not.toBe(0);
+      expect(
+        (await ALPINE.exec("ls /tmp/nearzero-runner.upload.* /usr/local/bin/nearzero-runner")).code,
+      ).not.toBe(0);
+    } finally {
+      harness.services.runnerLinkSettings.outright = outright;
+      harness.services.runnerLinkSettings.pinned = pinned;
+    }
+  }, 600_000);
+
   test("G3-02: a Match block that turns passwords back on for the setup user fails step 14, keeping the old configuration", async () => {
     await ALPINE.must(
       "printf '%s\\n' 'Match User root' '  PasswordAuthentication yes' >> /etc/ssh/sshd_config",
     );
     const before = await ALPINE.must("sha256sum /etc/ssh/sshd_config");
-    alpineId = await addServer("alpine-1", ALPINE, "root");
+    alpineId ||= await addServer("alpine-1", ALPINE, "root");
     const { view, log: text } = await runSetup(alpineId);
+    // Without bash, BusyBox nc checked that the server reaches Nearzero (spec 32.14).
+    expect(text).toContain(`This server reaches Nearzero at host.docker.internal:${LINK_PORT}.`);
     // The first run on this server: bash comes first, and there is no init system.
     expect(text).toContain("Installing bash first");
     expect(text).toContain("no init system");

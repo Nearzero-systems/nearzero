@@ -1,3 +1,4 @@
+import type { ControlAddressView } from "@nearzero/shared/browser";
 import { ApiError } from "../api-error.ts";
 import { ControlClient } from "../control-client.ts";
 import type {
@@ -164,6 +165,12 @@ export function operationsData(ctx: DataContext): OperationsData {
     async sshKeys() {
       const raw = await orNull(api.get<{ keys: SshKeyRecord[] }>("/ssh-keys"));
       return raw?.keys ?? null;
+    },
+    async controlAddress() {
+      const raw = await orNull(
+        api.get<{ controlAddress: ControlAddressView }>("/servers/control-address"),
+      );
+      return raw?.controlAddress ?? null;
     },
     async host() {
       const raw = await orNull(api.get<{ host: HostView }>("/host"));

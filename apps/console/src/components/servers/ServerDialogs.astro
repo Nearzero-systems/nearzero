@@ -1,10 +1,11 @@
 ---
-import { SSH_USER_HINT, SSH_USER_PLACEHOLDER } from "@nearzero/shared";
+import { type ControlAddressView, SSH_USER_HINT, SSH_USER_PLACEHOLDER } from "@nearzero/shared";
 import type { SshKeyRecord } from "../../lib/data/index.ts";
 import Button from "../ui/Button.astro";
 import Dialog from "../ui/Dialog.astro";
 import Field from "../ui/Field.astro";
 import FormError from "../ui/FormError.astro";
+import ControlAddress from "./ControlAddress.astro";
 
 /**
  * The Servers page's dialogs (spec 9.2, 9.6, 9.1): Add server, Edit server, Delete server with
@@ -15,9 +16,11 @@ import FormError from "../ui/FormError.astro";
  */
 interface Props {
   keys: SshKeyRecord[];
+  /** Where servers reach Nearzero (spec 32.14), for people who may add servers. */
+  controlAddress?: ControlAddressView | null;
 }
 
-const { keys } = Astro.props;
+const { keys, controlAddress = null } = Astro.props;
 const keyOptions = [
   { value: "", label: keys.length > 0 ? "Choose a key" : "No SSH keys yet" },
   ...keys.map((key) => ({ value: key.id, label: key.name })),
@@ -43,6 +46,7 @@ const keyOptions = [
       </p>
       <p class="nz-field-error" id="nz-server-add-user-error" data-field-error hidden></p>
     </div>
+    <ControlAddress address={controlAddress} />
     <FormError />
     <div class="nz-dialog-foot">
       <Button variant="outline" data-dialog-close>Cancel</Button>

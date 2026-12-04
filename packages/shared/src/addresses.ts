@@ -160,3 +160,50 @@ export function isPublicAddress(raw: string): boolean {
   // public.
   return (a & 0xe000) === 0x2000;
 }
+
+/**
+ * Who can reach an address, in the words people need when servers must connect to it (spec
+ * 32.14): only the machine itself (loopback), machines on the same network (private, shared,
+ * link-local), or anyone a firewall lets through (public).
+ */
+export type AddressKind = "loopback" | "private" | "shared" | "link_local" | "public";
+
+function ipv4Kind(value: number): AddressKind {
+  const first = Math.floor(value / 0x1000000);
+  const second = Math.floor(value / 0x10000) % 256;
+  // 0.0.0.0/8 with the unspecified 0.0.0.0, which a connection takes to the machine itself.
+  if (first === 127 || first === 0) return "loopback";
+  if (first === 10 || (first === 172 && second >= 16 && second < 32)) return "private";
+  if (first === 192 && second === 168) return "private";
+  if (first === 100 && second >= 64 && second < 128) return "shared";
+  if (first === 169 && second === 254) return "link_local";
+  return "public";
+}
+
+/**
+ * The kind of an IPv4 or IPv6 address (brackets and a zone allowed), or null for anything that
+ * isn't one, like a host name:
+ * - loopback: 127.0.0.0/8 and 0.0.0.0/8, ::1 and the unspecified ::;
+ * - private: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, unique local fc00::/7 and the old
+ *   site-local fec0::/10;
+ * - shared: 100.64.0.0/10, carrier-grade NAT inside a provider's network (RFC 6598);
+ * - link-local: 169.254.0.0/16 and fe80::/10;
+ * - public: everything else. Whether the internet actually routes it is isPublicAddress's
+ *   question; here it only means no network boundary stands in the way.
+ * An IPv6 address carrying an IPv4 one (mapped ::ffff:0:0/96, NAT64 64:ff9b::/96) goes by it.
+ */
+export function addressKind(raw: string): AddressKind | null {
+  const address = raw.replace(/^\[|\]$/g, "");
+  const v4 = ipv4Value(address);
+  if (v4 !== null) return ipv4Kind(v4);
+  const groups = ipv6Groups(address);
+  if (!groups) return null;
+  const high = groups[6] ?? 0;
+  const low = groups[7] ?? 0;
+  if (groups.every((group, index) => (index < 7 ? group === 0 : group <= 1))) return "loopback";
+  if (inBlock(groups, [0, 0, 0, 0, 0, 0xffff], 96)) return ipv4Kind(embeddedIPv4(high, low));
+  if (inBlock(groups, [0x64, 0xff9b, 0, 0, 0, 0], 96)) return ipv4Kind(embeddedIPv4(high, low));
+  if (inBlock(groups, [0xfe80], 10)) return "link_local";
+  if (inBlock(groups, [0xfc00], 7) || inBlock(groups, [0xfec0], 10)) return "private";
+  return "public";
+}

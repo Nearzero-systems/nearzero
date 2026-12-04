@@ -70,6 +70,7 @@ Checks and refusals: "Invalid public key format" (not one `ssh-rsa`/`ssh-ed25519
 | --- | --- | --- | --- |
 | `GET /servers?q=&status=` | Server access (members: their granted servers) | `q` searches name, address, description and SSH user; `status` is a readiness or `all` | `{ servers: Server[] }` |
 | `GET /servers/targets` | | | `{ targets: { id, name, readiness, host }[] }`: where a service can go; the host only when the person may use it |
+| `GET /servers/control-address` | Add servers | | `{ controlAddress: { url, host, kind, line, warning } }`: "Servers reach Nearzero at <address>" for Add server, with a warning for loopback, private, shared and link-local addresses (spec 32.14; [`server-setup.md`](server-setup.md)) |
 | `POST /servers` | Add and remove servers, plus Use the workspace's SSH keys | `{ name, description?, sshKeyId, address, port?: 22, sshUser }` | 201 `{ server }` |
 | `GET /servers/:id` | Server access | | `{ server }` (for `host`: `{ host }`, below) |
 | `PATCH /servers/:id` | Add and remove servers on that server | any of the create fields, `dockerCleanup?` | `{ server, notices: string[] }` — changing the SSH user adds "Run setup again: …" |

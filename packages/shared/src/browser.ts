@@ -8,6 +8,7 @@
  */
 
 export * from "./access.ts";
+export * from "./addresses.ts";
 export * from "./agent-rules.ts";
 export * from "./analytics-rules.ts";
 export * from "./backup-rules.ts";
