@@ -627,6 +627,8 @@ export interface DeploymentTable {
   builds: ColumnType<boolean, boolean | undefined, boolean>;
   /** How the pipeline ended (0768), saved before the record is updated; JSON as a string. */
   pipeline_outcome: ColumnType<Record<string, unknown> | null, string | null | undefined, string>;
+  /** Why Nearzero started it by itself: the health watch's replacement (0984, spec 32.15). */
+  reason: ColumnType<string | null, string | null | undefined, string | null>;
   created_at: DbTime;
   started_at: Date | null;
   finished_at: Date | null;

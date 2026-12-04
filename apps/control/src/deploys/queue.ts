@@ -36,6 +36,8 @@ export interface DeployRequest {
   commit?: string | null;
   tag?: string | null;
   cleanCache?: boolean;
+  /** Why Nearzero asks for it by itself (the health watch), for its log and the Logs tab. */
+  reason?: string;
 }
 
 export interface DeployRequestResult {
@@ -162,6 +164,7 @@ export async function requestDeploy(db: Db, request: DeployRequest): Promise<Dep
             requested_commit: request.commit ?? null,
             requested_tag: request.tag ?? null,
             clean_cache: waiting.clean_cache || request.cleanCache === true,
+            reason: request.reason ?? null,
             updated_at: new Date(),
           })
           .where("id", "=", waiting.id)
@@ -206,6 +209,7 @@ export async function requestDeploy(db: Db, request: DeployRequest): Promise<Dep
         requested_commit: request.commit ?? null,
         requested_tag: request.tag ?? null,
         clean_cache: request.cleanCache === true,
+        reason: request.reason ?? null,
       })
       .returning(DEPLOYMENT_COLUMNS.map((column) => column.slice(2) as never))
       .executeTakeFirstOrThrow();

@@ -1,5 +1,6 @@
 import { AGENT_LIMITS, DEPLOYMENT_STATUS_LABELS, type DeploymentStatus } from "@nearzero/shared";
 import { z } from "zod";
+import { replacementNote } from "../../deploys/health-watch.ts";
 import { readLogText } from "../../deploys/log.ts";
 import { startServiceDeploy } from "../../deploys/routes.ts";
 import { serviceHostnames } from "../../domains/hostnames.ts";
@@ -410,7 +411,10 @@ export const readServiceLogsCapability = defineCapability({
         }
       });
     });
-    let lines = text.split("\n");
+    // Nearzero's own line first, as the Logs tab shows it, for a container that replaced an
+    // unhealthy one (spec 32.15).
+    const note = await replacementNote(ctx.services.db, row.id, container.deploymentId);
+    let lines = [...(note && !(note.at.getTime() < since) ? [note.line] : []), ...text.split("\n")];
     if (input.search) {
       const needle = input.search.toLowerCase();
       lines = lines.filter((line) => line.toLowerCase().includes(needle));

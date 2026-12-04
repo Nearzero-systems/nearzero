@@ -234,7 +234,7 @@ export async function serviceContainer(
   services: ControlServices,
   row: ServiceRow,
   wanted: string | undefined,
-): Promise<{ id: string; name: string }> {
+): Promise<{ id: string; name: string; deploymentId: string | null }> {
   const ops = opsFor(services, row);
   const list = await ops.serviceContainers(row.id);
   if (list.length === 0) {
@@ -245,7 +245,11 @@ export async function serviceContainer(
       (item) => item.id === wanted || item.id.startsWith(wanted) || item.name === wanted,
     );
     if (!found) throw new AppError("not_found", "That container isn't one of this service's.");
-    return { id: found.id, name: found.name };
+    return {
+      id: found.id,
+      name: found.name,
+      deploymentId: found.labels[NEARZERO_LABELS.deployment] ?? null,
+    };
   }
   const active = await activeDeployment(services, row.id);
   const current =
@@ -254,5 +258,10 @@ export async function serviceContainer(
     ) ??
     list.find((item) => item.state === "running") ??
     list[0];
-  return { id: (current as ContainerSummary).id, name: (current as ContainerSummary).name };
+  const picked = current as ContainerSummary;
+  return {
+    id: picked.id,
+    name: picked.name,
+    deploymentId: picked.labels[NEARZERO_LABELS.deployment] ?? null,
+  };
 }

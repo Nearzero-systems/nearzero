@@ -57,7 +57,7 @@ import { cloneUpload, uploadOwner } from "../sources/uploads.ts";
 import { openPrivateKey } from "../ssh-keys/keys.ts";
 import { variablesForDeploy } from "../variables/deploy.ts";
 import { isInstanceAdmin } from "../workspaces/workspaces.ts";
-import { HEALTH_RELOAD_LINE, HEALTH_RELOAD_TITLE } from "./health-watch.ts";
+import { HEALTH_RELOAD_TITLE, healthReloadLine } from "./health-watch.ts";
 import type { DeployLog } from "./log.ts";
 import type { DeployOutcome } from "./queue.ts";
 import type { DeploymentRow } from "./records.ts";
@@ -619,7 +619,7 @@ async function deployApplication(
       );
     }
     // The health watch's replacement says why (31b G2-06).
-    if (deployment.title === HEALTH_RELOAD_TITLE) log.line(HEALTH_RELOAD_LINE);
+    if (deployment.title === HEALTH_RELOAD_TITLE) log.line(healthReloadLine(deployment.reason));
     log.line(
       `Reloading ${running.image} with the saved variables, mounts, ports and start command. Nothing is fetched or built.`,
     );

@@ -14,9 +14,11 @@ import { requestDeploy } from "./queue.ts";
  * Apps that turn unhealthy after their deploy (31b G2-06; spec 06 6.5, 23.1). Docker only reports
  * a failing health check; nothing restarts the container. Once a minute this looks at what every
  * server's runner last reported: an app's live container that stays "unhealthy" for a minute is
- * replaced with a fresh one by a Reload, whose log says why. One that keeps failing (three
- * replacements within an hour) is left running and reported instead, as a failed deployment on
- * the service's page and in the "Deploy failed" notification, never restarted forever in silence.
+ * replaced with a fresh one by a Reload, whose log says which container and why, and the new
+ * container's Logs tab starts with a line saying when and why (spec 32.15). One that keeps
+ * failing (three replacements within an hour) is left running and reported instead, as a failed
+ * deployment on the service's page and in the "Deploy failed" notification, never restarted
+ * forever in silence.
  */
 
 export const HEALTH_WATCH_JOB = "deploys.health-watch";
@@ -24,6 +26,55 @@ export const HEALTH_RELOAD_TITLE = "Health check failing: replaced with a fresh 
 export const HEALTH_REPORT_TITLE = "Health check still failing after replacements";
 export const HEALTH_RELOAD_LINE =
   "The running container kept failing its health check, so Nearzero replaces it with a fresh one.";
+
+/** How long a container has been failing, in words ("2 minutes", "45 seconds"). */
+function durationWords(ms: number): string {
+  if (ms < 60_000) {
+    const seconds = Math.max(1, Math.round(ms / 1000));
+    return seconds === 1 ? "1 second" : `${seconds} seconds`;
+  }
+  const minutes = Math.floor(ms / 60_000);
+  return minutes === 1 ? "1 minute" : `${minutes} minutes`;
+}
+
+/**
+ * Why the health watch replaces a container (spec 32.15): which one, and how long it failed.
+ * Saved with the Reload it asks for, so its deploy log and the Logs tab say the same.
+ */
+export function replacementReason(container: string, unhealthyMs: number): string {
+  return `The container ${container} kept failing its health check for ${durationWords(unhealthyMs)}.`;
+}
+
+/** The deploy log's line for a replacement: the saved reason, or the general words. */
+export function healthReloadLine(reason: string | null): string {
+  return reason ? `${reason} Nearzero replaces it with a fresh one.` : HEALTH_RELOAD_LINE;
+}
+
+/**
+ * The line the Logs tab shows first for a container the health watch put in place of an
+ * unhealthy one (spec 32.15, 31b G2-06): when Nearzero replaced it, as a Docker log line's time,
+ * and why, in the deploy log's words. Null for any other container.
+ */
+export async function replacementNote(
+  db: Db,
+  serviceId: string,
+  deploymentId: string | null | undefined,
+): Promise<{ at: Date; line: string } | null> {
+  if (!deploymentId || !/^[0-9a-f-]{36}$/.test(deploymentId)) return null;
+  const row = await db
+    .selectFrom("deployment")
+    .select(["title", "reason", "created_at", "started_at"])
+    .where("id", "=", deploymentId)
+    .where("service_id", "=", serviceId)
+    .executeTakeFirst();
+  if (!row || row.title !== HEALTH_RELOAD_TITLE) return null;
+  const at = new Date(row.started_at ?? row.created_at);
+  const why = row.reason ?? "The previous container kept failing its health check.";
+  return {
+    at,
+    line: `${at.toISOString()} Nearzero replaced the previous container with this one. ${why}`,
+  };
+}
 
 /** How the watch decides; tests shorten them. */
 export const healthWatch = {
@@ -95,6 +146,7 @@ export async function watchHealth(
         trigger: "reload",
         requestedBy: null,
         title: HEALTH_RELOAD_TITLE,
+        reason: replacementReason(container.name, now - since),
       });
       unhealthySince.delete(container.id);
       replaced.push(service.id);

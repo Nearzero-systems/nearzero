@@ -127,6 +127,43 @@ async function deploy(serviceId: string, browser = owner) {
   return reply.body.deployment as { id: string; status: string };
 }
 
+/** The owner as an Agent capability's actor. */
+async function ownerActor() {
+  const person = await h.test.db
+    .selectFrom("person")
+    .select("id")
+    .where("email", "=", "owner@example.com")
+    .executeTakeFirstOrThrow();
+  const workspace = await resolveActiveWorkspace(h.test.db, {
+    id: crypto.randomUUID(),
+    personId: person.id,
+    activeWorkspaceId: null,
+  });
+  if (!workspace) throw new Error("no workspace");
+  const isAdmin = await isInstanceAdmin(h.test.db, person.id);
+  return {
+    personId: person.id,
+    email: "owner@example.com",
+    sessionId: "agent",
+    clientAddress: "127.0.0.1",
+    secure: false,
+    userAgent: null,
+    workspace,
+    role: workspace.role,
+    isInstanceAdmin: isAdmin,
+    access: new WorkspaceAccess(
+      h.test.db,
+      h.services.objects,
+      await loadGrants(h.test.db, {
+        personId: person.id,
+        workspaceId: workspace.id,
+        role: workspace.role,
+        isInstanceAdmin: isAdmin,
+      }),
+    ),
+  };
+}
+
 async function deployment(id: string) {
   return (await owner.get(`/deployments/${id}`)).body.deployment;
 }
@@ -669,42 +706,15 @@ describe("deploying an image (spec 6.5)", () => {
     expect(
       runner.commands.find((command) => command.kind === "container.logs")?.params,
     ).toMatchObject({ timestamps: true });
+    // A container a deploy made has no line of Nearzero's in front (only replacements do).
+    expect(text).not.toContain("Nearzero replaced");
     // The Agent's read has the times too.
-    const person = await h.test.db
-      .selectFrom("person")
-      .select("id")
-      .where("email", "=", "owner@example.com")
-      .executeTakeFirstOrThrow();
-    const workspace = await resolveActiveWorkspace(h.test.db, {
-      id: crypto.randomUUID(),
-      personId: person.id,
-      activeWorkspaceId: null,
-    });
-    if (!workspace) throw new Error("no workspace");
-    const isAdmin = await isInstanceAdmin(h.test.db, person.id);
-    const actor = {
-      personId: person.id,
-      email: "owner@example.com",
-      sessionId: "agent",
-      clientAddress: "127.0.0.1",
-      secure: false,
-      userAgent: null,
-      workspace,
-      role: workspace.role,
-      isInstanceAdmin: isAdmin,
-      access: new WorkspaceAccess(
-        h.test.db,
-        h.services.objects,
-        await loadGrants(h.test.db, {
-          personId: person.id,
-          workspaceId: workspace.id,
-          role: workspace.role,
-          isInstanceAdmin: isAdmin,
-        }),
-      ),
-    };
     const read = await readServiceLogsCapability.run(
-      { services: h.services, actor, signal: new AbortController().signal } as never,
+      {
+        services: h.services,
+        actor: await ownerActor(),
+        signal: new AbortController().signal,
+      } as never,
       { service: "web" } as never,
     );
     expect(JSON.stringify(read)).toContain("2026-11-28T10:15:30.123456789Z GET / 200");
@@ -726,6 +736,7 @@ describe("deploying an image (spec 6.5)", () => {
     };
     // Seen once: it may recover by itself, so nothing happens yet.
     markUnhealthy();
+    const failing = runner.serviceContainers(service.id)[0]?.name as string;
     const saved = { ...healthWatch };
     healthWatch.graceMs = 200;
     try {
@@ -741,11 +752,86 @@ describe("deploying an image (spec 6.5)", () => {
       const fresh = listed[0] as { id: string; title: string; status: string };
       expect(fresh.title).toBe("Health check failing: replaced with a fresh container");
       expect((await deployment(fresh.id)).status).toBe("active");
-      expect(await logOf(fresh.id)).toContain(
-        "The running container kept failing its health check, so Nearzero replaces it with a fresh one.",
+      // Which container, and for how long it failed (spec 32.15).
+      const reason = new RegExp(
+        `The container ${failing} kept failing its health check for \\d+ seconds?\\. Nearzero replaces it with a fresh one\\.`,
       );
+      expect(await logOf(fresh.id)).toMatch(reason);
       const containers = runner.serviceContainers(service.id);
       expect(containers.map((item) => item.labels[NEARZERO_LABELS.deployment])).toEqual([fresh.id]);
+      // The new container's Logs tab starts with Nearzero's line: when, as a Docker log time,
+      // and why, in the deploy log's words.
+      for (const container of containers) container.output = "listening on 80\n";
+      const logs = async (query: string, headers: Record<string, string> = {}) => {
+        const cookie = [...owner.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
+        const response = await h.app.request(`/api/v1/services/${service.id}/logs?${query}`, {
+          headers: { cookie, ...headers },
+        });
+        return response.text();
+      };
+      const record = await h.test.db
+        .selectFrom("deployment")
+        .select(["started_at", "reason"])
+        .where("id", "=", fresh.id)
+        .executeTakeFirstOrThrow();
+      const at = (record.started_at as Date).toISOString();
+      const line = `${at} Nearzero replaced the previous container with this one. ${record.reason}`;
+      expect(record.reason).toMatch(
+        new RegExp(`^The container ${failing} kept failing its health check for \\d+ seconds?\\.$`),
+      );
+      const stream = await logs("follow=0&tail=100");
+      expect(stream).toContain(JSON.stringify({ text: `${line}\n`, offset: 0 }));
+      expect(stream.indexOf(at)).toBeLessThan(stream.indexOf("listening on 80"));
+      // Search and Since apply to it as to any line; a resumed stream doesn't repeat it.
+      expect(await logs("follow=0&tail=100&search=health")).toContain("Nearzero replaced");
+      expect(await logs("follow=0&tail=100&search=listening")).not.toContain("Nearzero replaced");
+      const later = new Date(Date.parse(at) + 60_000).toISOString();
+      expect(await logs(`follow=0&tail=100&since=${later}`)).not.toContain("Nearzero replaced");
+      expect(
+        await logs("follow=0&tail=100", {
+          "last-event-id": `${crypto.randomUUID()}:10`,
+        }),
+      ).not.toContain("Nearzero replaced");
+      // The Agent reads it too.
+      const agentRead = await readServiceLogsCapability.run(
+        {
+          services: h.services,
+          actor: await ownerActor(),
+          signal: new AbortController().signal,
+        } as never,
+        { service: "web" } as never,
+      );
+      expect(JSON.stringify(agentRead)).toContain("Nearzero replaced the previous container");
+      // Only people who may read the service's logs get it (spec 22.3): a member given the
+      // service does; one without it, and another workspace, find no such service.
+      const streamFor = async (browser: typeof owner) => {
+        const cookie = [...browser.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
+        const response = await h.app.request(
+          `/api/v1/services/${service.id}/logs?follow=0&tail=100`,
+          { headers: { cookie } },
+        );
+        return { status: response.status, text: await response.text() };
+      };
+      const given = await addMember(h, owner, "lee@example.com", {
+        scope: { serviceIds: [service.id] },
+      });
+      const allowed = await streamFor(given);
+      expect(allowed.status).toBe(200);
+      expect(allowed.text).toContain("Nearzero replaced the previous container with this one.");
+      const outsider = await addMember(h, owner, "kim@example.com", {
+        scope: { serviceIds: [] },
+      });
+      const refused = await streamFor(outsider);
+      expect(refused.status).toBe(404);
+      expect(refused.text).not.toContain("Nearzero replaced");
+      const side = (await owner.post("/workspaces", { name: "Side projects" })).body.workspace
+        .id as string;
+      const home = (await owner.get("/workspace")).body.workspace.id as string;
+      await owner.post(`/workspaces/${side}/switch`, {});
+      const elsewhere = await streamFor(owner);
+      expect(elsewhere.status).toBe(404);
+      expect(elsewhere.text).not.toContain("Nearzero replaced");
+      await owner.post(`/workspaces/${home}/switch`, {});
       // A healthy container is left alone.
       expect(await watch()).toEqual({ replaced: [], reported: [] });
       // Two more replacements, then one that still fails: reported, not restarted again.

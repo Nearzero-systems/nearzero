@@ -87,6 +87,7 @@ export const DEPLOYMENT_COLUMNS = [
   "d.log_truncated",
   "d.builds",
   "d.pipeline_outcome",
+  "d.reason",
   "d.created_at",
   "d.started_at",
   "d.finished_at",

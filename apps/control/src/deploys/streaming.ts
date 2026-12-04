@@ -82,7 +82,9 @@ export class EventQueue<T> {
 
 /**
  * Sends a runner stream (runtime logs) as SSE events: open, output (id <stream id>:<end>),
- * status, gap and end. With `filter`, only whole lines it accepts are sent.
+ * status, gap and end. With `filter`, only whole lines it accepts are sent. `preface` lines are
+ * Nearzero's own, sent as output right after open and before the stream's (spec 32.15: why a
+ * container replaced another); they carry no id, so a resumed stream never sends them twice.
  */
 export async function pipeHubStream(
   writer: SseWriter,
@@ -90,6 +92,7 @@ export async function pipeHubStream(
   stream: HubStream,
   fromOffset: number,
   filter: ((line: string) => boolean) | null,
+  preface: readonly string[] = [],
 ): Promise<void> {
   const queue = new EventQueue<StreamEvent>();
   const unsubscribe = stream.subscribe((event) => queue.push(event), fromOffset);
@@ -97,6 +100,8 @@ export async function pipeHubStream(
   let partial = "";
   try {
     await writer.send("open", { streamId: stream.id });
+    const own = filter ? preface.filter(filter) : preface;
+    if (own.length > 0) await writer.send("output", { text: `${own.join("\n")}\n`, offset: 0 });
     for (;;) {
       const event = await queue.next(aborted, 60_000);
       if (event === "aborted") return;

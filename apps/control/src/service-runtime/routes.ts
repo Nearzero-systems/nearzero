@@ -28,6 +28,7 @@ import {
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { recordAudit } from "../audit/audit.ts";
+import { replacementNote } from "../deploys/health-watch.ts";
 import { startServiceDeploy } from "../deploys/routes.ts";
 import { lastEventId, pipeHubStream, sseResponse } from "../deploys/streaming.ts";
 import { auditActor, type WorkspaceActor, workspaceActorFor } from "../http/actor.ts";
@@ -175,6 +176,11 @@ export function serviceRuntimeRoutes(services: ControlServices): Hono<AppEnv> {
       logStreams.set(stream.id, { serviceId: row.id, containerId: container.id });
     }
     const search = query.search.trim().toLowerCase();
+    // A container the health watch put in place of an unhealthy one starts with Nearzero's line
+    // saying when and why (spec 32.15), unless it falls before "Since"; a resumed stream has it.
+    const note = resume ? null : await replacementNote(db, row.id, container.deploymentId);
+    const since = query.since ? Date.parse(query.since) : Number.NaN;
+    const preface = note && !(note.at.getTime() < since) ? [note.line] : [];
     return sseResponse(c, (writer, aborted) =>
       pipeHubStream(
         writer,
@@ -182,6 +188,7 @@ export function serviceRuntimeRoutes(services: ControlServices): Hono<AppEnv> {
         stream,
         reuse && resume ? resume.position : 0,
         search ? (line) => line.toLowerCase().includes(search) : null,
+        preface,
       ),
     );
   });
