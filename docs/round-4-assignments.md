@@ -12,7 +12,7 @@ Rounds U1, U2 and U3 are merged into main (2026-12-04). They built 32.1 to 32.9.
 | 4 | 32.10 One uninstall removes everything | Done (a555e10, 2d5fc0d, 08e1f18, 92d7699). New suite `bun run --cwd e2e test:uninstall` passes 11/11, and `test:install` 37/37. A runner without passwordless sudo reports "failed" and its server is named with the command to run there. |
 | 5 | 32.12 The setup dialog's banner tells the truth | Done (10378ef). |
 | 6 | 32.14 Setup checks that the server can reach Nearzero, first | Done (4224e1b). `test:server-setup` passes 15/15, with Ubuntu and Alpine. Setup also goes on when only the fallback link port answers, since the runner would use it. Shared (100.64/10) addresses get a warning too. |
-| 7 | 32.11 Members get the servers they're given, and the Agent respects it | Not started |
+| 7 | 32.11 Members get the servers they're given, and the Agent respects it | Done (5a0c072, 0d75fd7). A service the member was given stays usable on a server they weren't given, with the server shown as "another server" in names, logs, errors and the Agent. Still open for 32.13: automatic hostnames carry a slug of the server's name, and failed-deploy notifications aren't redacted. |
 | 8 | 32.13 Give access to specific things, and show only what's given | Not started |
 | 9 | 32.15 Leftovers from round 3 | Not started |
 | 10 | 32.16 Third-party notices | Not started |
