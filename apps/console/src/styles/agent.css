@@ -1450,6 +1450,67 @@
     color: var(--nz-text-dim);
   }
 
+  /* A "List deployments" step's deployments (spec 32.18): one line each, the description cut
+     with an ellipsis (operations.css), then the status word and the time, never cut. */
+  .nz-action-deploys {
+    display: flex;
+    flex-direction: column;
+    margin: 4px 0 2px 30px;
+    padding: 0;
+    list-style: none;
+    border: 1px solid var(--nz-line);
+    border-radius: 6px;
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .nz-action-deploy {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+    padding: 5px 8px;
+  }
+
+  .nz-action-deploy + .nz-action-deploy {
+    border-top: 1px solid var(--nz-line);
+  }
+
+  .nz-action-deploy > .nz-deploy-desc {
+    flex: 1 1 auto;
+  }
+
+  .nz-action-deploy .nz-deploy-desc-meta,
+  .nz-action-deploy-time {
+    color: var(--nz-text-dim);
+  }
+
+  .nz-action-deploy-status,
+  .nz-action-deploy-time {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  .nz-action-deploy-status[data-status="ok"] {
+    color: var(--nz-ok-text);
+  }
+
+  .nz-action-deploy-status[data-status="fail"] {
+    color: var(--nz-fail-text);
+  }
+
+  .nz-action-deploy-status[data-status="run"] {
+    color: var(--nz-run);
+  }
+
+  .nz-action-deploy-status[data-status="warn"] {
+    color: var(--nz-warn);
+  }
+
+  .nz-action-deploy-status[data-status="idle"] {
+    color: var(--nz-text-dim);
+  }
+
   .nz-action-detail {
     display: flex;
     flex-direction: column;

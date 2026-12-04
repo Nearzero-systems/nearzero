@@ -5,11 +5,13 @@ import { deploymentPill, deploymentPillLabel } from "../../lib/deploys.ts";
 import Fold from "../ui/Fold.astro";
 import StatusPill from "../ui/StatusPill.astro";
 import Time from "../ui/Time.astro";
+import DeployDescription from "./DeployDescription.astro";
 
 /**
  * A service's Deployments list (spec 6.3, 8.2, 21.10), a fold of the service page's box: title
- * (the commit subject), what started it (Push, Tag, Webhook, Agent, Redeploy) and the short commit
- * when there is one, the calendar time and a round status pill. A row opens "Deployment logs"
+ * (the commit subject), the short commit when there is one and what started it (Push, Tag,
+ * Webhook, Agent, Redeploy) on one line cut with an ellipsis (spec 32.18), the calendar time and
+ * a round status pill. A row opens "Deployment logs"
  * (DeploymentLogDialog) with Copy and Close.
  */
 interface Props {
@@ -44,13 +46,11 @@ const now = new Date();
               data-dialog-fill={JSON.stringify({ title: item.title, status: item.statusLabel })}
             >
               <span class="nz-deploy-row-main">
-                <span class="nz-truncate">{item.title}</span>
-                {(item.trigger !== "manual" || item.shortCommit) && (
-                  <span class="nz-small nz-dim">
-                    <span>{DEPLOY_TRIGGER_LABELS[item.trigger] ?? "Manual"}</span>
-                    {item.shortCommit && <> · <span class="nz-code">{item.shortCommit}</span></>}
-                  </span>
-                )}
+                <DeployDescription
+                  title={item.title}
+                  shortCommit={item.shortCommit}
+                  trigger={item.trigger !== "manual" || item.shortCommit ? (DEPLOY_TRIGGER_LABELS[item.trigger] ?? "Manual") : null}
+                />
               </span>
               <Time date={item.createdAt} now={now} class="nz-dim nz-deploy-row-time" />
               <StatusPill status={deploymentPill(item.status)} label={deploymentPillLabel(item.status, item.statusLabel)} kind="deploy" />

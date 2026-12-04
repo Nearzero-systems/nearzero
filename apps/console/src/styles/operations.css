@@ -252,8 +252,45 @@
     min-width: 10rem;
   }
 
-  /* The Deployments page (spec 21.10): a 36px header and 55px rows edge to edge; the service
-     column takes the room the others leave, and every other column fits its content. */
+  /* A deployment's description in a list (spec 32.18; DeployDescription.astro, the bell and the
+     Agent): one line, the message cut with an ellipsis at the room it has, then the short commit
+     and the trigger, never cut. The whole line shows on hover (its title) and, wrapped, while
+     its row has keyboard focus. */
+  .nz-deploy-desc {
+    display: flex;
+    min-width: 0;
+    max-width: 100%;
+    white-space: nowrap;
+  }
+
+  .nz-deploy-desc-text {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .nz-deploy-desc-meta {
+    flex: none;
+    white-space: pre;
+  }
+
+  :focus-visible:not([data-quiet-focus]) .nz-deploy-desc,
+  .nz-deploy-desc:focus-visible {
+    display: block;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  :focus-visible:not([data-quiet-focus]) .nz-deploy-desc-text,
+  .nz-deploy-desc:focus-visible .nz-deploy-desc-text {
+    overflow: visible;
+  }
+
+  /* The Deployments page (spec 21.10, 32.18): a 36px header and 55px rows edge to edge. The
+     service column takes the room the others leave and never pushes them (its cell's content
+     doesn't count toward the table's width), so every column fits and Status is never cut;
+     every other column keeps its natural width, with long names cut at 10rem. */
   .nz-deployments-table thead th {
     height: 36px;
   }
@@ -268,9 +305,93 @@
     padding-bottom: 0;
   }
 
+  .nz-deployments-table td.nz-deploy-service-cell {
+    max-width: 0;
+  }
+
   .nz-deployments-table .nz-deploy-cell {
     max-width: none;
+    min-width: 0;
     line-height: 18px;
+  }
+
+  .nz-deployments-table .nz-deploy-name {
+    display: block;
+    max-width: 10rem;
+  }
+
+  /* Narrow desktops (1024 to 1279px): the room is tight, so cells are padded 8px at the sides,
+     the time and duration may take two lines (the rows are two lines tall anyway), and project,
+     environment and server names are cut sooner (3.5rem at 1024px, growing with the window).
+     That leaves the service column room for its name, the commit, the trigger and the start of
+     the message. */
+  @media (min-width: 1024px) and (max-width: 1279.98px) {
+    .nz-deployments-table .nz-table th,
+    .nz-deployments-table .nz-table td {
+      padding-left: 8px;
+      padding-right: 8px;
+    }
+
+    .nz-deployments-table .nz-table td.nz-deploy-col-time,
+    .nz-deployments-table .nz-table td.nz-deploy-col-duration {
+      white-space: normal;
+    }
+
+    .nz-deployments-table .nz-deploy-name {
+      max-width: min(10rem, calc(3.5rem + (100vw - 1024px) * 0.25));
+    }
+  }
+
+  /* Tablets and phones (spec 21.8, 32.18): each deployment is a stacked row, the service and its
+     one-line description at the left, the status and time at the right. */
+  @media (max-width: 1023.98px) {
+    .nz-deployments-table .nz-table,
+    .nz-deployments-table .nz-table tbody {
+      display: block;
+    }
+
+    .nz-deployments-table .nz-table thead {
+      display: none;
+    }
+
+    .nz-deployments-table .nz-table tbody tr {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas:
+        "main status"
+        "main time";
+      align-items: center;
+      gap: 2px 12px;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--nz-line);
+    }
+
+    .nz-table-wrap.nz-deployments-table .nz-table tbody tr td {
+      display: block;
+      height: auto;
+      padding: 0;
+      border: 0;
+    }
+
+    .nz-table-wrap.nz-deployments-table .nz-table tbody tr td.nz-deploy-col-more {
+      display: none;
+    }
+
+    .nz-deployments-table td.nz-deploy-service-cell {
+      grid-area: main;
+      max-width: none;
+      min-width: 0;
+    }
+
+    .nz-deployments-table td.nz-deploy-col-status {
+      grid-area: status;
+      justify-self: end;
+    }
+
+    .nz-deployments-table td.nz-deploy-col-time {
+      grid-area: time;
+      justify-self: end;
+    }
   }
 
   /* Deployment pills are 18px tall in lists and on a deployment's page. */

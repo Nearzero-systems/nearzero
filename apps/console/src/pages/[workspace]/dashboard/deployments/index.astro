@@ -1,5 +1,6 @@
 ---
 import { DEPLOYMENT_STATUS_LABELS, DEPLOYMENT_STATUSES } from "@nearzero/shared/browser";
+import DeployDescription from "../../../../components/deploys/DeployDescription.astro";
 import Button from "../../../../components/ui/Button.astro";
 import EmptyState from "../../../../components/ui/EmptyState.astro";
 import Icon from "../../../../components/ui/Icon.astro";
@@ -20,7 +21,7 @@ import {
   deploymentPill,
   deploymentPillLabel,
   durationLabel,
-  TRIGGER_LABELS,
+  listTrigger,
 } from "../../../../lib/deploys.ts";
 import { dashboardContext } from "../../../../lib/page.ts";
 import { dashboardPath } from "../../../../lib/routes.ts";
@@ -97,7 +98,7 @@ const statusOptions = [
           <TableWrap label="Deployments" class="nz-deployments-table nz-table-wrap--flush">
             <thead>
               <tr>
-                <th>Service</th>
+                <th class="nz-deploy-service-cell">Service</th>
                 <th>Type</th>
                 <th>Project</th>
                 <th>Environment</th>
@@ -110,25 +111,21 @@ const statusOptions = [
             <tbody>
               {page.deployments.map((item) => (
                 <tr data-deployment-row={item.id} data-status={item.status} data-started={item.startedAt ?? item.createdAt}>
-                  <td>
+                  <td class="nz-deploy-service-cell">
                     <a class="nz-row-link nz-deploy-cell" href={`${base}/${encodeURIComponent(item.id)}`}>
-                      <span class="nz-truncate">{item.service.name}</span>
-                      <span class="nz-dim nz-truncate">
-                        {item.title}
-                        {item.shortCommit && <> · <span class="nz-code">{item.shortCommit}</span></>}
-                        {item.trigger !== "manual" && <>{" · "}{TRIGGER_LABELS[item.trigger] ?? item.trigger}</>}
-                      </span>
+                      <span class="nz-truncate" title={item.service.name}>{item.service.name}</span>
+                      <DeployDescription title={item.title} shortCommit={item.shortCommit} trigger={listTrigger(item.trigger)} class="nz-dim" />
                     </a>
                   </td>
-                  <td><span class="nz-type-pill">{item.service.kindLabel}</span></td>
-                  <td class="nz-truncate nz-cell-dim">{item.project.name}</td>
-                  <td class="nz-truncate nz-cell-dim">{item.environment.name}</td>
-                  <td class="nz-truncate nz-cell-dim">{item.server.name}</td>
-                  <td class="nz-cell-dim"><Time date={item.createdAt} now={now} /></td>
-                  <td class="nz-cell-dim" data-duration={item.running ? "running" : undefined} data-duration-ms={item.durationMs ?? ""}>
+                  <td class="nz-deploy-col-more"><span class="nz-type-pill">{item.service.kindLabel}</span></td>
+                  <td class="nz-cell-dim nz-deploy-col-more"><span class="nz-truncate nz-deploy-name" title={item.project.name}>{item.project.name}</span></td>
+                  <td class="nz-cell-dim nz-deploy-col-more"><span class="nz-truncate nz-deploy-name" title={item.environment.name}>{item.environment.name}</span></td>
+                  <td class="nz-cell-dim nz-deploy-col-more"><span class="nz-truncate nz-deploy-name" title={item.server.name}>{item.server.name}</span></td>
+                  <td class="nz-cell-dim nz-deploy-col-time"><Time date={item.createdAt} now={now} /></td>
+                  <td class="nz-cell-dim nz-deploy-col-more nz-deploy-col-duration" data-duration={item.running ? "running" : undefined} data-duration-ms={item.durationMs ?? ""}>
                     {durationLabel(item.durationMs, item.running)}
                   </td>
-                  <td data-status-cell>
+                  <td class="nz-deploy-col-status" data-status-cell>
                     <StatusPill status={deploymentPill(item.status)} label={deploymentPillLabel(item.status, item.statusLabel)} kind="deploy" />
                   </td>
                 </tr>

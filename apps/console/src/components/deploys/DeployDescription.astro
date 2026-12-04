@@ -1,0 +1,32 @@
+---
+import { deployDescription } from "../../lib/deploys.ts";
+
+/**
+ * A deployment's description on one line (spec 32.18): the message cut with an ellipsis at the
+ * room it has, then the short commit and the trigger, which are never cut. The whole line shows
+ * on hover (its title) and on keyboard focus of the row it sits in (it wraps, styles in
+ * operations.css). The bell (client/bell.ts) and the Agent (components/agent/Conversation.tsx)
+ * draw the same markup.
+ */
+interface Props {
+  title: string;
+  shortCommit?: string | null;
+  trigger?: string | null;
+  class?: string;
+}
+
+const { title, shortCommit, trigger, class: className } = Astro.props;
+const text = deployDescription(title, shortCommit, trigger);
+---
+
+<span class:list={["nz-deploy-desc", className]} title={text.full} data-deploy-desc>
+  <span class="nz-deploy-desc-text">{text.message}</span>
+  {
+    (text.commit || text.trigger) && (
+      <span class="nz-deploy-desc-meta">
+        {text.commit && <>{" · "}<span class="nz-code">{text.commit}</span></>}
+        {text.trigger && <>{" · "}{text.trigger}</>}
+      </span>
+    )
+  }
+</span>

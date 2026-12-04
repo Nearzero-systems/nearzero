@@ -1055,8 +1055,14 @@
     border-top: 0;
   }
 
-  .nz-fold .nz-deploy-row-main > .nz-truncate {
+  /* One line (spec 32.18): the title in 500 weight, cut with an ellipsis, then the short commit
+     and the trigger in grey. */
+  .nz-fold .nz-deploy-row-main .nz-deploy-desc-text {
     font-weight: 500;
+  }
+
+  .nz-fold .nz-deploy-row-main .nz-deploy-desc-meta {
+    color: var(--nz-text-dim);
   }
 
   /* Label-over-value rows (Runtime settings, Domains). */

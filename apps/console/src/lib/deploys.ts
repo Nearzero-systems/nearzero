@@ -228,6 +228,45 @@ export const TRIGGER_LABELS: Record<string, string> = {
   reload: "reload",
 };
 
+/**
+ * A deployment's description in a list (spec 32.18): its message (the commit subject or title),
+ * then its short commit and what started it. Lists show it on one line: the message is cut with
+ * an ellipsis at the room it has, and the commit and trigger after it are never cut. `full` is
+ * the whole line, shown on hover.
+ */
+export interface DeployDescription {
+  message: string;
+  commit: string | null;
+  trigger: string | null;
+  full: string;
+}
+
+export function deployDescription(
+  title: string,
+  shortCommit: string | null | undefined,
+  trigger: string | null | undefined,
+): DeployDescription {
+  // One line: a message with line breaks or runs of spaces reads as one line.
+  const message = title.replace(/\s+/g, " ").trim();
+  const commit = shortCommit?.trim() || null;
+  const word = trigger?.trim() || null;
+  return {
+    message,
+    commit,
+    trigger: word,
+    full: [message, commit, word].filter(Boolean).join(" · "),
+  };
+}
+
+/**
+ * The trigger word lists show after the commit (spec 11.1, 32.18): "push", "redeploy", "Agent";
+ * none for a manual deploy, the usual case.
+ */
+export function listTrigger(trigger: string | null | undefined): string | null {
+  if (!trigger || trigger === "manual") return null;
+  return TRIGGER_LABELS[trigger] ?? trigger;
+}
+
 /** The first hostname's URL for the "Live at" banner and the header's Visit, or null. */
 export function liveUrl(hostnames: readonly { url: string; service: unknown }[]): string | null {
   return hostnames.find((item) => item.service !== null)?.url ?? null;

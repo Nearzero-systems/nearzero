@@ -12,7 +12,7 @@ import { createPortal } from "react-dom";
 import { canStartDrag, dropIndex, moveIndex, passedThreshold } from "../../lib/agent/ordering.ts";
 import type { SessionView } from "../../lib/agent/types.ts";
 import { fullDate, pastTime, shortPastTime } from "../../lib/time.ts";
-import { Icon, useAgent, useStore } from "./context.tsx";
+import { Icon, useAgent, useNow, useStore } from "./context.tsx";
 import { usePresence } from "./motion.tsx";
 
 /**
@@ -27,18 +27,6 @@ const DELETE_WORDS = (title: string) =>
 
 function titleOf(session: SessionView): string {
   return session.title?.trim() || AGENT_MESSAGES.untitled;
-}
-
-/** Starts at the time of the first paint (so hydration matches), then follows the clock. */
-function useNow(): Date {
-  const renderedAt = useAgent((state) => state.renderedAt);
-  const [now, setNow] = useState(() => new Date(renderedAt));
-  useEffect(() => {
-    setNow(new Date());
-    const timer = window.setInterval(() => setNow(new Date()), 60_000);
-    return () => window.clearInterval(timer);
-  }, []);
-  return now;
 }
 
 interface MenuProps {

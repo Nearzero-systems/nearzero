@@ -1,4 +1,10 @@
-import { bellDeployments, bellStatus, bellTime } from "../lib/deploys.ts";
+import {
+  bellDeployments,
+  bellStatus,
+  bellTime,
+  deployDescription,
+  listTrigger,
+} from "../lib/deploys.ts";
 import { dateTime, fullDate } from "../lib/time.ts";
 
 /**
@@ -130,6 +136,8 @@ interface RecentAnswer {
     id: string;
     status: string;
     title: string;
+    shortCommit?: string | null;
+    trigger?: string | null;
     createdAt: string;
     finishedAt: string | null;
     service: { name: string };
@@ -148,6 +156,22 @@ function element<K extends keyof HTMLElementTagNameMap>(
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
+}
+
+/** A card's one-line description, as DeployDescription.astro draws it (spec 32.18). */
+function descriptionElement(item: RecentAnswer["deployments"][number]): HTMLElement {
+  const text = deployDescription(item.title, item.shortCommit, listTrigger(item.trigger));
+  const line = element("span", "nz-deploy-desc nz-bell-card-title");
+  line.title = text.full;
+  line.dataset.deployDesc = "";
+  line.append(element("span", "nz-deploy-desc-text", text.message));
+  if (text.commit || text.trigger) {
+    const meta = element("span", "nz-deploy-desc-meta");
+    if (text.commit) meta.append(" · ", element("span", "nz-code", text.commit));
+    if (text.trigger) meta.append(` · ${text.trigger}`);
+    line.append(meta);
+  }
+  return line;
 }
 
 /** Draws the deployments part of the panel as Bell.astro does. */
@@ -198,7 +222,7 @@ function drawDeployments(bell: HTMLElement, answer: RecentAnswer | null): void {
     dot.hidden = true;
     card.append(
       element("span", "nz-bell-card-name nz-truncate", item.service.name),
-      element("span", "nz-bell-card-title nz-truncate", item.title),
+      descriptionElement(item),
       line,
       dot,
     );

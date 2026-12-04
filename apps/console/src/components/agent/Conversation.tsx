@@ -1,5 +1,6 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { type DeploySummaryRow, deploySummary } from "../../lib/agent/deploy-summary.ts";
 import {
   clipQuote,
   fileSize,
@@ -17,7 +18,8 @@ import {
   suggestionsVisible,
 } from "../../lib/agent/turn-model.ts";
 import type { PermissionCard, PersonMessage, StepPart, TurnModel } from "../../lib/agent/types.ts";
-import { Icon, useAgent, useStore, workspacePath } from "./context.tsx";
+import { fullDate, pastTime, shortPastTime } from "../../lib/time.ts";
+import { Icon, useAgent, useNow, useStore, workspacePath } from "./context.tsx";
 import { FormSlot } from "./forms.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { Expand, useHeightChange } from "./motion.tsx";
@@ -129,6 +131,52 @@ function StepIcon({ state }: { state: StepPart["state"] }) {
   return <Icon name={name as "check"} label={CHIP[state] ?? "Done"} size={14} />;
 }
 
+/**
+ * The deployments a "List deployments" step found (spec 32.18): each description on one line,
+ * cut with an ellipsis, with the short commit and trigger after it never cut; the whole line on
+ * hover and, wrapped, on keyboard focus of its row (operations.css).
+ */
+function DeploySummary({ rows }: { rows: DeploySummaryRow[] }) {
+  const now = useNow();
+  return (
+    <ul className="nz-action-deploys" aria-label="Deployments">
+      {rows.map((row, index) => (
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: focus shows the row's whole description.
+        // biome-ignore lint/suspicious/noArrayIndexKey: rows are positional, in the result's order.
+        <li key={index} className="nz-action-deploy" tabIndex={0}>
+          <span className="nz-deploy-desc" title={row.full} data-deploy-desc="">
+            <span className="nz-deploy-desc-text">{row.message}</span>
+            {(row.commit || row.trigger) && (
+              <span className="nz-deploy-desc-meta">
+                {row.commit && (
+                  <>
+                    {" · "}
+                    <span className="nz-code">{row.commit}</span>
+                  </>
+                )}
+                {row.trigger && ` · ${row.trigger}`}
+              </span>
+            )}
+          </span>
+          {row.status && (
+            <span className="nz-action-deploy-status" data-status={row.tone}>
+              {row.status}
+            </span>
+          )}
+          {row.at && (
+            <span
+              className="nz-action-deploy-time"
+              title={`${pastTime(row.at, now)} · ${fullDate(row.at)}`}
+            >
+              {shortPastTime(row.at, now)}
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 const StepRow = memo(function StepRow({ step }: { step: StepPart }) {
   const [open, setOpen] = useState(false);
   const [full, setFull] = useState(false);
@@ -136,6 +184,11 @@ const StepRow = memo(function StepRow({ step }: { step: StepPart }) {
   const expandable = Boolean(step.reason || step.result);
   const result = step.result ? foldResult(step.result, full) : null;
   const reasonUnder = step.state === "failed" && !open ? shortReason(step.reason) : null;
+  const { capability, state, result: raw } = step;
+  const deploys = useMemo(
+    () => deploySummary({ capability, state, result: raw }),
+    [capability, state, raw],
+  );
   const chip = CHIP[step.state];
   const head = (
     <>
@@ -163,6 +216,7 @@ const StepRow = memo(function StepRow({ step }: { step: StepPart }) {
         <div className="nz-action-row">{head}</div>
       )}
       {reasonUnder && <p className="nz-action-reason">{reasonUnder}</p>}
+      {deploys && <DeploySummary rows={deploys} />}
       <Expand open={open}>
         <div className="nz-action-detail">
           {step.reason && <p className="nz-action-reason nz-action-reason--full">{step.reason}</p>}

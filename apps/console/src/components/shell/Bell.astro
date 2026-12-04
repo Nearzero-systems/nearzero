@@ -1,7 +1,8 @@
 ---
 import type { PendingInvitation, RecentDeployments } from "../../lib/data/index.ts";
-import { bellDeployments, bellStatus, bellTime } from "../../lib/deploys.ts";
+import { bellDeployments, bellStatus, bellTime, listTrigger } from "../../lib/deploys.ts";
 import { dashboardPath, settingsPath } from "../../lib/routes.ts";
+import DeployDescription from "../deploys/DeployDescription.astro";
 import Button from "../ui/Button.astro";
 import Dialog from "../ui/Dialog.astro";
 import Menu from "../ui/Menu.astro";
@@ -9,7 +10,8 @@ import Time from "../ui/Time.astro";
 
 /**
  * The notifications bell (spec 11.5, 21.10): pending invitations and the latest deployments the
- * person can see, each deployment a grey card with its status in colored text and the full date.
+ * person can see, each deployment a grey card with its one-line description (spec 32.18), its
+ * status in colored text and the full date.
  * The blue badge counts invitations plus failures since the bell was last opened in this browser,
  * and those failures carry a blue dot (client/bell.ts), which also reloads the list while the page
  * stays open (every 60 seconds while the tab shows and the panel is closed, 30a R1-06). Cards are
@@ -122,7 +124,7 @@ const roleLabel = { owner: "Owner", admin: "Admin", member: "Member" } as const;
                 title={`${item.service.name} in ${item.project.name} / ${item.environment.name}`}
               >
                 <span class="nz-bell-card-name nz-truncate">{item.service.name}</span>
-                <span class="nz-bell-card-title nz-truncate">{item.title}</span>
+                <DeployDescription title={item.title} shortCommit={item.shortCommit} trigger={listTrigger(item.trigger)} class="nz-bell-card-title" />
                 <span class="nz-bell-card-status">
                   <span data-status={status.pill}>{status.label}</span>
                   <Time date={at} format="full" class="nz-dim" />
