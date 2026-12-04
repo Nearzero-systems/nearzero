@@ -5,14 +5,14 @@ Things that exist in today's code but that people can't use through the console,
 ## Features with no way in
 
 - **Templates (one-click apps)**: a "Create from template" dialog exists but nothing opens it.
-- **Preview deployments for pull requests**: run only when an app has previews turned on, which nothing in the console or Agent can do.
-- **Rollbacks**: "Instant rollback" and "Rollback" buttons appear only when a rollback record exists, which needs settings with no screen; the Agent's rollback action can never get the reference it needs.
+- **Preview deployments for pull requests**: run only when an app has previews turned on, which nothing in the console or Agent can do. *Planned for 1.2.0-dev: [33](33-owner-requests-1-2.md) 33.1.*
+- **Rollbacks**: "Instant rollback" and "Rollback" buttons appear only when a rollback record exists, which needs settings with no screen; the Agent's rollback action can never get the reference it needs. *Planned for 1.2.0-dev: [33](33-owner-requests-1-2.md) 33.2.*
 - **Public REST API and its document page**: the REST layer returns 404 for every path, the generated API document has no paths, and the page that would show it is a placeholder. (Decision D4 covers a future API.)
 - **Personal HTTP API keys**: the platform can create them, but no screen or Agent action does.
 - **"Use the API and CLI" capability**: checked nowhere; there is no app CLI.
 - **Container registries**: a backend and a grantable capability, but no screen.
 - **Building on the Nearzero host for an app on another server**: needs a registry, which has no screen; builds run on the app's own server.
-- **Multi-server clusters (worker and manager nodes)**: backend only; the "Cluster nodes" dialog is never opened.
+- **Multi-server clusters (worker and manager nodes)**: backend only; the "Cluster nodes" dialog is never opened. *Planned for 1.2.0-dev without Swarm: [33](33-owner-requests-1-2.md) 33.3.*
 - **Tags**: a settings page that redirects away and assignment that only the API can do.
 - **Custom roles**: the backend allows up to 10, but no screen creates them.
 - **Whole-instance (control-plane) backups and restore**: backend only; replaced by `nearzero backup-db` / `restore-db`. The "Nearzero backup" notification event goes with it.

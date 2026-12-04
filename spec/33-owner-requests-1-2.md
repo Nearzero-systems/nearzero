@@ -1,0 +1,111 @@
+# 33. Owner's requests after 1.1.0-dev (2026-12-04)
+
+The owner asked to bring back three things 1.0 left out: preview deployments for pull requests, rollbacks, and servers working together. Each bullet is an acceptance line. Version: **1.2.0-dev**. It starts after 1.1.0-dev (32) is released, so 32 ships as planned.
+
+This changes these earlier decisions:
+- [27-dropped.md](27-dropped.md) no longer drops "Preview deployments for pull requests", "Rollbacks" or "Multi-server clusters". 33 replaces those lines.
+- [25-open-decisions.md](25-open-decisions.md) D4, the Rollbacks row, is decided: build it, in 1.2.
+- **D1.1 stands: no Docker Swarm.** The owner chose to get what multi-server Swarm gave (replicas, several servers per app, rolling updates) built on the runner and plain Docker Engine (33.3).
+
+The look rules of 21 apply, phone width included (21.8, 32.9). Until 1.2.0-dev is released, the website must not claim any of this.
+
+## 33.1 Preview deployments for pull requests
+
+- **Turning it on.** An app built from a Git repository has a "Pull request previews" setting, off by default. It works with GitHub, GitLab, Bitbucket and Gitea (16). The settings are:
+  - **Base branches**, the pull requests that get a preview. The default is the app's own branch.
+  - **Most previews at once**, 1–10. The default is 3.
+  - **Variables.** A preview gets a copy of the app's environment variables. Each variable can be marked "Not shared with previews", and secrets marked that way never reach a preview.
+- **Pull requests from forks are off by default.** A preview runs the pull request's code with the app's variables, so a pull request from a fork is built only when "Allow previews of pull requests from forks" is on. When it is off, the pull request shows "Not built: pull request from a fork."
+- **What happens.**
+  - Opening a pull request, or pushing to it, builds and deploys a preview on the app's server. The rollout rule of 6 applies.
+  - The preview gets its own HTTPS address under the server's hostname: `pr-42-web.nolimit.example.com`.
+  - Closing or merging the pull request removes the preview's container, address, certificate and volumes. Nothing of it stays on the server.
+- **Feedback on the pull request.**
+  - One comment on the pull request shows the preview's address and status (Building, Ready, Failed, Removed). It is updated in place, never one comment per push.
+  - GitHub posts it through the app. The other hosts post it with the connected token.
+  - When the limit is reached, the comment says "No preview: this app already has 3 open previews." The pull request gets one as soon as another closes.
+- **Data stays apart.** Previews never copy or share a database or a volume of the app. A preview reaches a database only through the variables it is given.
+- **In the console.**
+  - An app's **Previews** tab lists its open previews: pull request number and title, branch, commit, status, address, author and last deploy. Each has Redeploy and Remove.
+  - Preview deployments show on the Deployments page with the trigger "Preview #42" (11.1).
+- **Access.** People who can deploy the app can turn previews on and manage them. Preview logs follow 11.4.
+- **The Agent** can list an app's previews and their status, and remove one. It turns previews on only for people with deploy rights, after they confirm.
+- **Acceptance.**
+  - With previews on for a private GitHub repository, a new pull request gets a working HTTPS address and a comment on the pull request within one normal deploy time.
+  - A push to the pull request updates the same preview and the same comment.
+  - Closing the pull request leaves no container, hostname, certificate or volume of the preview on the server.
+  - A pull request from a fork is not built while the setting is off.
+
+## 33.2 Rollbacks
+
+- **Where.** An older successful deployment of an app or Compose service, shown as "Previous version" (11.1), gets **Redeploy this version**. It is on the deployment's detail page and in its row's menu. People with deploy rights see it.
+- **What goes back.** Only the code and image go back. The service's current variables and settings are used.
+  - The confirm dialog says so: "Go back to 4f2a91c 'Fix checkout totals'? Your current variables and settings are kept."
+- **Fast when the image is still there.**
+  - If the image built for that deployment is still on the server, nothing is rebuilt. The runner starts it with the same rollout rule (6): the old version keeps serving until the new one is healthy.
+  - Otherwise the deploy rebuilds from that deployment's commit, and the log says "The image for 4f2a91c was cleaned up, so it is built again."
+  - An app deployed from an image goes back to the exact image recorded for that deployment (its digest), not to whatever the tag points to today.
+- **Kept images.**
+  - Each app keeps the images of its last 5 successful deployments on its server. The setting is "Versions kept for rollback", 1–20.
+  - The daily Docker cleanup (9.4) never removes a kept image. Older ones are pruned.
+  - The setting shows the disk space the kept images use.
+- **Recorded as a deployment.** A rollback is a new deployment with the trigger "rollback" and the description "Rolled back to 4f2a91c". It becomes Active, and the version it replaced becomes Previous version.
+- **Push deploys pause.**
+  - After a rollback, push deploys for that service pause, so the next push doesn't undo it.
+  - The service and the deployment show "Push deploys are paused because you rolled back," with **Resume push deploys**.
+  - A manual deploy also resumes them.
+- **Compose.** A Compose service goes back to that deployment's Compose file and images.
+- **Databases have no rollback.** Their data isn't versioned. A database's deployments show no rollback, and point to Restore on the database's Backups tab instead (8).
+- **The Agent.** For "roll back web", the Agent finds the last good version, names it with its commit and time, asks for confirmation, and uses the same action as the button.
+- **Acceptance.**
+  - Deploy version A, then version B. Rolling back to A with A's image kept builds nothing, serves A without a failed request in a simple load test, and records the rollback deployment.
+  - The same rollback after A's image was pruned rebuilds A from its commit.
+  - A push after the rollback doesn't deploy until push deploys are resumed.
+
+## 33.3 Servers working together (built on the runner, no Swarm)
+
+**Copies of an app on one server (replicas)**
+
+- **The setting.** An app has a "Copies" setting, 1–10, with a default of 1.
+- **Traffic.** It is spread across healthy copies.
+- **Updates go one copy at a time.** Each new copy must be healthy before the next old one stops, so the app keeps serving during a deploy.
+- **Restarts.** A copy that exits is restarted by the runner.
+- **Logs.** The Logs tab's container picker (6) lists each copy.
+
+**One app on several servers**
+
+- **The setting.** An app's "Servers" setting can name more than one set-up server, each with its own runner. Each named server runs the app's copies.
+- **Built once.**
+  - The image is built on one of the app's servers and copied to the others over the runner link. No container registry is needed.
+  - Every server runs the same image.
+  - A deploy counts as Active only when every named server is serving the new version. If one server fails, the deploy is Failed and that server keeps its old version.
+- **Addresses.**
+  - Each server keeps its own hostname (`web.nolimit.example.com`).
+  - A domain shared by all the app's servers needs one DNS record per server. The Domains page lists them: "Add these 2 records".
+  - With Nearzero's managed DNS zone, Nearzero adds the records itself. It removes a server's record while that server is Not reporting, and adds it back when the server returns.
+- **A server goes down.**
+  - The app's page shows each server's copies and their status.
+  - A server that stops reporting shows "Not reporting", and the others keep serving.
+
+**Limits, said plainly**
+
+- **Volumes keep an app in one place.** An app with a volume or bind mount can't have more than one copy, or more than one server, because its data would split. The setting is disabled with "This app keeps data in a volume, so it runs as one copy on one server."
+- **Databases and Compose services stay on one server** in 1.2.
+
+**Access and the Agent**
+
+- **Access.** Changing copies or servers needs deploy rights on the app and access to every server named (32.11).
+- **The Agent** can change copies and servers after confirming, and says which servers it will use.
+
+**Acceptance**
+
+- An app with 3 copies on one server keeps answering through a `docker kill` of one copy, and the copy is restarted.
+- A deploy of that app has no failed requests in a simple load test.
+- An app on 2 servers behind the managed DNS zone keeps serving when one server is powered off.
+- After the server is powered back on, it catches up to the current version.
+
+## Open questions for the owner
+
+1. **Certificates for an app on several servers.** One domain served by several servers needs the same certificate on each. Plain HTTP validation can reach the wrong server. The options are DNS validation (only with the managed zone or a DNS provider key) or one server getting the certificate and the runner link sharing it. This needs a decision before 33.3 is built.
+2. **Several servers without the managed DNS zone.** If the person manages DNS themselves, a server that goes down keeps getting traffic until they remove its record. The options are to accept that and say so, or to require the managed zone for apps on several servers.
+3. **Preview limit scope.** 33.1 limits previews per app. Should a workspace-wide limit be added too, so one busy repository can't fill a server?
