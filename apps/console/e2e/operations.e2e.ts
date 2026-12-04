@@ -190,7 +190,10 @@ describe("deploys, domains, servers and deployments, end to end", () => {
     expect((await card()).publicIPv4).toBe("93.184.215.60");
   }, 120_000);
 
-  /** A member with only the given capabilities, signed in in a browser context of their own. */
+  /**
+   * A member with only the given capabilities and the SSH key "deploy" (a member sees only the
+   * keys they were given, spec 32.13), signed in in a browser context of their own.
+   */
   async function memberPage(email: string, capabilities: string[]) {
     const owner = await ApiSession.signIn(stack.consoleUrl, OWNER.email, OWNER.password);
     const added = await owner.call<{ member: { person: { id: string } } }>(
@@ -198,8 +201,10 @@ describe("deploys, domains, servers and deployments, end to end", () => {
       "/workspace/members",
       { email, role: "member", password: "member-password-1" },
     );
+    const { keys } = await owner.call<{ keys: { id: string; name: string }[] }>("GET", "/ssh-keys");
     await owner.call("PUT", `/workspace/members/${added.member.person.id}/access`, {
       capabilities,
+      scope: { sshKeyIds: keys.filter((key) => key.name === "deploy").map((key) => key.id) },
     });
     const member = await ApiSession.signIn(stack.consoleUrl, email, "member-password-1");
     await member.call("POST", "/onboarding/name", { name: "Mia" }).catch(() => {});
