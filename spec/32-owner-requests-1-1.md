@@ -391,3 +391,43 @@ An independent review of 32.1 to 32.22 found the problems below. Each bullet is 
 - The server-setup suite passes with its Railpack app.
 - Every suite still passes with the default.
 - The workflows are checked for errors locally. They are proven on GitHub only once they run there, which needs the repository pushed.
+
+## 32.25 Servers' runners update themselves after an upgrade (added 2026-12-05, the owner's choice)
+
+The 32.22 fix lives in the runner. Running the install command again updates Nearzero and the Nearzero host's own runner (3), but every other server keeps the runner it was set up with, and nothing says so. A runner from 1.0.0-dev is still accepted, so after an upgrade to 1.1.0-dev the owner's server would keep failing Railpack builds. The only way to update it today is "Run setup again". The owner chose automatic updates.
+
+- **Which servers.** A set-up server whose runner is older than the Nearzero it connects to is updated to the runner Nearzero carries.
+  - Versions compare as semantic versions, so 1.0.0-dev is older than 1.1.0-dev.
+  - A runner of the same or a newer version is left alone. A runner is never moved to an older version.
+  - The Nearzero host's own runner is still updated by the installer (3).
+- **When.**
+  - Right after an upgrade, for every server that's connected.
+  - Each time an older runner connects, so a server that was off during the upgrade updates when it's back.
+  - Only while nothing runs on that server: no build, deploy, task, backup or restore. Busy servers wait, and running work is never stopped for an update.
+  - Work started during an update waits for the new runner, then runs. It doesn't fail because of the update.
+  - One server at a time per workspace is enough. Updates don't need to be fast.
+- **How.** Runners from 1.0.0-dev can't update themselves, so the update goes over SSH, the way setup does. It uses the server's recorded SSH key, user and host key.
+  - It replaces only the runner: the binary for the server's platform, chosen as setup chooses it, checked against Nearzero's SHA-256 before it's installed. The runner is then restarted with the server's service manager (systemd, OpenRC, or none).
+  - No other setup step runs. Docker, the router, settings, credentials and firewall rules are untouched.
+  - The old binary is kept. If the new runner hasn't connected within 2 minutes, the old one is put back and restarted, and the update counts as failed.
+  - A host key that doesn't match the recorded one is never accepted. The update stops and says so.
+- **Apps keep serving.** Containers, databases and the router keep running while the runner restarts. The router container isn't recreated. No request to an app fails because of the update.
+- **What people see.**
+  - The server's Overview shows the runner's version. While an update runs, the card and Overview say "Updating the runner to 1.1.0-dev".
+  - A failed update leaves the old runner working. The card and Overview say "This server's runner is 1.0.0-dev and Nearzero is 1.1.0-dev. Updating it failed: <reason>." The reason uses setup's messages, for example passwordless sudo missing, SSH refused, or a changed host key.
+  - The failure message comes with **Update runner**, which tries again now. It shows only to people who may set up that server. A failed update is also retried each time the runner reconnects, and once a day.
+  - Each update, finished or failed, is recorded in the audit trail as done by Nearzero, with the server and both versions.
+  - The Agent reports a server's runner version and any failed update, and can't start one.
+- **Words.** The refusal message for a runner below the supported protocol keeps naming "Run setup again". The server's page now also offers "Update runner" there (25 D1, 31c G3-05).
+
+**Acceptance**
+
+- A server set up with an older runner updates by itself after Nearzero is upgraded. It's tested with Ubuntu with systemd and Alpine with no init system, with OpenRC covered by unit tests.
+  - Its runner reports the new version.
+  - An app on it answers every request throughout.
+  - The router container is the same one.
+  - Its next Railpack deploy works.
+- A server running a deploy updates only after the deploy finishes.
+- A server that was off during the upgrade updates when it comes back.
+- An update whose new runner never connects puts the old one back, and the server keeps working.
+- A server whose SSH login fails shows the failure with "Update runner", and its old runner keeps working.
