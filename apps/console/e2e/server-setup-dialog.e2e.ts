@@ -1,0 +1,229 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { SETUP_MESSAGES, serverStatus } from "@nearzero/shared";
+import { $, type Socket, type TCPSocketListener } from "bun";
+import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
+import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
+
+/**
+ * The server dialog's Setup tab in the browser, in Light, Dark and Dusk at 375 and 1440px:
+ *
+ * - Spec 32.12: "Setup is already running…" shows while a run is going, and goes the moment the
+ *   run fails, with no reload, leaving "Setup stopped." and the Failed badge on their own.
+ *
+ *   bun test e2e/server-setup-dialog.e2e.ts      (builds the console and runs the build)
+ *   E2E_SKIP_BUILD=1 bun test …                  (runs the build already in dist/)
+ *
+ * Needs the development PostgreSQL; uses ports 4194, 4494 and 4195 and a database named
+ * nz_sd_…. The server's SSH port is a listener in this test that accepts and says nothing, so a
+ * run waits there until the test closes the connection, and then fails. Screenshots go to
+ * test-artifacts/server-setup-dialog/.
+ */
+
+const CONSOLE_ROOT = resolve(import.meta.dir, "..");
+const SHOTS = resolve(CONSOLE_ROOT, "test-artifacts", "server-setup-dialog");
+const THEMES = ["light", "dark", "dusk"] as const;
+const WIDTHS = [375, 1440] as const;
+type Theme = (typeof THEMES)[number];
+const OWNER = { email: "owner@example.com", password: "dialog-password-1" };
+
+let stack: Stack;
+let owner: ApiSession;
+let browser: Browser;
+let workspace = "";
+let serverId = "";
+let tlsDirectory = "";
+let silent: TCPSocketListener<undefined>;
+const held = new Set<Socket<undefined>>();
+const problems: string[] = [];
+
+async function newPage(
+  theme: Theme,
+  width: number,
+): Promise<{ context: BrowserContext; page: Page }> {
+  const context = await browser.newContext({ viewport: { width, height: 900 } });
+  const base = stack.consoleUrl;
+  await context.addCookies([
+    { name: "nz_session", value: owner.sessionToken(), url: base },
+    { name: "nz_theme", value: theme, url: base },
+  ]);
+  const page = await context.newPage();
+  page.setDefaultTimeout(20_000);
+  page.on("pageerror", (error) => problems.push(`${theme} ${width}: ${error.message}`));
+  page.on("console", (message) => {
+    if (message.type() === "error" && !/status of 4\d\d/.test(message.text())) {
+      problems.push(`${theme} ${width}: ${message.text()}`);
+    }
+  });
+  return { context, page };
+}
+
+async function serversPage(page: Page): Promise<void> {
+  const response = await page.goto(`${stack.consoleUrl}/${workspace}/dashboard/servers`, {
+    waitUntil: "load",
+    timeout: 120_000,
+  });
+  expect(response?.status()).toBe(200);
+}
+
+async function openSetupTab(page: Page): Promise<ReturnType<Page["locator"]>> {
+  await page.evaluate(
+    (id) =>
+      document.dispatchEvent(
+        new CustomEvent("nz:server-details", { detail: { serverId: id }, cancelable: true }),
+      ),
+    serverId,
+  );
+  const dialog = page.locator("#nz-server-details");
+  await dialog.waitFor({ state: "visible" });
+  await dialog.locator('[data-sd-tab="setup"]').click();
+  return dialog;
+}
+
+/** The newest run's state, from the API. */
+async function latestRunState(): Promise<string | null> {
+  const view = await owner.call<{ setup: { run: { state: string } | null } }>(
+    "GET",
+    `/servers/${serverId}/setup`,
+  );
+  return view.setup.run?.state ?? null;
+}
+
+async function settled(): Promise<void> {
+  const deadline = Date.now() + 60_000;
+  while ((await latestRunState()) === "running") {
+    if (Date.now() > deadline) throw new Error("The last setup run didn't end.");
+    await Bun.sleep(250);
+  }
+}
+
+beforeAll(async () => {
+  await mkdir(SHOTS, { recursive: true });
+  if (process.env.E2E_CONSOLE !== "dev" && process.env.E2E_SKIP_BUILD !== "1") {
+    await $`bun run build`.cwd(CONSOLE_ROOT).quiet();
+  }
+  // A listener that takes SSH connections and never answers, until the test lets go of them.
+  silent = Bun.listen<undefined>({
+    hostname: "127.0.0.1",
+    port: 0,
+    socket: {
+      open(socket) {
+        held.add(socket);
+      },
+      data() {},
+      close(socket) {
+        held.delete(socket);
+      },
+    },
+  });
+  tlsDirectory = await mkdtemp(join(tmpdir(), "nz-sd-tls-"));
+  stack = await startStack({
+    console: process.env.E2E_CONSOLE === "dev" ? "dev" : "built",
+    label: "sd",
+    controlPort: 4194,
+    consolePort: 4494,
+    databasePrefix: "nz_sd",
+    env: {
+      // An install without a domain on a private network: servers get its link port.
+      NEARZERO_PUBLIC_IP: "10.20.30.40",
+      NEARZERO_RUNNER_TLS_DIR: tlsDirectory,
+      NEARZERO_RUNNER_LINK_LISTEN_PORT: "4195",
+      NEARZERO_RUNNER_LINK_BIND_ADDRESS: "127.0.0.1",
+    },
+  });
+  await stack.createOwner(OWNER.email, OWNER.password);
+  owner = await ApiSession.signIn(stack.consoleUrl, OWNER.email, OWNER.password);
+  await owner.call("POST", "/onboarding/workspace", { name: "Ana Ortiz", workspaceName: "Acme" });
+  await owner.call("POST", "/onboarding/skip-invitations");
+  workspace = (await owner.call<{ workspace: { slug: string } }>("GET", "/workspace")).workspace
+    .slug;
+  const pair = await owner.call<{ publicKey: string; privateKey: string }>(
+    "POST",
+    "/ssh-keys/generate",
+    { type: "ed25519", name: "deploy" },
+  );
+  const key = await owner.call<{ key: { id: string } }>("POST", "/ssh-keys", {
+    name: "deploy",
+    publicKey: pair.publicKey,
+    privateKey: pair.privateKey,
+  });
+  const created = await owner.call<{ server: { id: string } }>("POST", "/servers", {
+    name: "quiet-box",
+    sshKeyId: key.key.id,
+    address: "127.0.0.1",
+    port: silent.port,
+    sshUser: "root",
+  });
+  serverId = created.server.id;
+  browser = await chromium.launch();
+}, 600_000);
+
+afterAll(async () => {
+  for (const socket of held) socket.terminate();
+  silent?.stop(true);
+  await browser?.close();
+  await stack?.stop();
+  if (tlsDirectory) await rm(tlsDirectory, { recursive: true, force: true });
+});
+
+describe("the Setup tab's banner tells the truth (spec 32.12)", () => {
+  test("in each theme at 375 and 1440px: shown while the run goes, gone the moment it fails, with no reload", async () => {
+    for (const theme of THEMES) {
+      for (const width of WIDTHS) {
+        await settled();
+        const { context, page } = await newPage(theme, width);
+        try {
+          await serversPage(page);
+          // A run in progress, started elsewhere: it waits on the silent SSH port.
+          const started = await owner.call<{ started: boolean }>(
+            "POST",
+            `/servers/${serverId}/setup`,
+            {},
+          );
+          expect(started.started).toBe(true);
+          const dialog = await openSetupTab(page);
+          const banner = dialog.locator("[data-setup-notice]");
+          await banner.waitFor({ state: "visible" });
+          expect((await banner.locator("[data-setup-notice-text]").textContent())?.trim()).toBe(
+            SETUP_MESSAGES.alreadyRunning,
+          );
+          expect(await dialog.locator("[data-setup-failure]").isVisible()).toBe(false);
+          await page.screenshot({ path: resolve(SHOTS, `banner-${width}-${theme}-running.png`) });
+
+          // The page must not reload: a mark left on it now is still there at the end.
+          await page.evaluate(() => {
+            (window as unknown as { nzMark: number }).nzMark = 1;
+          });
+          let navigations = 0;
+          page.on("framenavigated", (frame) => {
+            if (frame === page.mainFrame()) navigations++;
+          });
+
+          // The server lets go: the run fails, and the dialog hears it from its event stream.
+          for (const socket of held) socket.terminate();
+          await dialog
+            .locator("[data-setup-failure]")
+            .waitFor({ state: "visible", timeout: 30_000 });
+          await banner.waitFor({ state: "hidden" });
+          expect(await banner.isVisible()).toBe(false);
+          expect((await dialog.locator("[data-setup-state]").textContent())?.trim()).toBe(
+            "Setup stopped.",
+          );
+          expect((await dialog.locator("[data-sd-badge]").textContent())?.trim()).toBe(
+            serverStatus("setup_failed").label,
+          );
+          expect(await page.evaluate(() => (window as unknown as { nzMark?: number }).nzMark)).toBe(
+            1,
+          );
+          expect(navigations).toBe(0);
+          await page.screenshot({ path: resolve(SHOTS, `banner-${width}-${theme}-failed.png`) });
+        } finally {
+          await context.close();
+        }
+      }
+    }
+    expect(problems).toEqual([]);
+  }, 600_000);
+});

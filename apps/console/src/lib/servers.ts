@@ -164,3 +164,49 @@ export function setUpChanged(before: string | undefined, after: string): boolean
 export function isSettling(readiness: string): boolean {
   return readiness === "setup_running";
 }
+
+/**
+ * The banner over the Setup tab (spec 9.3, 32.12). `run` words speak of a run in progress
+ * ("Setup is already running…", "Previous setup looks stalled. Retrying…", "Removing Nearzero
+ * 0.1.x, then setup continues…"); `done` words follow a finished run (the DNS record still
+ * missing). `local` marks words the dialog set itself just before starting a run, which the
+ * run's first view doesn't repeat.
+ */
+export interface SetupNotice {
+  text: string;
+  tone: "run" | "done";
+  /** Show DNS record beside it. */
+  dns: boolean;
+  local: boolean;
+}
+
+/**
+ * The banner once a run's newest state is known (spec 32.12): words about a run in progress
+ * stay only while a run on this server is running, and go the moment it stops, fails or
+ * finishes; words about a finished run stay until the person starts another.
+ */
+export function noticeForRun(
+  notice: SetupNotice | null,
+  run: { state: string } | null | undefined,
+): SetupNotice | null {
+  if (!notice) return null;
+  if (notice.tone === "done") return notice;
+  return run?.state === "running" ? notice : null;
+}
+
+/**
+ * The banner after the setup view is read (opening the dialog, or the answer to starting a run):
+ * the view's own notice, which the control plane gives only while a run is going; otherwise the
+ * one the dialog set for the run it just started; then the rule above.
+ */
+export function noticeForView(
+  current: SetupNotice | null,
+  view: { notice: string | null; run: { state: string } | null },
+): SetupNotice | null {
+  const next: SetupNotice | null = view.notice
+    ? { text: view.notice, tone: "run", dns: false, local: false }
+    : current?.local
+      ? current
+      : null;
+  return noticeForRun(next, view.run);
+}

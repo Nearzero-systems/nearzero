@@ -427,6 +427,35 @@ describe("runs (spec 9.3)", () => {
     expect(retried.body.setup.run.id).not.toBe(first.body.setup.run.id);
   });
 
+  test("32.12: the notice speaks only of a run in progress; a run that stops, fails or finishes takes it along", async () => {
+    server.users.root = { kind: "ok" };
+    const id = await addServer("root");
+    const first = await owner.post(`/servers/${id}/setup`, {});
+    const runId = first.body.setup.run.id as string;
+    // A run this request started needs no notice; a second look while it runs gets one.
+    expect(first.body.setup.notice).toBeNull();
+    expect((await owner.get(`/servers/${id}/setup`)).body.setup.notice).toBe(
+      SETUP_MESSAGES.alreadyRunning,
+    );
+    for (const state of ["failed", "succeeded"] as const) {
+      await harness.test.db
+        .updateTable("server_setup_run")
+        .set({ state, finished_at: new Date() })
+        .where("id", "=", runId)
+        .execute();
+      const view = (await owner.get(`/servers/${id}/setup`)).body.setup;
+      expect(view.run.state).toBe(state);
+      expect(view.notice).toBeNull();
+    }
+    // A run that stops while being carried out (here: the server can't be reached) leaves no
+    // notice behind.
+    server.users.root = { kind: "unreachable" };
+    const { setup } = await runSetup(id);
+    expect(setup.run.state).toBe("failed");
+    expect(setup.run.stateLine).toBe("Setup stopped.");
+    expect(setup.notice).toBeNull();
+  });
+
   test("C2-23: a setup the move runs itself isn't taken for stalled while it beats", async () => {
     server.users.root = { kind: "ok" };
     const id = await addServer("root");

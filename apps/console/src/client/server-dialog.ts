@@ -19,7 +19,14 @@ import {
   type ValidationView,
 } from "@nearzero/shared/browser";
 import { browserCopyEnvironment, COPY_REFUSED_MESSAGE, copyText } from "../lib/copy-text.ts";
-import { overviewGroups, setUpChanged, when } from "../lib/servers.ts";
+import {
+  noticeForRun,
+  noticeForView,
+  overviewGroups,
+  type SetupNotice,
+  setUpChanged,
+  when,
+} from "../lib/servers.ts";
 import { asApiError, callApi } from "./api.ts";
 import { loadServerAddresses } from "./app-address.ts";
 import { openDialog } from "./dialogs.ts";
@@ -57,6 +64,8 @@ interface Session {
   canManage: boolean;
   /** The person picked a tab: live changes never move them off it. */
   tabChosen: boolean;
+  /** The banner over the Setup tab (spec 32.12): shown only while it is true. */
+  notice: SetupNotice | null;
 }
 
 let session: Session | null = null;
@@ -423,19 +432,33 @@ function renderSetupButton(root: HTMLElement): void {
   again.textContent = session.run ? "Run setup again" : "Run setup";
 }
 
-function noticeOf(root: HTMLElement, words: string | null, tone: "run" | "ok", dns = false): void {
+/** Paints the banner over the Setup tab, or hides it. */
+function paintNotice(root: HTMLElement, value: SetupNotice | null): void {
+  if (session) session.notice = value;
   const notice = q(root, "[data-setup-notice]");
   if (!notice) return;
-  text(notice, "[data-setup-notice-text]", words ?? "");
-  if (tone === "ok") notice.dataset.tone = "ok";
+  text(notice, "[data-setup-notice-text]", value?.text ?? "");
+  if (value?.tone === "done") notice.dataset.tone = "ok";
   else delete notice.dataset.tone;
-  notice.hidden = !words;
-  show(q(notice, "[data-setup-show-dns]"), dns);
+  notice.hidden = !value;
+  show(q(notice, "[data-setup-show-dns]"), Boolean(value?.dns));
+}
+
+/** Words the dialog says itself: before a run it starts (`run`), or after one finished. */
+function noticeOf(
+  root: HTMLElement,
+  words: string | null,
+  tone: "run" | "done",
+  dns = false,
+): void {
+  paintNotice(root, words ? { text: words, tone, dns, local: tone === "run" } : null);
 }
 
 function renderRun(root: HTMLElement, run: SetupRunView | null): void {
   if (!session) return;
   session.run = run;
+  // A run that stopped, failed or finished takes "Setup is already running…" with it (32.12).
+  paintNotice(root, noticeForRun(session.notice, run));
   const failure = run?.state === "failed" ? run.failure : null;
   session.failureMessage = failure?.message ?? null;
   const server = latestServer(session.serverId);
@@ -522,11 +545,11 @@ async function finished(root: HTMLElement, run: SetupRunView): Promise<void> {
   if (session?.serverId !== serverId) return;
   if (card?.shown && card.address && card.address.status !== "ready") {
     // The record is still missing: the dialog stays open and says where to add it (spec 9.3).
-    noticeOf(root, SETUP_MESSAGES.completedDnsPending, "ok", true);
+    noticeOf(root, SETUP_MESSAGES.completedDnsPending, "done", true);
     return;
   }
   // Nothing left to do: the card behind already says Ready (client/server-state.ts).
-  noticeOf(root, null, "ok");
+  noticeOf(root, null, "done");
   window.setTimeout(() => {
     const current = dialog();
     if (session?.serverId === serverId && current?.open) current.close();
@@ -537,7 +560,7 @@ function renderSetup(root: HTMLElement, view: SetupView): void {
   if (!session) return;
   session.setupLoaded = true;
   session.canManage = view.canManage;
-  noticeOf(root, view.notice, "run");
+  paintNotice(root, noticeForView(session.notice, view));
   if (view.run && view.run.id !== session.runId) {
     session.runId = view.run.id;
     resetLog(root);
@@ -565,7 +588,11 @@ async function start(
     if (session?.serverId === serverId) renderSetup(root, answer.setup);
   } catch (error) {
     const message = asApiError(error).message;
-    if (session?.serverId === serverId) text(root, "[data-setup-state]", message);
+    if (session?.serverId === serverId) {
+      text(root, "[data-setup-state]", message);
+      // No run started: words set for one ("Removing Nearzero 0.1.x…") go again.
+      paintNotice(root, noticeForRun(session.notice, session.run));
+    }
     showToast(message, { tone: "error" });
   }
 }
@@ -683,6 +710,7 @@ export async function openServer(serverId: string, options: OpenOptions = {}): P
       setupLoaded: false,
       canManage: false,
       tabChosen: false,
+      notice: null,
     };
     reset(root, known);
     selectTab(root, options.tab ?? (known ? openingTab(known.readiness) : "overview"));

@@ -220,18 +220,25 @@ export async function setupView(
   services: ControlServices,
   actor: WorkspaceActor,
   serverId: string,
-  notice: string | null = null,
+  /** The answer to starting setup says it outright; left out, it is read from the newest run. */
+  notice?: string | null,
 ): Promise<SetupView> {
   if (serverId === HOST_TARGET)
     throw new AppError("invalid_request", SETUP_MESSAGES.hostOpensDetails);
   await actor.access.require("server.see", { kind: "server", id: serverId });
   const server = await serverRow(services.db, actor.workspace.id, serverId);
   const run = await latestRun(services.db, serverId);
-  let shownNotice = notice;
-  if (shownNotice === null && run?.state === "running") {
-    shownNotice = (await isStalled(services.db, run))
-      ? SETUP_MESSAGES.stalledRetrying
-      : SETUP_MESSAGES.alreadyRunning;
+  // The notices speak of a run in progress, so they come only while the newest run is running
+  // (spec 32.12): a run that failed or finished meanwhile, however quickly, takes them along.
+  // A run the person has just started is not "already running".
+  let shownNotice: string | null = null;
+  if (run?.state === "running") {
+    if (notice !== undefined) shownNotice = notice;
+    else {
+      shownNotice = (await isStalled(services.db, run))
+        ? SETUP_MESSAGES.stalledRetrying
+        : SETUP_MESSAGES.alreadyRunning;
+    }
   }
   return {
     server: {

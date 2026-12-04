@@ -1,17 +1,22 @@
 import { describe, expect, test } from "bun:test";
 import {
+  LEGACY_REMOVAL,
   openingTab,
   SERVER_DIALOG_TABS,
   SERVER_STATUS,
+  SETUP_MESSAGES,
   serverSignIn,
   serverStatus,
 } from "@nearzero/shared/browser";
 import type { ServerRecord } from "../src/lib/data/operations-types.ts";
 import {
   isSettling,
+  noticeForRun,
+  noticeForView,
   overviewGroups,
   runnerWords,
   SERVER_STATUS_FILTERS,
+  type SetupNotice,
   serverCardModel,
   setUpChanged,
 } from "../src/lib/servers.ts";
@@ -194,5 +199,90 @@ describe("the dialog's Overview, in titled groups (spec 32.1)", () => {
     expect(
       runnerWords({ state: "offline", version: "1.0.0-dev", message: null, updateNeeded: false }),
     ).toEqual({ state: "Not connected", version: "1.0.0-dev" });
+  });
+});
+
+describe("the Setup tab's banner tells the truth (spec 32.12)", () => {
+  const running = { state: "running" };
+  const already = (): SetupNotice => ({
+    text: SETUP_MESSAGES.alreadyRunning,
+    tone: "run",
+    dns: false,
+    local: false,
+  });
+
+  test("for each run state: only a running run keeps words about a run in progress", () => {
+    const shown = Object.fromEntries(
+      ["running", "failed", "succeeded"].map((state) => [
+        state,
+        noticeForRun(already(), { state })?.text ?? null,
+      ]),
+    );
+    expect(shown).toEqual({
+      running: SETUP_MESSAGES.alreadyRunning,
+      failed: null,
+      succeeded: null,
+    });
+    // No run at all, or none read yet: nothing is in progress.
+    expect(noticeForRun(already(), null)).toBeNull();
+    expect(noticeForRun(already(), undefined)).toBeNull();
+    // The stalled retry and the 0.1.x removal speak of a run in progress too.
+    for (const text of [SETUP_MESSAGES.stalledRetrying, LEGACY_REMOVAL.started]) {
+      const notice: SetupNotice = { text, tone: "run", dns: false, local: true };
+      expect(noticeForRun(notice, running)).toEqual(notice);
+      expect(noticeForRun(notice, { state: "failed" })).toBeNull();
+    }
+  });
+
+  test("words about a finished run stay, whatever comes next", () => {
+    const dns: SetupNotice = {
+      text: SETUP_MESSAGES.completedDnsPending,
+      tone: "done",
+      dns: true,
+      local: false,
+    };
+    expect(noticeForRun(dns, { state: "succeeded" })).toEqual(dns);
+    expect(noticeForRun(dns, null)).toEqual(dns);
+  });
+
+  test("the owner's case: running, then stopped, failed or finished goes at once, with no reload", () => {
+    for (const end of ["failed", "succeeded"]) {
+      // The dialog opens on a run in progress: the control plane says so.
+      let notice = noticeForView(null, {
+        notice: SETUP_MESSAGES.alreadyRunning,
+        run: running,
+      });
+      expect(notice?.text).toBe(SETUP_MESSAGES.alreadyRunning);
+      // Live states from the run's event stream: still running, then over.
+      notice = noticeForRun(notice, running);
+      expect(notice?.text).toBe(SETUP_MESSAGES.alreadyRunning);
+      notice = noticeForRun(notice, { state: end });
+      expect(notice, end).toBeNull();
+      // A later state can't bring it back.
+      expect(noticeForRun(notice, running)).toBeNull();
+    }
+  });
+
+  test("the setup view: its own notice, else the dialog's words for the run it started", () => {
+    // Opening on a run that already failed: the control plane gives no notice, and none shows.
+    expect(noticeForView(already(), { notice: null, run: { state: "failed" } })).toBeNull();
+    // Even a stale notice beside a run that ended isn't shown.
+    expect(
+      noticeForView(null, { notice: SETUP_MESSAGES.alreadyRunning, run: { state: "failed" } }),
+    ).toBeNull();
+    // Remove 0.1.x sets its words before the run starts; the run's first view keeps them.
+    const removing: SetupNotice = {
+      text: LEGACY_REMOVAL.started,
+      tone: "run",
+      dns: false,
+      local: true,
+    };
+    expect(noticeForView(removing, { notice: null, run: running })).toEqual(removing);
+    // A notice the control plane gave earlier isn't kept by a view that has none.
+    expect(noticeForView(already(), { notice: null, run: running })).toBeNull();
+    // The control plane's words win over the dialog's.
+    expect(
+      noticeForView(removing, { notice: SETUP_MESSAGES.stalledRetrying, run: running })?.text,
+    ).toBe(SETUP_MESSAGES.stalledRetrying);
   });
 });
