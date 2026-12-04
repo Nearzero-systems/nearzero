@@ -27,7 +27,7 @@ import {
   type Harness,
   setUpOwner,
 } from "../../apps/control/test/support/harness.ts";
-import { DindHost, eventually, PLATFORM } from "../runner/dind.ts";
+import { CONTROL_LISTEN, DindHost, eventually, PLATFORM } from "../runner/dind.ts";
 
 /**
  * The M10 suite against a Docker-in-Docker host (spec 12, 13, 14, 15):
@@ -125,14 +125,7 @@ beforeAll(async () => {
     PLATFORM === "linux/arm64" ? "bun-linux-arm64-musl" : "bun-linux-x64-musl-baseline";
   await $`bun build ${join(ROOT, "runner", "src", "main.ts")} --compile --target=${target} --outfile=${join(WORK, "nearzero-runner")}`.quiet();
   // A busy machine can take longer than the helper's 90 seconds to start the inner engine.
-  await HOST.start().catch(async () => {
-    await eventually(
-      "the inner Docker Engine",
-      async () => (await HOST.exec("docker info >/dev/null 2>&1")).code === 0,
-      240_000,
-      2000,
-    );
-  });
+  await HOST.start({ waitMs: 240_000 });
   await HOST.must("apk add --no-cache -q libstdc++ libgcc curl bash procps >/dev/null");
   await HOST.copyIn(join(WORK, "nearzero-runner"), "/usr/local/bin/nearzero-runner");
   await HOST.must(
@@ -170,7 +163,7 @@ beforeAll(async () => {
   });
   const app = harness.app;
   server = Bun.serve({
-    hostname: "127.0.0.1",
+    hostname: CONTROL_LISTEN,
     port: PORT,
     idleTimeout: 120,
     websocket: socketServer,
@@ -181,7 +174,7 @@ beforeAll(async () => {
       }),
   });
   linkServer = serveRunnerLink(harness.app, {
-    hostname: "127.0.0.1",
+    hostname: CONTROL_LISTEN,
     port: LINK_PORT,
     certificate: LINK.certificate,
     key: LINK.key,

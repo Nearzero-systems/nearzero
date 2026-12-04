@@ -1,20 +1,23 @@
 import { $ } from "bun";
+import { checkTestServerDocker, TEST_DOCKER_RUN } from "../test-docker.ts";
 
 /**
  * A throwaway Docker-in-Docker "server" for the runner suite (spec 26.3). Everything runs inside
  * it: the runner, its router on ports 80 and 443, and the containers it starts. Nothing is
  * published on the developer's machine, and the developer's own Docker, router and ports are
- * never touched. Named nz1-… and removed afterwards.
+ * never touched. Named nz1-… and removed afterwards. Its Docker is the one NZ1_E2E_DOCKER picks
+ * (../test-docker.ts, spec 32.24).
  */
 
-/**
- * Docker 29, which server setup installs, with the containerd image store it uses on a new
- * install (spec 32.22). Docker 29 leaves an image's empty fields out of its inspect answer, where
- * Docker 28 gave them as null.
- */
-export const DIND_IMAGE = "docker:29-dind";
 export const PLATFORM =
   process.env.NZ1_E2E_PLATFORM ?? (process.arch === "arm64" ? "linux/arm64" : "linux/amd64");
+
+/**
+ * Where a suite's control plane listens, so its test server reaches it as host.docker.internal.
+ * Docker Desktop forwards that name to this machine's loopback. On Linux (GitHub's runners) it is
+ * the Docker bridge's gateway, which a loopback-only listener doesn't answer on.
+ */
+export const CONTROL_LISTEN = process.platform === "linux" ? "0.0.0.0" : "127.0.0.1";
 
 /**
  * A container or image name for this run: "nz1-m3a-runner", or with NZ1_E2E_PREFIX=nz1-verify
@@ -37,28 +40,25 @@ export class DindHost {
     this.name = e2eName(name);
   }
 
-  async start(): Promise<void> {
+  /**
+   * Starts the host and waits for its Docker Engine, then prints its Docker version and image
+   * store and fails when the store isn't the one NZ1_E2E_DOCKER asks for. `publish` adds
+   * `docker run` port options; `waitMs` is how long the engine may take to start.
+   */
+  async start(options: { publish?: string[]; waitMs?: number } = {}): Promise<void> {
     await this.remove();
-    await $`docker run -d --privileged --name ${this.name} --platform ${PLATFORM} --shm-size 8g --label nz1-e2e=true -e DOCKER_TLS_CERTDIR= ${DIND_IMAGE}`.quiet();
-    const deadline = Date.now() + 90_000;
+    const publish = (options.publish ?? []).flatMap((port) => ["-p", port]);
+    // host.docker.internal is this machine: Docker Desktop names it already, Linux needs telling.
+    await $`docker run -d --privileged --name ${this.name} --platform ${PLATFORM} --shm-size 8g --label nz1-e2e=true --add-host host.docker.internal:host-gateway ${publish} -e DOCKER_TLS_CERTDIR= ${TEST_DOCKER_RUN}`.quiet();
+    const deadline = Date.now() + (options.waitMs ?? 90_000);
     while (Date.now() < deadline) {
       if ((await this.exec("docker info >/dev/null 2>&1")).code === 0) {
-        await this.requireContainerdStore();
+        await checkTestServerDocker(this.name, (command) => this.must(command));
         return;
       }
       await Bun.sleep(1000);
     }
     throw new Error(`The Docker Engine inside ${this.name} didn't start.`);
-  }
-
-  /** The suites test what a new server gets: Docker's containerd image store (spec 32.22). */
-  async requireContainerdStore(): Promise<void> {
-    const status = await this.must("docker info --format '{{json .DriverStatus}}'");
-    if (!status.includes("io.containerd.snapshotter")) {
-      throw new Error(
-        `The Docker Engine inside ${this.name} doesn't use the containerd image store: ${status.trim()}`,
-      );
-    }
   }
 
   async remove(): Promise<void> {

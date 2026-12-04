@@ -14,7 +14,7 @@ import {
   type Harness,
   setUpOwner,
 } from "../../apps/control/test/support/harness.ts";
-import { DindHost, eventually, PLATFORM } from "./dind.ts";
+import { CONTROL_LISTEN, DindHost, eventually, PLATFORM } from "./dind.ts";
 
 /**
  * The runner suite (M3a), against a Docker-in-Docker host:
@@ -124,7 +124,7 @@ beforeAll(async () => {
   });
   const app = harness.app;
   server = Bun.serve({
-    hostname: "127.0.0.1",
+    hostname: CONTROL_LISTEN,
     port: PORT,
     idleTimeout: 120,
     websocket: socketServer,
@@ -147,7 +147,7 @@ beforeAll(async () => {
           : app.fetch(request, env),
     },
     {
-      hostname: "127.0.0.1",
+      hostname: CONTROL_LISTEN,
       port: LINK_PORT,
       certificate: LINK.certificate,
       key: LINK.key,

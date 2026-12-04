@@ -20,7 +20,7 @@ import {
   setUpNamedOwner,
 } from "../../apps/control/test/support/harness.ts";
 import { makeProject, makeService } from "../../apps/control/test/support/projects.ts";
-import { DIND_IMAGE, DindHost, eventually, PLATFORM } from "../runner/dind.ts";
+import { CONTROL_LISTEN, DindHost, eventually, PLATFORM } from "../runner/dind.ts";
 
 /**
  * Domains and certificates (M4) against a Docker-in-Docker host:
@@ -218,14 +218,9 @@ beforeAll(async () => {
   await $`bun build ${join(ROOT, "runner", "src", "main.ts")} --compile --target=${target} --outfile=${binary}`.quiet();
 
   // The host publishes the test DNS server's port, and nothing else, on the Mac's loopback.
-  await HOST.remove();
-  await $`docker run -d --privileged --name ${HOST.name} --platform ${PLATFORM} --label nz1-e2e=true -p 127.0.0.1:${DNS_ON_MAC}:5353/udp -p 127.0.0.1:${DNS_ON_MAC}:5353/tcp -e DOCKER_TLS_CERTDIR= ${DIND_IMAGE}`.quiet();
-  await eventually(
-    "Docker inside the host",
-    async () => (await HOST.exec("docker info >/dev/null 2>&1")).code === 0,
-    90_000,
-    1000,
-  );
+  await HOST.start({
+    publish: [`127.0.0.1:${DNS_ON_MAC}:5353/udp`, `127.0.0.1:${DNS_ON_MAC}:5353/tcp`],
+  });
   await HOST.must(
     "apk add --no-cache -q libstdc++ libgcc curl openssl bind-tools socat >/dev/null",
   );
@@ -350,7 +345,7 @@ ${ZONE}:5354 {
     },
   });
   server = Bun.serve({
-    hostname: "127.0.0.1",
+    hostname: CONTROL_LISTEN,
     port: PORT,
     idleTimeout: 120,
     websocket: socketServer,
@@ -361,7 +356,7 @@ ${ZONE}:5354 {
       }),
   });
   linkServer = serveRunnerLink(harness.app, {
-    hostname: "127.0.0.1",
+    hostname: CONTROL_LISTEN,
     port: LINK_PORT,
     certificate: LINK.certificate,
     key: LINK.key,

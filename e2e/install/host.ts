@@ -1,4 +1,5 @@
 import { $, type Subprocess } from "bun";
+import { checkTestServerDocker, TEST_DOCKER_RUN } from "../test-docker.ts";
 
 /**
  * A throwaway Docker-in-Docker "server" for the install suite (spec 26.3): the real install.sh
@@ -12,8 +13,6 @@ export const HOST = process.env.NZ1_E2E_HOST ?? "nz1-e2e-host";
 /** The host's architecture: arm64 on Apple silicon, amd64 on most CI runners. */
 export const PLATFORM =
   process.env.NZ1_E2E_PLATFORM ?? (process.arch === "arm64" ? "linux/arm64" : "linux/amd64");
-/** Docker 29 with the containerd image store, as server setup installs it (spec 32.22). */
-export const DIND_IMAGE = "docker:29-dind";
 export const REGISTRY_IMAGE = "registry:2.8.3";
 
 export interface Result {
@@ -122,19 +121,17 @@ export async function removeHost(): Promise<void> {
   await $`docker rm --force --volumes ${HOST}`.quiet().nothrow();
 }
 
-/** Starts the host and waits for its Docker Engine. */
+/**
+ * Starts the host with the Docker NZ1_E2E_DOCKER picks (spec 32.24) and waits for its Docker
+ * Engine; prints its version and image store, and fails when the store isn't the one asked for.
+ */
 export async function startHost(): Promise<void> {
   await removeHost();
-  await $`docker run -d --privileged --name ${HOST} --platform ${PLATFORM} --label nz1-e2e=true -e DOCKER_TLS_CERTDIR= ${DIND_IMAGE}`.quiet();
+  await $`docker run -d --privileged --name ${HOST} --platform ${PLATFORM} --label nz1-e2e=true -e DOCKER_TLS_CERTDIR= ${TEST_DOCKER_RUN}`.quiet();
   const deadline = Date.now() + 90_000;
   while (Date.now() < deadline) {
     if ((await inHost("docker info >/dev/null 2>&1")).code === 0) {
-      const status = await mustInHost("docker info --format '{{json .DriverStatus}}'");
-      if (!status.includes("io.containerd.snapshotter")) {
-        throw new Error(
-          `The Docker Engine inside ${HOST} doesn't use the containerd image store: ${status.trim()}`,
-        );
-      }
+      await checkTestServerDocker(HOST, (command) => mustInHost(command));
       return;
     }
     await Bun.sleep(1000);

@@ -35,6 +35,7 @@ import {
   setUpOwner,
 } from "../../apps/control/test/support/harness.ts";
 import { e2eName, eventually, PLATFORM } from "../runner/dind.ts";
+import { describeServerDocker, serverDockerFrom } from "../test-docker.ts";
 
 /**
  * Setting servers up over SSH (M6, spec 09 9.3–9.6), against test servers that run Docker inside
@@ -48,7 +49,8 @@ import { e2eName, eventually, PLATFORM } from "../runner/dind.ts";
  * (a) Ubuntu 24.04 booting systemd that refuses root with the cloud image's message: adding it as
  *     root fails with the user hint, "Use ubuntu and run setup again" completes setup, the runner
  *     connects, the router runs as ubuntu, an app deploys and answers through a route the runner
- *     wrote, running setup again keeps it serving, and deleting the server with its services
+ *     wrote, an app built from source with Railpack answers too (spec 32.24), running setup
+ *     again keeps it serving, and deleting the server with its services
  *     leaves nothing of them or the runner behind; with ufw active, a deploy publishing ports
  *     opens them in ufw and a port no longer published is closed again, never touching the
  *     person's own rule (30b R2-13), and a server task runs as ubuntu in /home/ubuntu (R3-28);
@@ -656,6 +658,68 @@ describe("(a) a cloud image that refuses root", () => {
       60_000,
     );
   }, 900_000);
+
+  test("32.24: an app built from source with Railpack deploys there and answers", async () => {
+    // This server's Docker is the one setup installed, as on people's servers (spec 32.22).
+    const docker = serverDockerFrom(await UBUNTU.must("docker info --format '{{json .}}'"));
+    console.log(`Ubuntu server (Docker from setup): ${describeServerDocker(docker)}`);
+    const project = await owner.post("/projects", { name: "railpack-project" });
+    if (project.status !== 201) throw new Error(JSON.stringify(project.body));
+    const created = await owner.post(`/environments/${project.body.environmentId}/services`, {
+      kind: "application",
+      name: "railpack",
+      serverId: ids["cloud-1"],
+      settings: { servicePort: 3000 },
+    });
+    if (created.status !== 201) throw new Error(JSON.stringify(created.body));
+    const id = created.body.service.id as string;
+    await owner.patch(`/services/${id}/deploy-settings`, { stabilitySeconds: 3 });
+    await owner.put(`/services/${id}/build`, { builder: { type: "railpack" } });
+    // The deploys suite's tiny Node app, uploaded as a .zip.
+    const folder = join(WORK, "railpack-app");
+    await mkdir(folder, { recursive: true });
+    await writeFile(
+      join(folder, "server.js"),
+      'require("node:http").createServer((req, res) => res.end("hello from railpack\\n")).listen(Number(process.env.PORT || 3000));\n',
+    );
+    const pkg = { name: "tiny", version: "1.0.0", private: true };
+    await writeFile(
+      join(folder, "package.json"),
+      `${JSON.stringify({ ...pkg, scripts: { start: "node server.js" } }, null, 2)}\n`,
+    );
+    await writeFile(
+      join(folder, "package-lock.json"),
+      `${JSON.stringify({ ...pkg, lockfileVersion: 3, requires: true, packages: { "": { name: "tiny", version: "1.0.0" } } }, null, 2)}\n`,
+    );
+    await $`cd ${folder} && zip -qr ../railpack-app.zip .`.quiet();
+    const zip = new Uint8Array(await Bun.file(join(WORK, "railpack-app.zip")).arrayBuffer());
+    const uploaded = await owner.request("POST", `/services/${id}/source/upload?deploy=1`, zip, {
+      "content-type": "application/zip",
+    });
+    if (uploaded.status !== 201) throw new Error(JSON.stringify(uploaded.body));
+    const deploymentId = uploaded.body.deployment.id as string;
+    // A first Railpack build downloads its builder images: give a slow network time.
+    const done = await eventually(
+      "the Railpack deployment",
+      async () => {
+        const view = (await owner.get(`/deployments/${deploymentId}`)).body.deployment;
+        return ["queued", "building"].includes(view.status) ? null : view;
+      },
+      1_700_000,
+      2_000,
+    );
+    const text = (await owner.get(`/deployments/${deploymentId}/log?lines=all`)).body.text;
+    await log("deploy-railpack", text);
+    if (done.status !== "active") throw new Error(`${done.error}\n\n${text.slice(-4000)}`);
+    expect(done.builder).toBe("railpack");
+    await eventually(
+      "the Railpack app to answer through the router",
+      async () => (await curl(UBUNTU, "railpack.test.localhost")).includes("hello from railpack"),
+      60_000,
+    );
+    // Removed again, so the server's own removal below finds only the image app.
+    expect((await deleteService(id, "railpack")).state).toBe("succeeded");
+  }, 1_800_000);
 
   test("running setup again keeps the app serving and the router in place", async () => {
     const id = ids["cloud-1"] as string;

@@ -22,7 +22,7 @@ import {
   setUpOwner,
 } from "../../apps/control/test/support/harness.ts";
 import { addMember } from "../../apps/control/test/support/projects.ts";
-import { DindHost, eventually, PLATFORM } from "../runner/dind.ts";
+import { CONTROL_LISTEN, DindHost, eventually, PLATFORM } from "../runner/dind.ts";
 
 /**
  * The Compose runtime suite (M7), against a Docker-in-Docker host standing in for a server:
@@ -257,7 +257,7 @@ beforeAll(async () => {
   });
   const app = harness.app;
   server = Bun.serve({
-    hostname: "127.0.0.1",
+    hostname: CONTROL_LISTEN,
     port: PORT,
     idleTimeout: 120,
     websocket: socketServer,
@@ -268,7 +268,7 @@ beforeAll(async () => {
       }),
   });
   linkServer = serveRunnerLink(harness.app, {
-    hostname: "127.0.0.1",
+    hostname: CONTROL_LISTEN,
     port: LINK_PORT,
     certificate: LINK.certificate,
     key: LINK.key,

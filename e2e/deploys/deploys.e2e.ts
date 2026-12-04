@@ -19,7 +19,7 @@ import {
   type Harness,
   setUpOwner,
 } from "../../apps/control/test/support/harness.ts";
-import { DindHost, eventually, PLATFORM } from "../runner/dind.ts";
+import { CONTROL_LISTEN, DindHost, eventually, PLATFORM } from "../runner/dind.ts";
 
 /**
  * The deploy engine suite (M3c), against a Docker-in-Docker host standing in for a server:
@@ -29,9 +29,10 @@ import { DindHost, eventually, PLATFORM } from "../runner/dind.ts";
  * The control plane runs in this process on 127.0.0.1:4160 with its job worker; the runner,
  * compiled for linux, runs inside the host with the pinned builder tools, and a Git server over
  * HTTP serves a tiny Node app from a repository inside the host. The runner deploys: the app
- * with its Dockerfile, the same app with Railpack, a static site from an uploaded .zip,
- * nginx:alpine as an image, and a Postgres reached by its internal URL from the app and by its
- * public port from outside the app network. Then a failing build and a crashing container leave
+ * with its Dockerfile, the same app with Railpack and with buildpacks (spec 32.24), a static site
+ * from an uploaded .zip, nginx:alpine as an image, and a Postgres reached by its internal URL
+ * from the app and by its public port from outside the app network. Then a failing build and a
+ * crashing container leave
  * the old version serving, two webhook calls during a running build make exactly two deploys,
  * a cancel stops a build, a Nixpacks build that fails on its Node.js version is tried once more
  * with the next one (spec 32.15), and deleting the project leaves nothing behind on the host.
@@ -339,7 +340,7 @@ beforeAll(async () => {
   });
   const app = harness.app;
   server = Bun.serve({
-    hostname: "127.0.0.1",
+    hostname: CONTROL_LISTEN,
     port: PORT,
     idleTimeout: 120,
     websocket: socketServer,
@@ -350,7 +351,7 @@ beforeAll(async () => {
       }),
   });
   linkServer = serveRunnerLink(harness.app, {
-    hostname: "127.0.0.1",
+    hostname: CONTROL_LISTEN,
     port: LINK_PORT,
     certificate: LINK.certificate,
     key: LINK.key,
@@ -451,6 +452,33 @@ describe("deploying to a server through its runner", () => {
     expect((await deployment(done.id)).builder).toBe("railpack");
     const page = await eventually("the Railpack app to answer", async () => {
       const body = await curlHost("web-railpack.test.localhost");
+      return body.includes("hello from v1") ? body : null;
+    });
+    expect(page).toContain("hello from v1");
+  }, 1_800_000);
+
+  test("the same app builds with buildpacks and carries Nearzero's labels (spec 32.24)", async () => {
+    const id = await createApp("web-buildpacks", { servicePort: 3000 });
+    await useLocalRepository(id);
+    // Heroku's stack 24 builder is published for amd64 and arm64 (Paketo's for amd64 only, C2-11).
+    await owner.put(`/services/${id}/build`, { builder: { type: "heroku", stack: "24" } });
+    // A first buildpacks build pulls the builder and its run image: give a slow network time.
+    const done = await deployAndWait("web-buildpacks", 1_700_000);
+    expect(done.status).toBe("active");
+    const view = await deployment(done.id);
+    expect(view.builder).toBe("heroku");
+    // The buildpacks leave labels off; the runner gives the image Nearzero's (spec 3.3, 32.22).
+    const labels = JSON.parse(
+      await HOST.must(`docker image inspect --format '{{json .Config.Labels}}' ${view.image}`),
+    );
+    expect(labels).toMatchObject({
+      "dev.nearzero.managed": "true",
+      "dev.nearzero.edition": "1",
+      "dev.nearzero.service": id,
+      "dev.nearzero.deployment": done.id,
+    });
+    const page = await eventually("the buildpacks app to answer", async () => {
+      const body = await curlHost("web-buildpacks.test.localhost");
       return body.includes("hello from v1") ? body : null;
     });
     expect(page).toContain("hello from v1");
