@@ -620,7 +620,7 @@ describe("validation verdicts (spec 9.4)", () => {
     ),
     "rclone_version=v1.71.2",
     "network=nearzero-edge",
-    "router=true|1000:1000|traefik:v3.7.18",
+    `router=[    {        "Id": "4f1c",        "State": {            "Running": true        },        "Config": {            "Image": "traefik:v3.7.18"        }    }]`,
     "runner_installed=yes",
     "swap_kb=0",
     "docker_group=yes",
@@ -676,6 +676,77 @@ describe("validation verdicts (spec 9.4)", () => {
     });
     expect(checks.some((item) => item.id === "docker_group")).toBe(false);
     expect(checks.find((item) => item.id === "sudo")?.value).toBe("Signed in as root");
+  });
+
+  // `docker container inspect nearzero-router | tr -d '\n'`: Docker's indented JSON on one line.
+  const routerAnswer = (router: unknown) =>
+    `router=${JSON.stringify(router, null, 4).replace(/\n/g, "")}`;
+  const withRouter = (line: string) => allReady.replace(/^router=.*$/m, line);
+  const routerCheck = (line: string) =>
+    checksFrom(withRouter(line), {
+      user: "ubuntu",
+      sudoWorks: true,
+      runner,
+      metricsRecently: true,
+    }).find((item) => item.id === "router");
+
+  test("the router is read from Docker's JSON answer, Docker 29's and Docker 28's (spec 32.22)", () => {
+    // Docker 29 leaves out what is empty; Docker 28 gives it as null.
+    const docker29 = [
+      {
+        Id: "4f1c",
+        Name: "/nearzero-router",
+        State: { Status: "running", Running: true },
+        Config: { Image: "traefik:v3.7.18", Env: ["PATH=/usr/bin"] },
+        HostConfig: {},
+      },
+    ];
+    const docker28 = [
+      {
+        Id: "4f1c",
+        Name: "/nearzero-router",
+        State: { Status: "running", Running: true, Health: null },
+        Config: { Image: "traefik:v3.7.18", User: "", Labels: null, Env: null },
+        HostConfig: { Binds: null },
+      },
+    ];
+    for (const answer of [docker29, docker28]) {
+      expect(routerCheck(routerAnswer(answer))).toMatchObject({
+        state: "ready",
+        value: "Running as ubuntu (traefik:v3.7.18)",
+      });
+    }
+    // Without an image name in the answer it is still running.
+    expect(routerCheck(routerAnswer([{ State: { Running: true }, Config: {} }]))?.value).toBe(
+      "Running as ubuntu",
+    );
+  });
+
+  test("a router Docker doesn't have, or that has stopped, isn't running", () => {
+    for (const line of [
+      "router=[]",
+      "router=",
+      routerAnswer([{ State: { Status: "exited", Running: false }, Config: { Image: "x" } }]),
+      routerAnswer([{ Config: { Image: "x" } }]),
+    ]) {
+      expect(routerCheck(line)).toMatchObject({ state: "not_ready", value: "Not running" });
+    }
+  });
+
+  test("an answer that can't be read says so, quoting Docker, and the verdict is unconfirmed", () => {
+    const line = 'router=template parsing error: map has no entry for key "Labels"';
+    const check = routerCheck(line);
+    expect(check).toMatchObject({ state: "unknown", mandatory: true });
+    expect(check?.value).toBe(
+      `Docker's answer couldn't be read: "template parsing error: map has no entry for key "Labels""`,
+    );
+    const checks = checksFrom(withRouter(line), {
+      user: "ubuntu",
+      sudoWorks: true,
+      runner,
+      metricsRecently: true,
+    });
+    expect(verdictOf(checks, "ready", null).verdict).toBe(VALIDATION_VERDICTS.unconfirmed);
   });
 
   test("an unknown mandatory check can't be confirmed", () => {

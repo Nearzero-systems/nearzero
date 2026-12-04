@@ -988,7 +988,8 @@ echo "router_dir_owner=$(stat -c %U ${PATHS.routerDir} 2>/dev/null)"
 ${tools}
 echo "rclone_version=$(rclone version 2>/dev/null | head -n 1 | awk '{print $2}')"
 echo "network=$(docker network inspect ${NETWORK_NAME} --format '{{.Name}}' 2>/dev/null)"
-echo "router=$(docker inspect nearzero-router --format '{{.State.Running}}|{{.Config.User}}|{{.Config.Image}}' 2>/dev/null)"
+# Docker's JSON answer on one line, read whole by validation.ts (spec 32.22): no template.
+echo "router=$(docker container inspect nearzero-router 2>/dev/null | tr -d '\\n')"
 echo "runner_installed=$([ -x ${PATHS.runnerBinary} ] && echo yes)"
 echo "credential=$([ -s ${PATHS.stateDir}/credential ] && echo yes)"
 echo "swap_kb=$(awk '/^SwapTotal:/ {print $2}' /proc/meminfo)"

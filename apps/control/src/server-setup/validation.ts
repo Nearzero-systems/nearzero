@@ -38,6 +38,40 @@ function check(
   return { id, label, mandatory, state, value };
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * The router container from `docker container inspect`'s JSON answer, read whole (spec 32.22):
+ * a field Docker leaves out (Docker 29) or gives as null (Docker 28) is none. No answer, or `[]`
+ * (Docker found no such container), is a router that isn't running; an answer that can't be read
+ * says so and quotes Docker.
+ */
+export function routerFrom(
+  answer: string,
+):
+  | { state: "running" | "stopped"; image: string | null }
+  | { state: "unreadable"; problem: string } {
+  if (answer.trim() === "") return { state: "stopped", image: null };
+  let list: unknown;
+  try {
+    list = JSON.parse(answer);
+  } catch {
+    list = null;
+  }
+  const router = Array.isArray(list) ? list[0] : null;
+  if (!Array.isArray(list) || (list.length > 0 && !isRecord(router))) {
+    const text = answer.trim().replace(/\s+/g, " ");
+    const quoted = text.length > 200 ? `${text.slice(0, 200)}…` : text;
+    return { state: "unreadable", problem: `Docker's answer couldn't be read: "${quoted}"` };
+  }
+  const state = isRecord(router) && isRecord(router.State) ? router.State : null;
+  const config = isRecord(router) && isRecord(router.Config) ? router.Config : null;
+  const image = typeof config?.Image === "string" && config.Image !== "" ? config.Image : null;
+  return { state: state?.Running === true ? "running" : "stopped", image };
+}
+
 /** Builds the checks from the validation script's answer and the runner's link. */
 export function checksFrom(
   output: string,
@@ -148,18 +182,20 @@ export function checksFrom(
       : check("network", "Private network", true, "not_ready", "Missing"),
   );
 
-  const [running, , image] = get("router").split("|");
+  const router = routerFrom(get("router"));
   const owner = get("router_dir_owner");
   checks.push(
-    running === "true"
-      ? check(
-          "router",
-          "Router",
-          true,
-          "ready",
-          `Running as ${owner || "its folder's owner"}${image ? ` (${image})` : ""}`,
-        )
-      : check("router", "Router", true, "not_ready", "Not running"),
+    router.state === "unreadable"
+      ? check("router", "Router", true, "unknown", router.problem)
+      : router.state === "running"
+        ? check(
+            "router",
+            "Router",
+            true,
+            "ready",
+            `Running as ${owner || "its folder's owner"}${router.image ? ` (${router.image})` : ""}`,
+          )
+        : check("router", "Router", true, "not_ready", "Not running"),
   );
 
   checks.push(
