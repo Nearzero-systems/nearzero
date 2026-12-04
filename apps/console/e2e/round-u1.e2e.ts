@@ -611,6 +611,7 @@ describe("spec 32.1: the server dialog", () => {
 
   test("32.23c: the DNS tab says when its card can't load, and Try again loads it", async () => {
     const cardUrl = `**/api/v1/servers/${ids.nolimit}/dns-card**`;
+    const logged = problems.length;
     await page.route(cardUrl, (route) =>
       route.fulfill({
         status: 503,
@@ -643,6 +644,11 @@ describe("spec 32.1: the server dialog", () => {
       await page.keyboard.press("Escape");
     } finally {
       await page.unroute(cardUrl);
+      // The browser logs the 503 made up above as a failed load: that is this test's point,
+      // not a problem of the page.
+      for (let at = problems.length - 1; at >= logged; at--) {
+        if (/status of 503/.test(problems[at] ?? "")) problems.splice(at, 1);
+      }
     }
   }, 60_000);
 });
