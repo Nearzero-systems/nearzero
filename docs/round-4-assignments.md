@@ -1,0 +1,28 @@
+# Round 4: building 1.1.0-dev
+
+Source: [spec 32](../spec/32-owner-requests-1-1.md). Each section's bullets are its acceptance lines.
+
+Rounds U1, U2 and U3 are merged into main (2026-12-04). They built 32.1 to 32.9. The items below are built one at a time, on main, in this order. Each one lands as its own signed-off commit or commits, with lint, typecheck and unit tests passing, before the next one starts. This file is updated when an item lands.
+
+| # | Item | Status |
+|---|---|---|
+| 1 | 32.18 Deployments list: one-line descriptions, Status never cut | Not started |
+| 2 | 32.19 Analytics request log: long paths cut with an ellipsis | Not started |
+| 3 | 32.20 Countries for request traffic from a built-in table | Not started |
+| 4 | 32.10 One uninstall removes everything | Not started |
+| 5 | 32.12 The setup dialog's banner tells the truth | Not started |
+| 6 | 32.14 Setup checks that the server can reach Nearzero, first | Not started |
+| 7 | 32.11 Members get the servers they're given, and the Agent respects it | Not started |
+| 8 | 32.13 Give access to specific things, and show only what's given | Not started |
+| 9 | 32.15 Leftovers from round 3 | Not started |
+| 10 | 32.16 Third-party notices | Not started |
+| 11 | 32.17 Repository basics (the parts inside this repository) | Not started |
+
+After these: an independent check of every line of spec 32 (32.1 to 32.20), the full suites, sweeps and Docker-host tests, then version 1.1.0-dev.
+
+## Rules for every item
+
+- Read the spec, `ARCHITECTURE.md`, `CONTRIBUTING.md` and the code in this repository. Nothing outside it.
+- Commits are signed off (`git commit --signoff`) as the repository's configured identity, with no AI attribution trailers. No pushing, no stash, no history rewrite.
+- New database changes are new numbered files in `apps/control/migrations`.
+- Docker used by tests: names `nz1-*` only, never host ports 80, 443, 3000, 4321, 5432, 6379 or 53, and remove containers with `docker rm -v`.
