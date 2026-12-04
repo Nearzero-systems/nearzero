@@ -16,7 +16,7 @@
     "lint": "biome check .",
     "format": "biome check --write .",
     "typecheck": "tsc --noEmit -p . && bun run --filter '@nearzero/*' typecheck",
-    "test": "bun test ./packages ./apps ./runner ./installer",
+    "test": "bun test ./packages ./apps ./runner ./installer ./scripts",
     "test:e2e": "bun run --cwd e2e test"
   },
   "devDependencies": {

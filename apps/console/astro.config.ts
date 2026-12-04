@@ -1,3 +1,5 @@
+import { writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import node from "@astrojs/node";
 import react from "@astrojs/react";
@@ -122,6 +124,49 @@ function selfContainedServer(): AstroIntegration {
   };
 }
 
+/**
+ * Which source files went into each file of the build, for THIRD_PARTY_NOTICES (spec 32.16):
+ * scripts/notices/build.ts builds the console with NEARZERO_BUNDLE_REPORT naming a file, and
+ * reads from it which npm packages the console carries. Every environment's output folder is
+ * listed with its files and their sources (modules for scripts, original files for assets such
+ * as fonts). An ordinary build writes nothing extra.
+ */
+function bundleReport(): AstroIntegration {
+  const reportFile = process.env.NEARZERO_BUNDLE_REPORT;
+  const outputs: { dir: string; files: { file: string; sources: string[] }[] }[] = [];
+  let root = process.cwd();
+  return {
+    name: "nearzero:bundle-report",
+    hooks: {
+      "astro:config:setup": ({ command, config, updateConfig }) => {
+        if (command !== "build" || !reportFile) return;
+        root = fileURLToPath(config.root);
+        updateConfig({
+          vite: {
+            plugins: [
+              {
+                name: "nearzero:bundle-report",
+                generateBundle(options, bundle) {
+                  const files = Object.values(bundle).map((item) => ({
+                    file: item.fileName,
+                    sources: (item.type === "chunk" ? item.moduleIds : item.originalFileNames).map(
+                      (source) => (source.startsWith("\0") ? source : resolve(root, source)),
+                    ),
+                  }));
+                  outputs.push({ dir: resolve(root, options.dir ?? "dist"), files });
+                },
+              },
+            ],
+          },
+        });
+      },
+      "astro:build:done": async () => {
+        if (reportFile) await writeFile(reportFile, `${JSON.stringify({ root, outputs })}\n`);
+      },
+    },
+  };
+}
+
 // The console renders on the server (spec 25, D5). The standalone Node adapter runs under Bun.
 // In production it listens on PORT (4321 by default); `bun run dev` passes 4400.
 export default defineConfig({
@@ -133,7 +178,13 @@ export default defineConfig({
   prefetch: false,
   devToolbar: { enabled: false },
   // React only for the highly interactive parts: the Agent chat (spec 25, D5).
-  integrations: [developmentPages(), terminalSockets(), selfContainedServer(), react()],
+  integrations: [
+    developmentPages(),
+    terminalSockets(),
+    selfContainedServer(),
+    react(),
+    bundleReport(),
+  ],
   vite: {
     plugins: [tailwindcss()],
     // The browser sweep writes screenshots while the dev server runs; they are not sources.

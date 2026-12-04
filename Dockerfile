@@ -64,7 +64,7 @@ RUN --mount=type=cache,target=/root/.bun/install/cache \
 FROM oven/bun:${BUN_VERSION}-alpine AS country-table
 WORKDIR /src
 COPY packages/shared/src/country-table.ts ./packages/shared/src/country-table.ts
-COPY notices ./notices
+COPY notices/country-table.txt ./notices/country-table.txt
 COPY scripts/country-table ./scripts/country-table
 RUN mkdir -p /out/country-table \
  && if [ -f scripts/country-table/out/countries.bin ]; then \
@@ -137,6 +137,10 @@ COPY --from=build /out/nearzero-control /usr/local/bin/nearzero-control
 COPY --from=build /out/builders /usr/local/lib/nearzero/builders
 COPY --from=runner-binaries /out/runner-binaries /app/runner-binaries
 COPY --from=country-table /out/country-table /app/country-table
+# Nearzero's license and notice, and the third-party notices (spec 32.16): every npm package the
+# bundles above contain, and the builder binaries, each with its license text. CI fails when the
+# committed THIRD_PARTY_NOTICES is out of date (scripts/notices/build.ts makes it).
+COPY LICENSE NOTICE THIRD_PARTY_NOTICES /app/
 
 ENV NEARZERO_ENV=production \
     NODE_ENV=production \

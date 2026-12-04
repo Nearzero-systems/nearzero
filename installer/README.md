@@ -102,6 +102,8 @@ curl -fsSLO https://cdn.nearzero.dev/v1.0.0/install.sh.sha256
 sha256sum -c install.sh.sha256 && sudo bash install.sh
 ```
 
+Each GitHub release carries the installer files, the runner binaries with their `SHA256SUMS`, and `THIRD_PARTY_NOTICES` (spec 32.16), which the release checks against what it really bundles before publishing; the image has the same file at `/app/THIRD_PARTY_NOTICES`, beside `LICENSE` and `NOTICE`.
+
 Before uninstalling, back up with `sudo nearzero backup-db`: the uninstaller's question says the data goes with Nearzero and names that command, and the uninstaller keeps those dumps, moving them to `/var/backups/nearzero`, and says so. It stops before removing anything while Docker is stopped or a move from 0.1.x isn't finalized, and on a server set up from Nearzero it removes the runner, its credential and its files too.
 
 On the Nearzero host it first asks the control plane (`nearzero-control servers-uninstall list`) for the servers Nearzero manages and asks to remove Nearzero from those whose runner is connected; `--yes` says yes and `--keep-servers` leaves them. Each runner then removes what Nearzero created on its server and then itself (the runner command `server.uninstall`, docs/runner-protocol.md), and the uninstaller waits for each answer (`servers-uninstall run`). A server that is offline or fails is named at the end with the one command to run on it: this uninstaller.

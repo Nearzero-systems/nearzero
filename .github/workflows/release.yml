@@ -9,7 +9,9 @@ name: Release
 #   3. the install suite against the image just built;
 #   4. the installer files (latest and versioned, each with a .sha256), made only after every
 #      image the installer references is confirmed for both architectures;
-#   5. publishing, behind the "release" environment's approval.
+#   5. THIRD_PARTY_NOTICES (spec 32.16), checked against what the release really bundles; the
+#      image carries it at /app/THIRD_PARTY_NOTICES and the GitHub release attaches it;
+#   6. publishing, behind the "release" environment's approval.
 
 on:
   push:
@@ -123,9 +125,34 @@ jobs:
           path: digests/*
           retention-days: 1
 
+  # THIRD_PARTY_NOTICES (spec 32.16) must list what this release really bundles: the check
+  # builds the console and the Bun bundles, reads which npm packages they contain, and compares
+  # the committed file with one made from bun.lock, the builder pins and the license texts kept
+  # in notices/. The image copies the committed file, so its tag waits for this check.
+  notices:
+    name: Third-party notices
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      ASTRO_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - name: THIRD_PARTY_NOTICES is current
+        run: bun scripts/notices/build.ts --check
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notices
+          path: THIRD_PARTY_NOTICES
+          retention-days: 7
+
   image-tag:
     name: Image tag (both architectures)
-    needs: [version, image]
+    needs: [version, image, notices]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -246,7 +273,7 @@ jobs:
 
   publish:
     name: Publish
-    needs: [version, installer, runner]
+    needs: [version, installer, runner, notices]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: release
@@ -261,7 +288,11 @@ jobs:
         with:
           name: runner
           path: runner
-      - name: GitHub release with the installer and runner binaries
+      - uses: actions/download-artifact@v4
+        with:
+          name: notices
+          path: notices
+      - name: GitHub release with the installer, the runner binaries and THIRD_PARTY_NOTICES
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
@@ -269,7 +300,7 @@ jobs:
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Nearzero ${TAG#v}" \
             --notes "Install: curl -fsSL https://cdn.nearzero.dev/install.sh | sudo bash" \
             release/install.sh release/install.sh.sha256 release/uninstall.sh release/uninstall.sh.sha256 \
-            runner/*
+            runner/* notices/THIRD_PARTY_NOTICES
       # The CDN that serves cdn.nearzero.dev is configured per deployment. The versioned folder
       # goes first and the latest installer last, so "latest" never points at missing files.
       - name: Installer files to the CDN

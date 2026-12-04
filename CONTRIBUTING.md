@@ -8,6 +8,7 @@ Nearzero 1.0 is built clean-room from the product specification in [`spec/`](spe
 - **Never look at other implementations.** Don't open, search or read the 0.1.x codebase, its history or notes, or the source of other self-hosted deployment platforms. Official documentation of the libraries we use (Bun, Hono, Kysely, Astro, Tailwind, zod, Biome and so on) is fine.
 - **Name things fresh**, from the spec's own concepts: workspace, project, environment, service, server, hostname, deployment, task.
 - **Third-party code only as declared dependencies** with permissive licenses (MIT, Apache-2.0, BSD, ISC, 0BSD, or MPL-2.0 used unmodified). No copied snippets, no vendored folders without their license, nothing longer than a few lines from answers or blog posts.
+- **Keep the third-party notices current.** After adding, removing or updating a dependency the image bundles, or a builder in `runner/tools/pins.ts`, run `bun scripts/notices/build.ts` and commit `THIRD_PARTY_NOTICES` and `notices/licenses/` with the change; CI fails when they are out of date (spec 32.16). The script names every bundled package that has no license file or a license outside the list above: say so in your pull request. A new builder's license text is added by hand, from its repository at the pinned release, as `notices/licenses/builders/<tool>@<version>.txt`.
 - **User-visible strings come from the spec or are new.** Every error says what went wrong and what to do next (spec 01, principle 4).
 - **Don't edit `spec/`** unless you are the spec author.
 
@@ -37,6 +38,7 @@ bun run dev                                      # control plane on :4100, conso
 | `bun test` | Unit tests; the database tests use throwaway databases on the development PostgreSQL |
 | `bun run test:e2e` | Builds the control plane and console, starts them in production mode and checks them over HTTP |
 | `bun run build` | Builds the console, the control plane and the runner binaries (linux x64 and arm64) |
+| `bun scripts/notices/build.ts` | Writes `THIRD_PARTY_NOTICES` from what the builds bundle; `--check` only checks it, as CI does |
 
 Database tests read `NEARZERO_TEST_DATABASE_URL` when it is set, and otherwise use the development database. They create and drop their own databases and never touch your data.
 

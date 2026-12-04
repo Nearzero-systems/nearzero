@@ -53,6 +53,12 @@ jobs:
       - name: Unit tests
         run: bun test
 
+      # Builds the console and the Bun bundles, reads which npm packages they contain, and fails
+      # when THIRD_PARTY_NOTICES differs from one made from bun.lock, the builder pins and the
+      # license texts kept in notices/ (spec 32.16). bun scripts/notices/build.ts updates it.
+      - name: Third-party notices are current
+        run: bun scripts/notices/build.ts --check
+
       - name: Installer scripts (syntax, shellcheck, embedded copies)
         run: |
           for script in installer/install.sh installer/uninstall.sh installer/nearzero container/nearzero-control; do
