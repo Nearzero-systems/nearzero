@@ -580,6 +580,78 @@ describe("backups to MinIO through the runner", () => {
   }, 1_200_000);
 });
 
+describe("a volume shared by two apps (spec 32.15, 31b G2-08)", () => {
+  test("someone who may back up both apps backs it up and restores it; both apps run again", async () => {
+    const app = async (name: string) => {
+      const created = await owner.post(`/environments/${environmentId}/services`, {
+        kind: "application",
+        name,
+        serverId,
+        settings: { image: "nginx:alpine", servicePort: 80 },
+      });
+      expect(created.status).toBe(201);
+      const service = created.body.service as { id: string; appName: string };
+      await owner.patch(`/services/${service.id}/deploy-settings`, { stabilitySeconds: 3 });
+      return service;
+    };
+    const web = await app("pics");
+    const worker = await app("pics-worker");
+    expect(
+      (
+        await owner.put(`/services/${web.id}/mounts`, {
+          mounts: [{ type: "volume", name: "files", containerPath: "/usr/share/nginx/html" }],
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await owner.put(`/services/${worker.id}/mounts`, {
+          mounts: [{ type: "volume", name: "files", of: web.id, containerPath: "/data" }],
+        })
+      ).status,
+    ).toBe(200);
+    await deployAndWait(web.id, "pics");
+    await deployAndWait(worker.id, "pics-worker");
+    const volume = `${web.appName}-files`;
+    const workerContainer = await containerOf(worker.id);
+    await HOST.must(`docker exec ${workerContainer} sh -c 'echo from-worker > /data/shared.txt'`);
+    const webContainer = await containerOf(web.id);
+    expect(
+      (await HOST.must(`docker exec ${webContainer} cat /usr/share/nginx/html/shared.txt`)).trim(),
+    ).toBe("from-worker");
+
+    const panel = (await owner.get(`/services/${web.id}/backups`)).body;
+    const listed = panel.volumes.volumes.find((item: { name: string }) => item.name === volume);
+    expect(listed?.shared).toBe(true);
+    const schedule = await scheduleFor(web.id, { volume, stopService: true, folder: "shared" });
+    const done = await backupNow(schedule.id, "shared-volume");
+    expect(done.file?.key.startsWith(`${schedule.prefix}${volume}-`)).toBe(true);
+    expect(await bucketFiles(schedule.prefix)).toHaveLength(1);
+    // Both apps were stopped for the copy and run again.
+    for (const id of [web.id, worker.id]) {
+      const container = await containerOf(id);
+      expect((await HOST.must(`docker inspect -f '{{.State.Running}}' ${container}`)).trim()).toBe(
+        "true",
+      );
+    }
+
+    await HOST.must(`docker exec ${webContainer} rm /usr/share/nginx/html/shared.txt`);
+    // Restored through web, whose folder holds the file; the worker sees it back.
+    await restore(web.id, "pics", done.file?.key as string, { volume });
+    const after = await containerOf(worker.id);
+    expect((await HOST.must(`docker exec ${after} cat /data/shared.txt`)).trim()).toBe(
+      "from-worker",
+    );
+    expect((await HOST.must(`docker inspect -f '{{.State.Running}}' ${after}`)).trim()).toBe(
+      "true",
+    );
+    const leftovers = await HOST.must(
+      "docker ps -aq --filter label=dev.nearzero.backup-run; docker volume ls -q --filter label=dev.nearzero.backup-run",
+    );
+    expect(leftovers.trim()).toBe("");
+  }, 1_200_000);
+});
+
 describe("restoring into the database a backup came from, and 0.1.x's backups (R3-45, R2-06, R3-44, R3-51)", () => {
   beforeAll(async () => {
     await HOST.must("mkdir -p /tmp/nz-legacy");

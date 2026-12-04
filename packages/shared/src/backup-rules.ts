@@ -849,6 +849,16 @@ export const BACKUP_MESSAGES = {
     "This service doesn't mount that volume, so it can't back it up. Pick one of the volumes listed.",
   sharedVolume: "Another service also uses this volume, so Nearzero won't overwrite it.",
   sharedVolumeBackup: "Another service also uses this volume, so Nearzero won't back it up.",
+  sharedVolumeNote:
+    "Other apps mount this volume too. Backing it up or restoring over it needs the right to do that on every app that uses it.",
+  sharedVolumeBackupRights:
+    "Other apps mount this volume too, and you may not back up every one of them, so you can't back it up. Ask a workspace admin for access to the apps that share it.",
+  sharedVolumeRestoreRights:
+    "Other apps mount this volume too, and you may not restore every one of them, so you can't restore over it. Ask a workspace admin for access to the apps that share it.",
+  sharedVolumeRunRights:
+    "Other apps mount this volume too, and the person this backup runs for may no longer back up every one of them, so Nearzero didn't back it up. Someone who may back up every app that uses the volume can run it or add the schedule again.",
+  sharedVolumeRestoreRunRights:
+    "Other apps mount this volume too, and the person who asked for this restore may no longer restore every one of them, so nothing was overwritten.",
   reservedVolume: "This volume is Nearzero's own, so no service can back it up or restore over it.",
   foreignVolume:
     "This volume belongs to another service, so this service can't back it up or restore over it.",

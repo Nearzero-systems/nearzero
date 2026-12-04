@@ -938,6 +938,277 @@ volumes:
   });
 });
 
+describe("a volume shared by two apps (spec 32.15, 31b G2-08)", () => {
+  /** web keeps the volume `uploads`; worker mounts web's volume; both containers use it. */
+  async function sharedPair() {
+    const destination = await addDestination();
+    const { environments, projectId } = await makeProject(owner, "Shop");
+    const environmentId = environments.development as string;
+    const app = async (name: string) =>
+      (
+        await makeService(owner, environmentId, {
+          kind: "application",
+          name,
+          settings: { image: "nginx:alpine", servicePort: 80 },
+        })
+      ).service as { id: string; appName: string; name: string };
+    const web = await app("web");
+    const worker = await app("worker");
+    expect(
+      (
+        await owner.put(`/services/${web.id}/mounts`, {
+          mounts: [{ type: "volume", name: "uploads", containerPath: "/uploads" }],
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await owner.put(`/services/${worker.id}/mounts`, {
+          mounts: [{ type: "volume", name: "uploads", of: web.id, containerPath: "/data" }],
+        })
+      ).status,
+    ).toBe(200);
+    const volume = `${web.appName}-uploads`;
+    const webContainer = runner.addContainer(web.id, [{ name: volume, destination: "/uploads" }]);
+    const workerContainer = runner.addContainer(worker.id, [
+      { name: volume, destination: "/data" },
+    ]);
+    runner.volumeData.set(volume, "photo.jpg");
+    return {
+      destination,
+      projectId,
+      environmentId,
+      web,
+      worker,
+      volume,
+      webContainer,
+      workerContainer,
+    };
+  }
+
+  /** A member given the destination and the named services of the pair's project. */
+  async function memberFor(
+    pair: Awaited<ReturnType<typeof sharedPair>>,
+    serviceIds: string[],
+    browser?: Browser,
+  ): Promise<Browser> {
+    const access = {
+      capabilities: ["backups.use-destinations" as const],
+      scope: {
+        projectIds: [pair.projectId],
+        environmentIds: [pair.environmentId],
+        serviceIds,
+        backupDestinationIds: [pair.destination.id],
+      },
+    };
+    if (browser) {
+      await giveAccess(h, owner, "sam@example.com", access);
+      return browser;
+    }
+    return addMember(h, owner, "sam@example.com", access);
+  }
+
+  test("someone who may back up both apps backs it up from either, and a copy stops both", async () => {
+    const pair = await sharedPair();
+    for (const service of [pair.web, pair.worker]) {
+      const panel = (await owner.get(`/services/${service.id}/backups`)).body;
+      const found = panel.volumes.volumes.find(
+        (item: { name: string }) => item.name === pair.volume,
+      );
+      expect(found.shared).toBe(true);
+      expect(panel.volumes.excluded).toEqual([]);
+    }
+    const made = await schedule(pair.web.id, {
+      destinationId: pair.destination.id,
+      volume: pair.volume,
+      stopService: true,
+    });
+    expect(made.status).toBe(201);
+    const started = await runNow(made.body.schedule.id);
+    await runJobs();
+    expect((await run(started.run.id)).status).toBe("succeeded");
+    const sent = runner.commandsOf("backup.volume").at(-1)?.params as { stop: string[] };
+    expect([...sent.stop].sort()).toEqual([pair.webContainer, pair.workerContainer].sort());
+    expect(await logOf(started.run.id)).toContain(
+      "Stopping 1 container of web and 1 container of the other apps sharing the volume while copying.",
+    );
+    const fromWorker = await schedule(pair.worker.id, {
+      destinationId: pair.destination.id,
+      volume: pair.volume,
+      folder: "worker",
+    });
+    expect(fromWorker.status).toBe(201);
+  });
+
+  test("restore follows the same rule: allowed with restore rights on every app, which are stopped and started again", async () => {
+    const pair = await sharedPair();
+    const made = await schedule(pair.web.id, {
+      destinationId: pair.destination.id,
+      volume: pair.volume,
+    });
+    await runNow(made.body.schedule.id);
+    await runJobs();
+    const key = [...runner.bucket("acme-backups").keys()][0] as string;
+    runner.volumeData.set(pair.volume, "deleted");
+    const restored = await owner.post(`/services/${pair.web.id}/restores`, {
+      destinationId: pair.destination.id,
+      key,
+      confirm: "web",
+      volume: pair.volume,
+    });
+    expect(restored.status).toBe(202);
+    await runJobs();
+    expect((await run(restored.body.run.id)).status).toBe("succeeded");
+    expect(runner.volumeData.get(pair.volume)).toBe("photo.jpg");
+    const sent = runner.commandsOf("restore.volume").at(-1)?.params as {
+      allowedContainers: string[];
+    };
+    expect([...sent.allowedContainers].sort()).toEqual(
+      [pair.webContainer, pair.workerContainer].sort(),
+    );
+    const text = await logOf(restored.body.run.id);
+    expect(text).toContain(
+      "1 container of the other apps sharing the volume is stopped while it is restored, and started again afterwards.",
+    );
+    expect(text).not.toContain("worker");
+  });
+
+  test("a member who may back up only one of the apps is refused, and the other app is never named", async () => {
+    const pair = await sharedPair();
+    const made = await schedule(pair.web.id, {
+      destinationId: pair.destination.id,
+      volume: pair.volume,
+    });
+    await runNow(made.body.schedule.id);
+    await runJobs();
+    const key = [...runner.bucket("acme-backups").keys()][0] as string;
+    const sam = await memberFor(pair, [pair.web.id]);
+
+    // The panel says it is shared, without saying with what.
+    const panel = await sam.get(`/services/${pair.web.id}/backups`);
+    expect(panel.status).toBe(200);
+    expect(JSON.stringify(panel.body)).not.toContain("worker");
+    const refused = await schedule(
+      pair.web.id,
+      { destinationId: pair.destination.id, volume: pair.volume, folder: "mine" },
+      sam,
+    );
+    expect(refused.status).toBe(403);
+    expect(refused.body.error.message).toBe(BACKUP_MESSAGES.sharedVolumeBackupRights);
+    expect(JSON.stringify(refused.body)).not.toContain("worker");
+    // Run now, a change and a restore of the owner's schedule are refused the same way.
+    const now = await sam.post(`/backup-schedules/${made.body.schedule.id}/run`, {});
+    expect(now.status).toBe(403);
+    expect(now.body.error.message).toBe(BACKUP_MESSAGES.sharedVolumeBackupRights);
+    const changed = await sam.patch(`/backup-schedules/${made.body.schedule.id}`, {
+      cron: "0 4 * * *",
+    });
+    expect(changed.status).toBe(403);
+    // Pausing it is not backing anything up.
+    const paused = await sam.patch(`/backup-schedules/${made.body.schedule.id}`, {
+      enabled: false,
+    });
+    expect(paused.status).toBe(200);
+    const restore = await sam.post(`/services/${pair.web.id}/restores`, {
+      destinationId: pair.destination.id,
+      key,
+      confirm: "web",
+      volume: pair.volume,
+    });
+    expect(restore.status).toBe(403);
+    expect(restore.body.error.message).toBe(BACKUP_MESSAGES.sharedVolumeRestoreRights);
+    expect(JSON.stringify(restore.body)).not.toContain("worker");
+
+    // Given both apps, the same member may.
+    await memberFor(pair, [pair.web.id, pair.worker.id], sam);
+    const allowed = await schedule(
+      pair.web.id,
+      { destinationId: pair.destination.id, volume: pair.volume, folder: "mine" },
+      sam,
+    );
+    expect(allowed.status).toBe(201);
+  });
+
+  test("a scheduled run checks its creator's rights again when it runs", async () => {
+    const pair = await sharedPair();
+    const sam = await memberFor(pair, [pair.web.id, pair.worker.id]);
+    const made = await schedule(
+      pair.web.id,
+      { destinationId: pair.destination.id, volume: pair.volume, cron: "*/5 * * * *" },
+      sam,
+    );
+    expect(made.status).toBe(201);
+    // Narrowed to web only after setting it up.
+    await memberFor(pair, [pair.web.id], sam);
+    await h.test.db
+      .updateTable("backup_schedule")
+      .set({ next_run_at: new Date(Date.now() - 60_000) })
+      .where("id", "=", made.body.schedule.id)
+      .execute();
+    expect(await startDueSchedules(h.services)).toBe(1);
+    await runJobs();
+    const [scheduled] = await h.test.db.selectFrom("backup_run").selectAll().execute();
+    const done = await run(scheduled?.id as string);
+    expect(done.status).toBe("failed");
+    expect(done.error).toBe(BACKUP_MESSAGES.sharedVolumeRunRights);
+    expect(runner.commandsOf("backup.volume")).toHaveLength(0);
+  });
+
+  test("an app of another workspace naming the volume makes it no one's to back up", async () => {
+    const pair = await sharedPair();
+    const created = await owner.post("/workspaces", { name: "Side projects" });
+    expect(created.status).toBe(201);
+    const side = created.body.workspace.id as string;
+    const home = (await owner.get("/workspace")).body.workspace.id as string;
+    await owner.post(`/workspaces/${side}/switch`, {});
+    const { environments } = await makeProject(owner, "Elsewhere");
+    const theirs = (
+      await makeService(owner, environments.development as string, {
+        kind: "application",
+        name: "thief",
+        settings: { image: "nginx:alpine", servicePort: 80 },
+      })
+    ).service as { id: string };
+    // Its saved mount names the volume itself (as a move from 0.1.x could).
+    const row = await h.test.db
+      .selectFrom("service")
+      .select("settings")
+      .where("id", "=", theirs.id)
+      .executeTakeFirstOrThrow();
+    await h.test.db
+      .updateTable("service")
+      .set({
+        settings: JSON.stringify({
+          ...row.settings,
+          mounts: [
+            {
+              type: "volume",
+              id: "m1",
+              name: "uploads",
+              containerPath: "/x",
+              volume: pair.volume,
+            },
+          ],
+        }),
+      })
+      .where("id", "=", theirs.id)
+      .execute();
+    // From the other workspace, the pair's services are simply not there.
+    expect((await owner.get(`/services/${pair.web.id}/backups`)).status).toBe(404);
+    await owner.post(`/workspaces/${home}/switch`, {});
+    const panel = (await owner.get(`/services/${pair.web.id}/backups`)).body;
+    expect(panel.volumes.excluded).toEqual([
+      { name: pair.volume, reason: BACKUP_MESSAGES.foreignVolume },
+    ]);
+    const refused = await schedule(pair.web.id, {
+      destinationId: pair.destination.id,
+      volume: pair.volume,
+    });
+    expect(refused.status).toBe(403);
+    expect(refused.body.error.message).toBe(BACKUP_MESSAGES.foreignVolume);
+  });
+});
+
 describe("restoring into the database a backup came from (R3-45, B1-19)", () => {
   test("a schedule of a non-default database restores into it, or into the database typed", async () => {
     const destination = await addDestination();

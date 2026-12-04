@@ -21,7 +21,7 @@ import type { ControlServices } from "../services.ts";
 import { destinationTarget, loadDestination } from "./destinations.ts";
 import { type RunView, requestRestoreRun, runView } from "./runs.ts";
 import { backupKindOf, checkDatabaseChoice, ownDatabase, serviceFor } from "./schedules.ts";
-import { checkVolume, discoverVolumes } from "./volumes.ts";
+import { checkSharerRights, checkVolume, discoverVolumes } from "./volumes.ts";
 
 /**
  * Finding and restoring backups (spec 08 8.3, 17.3, 24 G1 and G2). A person lists only the files
@@ -263,6 +263,8 @@ export async function startRestore(
         fields: { volume: BACKUP_MESSAGES.sharedVolume },
       });
     }
+    // Shared with other apps: the person must be able to restore every one of them (32.15).
+    checkSharerRights(actor.access, check.sharers, "service.restore");
     volume = input.volume;
   } else if (row.kind !== "libsql") {
     source = await sourceDatabaseOf(services.db, row, input.key, destination.id);

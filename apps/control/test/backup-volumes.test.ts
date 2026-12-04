@@ -146,7 +146,11 @@ describe("saved volumes and labels", () => {
 
 describe("whose a volume is (B1-03)", () => {
   test("Nearzero's own volumes, other services' and a stack's outsiders are never this service's", () => {
-    const claims = { names: new Set(["victim-k9x8z7-data"]), prefixes: ["other-a1b2c3_"] };
+    const claims = {
+      names: new Set(["victim-k9x8z7-data"]),
+      prefixes: ["other-a1b2c3_"],
+      shared: new Map(),
+    };
     const outsiders = new Map([["shared-thing", BACKUP_MESSAGES.externalVolume]]);
     expect(ownershipProblem("nearzero-postgres-data", claims, outsiders)).toBe(
       BACKUP_MESSAGES.reservedVolume,
@@ -166,5 +170,23 @@ describe("whose a volume is (B1-03)", () => {
     // A service whose app name starts with "nearzero" keeps its own volumes.
     expect(ownershipProblem("nearzero-x1y2z3-data", claims, outsiders)).toBeNull();
     expect(ownershipProblem("mine-a1b2c3_pgdata", claims, outsiders)).toBeNull();
+  });
+
+  test("a volume shared with other apps is this app's only when its own saved mounts name it (32.15)", () => {
+    const claims = {
+      names: new Set<string>(),
+      prefixes: [],
+      shared: new Map([
+        ["web-a1b2c3-uploads", [{ id: "w2", project_id: "p", environment_id: "e" }]],
+      ]),
+    };
+    const none = new Map<string, string>();
+    expect(
+      ownershipProblem("web-a1b2c3-uploads", claims, none, new Set(["web-a1b2c3-uploads"])),
+    ).toBeNull();
+    // A container of this service mounting it, with no saved mount: still another app's.
+    expect(ownershipProblem("web-a1b2c3-uploads", claims, none)).toBe(
+      BACKUP_MESSAGES.foreignVolume,
+    );
   });
 });

@@ -42,7 +42,12 @@ import {
 } from "./runs.ts";
 import { wakeScheduler } from "./scheduler-wake.ts";
 import type { BackupScheduleKind, BackupScheduleTable } from "./tables.ts";
-import { discoverVolumes, type VolumeDiscovery } from "./volumes.ts";
+import {
+  checkSharerRights,
+  discoverVolumes,
+  type VolumeDiscovery,
+  volumeSharers,
+} from "./volumes.ts";
 
 /**
  * Backup schedules of a service (spec 08 8.3 databases, 17.3 volumes) and the Backups panel's
@@ -325,6 +330,7 @@ interface VolumeChoice {
 
 async function checkVolumeChoice(
   services: ControlServices,
+  actor: WorkspaceActor,
   row: ServiceRow,
   volume: string | undefined,
   stopService: boolean,
@@ -344,6 +350,14 @@ async function checkVolumeChoice(
     throw new AppError("forbidden", BACKUP_MESSAGES.notMounted, {
       fields: { volume: BACKUP_MESSAGES.notMounted },
     });
+  }
+  // A volume other apps share: the person must be able to back up every one of them (32.15).
+  if (found.shared) {
+    checkSharerRights(
+      actor.access,
+      await volumeSharers(services.db, row, volume),
+      "service.backups",
+    );
   }
   const inner =
     row.kind === "compose" && found.innerServices.length === 1 ? found.innerServices[0] : null;
@@ -395,7 +409,7 @@ export async function createSchedule(
   const kind = backupKindOf(row.kind);
   const volume =
     kind === "volume"
-      ? await checkVolumeChoice(services, row, input.volume, input.stopService)
+      ? await checkVolumeChoice(services, actor, row, input.volume, input.stopService)
       : null;
   const zone = await serverTimeZone(services.db, row.server_id);
   const next = input.enabled ? nextRunFor(input.cron, zone) : null;
@@ -518,6 +532,7 @@ export async function updateSchedule(
   ) {
     const choice = await checkVolumeChoice(
       services,
+      actor,
       row,
       input.volume ?? schedule.volume_name ?? undefined,
       input.stopService ?? schedule.stop_service,
@@ -525,6 +540,9 @@ export async function updateSchedule(
     if (choice.volume !== schedule.volume_name) changes.volume_name = choice.volume;
     if (choice.innerService !== schedule.inner_service) changes.inner_service = choice.innerService;
     if (choice.stopService !== schedule.stop_service) changes.stop_service = choice.stopService;
+  } else if (schedule.kind === "volume" && schedule.volume_name && !pausesOnly(input)) {
+    // Changing a shared volume's schedule needs the rights its choice needed; pausing doesn't.
+    await requireSharerRights(services, actor, row, schedule.volume_name);
   }
   const enabled = (changes.enabled as boolean | undefined) ?? schedule.enabled;
   const cron = (changes.cron as string | undefined) ?? schedule.cron;
@@ -557,6 +575,23 @@ export async function updateSchedule(
     if (next) await wakeScheduler(services.db, next);
   }
   return oneSchedule(services.db, row, schedule.id, actor.access);
+}
+
+/** An update that only pauses the schedule (or changes nothing). */
+function pausesOnly(input: UpdateScheduleRequest): boolean {
+  return Object.entries(input).every(
+    ([key, value]) => value === undefined || (key === "enabled" && value === false),
+  );
+}
+
+/** The rights check of spec 32.15 for a volume this service may share with other apps. */
+async function requireSharerRights(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  row: ServiceRow,
+  volume: string,
+): Promise<void> {
+  checkSharerRights(actor.access, await volumeSharers(services.db, row, volume), "service.backups");
 }
 
 export async function deleteSchedule(
@@ -630,6 +665,9 @@ export async function runScheduleNow(
 ): Promise<{ run: RunView; message: string; replaced: boolean; waiting: boolean }> {
   const { schedule, service } = await scheduleFor(services, actor, scheduleId);
   await requireDestination(services, actor, schedule.destination_id, schedule.destination_id);
+  if (schedule.kind === "volume" && schedule.volume_name) {
+    await requireSharerRights(services, actor, service.row, schedule.volume_name);
+  }
   // A retried request (a proxy or a client after a timeout) gets the run it already started.
   const repeated = async () => {
     if (!requestKey) return null;

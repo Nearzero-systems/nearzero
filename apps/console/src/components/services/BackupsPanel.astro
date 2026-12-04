@@ -163,6 +163,11 @@ const showAddLink =
                       {volume.sourceLabels.join(" · ")}
                       {volume.innerServices.length > 0 && ` · used by ${volume.innerServices.join(", ")}`}
                       {volume.paths.length > 0 && ` · ${volume.paths.join(", ")}`}
+                      {volume.shared && (
+                        <span data-backups-volume-shared>
+                          {` · ${BACKUP_MESSAGES.sharedVolumeNote}`}
+                        </span>
+                      )}
                     </span>
                   </li>
                 ))}

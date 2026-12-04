@@ -11,6 +11,7 @@ import {
   isLegacyFileOf,
   newestFirst,
   VERSION,
+  type VolumeUserContainer,
 } from "@nearzero/shared";
 import { z } from "zod";
 import { defineJob } from "../jobs/definition.ts";
@@ -32,7 +33,13 @@ import {
   type RunOutcome,
   type RunRow,
 } from "./runs.ts";
-import { belongsTo, checkVolume } from "./volumes.ts";
+import {
+  accessOfPerson,
+  belongsTo,
+  checkSharerRights,
+  checkVolume,
+  type VolumeCheck,
+} from "./volumes.ts";
 
 /**
  * The background job of every backup and restore run (spec 08 8.3, 17.2, 17.3, 23.1). It runs
@@ -262,16 +269,22 @@ async function backup(
     const check = await checkVolume(services, row, volume);
     // Reading a volume another service also uses would hand its data to this one (B1-03).
     if (check.others.length > 0) throw new RunFailure(BACKUP_MESSAGES.sharedVolumeBackup);
+    // Shared with other apps of the workspace (32.15): the person it runs for, who asked for it
+    // or set up the schedule, must still be able to back up every one of them.
+    await requireRunRights(services, run, check, schedule.created_by);
+    const running = (container: VolumeUserContainer) =>
+      container.state === "running" &&
+      (belongsTo(container, row) || check.sharerContainers.includes(container));
+    // A consistent copy of a shared volume stops every app writing to it, not only this one.
     const stop = schedule.stop_service
-      ? check.users
-          .filter((container) => belongsTo(container, row) && container.state === "running")
-          .map((container) => container.id)
+      ? check.users.filter(running).map((container) => container.id)
       : [];
     if (schedule.stop_service) {
+      const others = check.sharerContainers.filter(running).length;
       log.line(
         stop.length > 0
-          ? `Stopping ${stop.length === 1 ? "1 container" : `${stop.length} containers`} of ${row.name} while copying.`
-          : `None of ${row.name}'s containers using ${volume} is running, so nothing is stopped.`,
+          ? `Stopping ${count(stop.length - others, "container")} of ${row.name}${others > 0 ? ` and ${count(others, "container")} of the other apps sharing the volume` : ""} while copying.`
+          : `None of the containers using ${volume} is running, so nothing is stopped.`,
       );
     }
     log.line(`Archiving the volume ${volume}.`);
@@ -355,6 +368,13 @@ async function restore(
     log.line(`Restoring ${key} from ${destination.name} into the volume ${volume} of ${row.name}.`);
     const check = await checkVolume(services, row, volume, { allowMissing: true });
     if (check.others.length > 0) throw new RunFailure(BACKUP_MESSAGES.sharedVolume);
+    await requireRunRights(services, run, check, null);
+    const sharing = check.sharerContainers.length;
+    if (sharing > 0) {
+      log.line(
+        `${count(sharing, "container")} of the other apps sharing the volume ${sharing === 1 ? "is" : "are"} stopped while it is restored, and started again afterwards.`,
+      );
+    }
     if (check.missing) {
       log.line(`The volume ${volume} isn't on the server yet, so the restore makes it.`);
     }
@@ -375,6 +395,37 @@ async function restore(
   }
   log.line(`Restored ${key} (${sizeWords(result?.bytes ?? 0)}).`);
   return { status: "succeeded", fileKey: key, sizeBytes: result?.bytes ?? null };
+}
+
+const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/**
+ * For a volume other apps share (spec 32.15): the run's person, who asked for it or else who set
+ * up its schedule, must still be allowed to back up (or restore) every app that uses it. Rights
+ * can change between the request and the run, and a scheduled run has no one asking.
+ */
+async function requireRunRights(
+  services: ControlServices,
+  run: RunRow,
+  check: VolumeCheck,
+  scheduleOwner: string | null,
+): Promise<void> {
+  if (check.sharers.length === 0) return;
+  const restore = run.operation === "restore";
+  const refusal = restore
+    ? BACKUP_MESSAGES.sharedVolumeRestoreRunRights
+    : BACKUP_MESSAGES.sharedVolumeRunRights;
+  const access = await accessOfPerson(
+    services,
+    run.workspace_id,
+    run.requested_by ?? scheduleOwner,
+  );
+  if (!access) throw new RunFailure(refusal);
+  try {
+    checkSharerRights(access, check.sharers, restore ? "service.restore" : "service.backups");
+  } catch {
+    throw new RunFailure(refusal);
+  }
 }
 
 /** Carries out one claimed run and records how it ended. */

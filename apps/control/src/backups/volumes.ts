@@ -7,12 +7,15 @@ import {
   NEARZERO_LABELS,
   type VolumeUserContainer,
 } from "@nearzero/shared";
+import { loadGrants, WorkspaceAccess } from "../access/grants.ts";
 import { declaredVolumes } from "../compose-runtime/volumes.ts";
 import type { Db } from "../db/database.ts";
+import { serviceTarget } from "../projects/objects.ts";
 import { targetOf } from "../runners/hub.ts";
 import { mountVolume, readAppSettings } from "../service-runtime/app-settings.ts";
 import type { ServiceRow } from "../services/records.ts";
 import type { ControlServices } from "../services.ts";
+import { isInstanceAdmin, workspaceMayUseHost } from "../workspaces/workspaces.ts";
 
 /**
  * Which named volumes a service mounts (spec 17.3, 24 P4): its saved mounts, the mounts of its
@@ -45,6 +48,11 @@ export interface ServiceVolume {
   innerServices: string[];
   /** Where it is mounted inside the service's containers. */
   paths: string[];
+  /**
+   * Other apps of the workspace mount it too (31b G2-08): backing it up or restoring over it
+   * needs the right to do so on every one of them (spec 32.15). They are never named here.
+   */
+  shared: boolean;
 }
 
 /** A volume the service touches but may not back up or restore over, and why. */
@@ -121,25 +129,39 @@ export function savedVolumes(row: Pick<ServiceRow, "kind" | "app_name" | "settin
   return [data ?? `${row.app_name}-data`];
 }
 
+/** Another app of the same workspace whose saved mounts name the volume too (31b G2-08). */
+export interface VolumeSharer {
+  id: string;
+  project_id: string;
+  environment_id: string;
+}
+
 /** What other services on the same server keep as theirs: exact names, and stacks' prefixes. */
 export interface VolumeClaims {
   names: Set<string>;
   /** `<app name>_` of every other Compose stack: Compose names its volumes that way. */
   prefixes: string[];
+  /**
+   * Volumes this app shares with other apps of its workspace (spec 32.15): each one's other
+   * users. Only an application's own saved mounts can be shared; nothing of a database, a stack or
+   * another workspace ever is.
+   */
+  shared: Map<string, VolumeSharer[]>;
 }
 
 /**
  * The volumes every other service on this service's server keeps (any workspace: the Nearzero
  * host is shared). Only the names are used, to refuse them; nothing about those services is
- * shown.
+ * shown. An app's volume that other apps of the same workspace mount too (a shared volume, 31b
+ * G2-08) is listed in `shared` with those apps instead, for the rights check of spec 32.15.
  */
 export async function otherServicesVolumes(
   db: Db,
-  row: Pick<ServiceRow, "id" | "server_id">,
+  row: Pick<ServiceRow, "id" | "server_id"> & Partial<Pick<ServiceRow, "kind" | "workspace_id">>,
 ): Promise<VolumeClaims> {
   let query = db
     .selectFrom("service")
-    .select(["id", "kind", "app_name", "settings"])
+    .select(["id", "kind", "app_name", "settings", "workspace_id", "project_id", "environment_id"])
     .where("id", "!=", row.id);
   query =
     row.server_id === null
@@ -148,8 +170,27 @@ export async function otherServicesVolumes(
   const others = await query.execute();
   const names = new Set<string>();
   const prefixes: string[] = [];
+  const shared = new Map<string, VolumeSharer[]>();
   for (const other of others) {
-    for (const name of savedVolumes(other)) names.add(name);
+    const sharer =
+      row.kind === "application" &&
+      other.kind === "application" &&
+      other.workspace_id === row.workspace_id;
+    for (const name of savedVolumes(other)) {
+      if (!sharer) {
+        names.add(name);
+        continue;
+      }
+      const list = shared.get(name) ?? [];
+      if (!list.some((item) => item.id === other.id)) {
+        list.push({
+          id: other.id,
+          project_id: other.project_id,
+          environment_id: other.environment_id,
+        });
+      }
+      shared.set(name, list);
+    }
     if (other.kind === "compose") {
       prefixes.push(`${other.app_name}_`);
       const outsiders = composeOutsiders(other);
@@ -159,14 +200,24 @@ export async function otherServicesVolumes(
       }
     }
   }
-  return { names, prefixes };
+  // A name anything else also keeps is that thing's, never shared.
+  for (const name of names) shared.delete(name);
+  for (const name of shared.keys()) {
+    if (prefixes.some((prefix) => name.startsWith(prefix))) shared.delete(name);
+  }
+  return { names, prefixes, shared };
 }
 
-/** Why the service may not use this volume, or null when it is the service's own. */
+/**
+ * Why the service may not use this volume, or null when it is the service's own. A volume it
+ * shares with other apps (claims.shared) is its own too, but only when its own saved mounts name
+ * it (`saved`): a container that merely mounts another app's volume doesn't make it so.
+ */
 export function ownershipProblem(
   name: string,
   claims: VolumeClaims,
   outsiders: ReadonlyMap<string, string>,
+  saved: ReadonlySet<string> = new Set(),
 ): string | null {
   if (isReservedVolume(name)) return BACKUP_MESSAGES.reservedVolume;
   const outsider = outsiders.get(name);
@@ -174,6 +225,7 @@ export function ownershipProblem(
   if (claims.names.has(name) || claims.prefixes.some((prefix) => name.startsWith(prefix))) {
     return BACKUP_MESSAGES.foreignVolume;
   }
+  if (claims.shared.has(name) && !saved.has(name)) return BACKUP_MESSAGES.foreignVolume;
   return null;
 }
 
@@ -210,6 +262,7 @@ export async function discoverVolumes(
       sourceLabels: [],
       innerServices: [],
       paths: [],
+      shared: false,
     };
     if (!entry.sources.includes(source)) {
       entry.sources.push(source);
@@ -221,7 +274,8 @@ export async function discoverVolumes(
     if (path && !entry.paths.includes(path)) entry.paths.push(path);
     found.set(name, entry);
   };
-  for (const name of savedVolumes(row)) note(name, "mount");
+  const saved = new Set(savedVolumes(row));
+  for (const name of saved) note(name, "mount");
   if (row.kind === "compose") {
     for (const volume of composeVolumes(row)) {
       note(volume.name, "compose-file", volume.innerServices);
@@ -251,9 +305,15 @@ export async function discoverVolumes(
   const volumes: ServiceVolume[] = [];
   const excluded: ExcludedVolume[] = [];
   for (const volume of found.values()) {
-    const problem = ownershipProblem(volume.name, claims, outsiders);
+    const problem = ownershipProblem(volume.name, claims, outsiders, saved);
     if (problem) excluded.push({ name: volume.name, reason: problem });
-    else volumes.push({ ...volume, innerServices: volume.innerServices.sort() });
+    else {
+      volumes.push({
+        ...volume,
+        innerServices: volume.innerServices.sort(),
+        shared: claims.shared.has(volume.name),
+      });
+    }
   }
   volumes.sort((a, b) => a.name.localeCompare(b.name));
   excluded.sort((a, b) => a.name.localeCompare(b.name));
@@ -276,8 +336,12 @@ export interface VolumeCheck {
   volume: ServiceVolume;
   /** Every container using the volume, this service's and any other's. */
   users: VolumeUserContainer[];
-  /** Containers using it that are not this service's. */
+  /** Containers using it that are neither this service's nor an app's it shares the volume with. */
   others: VolumeUserContainer[];
+  /** The other apps that share the volume (spec 32.15); empty for a volume of its own alone. */
+  sharers: VolumeSharer[];
+  /** Containers of those apps using it. */
+  sharerContainers: VolumeUserContainer[];
   /** The volume isn't on the server yet (only when the check allows it). */
   missing: boolean;
   /**
@@ -337,9 +401,18 @@ export async function checkVolume(
             .execute()
         ).map((run) => run.id),
   );
+  const sharers = entry.shared
+    ? ((await otherServicesVolumes(services.db, row)).shared.get(volume) ?? [])
+    : [];
+  const sharerIds = new Set(sharers.map((sharer) => sharer.id));
+  const sharerContainers = users.filter((container) =>
+    sharerIds.has(container.labels[NEARZERO_LABELS.service] ?? ""),
+  );
   const others = users.filter(
     (container) =>
-      !belongsTo(container, row) && !ownRuns.has(container.labels[BACKUP_HELPER_LABEL] ?? ""),
+      !belongsTo(container, row) &&
+      !sharerContainers.includes(container) &&
+      !ownRuns.has(container.labels[BACKUP_HELPER_LABEL] ?? ""),
   );
   const createLabels: Record<string, string> = {
     [NEARZERO_LABELS.service]: row.id,
@@ -352,5 +425,67 @@ export async function checkVolume(
       createLabels[COMPOSE_VOLUME] = key;
     }
   }
-  return { volume: entry, users, others, missing, createLabels };
+  return { volume: entry, users, others, sharers, sharerContainers, missing, createLabels };
+}
+
+/** The other apps a volume of this app is shared with (spec 32.15), from saved settings only. */
+export async function volumeSharers(
+  db: Db,
+  row: Pick<ServiceRow, "id" | "server_id" | "kind" | "workspace_id" | "app_name" | "settings">,
+  volume: string,
+): Promise<VolumeSharer[]> {
+  if (row.kind !== "application" || !savedVolumes(row).includes(volume)) return [];
+  return (await otherServicesVolumes(db, row)).shared.get(volume) ?? [];
+}
+
+/**
+ * A volume other apps share may be backed up (or restored over) only by someone who may back up
+ * (or restore) every app that uses it (spec 32.15, 31b G2-08). The refusal never names the
+ * others: the person may not be able to see them (spec 22.4 rule 3, 32.11).
+ */
+export function checkSharerRights(
+  access: WorkspaceAccess,
+  sharers: readonly VolumeSharer[],
+  action: "service.backups" | "service.restore",
+): void {
+  for (const sharer of sharers) {
+    if (access.can(action, serviceTarget(sharer))) continue;
+    const message =
+      action === "service.restore"
+        ? BACKUP_MESSAGES.sharedVolumeRestoreRights
+        : BACKUP_MESSAGES.sharedVolumeBackupRights;
+    throw new AppError("forbidden", message, { fields: { volume: message } });
+  }
+}
+
+/**
+ * The access of the person a background run acts for (spec 32.15): who asked for it, or who set
+ * up its schedule. Null when there is no such person or they've left the workspace.
+ */
+export async function accessOfPerson(
+  services: Pick<ControlServices, "db" | "objects">,
+  workspaceId: string,
+  personId: string | null,
+): Promise<WorkspaceAccess | null> {
+  if (!personId) return null;
+  const { db } = services;
+  const member = await db
+    .selectFrom("membership")
+    .select("role")
+    .where("workspace_id", "=", workspaceId)
+    .where("person_id", "=", personId)
+    .executeTakeFirst();
+  if (!member) return null;
+  const [instanceAdmin, hostAllowed] = await Promise.all([
+    isInstanceAdmin(db, personId),
+    workspaceMayUseHost(db, workspaceId),
+  ]);
+  const grants = await loadGrants(db, {
+    personId,
+    workspaceId,
+    role: member.role,
+    isInstanceAdmin: instanceAdmin,
+    hostAllowed,
+  });
+  return new WorkspaceAccess(db, services.objects, grants);
 }

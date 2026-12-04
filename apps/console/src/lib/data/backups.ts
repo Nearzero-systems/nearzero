@@ -79,6 +79,8 @@ export interface ServiceVolumeView {
   sourceLabels: string[];
   innerServices: string[];
   paths: string[];
+  /** Other apps mount it too (spec 32.15); they are never named. */
+  shared?: boolean;
 }
 
 export interface BackupsPanelView {
