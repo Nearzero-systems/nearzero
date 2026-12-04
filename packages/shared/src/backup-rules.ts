@@ -103,6 +103,13 @@ export const DESTINATION_MESSAGES = {
     "Nearzero tests a destination from one of your servers, and none is connected. Add a server, or connect its runner, then test again.",
   keysUnreadable:
     "This destination's keys can't be read any more (the install's secret changed). Edit it and paste the keys again.",
+  /**
+   * Changing where a destination points (provider, endpoint, bucket, region or keys) or removing
+   * it, by someone who may not back up every service whose schedules use it (spec 32.23a). It
+   * names nothing they might not see.
+   */
+  othersUseIt:
+    "Other backups use this destination too, so you can't change where it points or remove it.",
 } as const;
 
 export function destinationTestOk(bucket: string): string {

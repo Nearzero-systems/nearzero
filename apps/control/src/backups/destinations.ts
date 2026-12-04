@@ -21,9 +21,11 @@ import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { isOurId, serviceTarget } from "../projects/objects.ts";
 import { grantToCreator, refreshAccess } from "../projects/scope.ts";
 import { HOST_TARGET, RunnerCommandError } from "../runners/hub.ts";
+import { loadService } from "../services/records.ts";
 import type { ControlServices } from "../services.ts";
 import { publicEndpoint } from "./addresses.ts";
 import { cancelWaitingRuns } from "./runs.ts";
+import { volumeSharers } from "./volumes.ts";
 import "./tables.ts";
 
 /**
@@ -221,6 +223,55 @@ async function managed(services: ControlServices, actor: WorkspaceActor, id: str
   return view;
 }
 
+/**
+ * Whether the person may back up everything this destination's schedules back up: each
+ * schedule's service, and for a volume other apps share, each of those apps too (spec 32.15).
+ */
+async function backsUpAllOf(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  id: string,
+): Promise<boolean> {
+  const schedules = await services.db
+    .selectFrom("backup_schedule")
+    .select(["service_id", "kind", "volume_name"])
+    .where("destination_id", "=", id)
+    .where("workspace_id", "=", actor.workspace.id)
+    .execute();
+  const rows = new Map<string, Awaited<ReturnType<typeof loadService>>>();
+  for (const schedule of schedules) {
+    if (!rows.has(schedule.service_id)) {
+      rows.set(
+        schedule.service_id,
+        await loadService(services.db, actor.workspace.id, schedule.service_id),
+      );
+    }
+    const row = rows.get(schedule.service_id);
+    // A schedule's service is never gone (its schedules go with it); be safe if it were.
+    if (!row) return false;
+    if (!actor.access.can("service.backups", serviceTarget(row))) return false;
+    if (schedule.kind !== "volume" || !schedule.volume_name) continue;
+    for (const sharer of await volumeSharers(services.db, row, schedule.volume_name)) {
+      if (!actor.access.can("service.backups", serviceTarget(sharer))) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Backup destinations can't be turned against other people's backups (spec 32.23a): pointing
+ * one elsewhere (its provider, endpoint, bucket, region or keys) or removing it needs the right
+ * to back up every service whose schedules use it. The refusal names nothing.
+ */
+async function requireEveryBackup(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  id: string,
+): Promise<void> {
+  if (await backsUpAllOf(services, actor, id)) return;
+  throw new AppError("forbidden", DESTINATION_MESSAGES.othersUseIt);
+}
+
 function duplicate(error: unknown): boolean {
   return (
     (error as { code?: string }).code === "23505" &&
@@ -291,6 +342,10 @@ export async function updateDestination(
   }
   const newAccess = input.accessKeyId ?? "";
   const newSecret = input.secretAccessKey ?? "";
+  // Anything but its name says where it points (spec 32.23a).
+  if (Object.keys(changes).some((key) => key !== "name") || newAccess !== "" || newSecret !== "") {
+    await requireEveryBackup(services, actor, id);
+  }
   // Blank keys keep the saved ones (spec 17.1); one new key replaces only that one.
   let keysChanged = false;
   if (newAccess !== "" || newSecret !== "") {
@@ -347,6 +402,8 @@ export async function deleteDestination(
   id: string,
 ): Promise<{ deleted: true; schedulesRemoved: number; message: string }> {
   const current = await managed(services, actor, id);
+  // Its schedules go with it, so removing it needs the right to back up what they back up.
+  await requireEveryBackup(services, actor, id);
   const removed = await services.db.transaction().execute(async (trx) => {
     const schedules = await trx
       .selectFrom("backup_schedule")
@@ -574,7 +631,12 @@ export async function testDestinationValues(
   let accessKeyId = input.accessKeyId;
   let secretAccessKey = input.secretAccessKey;
   if ((accessKeyId === "" || secretAccessKey === "") && input.destinationId) {
-    await managed(services, actor, input.destinationId);
+    const current = await managed(services, actor, input.destinationId);
+    // Its saved keys go only where it points, unless the person may point it elsewhere.
+    const elsewhere = (["provider", "endpoint", "bucket", "region"] as const).some(
+      (key) => input[key] !== current[key],
+    );
+    if (elsewhere) await requireEveryBackup(services, actor, input.destinationId);
     const saved = await loadDestination(services, actor.workspace.id, input.destinationId);
     accessKeyId ||= saved.runner.accessKeyId;
     secretAccessKey ||= saved.runner.secretAccessKey;
