@@ -241,3 +241,32 @@ In the owner's request log, a long path (an mp3 file name of about 150 character
 - **Saved with the request.** The country is worked out when the request is recorded and saved with it, so old records keep the country they had. Records from before this change show "—".
 - **Honest about accuracy.** A short note on the card says: "Countries come from where each address block is registered, so VPNs, cloud networks and some mobile networks may show another country."
 - **Fast and small.** A lookup is fast enough for every request (a binary search over sorted ranges). The table adds no more than a few megabytes to the image.
+
+## 32.21 Nothing new is deployed on the Nearzero host (added 2026-12-04)
+
+The owner found "Nearzero (local)" first in the Server picker of the create dialogs, and chosen by default. For them, deploying onto the machine that runs Nearzero itself makes no sense: apps belong on servers.
+
+- **Not offered.** The Nearzero host is not a choice anywhere a server is picked for a new service: the create dialogs for applications, databases and Compose services, and the Agent's tools. The first ready server the person can use is chosen by default.
+- **Refused.** The API and the Agent refuse to put a new service on the Nearzero host, or to move one onto it, with: "Nearzero's own machine isn't a place to deploy. Choose one of your servers."
+- **What's already there keeps working.** Services already on the host keep running, deploying, backing up and showing logs as before. Their pages still name the host "Nearzero (local)".
+- **No server yet.** With no ready server, the create dialogs show the existing message that there's no server to deploy to, and how to add one.
+- **The host stays on the Servers page** for its metrics and checks. Only deploying onto it goes away.
+- **What this changes elsewhere:** 06 6.1, 08 8.1, 09 (the host as a deploy target, and the "Use the Nearzero host" row of 9.8) and 24 G3. The host runs Nearzero only. The "Use the Nearzero host" right now covers only services that were already there.
+
+## 32.22 Builds work on Docker 29 servers (added 2026-12-04)
+
+The owner's Railpack builds on a newly set up server failed at the very end with "The build didn't leave an image named nearzero/…:…", right after the build log showed that image named and unpacked. Here is why:
+
+- Server setup installs the current Docker, 29, which keeps images in containerd.
+- The runner reads a built image with `docker image inspect --format '{{.Id}}{{"\n"}}{{json .Config.Labels}}'`. The Docker CLI can't read `.Id` from its typed answer, so it falls back to the raw JSON. Docker 29 leaves empty fields such as `Labels` out of that JSON. For an image with no labels the template then fails with `map has no entry for key "Labels"`, and the runner took the failure to mean "no such image".
+- Railpack and buildpacks images have no labels, so every such build failed.
+- The end-to-end tests ran on Docker 28, where the field is there as `null`, so they didn't catch it.
+
+The acceptance lines:
+
+- **Builds finish.** Railpack, buildpacks, Nixpacks, Dockerfile and static builds deploy on Docker 28 and Docker 29, with either image store. An image built without labels gets Nearzero's labels as before.
+- **Reading Docker's answers.** This applies everywhere Nearzero reads a `docker … inspect` answer: the runner, the control plane, and the install and uninstall scripts.
+  - A field that is missing, empty or `null` means "none". It never means "no such object". Only Docker saying the object doesn't exist means that.
+  - Read the JSON rather than templates that mix fields, and read standard output only.
+- **Errors tell the truth.** When an image is really missing, the message says so. When Docker's answer can't be read, the message says that and quotes Docker, instead of claiming the image is missing.
+- **Tested on Docker 29.** The end-to-end Docker host runs Docker 29 with the containerd image store, the default for new installs. Unit tests feed every reader Docker 29-shaped answers. An end-to-end case deploys a Railpack app and serves it.
