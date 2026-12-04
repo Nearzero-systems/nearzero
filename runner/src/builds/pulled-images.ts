@@ -1,6 +1,6 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { runCommand } from "../exec/command.ts";
+import { configLabels, inspectWithCli } from "../docker/inspect.ts";
 import { writeFileAtomically } from "../router/files.ts";
 
 /**
@@ -60,21 +60,14 @@ export interface ImageCheckContext {
   signal: AbortSignal;
 }
 
-/** An image's labels, or null when the server doesn't have it. */
+/**
+ * An image's labels (none when it has none), or null when Docker says the server doesn't have
+ * it. An answer that can't be read is an error quoting Docker (spec 32.22).
+ */
 export async function localImageLabels(
   context: ImageCheckContext,
   reference: string,
 ): Promise<Record<string, string> | null> {
-  const result = await runCommand({
-    argv: ["docker", "image", "inspect", "--format", "{{json .Config.Labels}}", reference],
-    env: context.env,
-    timeoutMs: 60_000,
-    signal: context.signal,
-  });
-  if (result.exitCode !== 0) return null;
-  try {
-    return (JSON.parse(result.output.trim() || "null") as Record<string, string> | null) ?? {};
-  } catch {
-    return {};
-  }
+  const image = await inspectWithCli(context, "image", reference);
+  return image ? configLabels(image) : null;
 }

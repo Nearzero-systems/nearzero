@@ -1,0 +1,45 @@
+[
+  {
+    "Id": "sha256:dc4d8e0f3a87bbe8f9a82821afb38584ea5ca1e5e476e6532c45129fa4625809",
+    "RepoTags": ["nz1-labels:t"],
+    "RepoDigests": [
+      "nz1-labels@sha256:dc4d8e0f3a87bbe8f9a82821afb38584ea5ca1e5e476e6532c45129fa4625809"
+    ],
+    "Comment": "buildkit.dockerfile.v0",
+    "Created": "2026-11-05T18:01:07.081961554Z",
+    "Config": {
+      "ExposedPorts": {
+        "8080/tcp": {}
+      },
+      "Env": ["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"],
+      "Cmd": ["/bin/sh"],
+      "WorkingDir": "/",
+      "Labels": {
+        "a": "b"
+      }
+    },
+    "Architecture": "arm64",
+    "Os": "linux",
+    "Size": 13328397,
+    "RootFS": {
+      "Type": "layers",
+      "Layers": ["sha256:d0af45c05d06b9fef7731c3ddeeb7141f22477266bb3895a68d3492af49d191b"]
+    },
+    "Metadata": {
+      "LastTagTime": "2026-12-04T17:26:00.696791007Z"
+    },
+    "Descriptor": {
+      "mediaType": "application/vnd.oci.image.index.v1+json",
+      "digest": "sha256:dc4d8e0f3a87bbe8f9a82821afb38584ea5ca1e5e476e6532c45129fa4625809",
+      "size": 855
+    },
+    "Identity": {
+      "Build": [
+        {
+          "Ref": "6ighi0uf6d39hx1i9dg4jy4py",
+          "CreatedAt": "2026-12-04T17:26:00.699581965Z"
+        }
+      ]
+    }
+  }
+]

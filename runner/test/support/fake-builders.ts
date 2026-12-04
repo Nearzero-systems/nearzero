@@ -88,6 +88,14 @@ const save = () => locked(() => {
 const startBuilds = state.builds.length;
 const resolve = (ref) => (state.images[ref] ? ref : state.tags[ref]);
 const fail = (message) => { console.error(message); process.exit(1); };
+// A build that says it worked but leaves no image behind.
+if (process.env.FAKE_BUILD_LEAVES_NOTHING && args[0] === "buildx" && args[1] === "build") {
+  process.exit(0);
+}
+// Docker that can't answer about images (spec 32.22: the build says so, quoting it).
+if (process.env.FAKE_INSPECT_BROKEN && args[0] === "image" && args[1] === "inspect") {
+  fail("Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?");
+}
 if (process.env.FAKE_BUILD_FAILURES && args[0] === "buildx" && args[1] === "build") {
   const left = Number(readFileSync(process.env.FAKE_BUILD_FAILURES, "utf8"));
   if (left > 0) {
@@ -127,7 +135,21 @@ const labelsOf = (list) => {
   }
   return labels;
 };
-const template = (format, labels) => format.replace(/{{index .(?:Config.)?Labels "([^"]+)"}}/g, (_, key) => labels[key] ?? "<no value>");
+// Inspect answers are JSON, as Docker prints them without --format: Docker 29 leaves empty
+// fields out (the default here), Docker 28 gives them as null (FAKE_DOCKER_SHAPE=28). The runner
+// reads the JSON whole (spec 32.22), so a --format template is refused.
+const shape28 = process.env.FAKE_DOCKER_SHAPE === "28";
+const field = (value) => (value && Object.keys(value).length > 0 ? value : shape28 ? null : undefined);
+const answerWith = (object) => {
+  if (args.includes("--format") || args.includes("-f")) fail("fake docker: read the JSON answer, not a --format template");
+  console.log(JSON.stringify([object], null, 4));
+  process.exit(0);
+};
+const noSuch = (message) => {
+  if (args.includes("--format") || args.includes("-f")) fail("fake docker: read the JSON answer, not a --format template");
+  console.log("[]");
+  fail(message);
+};
 if (args[0] === "volume" && args[1] === "create") {
   const name = args[args.length - 1];
   if (!state.volumes[name]) state.volumes[name] = labelsOf(args);
@@ -136,10 +158,18 @@ if (args[0] === "volume" && args[1] === "create") {
   process.exit(0);
 }
 if (args[0] === "volume" && args[1] === "inspect") {
-  const volume = state.volumes[args[args.length - 1]];
-  if (!volume) fail("Error: No such volume");
-  console.log(template(args[args.indexOf("--format") + 1], volume));
-  process.exit(0);
+  const name = args[args.length - 1];
+  const volume = state.volumes[name];
+  if (!volume) noSuch("Error response from daemon: get " + name + ": no such volume");
+  answerWith({
+    CreatedAt: "2026-12-04T17:29:55Z",
+    Driver: "local",
+    Labels: field(volume),
+    Mountpoint: "/var/lib/docker/volumes/" + name + "/_data",
+    Name: name,
+    Options: field(null),
+    Scope: "local",
+  });
 }
 if (args[0] === "volume" && args[1] === "rm") {
   delete state.volumes[args[args.length - 1]];
@@ -147,11 +177,18 @@ if (args[0] === "volume" && args[1] === "rm") {
   save();
   process.exit(0);
 }
-if (args[0] === "inspect") {
-  const container = state.containers[args[args.length - 1]];
-  if (!container) fail("Error: No such object");
-  console.log(template(args[args.indexOf("--format") + 1].replace("{{.State.Running}}", String(container.running)), container.labels));
-  process.exit(0);
+if (args[0] === "inspect" || (args[0] === "container" && args[1] === "inspect")) {
+  const name = args[args.length - 1];
+  const container = state.containers[name];
+  if (!container) noSuch(args[0] === "inspect" ? "error: no such object: " + name : "Error response from daemon: No such container: " + name);
+  answerWith({
+    Id: "c0ffee" + name.length,
+    Name: "/" + name,
+    State: { Status: container.running ? "running" : "exited", Running: container.running, ExitCode: 0 },
+    Config: { Image: "nearzero/buildkit", Env: field(null), Labels: field(container.labels) },
+    HostConfig: { Binds: field(null) },
+    Mounts: [],
+  });
 }
 if (args[0] === "run") {
   // Slow enough that two first builds at once both find no builder before either makes one.
@@ -230,18 +267,27 @@ if (args[0] === "buildx" && args[1] === "build") {
   process.exit(0);
 }
 if (args[0] === "image" && args[1] === "inspect") {
-  const id = resolve(args[args.length - 1]);
-  if (!id) fail("Error: No such image: " + args[args.length - 1]);
-  if (args.includes("{{json .Config.ExposedPorts}}")) {
-    const ports = state.images[id].exposed ?? [];
-    console.log(ports.length ? JSON.stringify(Object.fromEntries(ports.map((port) => [port, {}]))) : "null");
-    process.exit(0);
-  }
-  const labels = state.images[id].labels;
-  const labelsOnly = args.includes("{{json .Config.Labels}}");
-  if (!labelsOnly) console.log(id);
-  console.log(Object.keys(labels).length ? JSON.stringify(labels) : "null");
-  process.exit(0);
+  const ref = args[args.length - 1];
+  const id = resolve(ref);
+  if (!id) noSuch("Error response from daemon: No such image: " + ref);
+  const image = state.images[id];
+  const ports = image.exposed ?? [];
+  const tags = Object.keys(state.tags).filter((tag) => state.tags[tag] === id);
+  answerWith({
+    Id: id,
+    RepoTags: tags,
+    ...(shape28 ? { Parent: "", DockerVersion: "", Author: "" } : {}),
+    Config: {
+      ExposedPorts: field(Object.fromEntries(ports.map((port) => [port, {}]))),
+      Env: ["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"],
+      Cmd: ["/bin/sh"],
+      WorkingDir: "/",
+      Labels: field(image.labels),
+      ...(shape28 ? { Entrypoint: null, OnBuild: null, User: "", Volumes: null } : {}),
+    },
+    Architecture: "amd64",
+    Os: "linux",
+  });
 }
 if (args[0] === "pull") {
   // A buildpacks builder names its run image in its metadata, as the real ones do.

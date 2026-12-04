@@ -1,0 +1,45 @@
+[
+  {
+    "Id": "sha256:d8c05cb82dcc099b7db06d0416781a2ef56b2b422b53a4fe21dbaabe9d945b3b",
+    "RepoTags": ["nz1-labels:t"],
+    "RepoDigests": [],
+    "Parent": "",
+    "Comment": "buildkit.dockerfile.v0",
+    "Created": "2026-11-05T18:01:07.081961554Z",
+    "DockerVersion": "",
+    "Author": "",
+    "Architecture": "arm64",
+    "Os": "linux",
+    "Size": 8536947,
+    "GraphDriver": {
+      "Data": {
+        "MergedDir": "/var/lib/docker/overlay2/686742f9fac0695e96ff98773b7580ae9b29d0429b39b17924b068de85eb4a9e/merged",
+        "UpperDir": "/var/lib/docker/overlay2/686742f9fac0695e96ff98773b7580ae9b29d0429b39b17924b068de85eb4a9e/diff",
+        "WorkDir": "/var/lib/docker/overlay2/686742f9fac0695e96ff98773b7580ae9b29d0429b39b17924b068de85eb4a9e/work"
+      },
+      "Name": "overlay2"
+    },
+    "RootFS": {
+      "Type": "layers",
+      "Layers": ["sha256:d0af45c05d06b9fef7731c3ddeeb7141f22477266bb3895a68d3492af49d191b"]
+    },
+    "Metadata": {
+      "LastTagTime": "2026-12-04T17:26:01.378475007Z"
+    },
+    "Config": {
+      "Cmd": ["/bin/sh"],
+      "Entrypoint": null,
+      "Env": ["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"],
+      "ExposedPorts": {
+        "8080/tcp": {}
+      },
+      "Labels": {
+        "a": "b"
+      },
+      "OnBuild": null,
+      "User": "",
+      "Volumes": null,
+      "WorkingDir": "/"
+    }
+  }
+]

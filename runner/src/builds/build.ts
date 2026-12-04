@@ -22,6 +22,13 @@ import {
   STATIC_BUILD_IMAGE,
   STATIC_SERVER_IMAGE,
 } from "../../tools/pins.ts";
+import {
+  configLabels,
+  exposedPorts,
+  inspectWithCli,
+  labelsIn,
+  objectField,
+} from "../docker/inspect.ts";
 import { runCommand } from "../exec/command.ts";
 import { dropOutsideLinks, isInside, resolvePath } from "../sources/links.ts";
 import { within } from "../sources/zip.ts";
@@ -491,25 +498,25 @@ async function setUpRailpackBuilder(context: BuildContext): Promise<string | und
   // BuildKit runs in a container of Nearzero's own, labelled like everything else it creates,
   // with its cache in a labelled volume; buildx reaches it through its "remote" driver.
   const label = (name: string, value: string) => ["--label", `${name}=${value}`];
-  const present = await docker([
-    "inspect",
-    "--format",
-    `{{.State.Running}} {{index .Config.Labels "${BUILDKIT_PIN_LABEL}"}} {{index .Config.Labels "${NEARZERO_LABELS.edition}"}}`,
-    BUILDKIT_CONTAINER,
-  ]);
-  const [running, pin, editionLabel] = present.output.trim().split(" ");
+  // Docker's JSON answers, read whole: a label or state Docker leaves out is none (spec 32.22).
+  const inspect = (kind: "container" | "volume", name: string) =>
+    inspectWithCli(quiet, kind, name).catch((error: unknown) => {
+      throw new BuildError((error as Error).message);
+    });
+  const present = await inspect("container", BUILDKIT_CONTAINER);
+  const presentLabels = present ? configLabels(present) : {};
+  const running = objectField(present, "State")?.Running === true;
   // Made before its cache carried the edition label (B2-22): made again, so uninstall finds it.
-  const volume = await docker([
-    "volume",
-    "inspect",
-    "--format",
-    `{{index .Labels "${NEARZERO_LABELS.edition}"}}`,
-    BUILDKIT_VOLUME,
-  ]);
-  const unlabelled = volume.exitCode === 0 && volume.output.trim() !== "1";
-  if (present.exitCode !== 0 || pin !== BUILDKIT_IMAGE || editionLabel !== "1" || unlabelled) {
+  const volume = await inspect("volume", BUILDKIT_VOLUME);
+  const unlabelled = volume !== null && labelsIn(volume)[NEARZERO_LABELS.edition] !== "1";
+  if (
+    !present ||
+    presentLabels[BUILDKIT_PIN_LABEL] !== BUILDKIT_IMAGE ||
+    presentLabels[NEARZERO_LABELS.edition] !== "1" ||
+    unlabelled
+  ) {
     context.out("Starting a BuildKit builder for Railpack (once per server)\n");
-    if (present.exitCode === 0) await docker(["rm", "--force", BUILDKIT_CONTAINER]);
+    if (present) await docker(["rm", "--force", BUILDKIT_CONTAINER]);
     if (unlabelled) await docker(["volume", "rm", "--force", BUILDKIT_VOLUME]);
     const own = {
       env: context.env,
@@ -554,14 +561,13 @@ async function setUpRailpackBuilder(context: BuildContext): Promise<string | und
     const raced =
       started.exitCode !== 0 &&
       /already in use/i.test(started.output) &&
-      (await docker(["inspect", "--format", "{{.State.Running}}", BUILDKIT_CONTAINER])).exitCode ===
-        0;
+      (await inspectWithCli(quiet, "container", BUILDKIT_CONTAINER).catch(() => null)) !== null;
     if (started.exitCode !== 0 && !raced) {
       context.out(started.output);
       throw new BuildError("The BuildKit builder for Railpack couldn't be started.");
     }
     await docker(["buildx", "rm", RAILPACK_BUILDER_NAME]);
-  } else if (running !== "true") {
+  } else if (!running) {
     await docker(["start", BUILDKIT_CONTAINER]);
   }
   const found = await docker(["buildx", "inspect", RAILPACK_BUILDER_NAME]);
@@ -973,7 +979,14 @@ async function buildBuildpacks(
     });
   } finally {
     for (const image of missingRunImages) {
-      if ((await localImageLabels(context, image)) !== null) pulled.push(image);
+      // The build's own result matters more than this record: a check that fails is noted.
+      const now = await localImageLabels(context, image).catch((error: unknown) => {
+        context.out(
+          `Couldn't tell whether the build pulled ${image}: ${(error as Error).message}\n`,
+        );
+        return null;
+      });
+      if (now !== null) pulled.push(image);
     }
     if (context.pulledImagesFile && pulled.length > 0) {
       await recordPulledImages(context.pulledImagesFile, pulled).catch((error: unknown) =>
@@ -1303,22 +1316,22 @@ export async function buildApp(params: BuildParams, context: BuildContext): Prom
   };
 }
 
-/** The ports an image declares, from `docker image inspect`; none when it can't be read. */
+/**
+ * The ports an image declares, from Docker's JSON answer: none when it declares none (Docker 29
+ * leaves the field out, Docker 28 gives it as null). When the answer can't be read, the log says
+ * so, quoting Docker, and the deploy goes on without them (spec 32.22).
+ */
 async function exposedPortsOf(context: BuildContext, image: string): Promise<string[]> {
-  const result = await runCommand({
-    argv: ["docker", "image", "inspect", "--format", "{{json .Config.ExposedPorts}}", image],
-    env: context.env,
-    timeoutMs: 30_000,
-    signal: context.signal,
-  });
-  if (result.exitCode !== 0) return [];
   try {
-    const parsed = JSON.parse(result.output.trim().split("\n").at(-1) ?? "null") as Record<
-      string,
-      unknown
-    > | null;
-    return Object.keys(parsed ?? {});
-  } catch {
+    const described = await inspectWithCli(
+      { env: context.env, signal: context.signal, timeoutMs: 30_000 },
+      "image",
+      image,
+    );
+    return described ? exposedPorts(described) : [];
+  } catch (error) {
+    if (context.signal.aborted) throw new BuildError("The build was cancelled.");
+    context.out(`Couldn't read the ports ${image} declares: ${(error as Error).message}\n`);
     return [];
   }
 }

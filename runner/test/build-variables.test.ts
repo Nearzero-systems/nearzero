@@ -22,7 +22,14 @@ import {
 } from "../src/builds/build.ts";
 import { looksTransient, retryTiming } from "../src/builds/transient.ts";
 import { pnpmWorkspacePatterns, workspacePlan } from "../src/builds/workspaces.ts";
-import { defaultRelease } from "../tools/pins.ts";
+import {
+  BUILDKIT_CONTAINER,
+  BUILDKIT_IMAGE,
+  BUILDKIT_PIN_LABEL,
+  BUILDKIT_VOLUME,
+  defaultRelease,
+  RAILPACK_BUILDER_NAME,
+} from "../tools/pins.ts";
 import { type Call, type FakeBuilders, installFakeBuilders } from "./support/fake-builders.ts";
 
 // Every build starts several small stand-in programs.
@@ -650,6 +657,90 @@ describe("builders and their caches (B2-18, B2-22)", () => {
     };
     expect(after.volumes["nearzero-buildkit-state"]?.["dev.nearzero.edition"]).toBe("1");
   });
+
+  // Docker 29 leaves empty fields out of its answers, Docker 28 gives them as null (spec 32.22).
+  for (const shape of ["29", "28"]) {
+    async function railpackOnClassicStore(start: Record<string, unknown>) {
+      await fakes.resetStore();
+      const store = await fakes.readStore();
+      await writeFile(fakes.storeFile, JSON.stringify({ ...store, ...start }));
+      const folder = join(root, "apps", crypto.randomUUID());
+      await mkdir(join(folder, "source"), { recursive: true });
+      await writeFile(join(folder, "source", "package.json"), JSON.stringify({ name: "web" }));
+      let output = "";
+      await buildApp(
+        commandParamsSchemas["app.build"].parse({
+          appKey: "web-kit",
+          builder: { type: "railpack" },
+          tags: ["nearzero/web-kit:abcd0010"],
+        }),
+        {
+          folder,
+          buildersDir: fakes.buildersDir,
+          containerized: false,
+          env: {
+            PATH: `${fakes.binDirectory}:${dirname(process.execPath)}:/usr/bin:/bin`,
+            FAKE_CLASSIC_STORE: "1",
+            FAKE_DOCKER_SHAPE: shape,
+          },
+          signal: new AbortController().signal,
+          out: (text) => {
+            output += text;
+          },
+        },
+      );
+      const calls = (await fakes.readStore()).calls.filter((call) => call.tool === "docker");
+      return { output, calls };
+    }
+
+    test(`Docker ${shape}: a BuildKit builder with its labels is used as it is`, async () => {
+      const { output, calls } = await railpackOnClassicStore({
+        containers: {
+          [BUILDKIT_CONTAINER]: {
+            running: true,
+            labels: { [BUILDKIT_PIN_LABEL]: BUILDKIT_IMAGE, [NEARZERO_LABELS.edition]: "1" },
+          },
+        },
+        volumes: { [BUILDKIT_VOLUME]: { [NEARZERO_LABELS.edition]: "1" } },
+        builders: { [RAILPACK_BUILDER_NAME]: true },
+      });
+      expect(output).not.toContain("Starting a BuildKit builder");
+      expect(calls.some((call) => ["run", "start", "rm"].includes(call.args[0] as string))).toBe(
+        false,
+      );
+    });
+
+    test(`Docker ${shape}: a stopped one is started; one without labels, or a cache without any, is made again`, async () => {
+      const stopped = await railpackOnClassicStore({
+        containers: {
+          [BUILDKIT_CONTAINER]: {
+            running: false,
+            labels: { [BUILDKIT_PIN_LABEL]: BUILDKIT_IMAGE, [NEARZERO_LABELS.edition]: "1" },
+          },
+        },
+        volumes: { [BUILDKIT_VOLUME]: { [NEARZERO_LABELS.edition]: "1" } },
+        builders: { [RAILPACK_BUILDER_NAME]: true },
+      });
+      expect(stopped.calls.filter((call) => call.args[0] === "start")).toHaveLength(1);
+      expect(stopped.output).not.toContain("Starting a BuildKit builder");
+
+      const bare = await railpackOnClassicStore({
+        containers: { [BUILDKIT_CONTAINER]: { running: true, labels: {} } },
+        volumes: { [BUILDKIT_VOLUME]: {} },
+        builders: { [RAILPACK_BUILDER_NAME]: true },
+      });
+      expect(bare.output).toContain("Starting a BuildKit builder for Railpack");
+      expect(bare.calls.filter((call) => call.args[0] === "run")).toHaveLength(1);
+      expect(
+        bare.calls.some(
+          (call) =>
+            call.args[0] === "volume" &&
+            call.args[1] === "rm" &&
+            call.args.includes(BUILDKIT_VOLUME),
+        ),
+      ).toBe(true);
+    });
+  }
 
   test("buildpacks keep their caches in the service's own labelled volumes", async () => {
     const { error, calls } = await build({ builder: { type: "paketo" } });

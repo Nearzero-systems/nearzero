@@ -45,6 +45,8 @@ async function build(
     commands?: Record<string, string>;
     setup?: (source: string) => Promise<void>;
     folder?: string;
+    /** Whose inspect answers the stand-in Docker gives (spec 32.22), and how it misbehaves. */
+    dockerEnv?: Record<string, string>;
   } = {},
 ) {
   await fakes.resetStore(start);
@@ -69,7 +71,10 @@ async function build(
     folder,
     buildersDir: fakes.buildersDir,
     containerized: false,
-    env: { PATH: `${fakes.binDirectory}:${dirname(process.execPath)}:/usr/bin:/bin` },
+    env: {
+      PATH: `${fakes.binDirectory}:${dirname(process.execPath)}:/usr/bin:/bin`,
+      ...extra.dockerEnv,
+    },
     signal: new AbortController().signal,
     out: (text) => {
       output += text;
@@ -105,47 +110,112 @@ function expectOwned(store: Store, tag: string, tracked: string[] = []) {
   }
 }
 
-describe("built images carry Nearzero's labels (spec 3.3)", () => {
-  test("Railpack: its frontend ignores --label, so the image gets a labelled copy", async () => {
-    const { result, output, store } = await build({ type: "railpack" }, "nearzero/web:aaaa1111");
-    expect(result.builder).toBe("railpack");
-    expectOwned(store, "nearzero/web:aaaa1111");
-    expect(output).toContain("Added Nearzero's labels to nearzero/web:aaaa1111");
-    expect(Object.keys(store.images)).toHaveLength(1);
-  });
-
-  test("buildpacks: pack has no labels option, so the image gets a labelled copy", async () => {
-    const { store } = await build({ type: "heroku" }, "nearzero/web:bbbb2222");
-    expectOwned(store, "nearzero/web:bbbb2222", ["heroku/builder:24", "heroku/heroku:24"]);
-    // The buildpacks' own metadata stays on the copy.
-    const id = store.tags["nearzero/web:bbbb2222"] as string;
-    expect(store.images[id]?.labels["io.buildpacks.lifecycle.metadata"]).toBe("{}");
-  });
-
-  test("buildpacks: the builder and run images pack brought are recorded for uninstall", async () => {
-    const { output } = await build({ type: "heroku" }, "nearzero/web:dddd4444");
-    expect(output).toContain("Pulling the builder image heroku/builder:24");
-    expect(await pulledRecord()).toEqual(["heroku/builder:24", "heroku/heroku:24"]);
-  });
-
-  test("buildpacks: images that were on the server before are never recorded", async () => {
-    const builder = JSON.stringify({ runImages: [{ image: "heroku/heroku:24" }] });
-    const { output } = await build({ type: "heroku" }, "nearzero/web:eeee5555", {
-      images: {
-        "sha256:b1": { labels: { "io.buildpacks.builder.metadata": builder } },
-        "sha256:r1": { labels: {} },
-      },
-      tags: { "heroku/builder:24": "sha256:b1", "heroku/heroku:24": "sha256:r1" },
+// Docker 29 leaves an image's empty fields out of its answer; Docker 28 gives them as null.
+for (const shape of ["29", "28"]) {
+  const dockerEnv = { FAKE_DOCKER_SHAPE: shape };
+  describe(`built images carry Nearzero's labels (spec 3.3), Docker ${shape}'s answers`, () => {
+    test("Railpack: its frontend ignores --label, so the image gets a labelled copy", async () => {
+      const { result, output, store } = await build(
+        { type: "railpack" },
+        "nearzero/web:aaaa1111",
+        undefined,
+        {
+          dockerEnv,
+        },
+      );
+      expect(result.builder).toBe("railpack");
+      expectOwned(store, "nearzero/web:aaaa1111");
+      expect(output).toContain("Added Nearzero's labels to nearzero/web:aaaa1111");
+      expect(Object.keys(store.images)).toHaveLength(1);
     });
-    expect(output).not.toContain("Pulling the builder image");
-    expect(await pulledRecord()).toEqual([]);
+
+    test("buildpacks: pack has no labels option, so the image gets a labelled copy", async () => {
+      const { store } = await build({ type: "heroku" }, "nearzero/web:bbbb2222", undefined, {
+        dockerEnv,
+      });
+      expectOwned(store, "nearzero/web:bbbb2222", ["heroku/builder:24", "heroku/heroku:24"]);
+      // The buildpacks' own metadata stays on the copy.
+      const id = store.tags["nearzero/web:bbbb2222"] as string;
+      expect(store.images[id]?.labels["io.buildpacks.lifecycle.metadata"]).toBe("{}");
+    });
+
+    test("buildpacks: the builder and run images pack brought are recorded for uninstall", async () => {
+      const { output } = await build({ type: "heroku" }, "nearzero/web:dddd4444", undefined, {
+        dockerEnv,
+      });
+      expect(output).toContain("Pulling the builder image heroku/builder:24");
+      expect(await pulledRecord()).toEqual(["heroku/builder:24", "heroku/heroku:24"]);
+    });
+
+    test("buildpacks: images that were on the server before are never recorded", async () => {
+      const builder = JSON.stringify({ runImages: [{ image: "heroku/heroku:24" }] });
+      const { output } = await build(
+        { type: "heroku" },
+        "nearzero/web:eeee5555",
+        {
+          images: {
+            "sha256:b1": { labels: { "io.buildpacks.builder.metadata": builder } },
+            "sha256:r1": { labels: {} },
+          },
+          tags: { "heroku/builder:24": "sha256:b1", "heroku/heroku:24": "sha256:r1" },
+        },
+        { dockerEnv },
+      );
+      expect(output).not.toContain("Pulling the builder image");
+      expect(await pulledRecord()).toEqual([]);
+    });
+
+    test("Dockerfile: the build sets the labels itself, so no copy is made", async () => {
+      const { output, store } = await build(
+        { type: "dockerfile" },
+        "nearzero/web:cccc3333",
+        undefined,
+        {
+          dockerEnv,
+        },
+      );
+      expectOwned(store, "nearzero/web:cccc3333");
+      expect(store.builds).toHaveLength(1);
+      expect(output).not.toContain("Added Nearzero's labels");
+    });
+  });
+}
+
+describe("what a build says when Docker's answer about its image is wrong (spec 32.22)", () => {
+  test("an answer Docker can't give is quoted, never taken for a missing image", async () => {
+    const error = await build({ type: "railpack" }, "nearzero/web:abcd0001", undefined, {
+      dockerEnv: { FAKE_INSPECT_BROKEN: "1" },
+    }).catch((caught: Error) => caught);
+    expect(error).toBeInstanceOf(Error);
+    const message = (error as Error).message;
+    expect(message).toContain(
+      "Docker's answer about the image nearzero/web:abcd0001 couldn't be read (exit code 1)",
+    );
+    expect(message).toContain("Cannot connect to the Docker daemon");
+    expect(message).not.toContain("didn't leave an image");
   });
 
-  test("Dockerfile: the build sets the labels itself, so no copy is made", async () => {
-    const { output, store } = await build({ type: "dockerfile" }, "nearzero/web:cccc3333");
-    expectOwned(store, "nearzero/web:cccc3333");
-    expect(store.builds).toHaveLength(1);
-    expect(output).not.toContain("Added Nearzero's labels");
+  test("a build that really leaves no image says so", async () => {
+    const error = await build({ type: "railpack" }, "nearzero/web:abcd0002", undefined, {
+      dockerEnv: { FAKE_BUILD_LEAVES_NOTHING: "1" },
+    }).catch((caught: Error) => caught);
+    expect((error as Error).message).toBe(
+      "The build didn't leave an image named nearzero/web:abcd0002.",
+    );
+  });
+
+  test("the ports a Railpack image declares are read without labels or ports in the answer", async () => {
+    const { result } = await build({ type: "railpack" }, "nearzero/web:abcd0003", undefined, {
+      dockerEnv: { FAKE_DOCKER_SHAPE: "29" },
+    });
+    expect(result.exposedPorts).toEqual([]);
+    const withPort = await build({ type: "dockerfile" }, "nearzero/web:abcd0004", undefined, {
+      dockerEnv: { FAKE_DOCKER_SHAPE: "29" },
+      setup: async (source) => {
+        await writeFile(join(source, "Dockerfile"), "FROM node:24-alpine\nEXPOSE 8080\n");
+      },
+    });
+    expect(withPort.result.exposedPorts).toEqual(["8080/tcp"]);
   });
 });
 

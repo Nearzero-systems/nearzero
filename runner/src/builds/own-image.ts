@@ -1,6 +1,7 @@
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { editionLabels, NEARZERO_LABELS } from "@nearzero/shared";
+import { configLabels, DockerAnswerError, inspectWithCli, textField } from "../docker/inspect.ts";
 import { runCommand } from "../exec/command.ts";
 
 /**
@@ -93,29 +94,24 @@ interface ImageDetails {
   labels: Record<string, string>;
 }
 
-/** An image's id and labels, or null when the server has no image by that name. */
+/**
+ * An image's id and labels, or null when Docker says the server has no image by that name. An
+ * image without labels has none (Docker 29 leaves the field out, Docker 28 gives it as null);
+ * an answer that can't be read is an error quoting Docker (spec 32.22).
+ */
 async function inspectImage(
   context: OwnImageContext,
   reference: string,
 ): Promise<ImageDetails | null> {
-  const result = await docker(context, [
-    "image",
-    "inspect",
-    "--format",
-    '{{.Id}}{{"\\n"}}{{json .Config.Labels}}',
-    reference,
-  ]);
-  if (result.exitCode !== 0) return null;
-  const [id, labels] = result.output.trim().split("\n");
-  if (!id) return null;
-  try {
-    return {
-      id: id.trim(),
-      labels: (JSON.parse(labels ?? "null") as ImageDetails["labels"]) ?? {},
-    };
-  } catch {
-    return null;
+  const image = await inspectWithCli(context, "image", reference);
+  if (!image) return null;
+  const id = textField(image, "Id");
+  if (!id) {
+    throw new DockerAnswerError(
+      `Docker described the image ${reference} without its id. Check that Docker works on this server (docker info), then try again.`,
+    );
   }
+  return { id, labels: configLabels(image) };
 }
 
 /**
@@ -138,7 +134,8 @@ export async function ensureLabelled(
   if (Object.entries(wanted).every(([key, value]) => built.labels[key] === value)) return false;
   await copyWithLabels(context, first, tags, labels);
   const copy = await inspectImage(context, first);
-  if (!copy || Object.entries(wanted).some(([key, value]) => copy.labels[key] !== value)) {
+  if (!copy) throw new Error(`Labelling ${first} left no image by that name.`);
+  if (Object.entries(wanted).some(([key, value]) => copy.labels[key] !== value)) {
     throw new Error(`Couldn't label ${first} as Nearzero's.`);
   }
   if (copy.id !== built.id) await docker(context, ["image", "rm", built.id]);
@@ -153,7 +150,7 @@ export async function pullAsOwn(
   tag: string,
   labels: Record<string, string>,
 ): Promise<void> {
-  const existed = (await docker(context, ["image", "inspect", image])).exitCode === 0;
+  const existed = (await inspectWithCli(context, "image", image)) !== null;
   if (!existed) {
     context.out(`Pulling ${image}\n`);
     const pulled = await docker(context, ["pull", "--quiet", image], 30 * 60_000);
