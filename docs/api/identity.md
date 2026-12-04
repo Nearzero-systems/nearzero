@@ -87,7 +87,7 @@ type Next =
 | `POST /auth/sign-in` | none | `{ email, password }` | `{ status: "signed_in", next }` + session cookie, or `{ status: "two_factor_required", expiresInSeconds: 600 }` + challenge cookie (no session) |
 | `POST /auth/two-factor` | challenge cookie | `{ code }` (6 digits or a backup code, dash optional) | `{ status: "signed_in", next }` + session cookie |
 | `POST /auth/sign-out` | optional | | `{ signedOut: true }`, cookie cleared |
-| `GET /auth/console-address` | none | | `{ httpsUrl: string \| null }`: the console's HTTPS address, which the console sends plain-HTTP visits to the server's IP address to (spec 4.1). `NEARZERO_CONSOLE_URL` when it is `https://`, else the public domain set under About Nearzero once the host's router holds a valid certificate for it, else null (nothing is redirected) |
+| `GET /auth/console-address` | none | | `{ httpsUrl: string \| null }`: the console's HTTPS address, which the console sends plain-HTTP visits to the server's IP address to (spec 4.1). `NEARZERO_CONSOLE_URL` when it is `https://`, else the public domain set in Settings → Domain once the host's router holds a valid certificate for it, else null (nothing is redirected) |
 
 Errors:
 - 400 with the page's words: "Enter your email address." / "Use a valid email address." / "Enter your password." / "Password must be at least 8 characters."
@@ -218,6 +218,8 @@ interface Delivery { emailed: boolean; reason?: string; link: string }
 
 Refusals (spec wording): "Cannot invite a user with the owner role" (400), "User is already a member of this workspace" (409), "This email already has a pending invitation. Send it again or copy its link from the list." (409; an expired one is replaced instead), "No link to copy: this server has no console address set." (409; nothing is created), "This invitation was just sent. Try again in N seconds." (429; the 30 s wait starts only after an email went out), "Access policies are for members only: …" (400), "A policy in the list isn't in this workspace any more. Reload the page and try again." (409), 100-member limit (409).
 
+Add user's "New policy" (spec 32.6) is `POST /workspace/policies` with `{ name, capabilities }` (the Access policies tab's route and rules), followed by `POST /workspace/invitations` or `POST /workspace/members` with the new policy's id among `policyIds`: two calls, so a policy made for an invitation that then fails stays.
+
 Roles: "You cannot change your own role", "The owner role is nontransferable", "Only the workspace owner can change admin roles. Ask the owner to make this change." Admins may promote members; promoting drops the member's policies and direct grants.
 
 Setting an address (instance administrator who is an owner or admin here, server without email): "Only owners and admins can change a member's email address.", "Only this server's administrators can change someone's email address. Ask a Nearzero administrator.", "This server can send email, so people change their address from Profile and confirm it from the link sent to it." (409), "You can't change your own address here. …", "The workspace owner's address can't be changed here. …", "Only the workspace owner can change an admin's email address. …", "Another account already uses this email address. Use a different one." (409), "That is already their email address." (400).
@@ -293,7 +295,9 @@ interface KeyView {
 
 Messages: "Paste the whole key." (8 to 512 characters), "That doesn't look like a Firecrawl API key. Keys start with fc-.", "Firecrawl rejected this key. …" (400, not saved), "Saved. Firecrawl accepted the key.", "Saved. Firecrawl couldn't be reached to check it; it is checked again on first use.". Members: 403 "Only owners and admins can see the workspace's API keys. …".
 
-## Invitation email (spec 4.7, decision D4)
+## Invitation email (spec 4.7, 32.7, decision D4)
+
+Members & access' invitation emails strip and API keys' Resend card are the same setting through these routes: saving in either place shows in both, and both follow `canManage` (owners and admins).
 
 | Endpoint | Request | Response |
 | --- | --- | --- |
@@ -310,14 +314,16 @@ interface EmailSettings {
     maskedSecret: string | null; secretReadable: boolean;   // false → "The saved key can't be read on this server anymore. Paste it again."
     smtp: { host; port; security; username } | null;
     savedAt: string; savedBy: { id; name } | null;
+    // The Resend card's view of the key: its last 4 characters, when and by whom it was added; null for SMTP.
+    resendKey: { lastFour: string; addedAt: string; addedBy: { id; name } | null } | null;
   };
   canManage: boolean; canAddWithPassword: boolean;
 }
 ```
 
-A blank `apiKey`/`password` keeps the saved one. Saving sends a test to the saver: "Saved. A test email was sent to X. Check that it arrived." or "Saved, but the test email to X failed. <reason>". Errors: "Paste your Resend API key.", "That doesn't look like a Resend API key. Resend keys start with re_.", "Enter the sender as team@yourdomain.com or Your Team <team@yourdomain.com>.", "The saved key can't be read on this server anymore. Paste it again.", "Enter the SMTP password.", "Use a port from 1 to 65535.".
+A blank `apiKey`/`password` keeps the saved one. Saving sends a test to the saver: "Saved. A test email was sent to X. Check that it arrived." or "Saved, but the test email to X failed. <reason>". Errors: "Paste your Resend API key.", "Paste the whole key." (a Resend key under 8 characters), "That doesn't look like a Resend API key. Resend keys start with re_.", "Enter the sender as team@yourdomain.com or Your Team <team@yourdomain.com>.", "The saved key can't be read on this server anymore. Paste it again.", "Enter the SMTP password.", "Use a port from 1 to 65535.".
 
-Order of email routes everywhere: the workspace's own settings, else the install's (`NEARZERO_EMAIL_FROM` with `NEARZERO_RESEND_API_KEY` or `NEARZERO_SMTP_URL`), else none (links only). Sending never fails a request.
+Order of email routes everywhere: the workspace's own settings, else the install's (`NEARZERO_EMAIL_FROM` with `NEARZERO_RESEND_API_KEY` or `NEARZERO_SMTP_URL`), else none (links only). Sending never fails a request. Resend is reached at `https://api.resend.com`; a test install points it at its own with `NEARZERO_RESEND_API_URL` (the console's e2e does).
 
 ## Install settings read by M1a
 

@@ -15,7 +15,9 @@ import { asApiError, callApi, clearErrors, refreshPage, showErrors, showFormErro
 import { showToast } from "./toasts.ts";
 
 /**
- * API keys (spec 04 4.8): "Remove" asks again as "Confirm remove" for 6 seconds.
+ * API keys (spec 04 4.8, 32.7): "Remove" asks again as "Confirm remove" for 6 seconds, for the
+ * model and research keys and for Resend (the workspace's email setting, removed through
+ * Members' route, `data-key-remove-path`).
  * Agent policies (spec 19.9): switch dependencies, the typed production phrase, one Save.
  */
 
@@ -49,7 +51,10 @@ async function removeKey(button: HTMLElement): Promise<void> {
   window.clearTimeout(timer);
   armed.delete(button);
   try {
-    await callApi("DELETE", `/workspace/keys/${encodeURIComponent(kind)}`);
+    await callApi(
+      "DELETE",
+      button.dataset.keyRemovePath ?? `/workspace/keys/${encodeURIComponent(kind)}`,
+    );
     showToast("Key removed", { tone: "success" });
     await refreshPage();
   } catch (error) {

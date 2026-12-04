@@ -487,7 +487,7 @@ export interface DockerCleanup {
   } | null;
 }
 
-// ---------- About Nearzero (spec 18.2, 10.9)
+// ---------- About Nearzero and Settings → Domain (spec 18.2, 10.9, 32.5)
 
 export interface AboutAddress {
   consoleUrl: string | null;
@@ -502,7 +502,15 @@ export interface AboutAddress {
     consoleAddress: {
       state: "ready" | "dns" | "https_pending" | "needs_setup";
       label: string;
-      message: string;
+      /** What DNS says about the hostname, or null before there is one. */
+      message: string | null;
+      /** What could still send Let's Encrypt elsewhere when it points here (R3-17). */
+      warnings?: string[];
+      /** When the console's certificate runs out (ISO), once it has a valid one. */
+      certificateExpires?: string | null;
+      /** When DNS was last asked (ISO). */
+      checkedAt?: string | null;
+      /** Settings → Domain, where the console's domain is set up (spec 32.5). */
       link: string | null;
     };
     managedZone: {

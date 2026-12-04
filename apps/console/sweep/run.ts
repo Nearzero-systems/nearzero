@@ -30,7 +30,8 @@
  * (sign-in, onboarding, profile with two-factor setup, Members & access and the policy dialog)
  * and test-artifacts/m2c/ (a project's Overview, the new-application page, a database page and
  * its Connection card, and the variables editor), and test-artifacts/brand/ (sign-in, the 404
- * and 500 pages, and the header's mark, in Light and Dusk). NEARZERO_TEST_CONTROL_ROOT runs the control
+ * and 500 pages, and the header's mark, in Light and Dusk), and test-artifacts/u2/ (Settings →
+ * Domain and API keys with Resend). NEARZERO_TEST_CONTROL_ROOT runs the control
  * plane from another checkout (see test-support/stack.ts).
  */
 
@@ -150,10 +151,11 @@ function mainRoutes(people: People): Route[] {
 
     { path: `${W}/profile`, as: "owner" },
     { path: `${W}/settings`, as: "owner" },
+    { path: `${W}/settings/domain`, as: "owner", shot: "u2/settings-domain" },
     { path: `${W}/settings/members`, as: "owner", shot: "m2b/members-people" },
     { path: `${W}/settings/members?tab=policies`, as: "owner", shot: "m2b/members-policies" },
     { path: `${W}/settings/agent-policies`, as: "owner" },
-    { path: `${W}/settings/api-keys`, as: "owner" },
+    { path: `${W}/settings/api-keys`, as: "owner", shot: "u2/api-keys" },
     { path: `${W}/settings/backups`, as: "owner", shot: "m5/settings-backups" },
     { path: `${W}/settings/channels`, as: "owner" },
     { path: `${W}/settings/git-providers`, as: "owner" },
@@ -171,6 +173,7 @@ function mainRoutes(people: People): Route[] {
     { path: `${W}/settings/git-providers`, as: "member" },
     { path: `${W}/settings`, as: "member" },
     { path: `${W}/settings/members`, as: "member", status: 403 },
+    { path: `${W}/settings/domain`, as: "member", status: 403 },
     { path: `${W}/settings/agent-policies`, as: "member", status: 403 },
     { path: `${W}/settings/api-keys`, as: "member", status: 403 },
     { path: `${W}/settings/backups`, as: "member", status: 403 },
@@ -1513,6 +1516,7 @@ async function main(): Promise<void> {
   await mkdir(resolve(ARTIFACTS, "m2d"), { recursive: true });
   await mkdir(resolve(ARTIFACTS, "px2py1"), { recursive: true });
   await mkdir(resolve(ARTIFACTS, "brand"), { recursive: true });
+  await mkdir(resolve(ARTIFACTS, "u2"), { recursive: true });
   const only = process.env.SWEEP_ONLY;
   // SWEEP_CONTROL_PORT, SWEEP_CONSOLE_PORT and SWEEP_DB_PREFIX let builders run side by side.
   const controlPort = Number(process.env.SWEEP_CONTROL_PORT) || 4150;

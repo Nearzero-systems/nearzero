@@ -1,16 +1,24 @@
 ---
-import { PASSWORD_MAX, PASSWORD_MIN } from "@nearzero/shared";
+import { CAPABILITIES_INTRO, PASSWORD_MAX, PASSWORD_MIN, POLICY_LIMITS } from "@nearzero/shared";
 import type { AccessPolicy, ProjectTree, ScopeOption } from "../../lib/data/index.ts";
 import Button from "../ui/Button.astro";
 import Dialog from "../ui/Dialog.astro";
 import Field from "../ui/Field.astro";
 import FormError from "../ui/FormError.astro";
 import AccessEditor from "./AccessEditor.astro";
+import CapabilityGroups from "./CapabilityGroups.astro";
 
 /**
  * The People tab's dialogs (spec 04 4.7): Add user (invite, or set a password where allowed),
  * Change role, Remove from workspace, Cancel invitation, the invitation link, and a member's
  * access with "From <policy>" marks. client/members.ts drives them.
+ *
+ * Add user lists the workspace's access policies to choose from, any number of them, and
+ * (for people who may manage policies) "New policy": a name and the grouped capabilities, saved
+ * as a policy of its own and chosen for this person, the rest of the dialog kept as it was
+ * (spec 32.6). Its fields belong to a form of their own beside Add user's (HTML's form
+ * attribute), so Enter saves the policy and Add user's own body never carries them. At phone
+ * width the dialog is a full-height sheet and the capability groups fold.
  */
 interface Props {
   policies: AccessPolicy[];
@@ -19,6 +27,8 @@ interface Props {
   gitAccounts: ScopeOption[];
   emailOn: boolean;
   canAddWithPassword: boolean;
+  /** Whether "New policy" is offered: only to people who may manage access policies. */
+  canManagePolicies?: boolean;
   /** An instance administrator on a server that can't send email sets addresses (31a G1-02). */
   canSetEmail?: boolean;
 }
@@ -30,15 +40,18 @@ const {
   gitAccounts,
   emailOn,
   canAddWithPassword,
+  canManagePolicies = false,
   canSetEmail = false,
 } = Astro.props;
 const inviteLabel = emailOn ? "Send invitation" : "Create invitation";
+const POLICY_FORM = "nz-add-user-policy-form";
 ---
 
-<Dialog id="nz-add-user" title="Add user" wide>
+<Dialog id="nz-add-user" title="Add user" wide class="nz-add-user-dialog">
   <div data-add-user data-invite-label={inviteLabel}>
     <form method="post" class="nz-form" data-add-user-form data-api="POST /workspace/invitations" data-api-manual data-validate novalidate>
       <FormError />
+      <p class="nz-inline-note" role="status" data-add-policy-kept hidden></p>
       {
         canAddWithPassword && (
           <div class="nz-segmented" role="radiogroup" aria-label="How to add them">
@@ -88,18 +101,74 @@ const inviteLabel = emailOn ? "Send invitation" : "Create invitation";
           </span>
         </label>
       </fieldset>
-      <fieldset class="nz-choice-list" data-add-policies>
+      <fieldset class="nz-choice-list nz-add-policies" data-add-policies>
         <legend class="nz-label">Access policies</legend>
-        {
-          policies.length === 0 ? (
-            <p class="nz-dim">No access policies yet. Create one in the Access policies tab, then give it here or later.</p>
-          ) : (
+        <p class="nz-hint nz-add-policies-hint">Choose as many as they need. They get everything their policies give.</p>
+        <div class="nz-option-list" data-add-policy-list>
+          {
             policies.map((policy) => (
               <label class="nz-check">
                 <input type="checkbox" name="policyIds" value={policy.id} data-json="list" />
                 <span>{policy.name}</span>
               </label>
             ))
+          }
+        </div>
+        <p class="nz-dim" data-add-policy-empty hidden={policies.length > 0}>
+          {
+            canManagePolicies
+              ? "No access policies yet. Make one with New policy, or give access later."
+              : "No access policies yet. People who manage access policies make them in the Access policies tab."
+          }
+        </p>
+        {
+          canManagePolicies && (
+            <>
+              <div class="nz-add-policy-actions" data-add-policy-actions>
+                <Button variant="outline" data-add-policy-new aria-expanded="false" aria-controls="nz-add-user-policy">
+                  New policy
+                </Button>
+              </div>
+              <div
+                class="nz-access nz-inline-policy"
+                id="nz-add-user-policy"
+                role="group"
+                aria-labelledby="nz-add-user-policy-title"
+                data-inline-policy
+                hidden
+              >
+                <p class="nz-subtitle" id="nz-add-user-policy-title">New policy</p>
+                <div data-field>
+                  <label for="nz-add-user-policy-name" class="nz-label">Name</label>
+                  <input
+                    id="nz-add-user-policy-name"
+                    class="nz-input"
+                    name="name"
+                    form={POLICY_FORM}
+                    placeholder="Developers"
+                    maxlength={POLICY_LIMITS.nameMax}
+                    autocomplete="off"
+                    aria-describedby="nz-add-user-policy-name-hint nz-add-user-policy-name-error"
+                    data-inline-policy-name
+                  />
+                  <p id="nz-add-user-policy-name-hint" class="nz-hint">Up to {POLICY_LIMITS.nameMax} characters.</p>
+                  <p id="nz-add-user-policy-name-error" class="nz-field-error" data-field-error hidden></p>
+                </div>
+                <div class="nz-inline-policy-caps" role="group" aria-labelledby="nz-add-user-policy-caps">
+                  <p class="nz-label" id="nz-add-user-policy-caps">What it allows</p>
+                  <p class="nz-dim">{CAPABILITIES_INTRO.member}</p>
+                  <CapabilityGroups fold form={POLICY_FORM} />
+                </div>
+                <p class="nz-hint">
+                  It reaches no projects, servers or Git accounts until you choose them in Access policies.
+                </p>
+                <p class="nz-inline-error" role="alert" data-inline-policy-error hidden></p>
+                <div class="nz-inline-policy-foot">
+                  <Button variant="outline" data-inline-policy-cancel>Cancel</Button>
+                  <Button variant="primary" type="submit" form={POLICY_FORM}>Save policy</Button>
+                </div>
+              </div>
+            </>
           )
         }
       </fieldset>
@@ -148,6 +217,7 @@ const inviteLabel = emailOn ? "Send invitation" : "Create invitation";
         <Button variant="primary" data-dialog-close>Done</Button>
       </div>
     </div>
+    {canManagePolicies && <form id={POLICY_FORM} class="nz-inline-policy-form" data-inline-policy-form data-scripted novalidate />}
   </div>
 </Dialog>
 

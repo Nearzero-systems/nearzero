@@ -44,7 +44,7 @@ export const USAGE = [
   "Commands:",
   "  create-owner [--json]     Create the admin account if none exists",
   "  owner-status [--json]     Say whether the admin account exists, and its email",
-  "  console-hostname [--json] Say the console's hostname saved under About Nearzero, if any",
+  "  console-hostname [--json] Say the console's hostname saved in Settings → Domain, if any",
   "  host-work [--json]        Count the task runs, backups and restores running on the host",
   "  reset-password [email]    Set a new password and sign out its sessions. Without an email,",
   "                            the first line names the account (empty: the owner)",
@@ -469,8 +469,8 @@ export async function runCommand(
       return 0;
     }
     case "console-hostname": {
-      // The installer asks before its domain question (G4-20): a hostname saved under About
-      // Nearzero counts as the console's, so a rerun neither asks again nor sets another.
+      // The installer asks before its domain question (G4-20): a hostname saved in Settings →
+      // Domain counts as the console's, so a rerun neither asks again nor sets another.
       const row = await services.db
         .selectFrom("address_setting")
         .select("value")
@@ -481,8 +481,8 @@ export async function runCommand(
       else
         io.out(
           hostname
-            ? `The console's hostname, saved under About Nearzero, is ${hostname}.`
-            : "No hostname is saved under About Nearzero.",
+            ? `The console's hostname, saved in Settings → Domain, is ${hostname}.`
+            : "No hostname is saved in Settings → Domain.",
         );
       return 0;
     }

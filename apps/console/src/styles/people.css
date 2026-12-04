@@ -648,6 +648,169 @@
     color: var(--nz-text-dim);
   }
 
+  /* ---------- Add user: policies and New policy (spec 32.6) ---------- */
+  .nz-add-policies-hint {
+    margin-top: -2px;
+  }
+
+  .nz-add-policy-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 2px;
+  }
+
+  /* New policy: a bordered box inside the dialog, its own Cancel and Save at the bottom. */
+  .nz-inline-policy {
+    gap: 10px;
+    margin-top: 2px;
+    padding: 12px;
+    border: 1px solid var(--nz-line);
+    border-radius: 6px;
+  }
+
+  :root[data-theme="dusk"] .nz-inline-policy {
+    border-color: rgb(167 139 250 / 0.35);
+  }
+
+  .nz-inline-policy-caps {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .nz-inline-policy-caps > .nz-label {
+    margin-bottom: 0;
+  }
+
+  .nz-inline-policy-foot {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  /* The form New policy's fields belong to: they sit inside Add user's, so this holds nothing. */
+  .nz-inline-policy-form {
+    display: none;
+  }
+
+  /* Capability groups as folds: one column, each group's header with its count. */
+  .nz-capability-groups--folds {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    margin-top: 4px;
+    border-top: 1px solid var(--nz-line);
+  }
+
+  .nz-capability-fold {
+    min-width: 0;
+    border-bottom: 1px solid var(--nz-line);
+  }
+
+  .nz-capability-fold-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    padding: 4px 0;
+    color: var(--nz-text);
+    font-weight: 500;
+    list-style: none;
+    cursor: pointer;
+  }
+
+  .nz-capability-fold-head::-webkit-details-marker {
+    display: none;
+  }
+
+  .nz-capability-fold-head:focus-visible {
+    outline: 2px solid var(--nz-focus-ring);
+    outline-offset: -2px;
+    border-radius: 6px;
+  }
+
+  .nz-capability-fold-chevron {
+    flex: none;
+    color: var(--nz-text-dim);
+  }
+
+  .nz-capability-fold[open] > .nz-capability-fold-head .nz-capability-fold-chevron {
+    transform: rotate(90deg);
+  }
+
+  .nz-capability-fold-title {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-capability-fold-count {
+    margin-left: auto;
+    flex: none;
+    color: var(--nz-text-dim);
+    font-size: 11px;
+    font-weight: 400;
+  }
+
+  .nz-capability-fold-body {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 0 0 10px 20px;
+  }
+
+  .nz-inline-policy .nz-check--hinted {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  /* Add user's buttons sit in the footer band like every dialog's. */
+  .nz-add-user-dialog [data-add-user-form] > .nz-dialog-foot:last-child,
+  .nz-add-user-dialog [data-add-result] > .nz-dialog-foot:last-child {
+    margin: 16px -16px -16px;
+    padding: 10px 16px 12px;
+    border-top: 1px solid var(--nz-line);
+    background: var(--nz-dialog-foot);
+  }
+
+  /* Phones: a full-height sheet whose buttons stay in reach at the bottom (spec 32.6). */
+  @media (max-width: 639.98px) {
+    .nz-dialog.nz-add-user-dialog {
+      width: 100%;
+      height: 100%;
+      max-height: none;
+      margin: 0;
+      border: 0;
+      border-radius: 0;
+    }
+
+    .nz-add-user-dialog .nz-dialog-body {
+      height: 100%;
+      max-height: none;
+      border-radius: 0;
+    }
+
+    /* Sticky inside the body's 16px bottom padding, so it meets the screen's bottom edge. */
+    .nz-add-user-dialog [data-add-user-form] > .nz-dialog-foot:last-child,
+    .nz-add-user-dialog [data-add-result] > .nz-dialog-foot:last-child {
+      position: sticky;
+      bottom: -16px;
+      z-index: 1;
+    }
+
+    .nz-inline-policy {
+      padding: 10px;
+    }
+
+    .nz-capability-fold-body {
+      padding-left: 0;
+    }
+  }
+
   /* ---------- API keys and Agent policies ---------- */
   /* API keys (spec 04 4.8, 21.10): one card per key with its labels right after the title, the
      description, and a grey mono field with Add key at the right. */
@@ -718,6 +881,42 @@
     .nz-key-card .nz-key-row > [data-field] {
       flex: 1 1 100%;
     }
+  }
+
+  /* Resend (spec 32.7): the key and the From address side by side, with Add key or Replace and
+     Remove lined up with the fields after them; stacked on phones. */
+  .nz-key-card .nz-key-row--resend {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 6px 8px;
+  }
+
+  .nz-key-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 20px;
+  }
+
+  @media (max-width: 639.98px) {
+    .nz-key-card .nz-key-row--resend {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .nz-key-actions {
+      margin-top: 2px;
+    }
+  }
+
+  .nz-key-sender {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* The From address is an address, not a key: the interface font. */
+  .nz-key-card .nz-input.nz-key-sender-input {
+    font-family: inherit;
   }
 
   .nz-key-saved {

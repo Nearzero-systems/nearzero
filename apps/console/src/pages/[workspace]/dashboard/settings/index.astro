@@ -6,29 +6,24 @@ import CopyButton from "../../../../components/ui/CopyButton.astro";
 import Dialog from "../../../../components/ui/Dialog.astro";
 import Field from "../../../../components/ui/Field.astro";
 import FormError from "../../../../components/ui/FormError.astro";
-import StatusPill from "../../../../components/ui/StatusPill.astro";
 import Switch from "../../../../components/ui/Switch.astro";
 import UrlRow from "../../../../components/ui/UrlRow.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
 import type { AboutAddress } from "../../../../lib/data/index.ts";
 import { dashboardContext } from "../../../../lib/page.ts";
-import { dashboardPath, projectsPath } from "../../../../lib/routes.ts";
+import { settingsPath, settingsVisibility } from "../../../../lib/routes.ts";
 
-// About Nearzero (spec 18.2, 10.9): the first-time setup checklist, the version, the server IP
-// (instance administrators can correct it), the console's public URL with Configure public
-// domain, which workspaces may deploy to the Nearzero host, the host's daily Docker cleanup
-// (spec 9.4), and a place for the host's monitoring ([data-host-monitoring-mount]).
+// About Nearzero (spec 18.2, 32.5): the version, the server IP (instance administrators can
+// correct it), the console's public URL (its domain is set up under Settings → Domain), which
+// workspaces may deploy to the Nearzero host, the host's daily Docker cleanup (spec 9.4), and a
+// place for the host's monitoring ([data-host-monitoring-mount]). The first-time setup
+// checklist is gone (spec 32.5).
 const ctx = await dashboardContext(Astro);
 if (ctx instanceof Response) return ctx;
-const slug = ctx.workspace.slug;
 const admin = ctx.viewer.isInstanceAdmin;
-const [about, health, deployed, workspaces, cleanup] = await Promise.all([
+const [about, health, workspaces, cleanup] = await Promise.all([
   ctx.data.about().catch((): AboutAddress | null => null),
   ctx.data.health(),
-  ctx.data
-    .deployments({ status: "active", pageSize: 10 })
-    .then((page) => page.total > 0)
-    .catch(() => false),
   admin ? ctx.data.allowedWorkspaces() : Promise.resolve(null),
   admin ? ctx.data.dockerCleanup("host").catch(() => null) : Promise.resolve(null),
 ]);
@@ -37,92 +32,14 @@ const lastCleanup = cleanup?.last
     ? `Last run ${new Date(cleanup.last.at).toISOString().slice(0, 16).replace("T", " ")} UTC failed: ${cleanup.last.error}`
     : `Last run ${new Date(cleanup.last.at).toISOString().slice(0, 16).replace("T", " ")} UTC${cleanup.last.freedText ? `, freed ${cleanup.last.freedText}` : ""}.`
   : null;
-const pill = {
-  ready: "ok",
-  dns: "warn",
-  https_pending: "run",
-  needs_setup: "idle",
-} as const;
-const consoleState = about?.checklist.consoleAddress ?? null;
-const zone = about?.checklist.managedZone ?? null;
 const serverIp = about?.serverIp.address ?? null;
-const record = about?.publicDomain.record ?? null;
-// The setup card counts the host's own checks (the console address, and the managed zone when
-// there is one); deploying the first application is the next step, not a check.
-const checks = [consoleState?.state === "ready", ...(zone ? [zone.state === "live"] : [])];
-const ready = checks.filter(Boolean).length;
-const configure = about?.publicDomain.canConfigure
-  ? {
-      "data-dialog-open": "nz-public-domain",
-      "data-dialog-fill": JSON.stringify({
-        hostname: about.publicDomain.hostname ?? "",
-        email: about.publicDomain.email ?? "",
-      }),
-    }
+// The console's domain is set up under Settings → Domain, by the people who see that entry.
+const domainPage = settingsVisibility(ctx.access).domain
+  ? settingsPath(ctx.workspace.slug, "domain")
   : null;
 ---
 
 <SettingsLayout ctx={ctx} current="about">
-  <section class="nz-card nz-about-card" aria-labelledby="nz-about-setup">
-    <div class="nz-about-setup-head">
-      <div class="min-w-0">
-        <p class="nz-eyebrow">First-time setup</p>
-        <h2 class="nz-about-heading" id="nz-about-setup">Finish connecting this Nearzero host</h2>
-        <p class="nz-dim nz-about-lead">
-          The installer stores the management hostname separately from the authoritative application zone. Complete the
-          checks below before relying on generated application URLs.
-        </p>
-      </div>
-      <span class="nz-pill">{ready}/{checks.length} ready</span>
-    </div>
-    <ol class="nz-about-steps">
-      <li class="nz-about-step">
-        <span class="nz-step-number" aria-hidden="true">1</span>
-        <div class="nz-about-step-main">
-          <div class="nz-about-step-head">
-            <p class="nz-about-step-title">Nearzero management URL</p>
-            {consoleState ? <StatusPill status={pill[consoleState.state] ?? "idle"} label={consoleState.label} /> : <StatusPill status="idle" label="Unknown" />}
-          </div>
-          <p class="nz-dim">{consoleState?.message || "Choose a hostname for the Nearzero console and point its A record to this server."}</p>
-          {configure ? (
-            <Button variant="outline" {...configure}>Configure</Button>
-          ) : consoleState?.link ? (
-            <Button variant="outline" href={consoleState.link}>Configure</Button>
-          ) : null}
-        </div>
-      </li>
-      {
-        zone && (
-          <li class="nz-about-step">
-            <span class="nz-step-number" aria-hidden="true">2</span>
-            <div class="nz-about-step-main">
-              <div class="nz-about-step-head">
-                <p class="nz-about-step-title">Managed DNS zone</p>
-                {zone.label && <StatusPill status={zone.state === "live" ? "ok" : "warn"} label={zone.label} />}
-              </div>
-              <p class="nz-dim"><span class="nz-code">{zone.name}</span>{zone.message && <> · {zone.message}</>}</p>
-              <Button variant="outline" href={`${dashboardPath(slug, "domains")}?tab=dns-zones`}>Open DNS zones</Button>
-            </div>
-          </li>
-        )
-      }
-      <li class="nz-about-step">
-        <span class="nz-step-number" aria-hidden="true">{zone ? 3 : 2}</span>
-        <div class="nz-about-step-main">
-          <div class="nz-about-step-head">
-            <p class="nz-about-step-title">Deploy the first application</p>
-            {deployed ? <StatusPill status="ok" label="Done" /> : <StatusPill status="idle" label="Next" />}
-          </div>
-          <p class="nz-dim">
-            Start with a public Git repository on the local Nearzero host. Advanced Git OAuth and remote servers can be
-            connected later.
-          </p>
-          <Button variant={deployed ? "outline" : "primary"} href={projectsPath(slug)}>Open projects</Button>
-        </div>
-      </li>
-    </ol>
-  </section>
-
   <section class="nz-card nz-about-card nz-about-facts" id="nz-about-address" aria-label="This install">
     <div class="nz-about-fact">
       <p class="nz-eyebrow">Version</p>
@@ -157,7 +74,11 @@ const configure = about?.publicDomain.canConfigure
         ) : (
           <span>Not configured</span>
         )}
-        {configure && <Button variant="outline" {...configure}>Configure domain</Button>}
+        {domainPage && (
+          <Button variant="outline" href={domainPage}>
+            Configure domain
+          </Button>
+        )}
       </div>
     </div>
     {
@@ -238,28 +159,6 @@ const configure = about?.publicDomain.canConfigure
             <div class="nz-dialog-foot">
               <Button variant="outline" data-dialog-close>Cancel</Button>
               <Button variant="primary" type="submit">Save</Button>
-            </div>
-          </form>
-        </Dialog>
-      )
-    }
-    {
-      about?.publicDomain.canConfigure && (
-        <Dialog id="nz-public-domain" title="Configure public domain" description="The console's own address, with HTTPS.">
-          <form class="nz-form" data-api="PUT /about/public-domain" novalidate>
-            <Field id="nz-public-host" name="hostname" label="Hostname" placeholder="nearzero.example.com" autocomplete="off" spellcheck="false" />
-            <Field id="nz-public-email" name="email" label="Certificate email" type="email" autocomplete="off" hint="Let's Encrypt writes here about certificates." />
-            {record && (
-              <p class="nz-small">
-                Add <span class="nz-code">{record.type} {record.name} {record.value ?? serverIp ?? ""}</span> at your DNS provider.
-              </p>
-            )}
-            <p class="nz-hint">{about.publicDomain.note}</p>
-            {about.publicDomain.changeNote && <p class="nz-inline-note nz-warn-note">{about.publicDomain.changeNote}</p>}
-            <FormError />
-            <div class="nz-dialog-foot">
-              <Button variant="outline" data-dialog-close>Cancel</Button>
-              <Button variant="primary" type="submit">Save and request HTTPS</Button>
             </div>
           </form>
         </Dialog>

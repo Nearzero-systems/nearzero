@@ -47,7 +47,7 @@ import {
   signInPath,
 } from "../src/lib/next-step.ts";
 import { GENERATED_LENGTH, generatePassword, PASSWORD_ALPHABET } from "../src/lib/passwords.ts";
-import { settingsVisibility } from "../src/lib/routes.ts";
+import { SETTINGS_ENTRIES, settingsPath, settingsVisibility } from "../src/lib/routes.ts";
 
 const NOW = new Date("2026-11-25T12:00:00Z");
 const DAY = 24 * 60 * 60 * 1000;
@@ -527,7 +527,7 @@ describe("the hidden settings entries (spec 18.1)", () => {
     expect(shown(visible)).toEqual(["about"]);
   });
 
-  test("an owner who administers the install sees all eight", () => {
+  test("an owner who administers the install sees all nine, Domain second (spec 32.5)", () => {
     const visible = settingsVisibility({
       role: "owner",
       isInstanceAdmin: true,
@@ -535,7 +535,31 @@ describe("the hidden settings entries (spec 18.1)", () => {
       can: all,
     });
     expect(Object.values(visible).every(Boolean)).toBe(true);
-    expect(Object.keys(visible)).toHaveLength(8);
+    expect(Object.keys(visible)).toHaveLength(9);
+    expect(SETTINGS_ENTRIES.map((entry) => entry.label).slice(0, 3)).toEqual([
+      "About Nearzero",
+      "Domain",
+      "Members & access",
+    ]);
+    expect(settingsPath("acme", "domain")).toBe("/acme/dashboard/settings/domain");
+  });
+
+  test("Domain is for instance administrators only, whatever their role here (spec 32.5)", () => {
+    const owner = settingsVisibility({
+      role: "owner",
+      isInstanceAdmin: false,
+      capabilities: [],
+      can: all,
+    });
+    expect(owner.domain).toBe(false);
+    expect(owner.members).toBe(true);
+    const administrator = settingsVisibility({
+      role: "member",
+      isInstanceAdmin: true,
+      capabilities: [],
+      can,
+    });
+    expect(administrator.domain).toBe(true);
   });
 
   test("router files: instance administrators, owners and admins, and holders of See router files", () => {

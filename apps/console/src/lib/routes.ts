@@ -13,6 +13,7 @@ export type ProjectSection = (typeof PROJECT_SECTIONS)[number];
 
 export const SETTINGS_ENTRIES = [
   { key: "about", label: "About Nearzero", path: "" },
+  { key: "domain", label: "Domain", path: "domain" },
   { key: "members", label: "Members & access", path: "members" },
   { key: "agent-policies", label: "Agent policies", path: "agent-policies" },
   { key: "api-keys", label: "API keys", path: "api-keys" },
@@ -127,6 +128,8 @@ export function settingsVisibility(audience: SettingsAudience): Record<SettingsK
   const holds = (capability: Capability) => manager || audience.capabilities.includes(capability);
   return {
     about: true,
+    // The console's own domain is the install's, set up by its administrators (spec 32.5, 10.9).
+    domain: audience.isInstanceAdmin,
     members: audience.can.manageMembers,
     "agent-policies": audience.can.manageAgentPolicies,
     "api-keys": audience.can.manageApiKeys,

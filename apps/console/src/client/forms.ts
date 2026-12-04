@@ -1,3 +1,5 @@
+import { isEmailAddress, normalizeEmail } from "@nearzero/shared/browser";
+
 /**
  * Checks forms in the browser before they are sent (spec 4.1, 4.3, 5.1). A form opts in with
  * `data-validate`; each field states its rules and messages:
@@ -8,8 +10,6 @@
  * The server checks everything again.
  */
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
 export function splitEmailList(value: string): string[] {
   return value
     .split(/[,;\n]+/)
@@ -17,8 +17,9 @@ export function splitEmailList(value: string): string[] {
     .filter(Boolean);
 }
 
+/** The control plane's own rule (spec 32.6): a field never passes what the server refuses. */
 export function isEmail(value: string): boolean {
-  return EMAIL.test(value.trim());
+  return isEmailAddress(normalizeEmail(value));
 }
 
 /** Names every invalid address, as the API does (spec 4.3). */

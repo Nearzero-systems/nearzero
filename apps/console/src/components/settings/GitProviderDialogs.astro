@@ -160,7 +160,7 @@ const returnValue = returnTo ?? "";
                   <CopyButton text={redirect} what="redirect URI" />
                 </div>
               ) : (
-                <p class="nz-inline-note nz-warn-note">This server has no console address yet, so there is no redirect URI. Set it under About Nearzero, or connect with an access token.</p>
+                <p class="nz-inline-note nz-warn-note">This server has no console address yet, so there is no redirect URI. Set it in Settings → Domain, or connect with an access token.</p>
               )}
               <p class="nz-hint">Paste it into the application in {label}{gitlab ? " and give it the api and read_user scopes" : ""}.</p>
               <div class="nz-form-grid-2">

@@ -13,6 +13,7 @@ export * from "./analytics-rules.ts";
 export * from "./backup-rules.ts";
 export * from "./bytes.ts";
 export * from "./deploy-rules.ts";
+export * from "./email-address.ts";
 export * from "./git-provider-rules.ts";
 export * from "./monitoring-rules.ts";
 export * from "./notification-rules.ts";

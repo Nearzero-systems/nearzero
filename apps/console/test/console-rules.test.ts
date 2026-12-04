@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
+import { isEmailAddress } from "@nearzero/shared/browser";
 import { badgeCount, bellRefreshDue } from "../src/client/bell.ts";
 import { isEmail, splitEmailList } from "../src/client/forms.ts";
 import { userButtonText } from "../src/client/user-button.ts";
@@ -183,6 +184,15 @@ describe("addresses and small helpers", () => {
     ]);
     expect(isEmail("bob@")).toBe(false);
     expect(isEmail("bob@example.com")).toBe(true);
+  });
+
+  test("an email field passes exactly what the control plane accepts (spec 32.6)", () => {
+    for (const refused of ["a@b.c", "x<y@z.com", "two words@x.io", "a@b@c.io", "name@host"]) {
+      expect({ refused, ok: isEmail(refused) }).toEqual({ refused, ok: false });
+      expect(isEmailAddress(refused)).toBe(false);
+    }
+    expect(isEmail("  Dev@Example.COM ")).toBe(true);
+    expect(isEmail(`${"a".repeat(310)}@example.com`)).toBe(false);
   });
 
   test("relative times read naturally", () => {

@@ -3,8 +3,18 @@ import type { DeliveryResult, OutgoingEmail } from "./transport.ts";
 
 /** Sending through Resend's HTTP API. Never throws; the reason is written for people. */
 
-const RESEND_URL = "https://api.resend.com/emails";
+const RESEND_API = "https://api.resend.com";
 const TIMEOUT_MS = 10_000;
+
+/**
+ * Where emails are sent: Resend's API, or the address NEARZERO_RESEND_API_URL names, so a test
+ * install can point it at its own (as NEARZERO_AGENT_RESEARCH_URL does for research, punch list
+ * 25). Read when sending.
+ */
+export function resendEndpoint(env: Record<string, string | undefined> = process.env): string {
+  const base = env.NEARZERO_RESEND_API_URL?.trim().replace(/\/+$/, "") || RESEND_API;
+  return `${base}/emails`;
+}
 
 export async function sendWithResend(
   http: HttpFetch,
@@ -13,7 +23,7 @@ export async function sendWithResend(
 ): Promise<DeliveryResult> {
   let response: Response;
   try {
-    response = await http(RESEND_URL, {
+    response = await http(resendEndpoint(), {
       method: "POST",
       headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
       body: JSON.stringify({

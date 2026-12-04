@@ -19,7 +19,12 @@ import type { AppEnv } from "../http/context.ts";
 import { readBody } from "../http/validate.ts";
 import { serviceTarget } from "../projects/objects.ts";
 import type { ControlServices } from "../services.ts";
-import { aboutAddress, configurePublicDomain, correctServerIp } from "./about.ts";
+import {
+  aboutAddress,
+  checkConsoleAddress,
+  configurePublicDomain,
+  correctServerIp,
+} from "./about.ts";
 import { automaticCard, checkTargetRecord, reachableTarget, serverDnsCard } from "./cards.ts";
 import { listDefaults, updateDefault, workspaceZones } from "./defaults.ts";
 import {
@@ -387,11 +392,17 @@ export function domainRoutes(services: ControlServices): Hono<AppEnv> {
     return c.json(await deleteUpload(services, actor, c.req.param("id")));
   });
 
-  // ---- About Nearzero: the console's address (spec 18.2, 10.9)
+  // ---- About Nearzero and Settings → Domain: the console's address (spec 18.2, 10.9, 32.5)
 
   app.get("/about/address", async (c) => {
     const actor = await workspaceActorFor(c, services);
     return c.json(await aboutAddress(services, actor));
+  });
+
+  // Settings → Domain's "Check again": DNS is asked now, not answered from the last check.
+  app.post("/about/address/check", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    return c.json(await checkConsoleAddress(services, actor));
   });
 
   app.put("/about/server-ip", async (c) => {
