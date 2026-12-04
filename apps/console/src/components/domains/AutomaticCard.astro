@@ -1,25 +1,24 @@
 ---
+import { serverIsSetUp } from "@nearzero/shared/browser";
 import type { AutomaticCard } from "../../lib/data/index.ts";
-import { badgePill } from "../../lib/domains.ts";
-import Button from "../ui/Button.astro";
-import Icon from "../ui/Icon.astro";
-import StatusPill from "../ui/StatusPill.astro";
-import RecordLine from "./RecordLine.astro";
+import AppAddress from "./AppAddress.astro";
 
 /**
- * The Automatic hostnames card (spec 10.2, 10.3): one row per server the person can reach (the
- * Nearzero host first, for those who may use it) with its wildcard record, a badge, and Check
- * again or Give N a hostname; "About HTTPS" collapsed.
+ * The Automatic hostnames panel (spec 10.2, 10.3, 32.3): one plain line per server the person
+ * can reach (the Nearzero host first, for those who may use it) with the hostname its apps get
+ * and one status, the record only where something needs doing, Check again, and Give N a
+ * hostname for a set-up server with services that have none. HTTPS in one sentence, with a link
+ * to the docs.
  */
 interface Props {
   card: AutomaticCard;
 }
 
 const { card } = Astro.props;
-const about = Array.isArray(card.aboutHttps) ? card.aboutHttps : [card.aboutHttps];
+const setUp = (readiness: string) => readiness === "host" || serverIsSetUp(readiness);
 ---
 
-<section class="nz-card nz-section" aria-labelledby="nz-automatic-title" data-automatic-card>
+<section class="nz-card nz-section nz-auto-card" aria-labelledby="nz-automatic-title" data-automatic-card>
   <div class="nz-section-head">
     <div class="min-w-0">
       <h2 class="nz-subtitle" id="nz-automatic-title">Automatic hostnames</h2>
@@ -30,30 +29,17 @@ const about = Array.isArray(card.aboutHttps) ? card.aboutHttps : [card.aboutHttp
     {
       card.rows.map((row) => (
         <li class="nz-auto-row" data-auto-row={row.target.id}>
-          <div class="nz-auto-head">
-            <span class="min-w-0">
-              <span class="font-medium nz-truncate">{row.target.host ? "Nearzero host" : row.target.name}</span>
-              <span class="nz-small nz-dim nz-block" data-auto-subtitle>{row.subtitle}</span>
-            </span>
-            <StatusPill status={badgePill(row.badge)} label={row.badgeLabel} />
-            <Button
-              variant={row.action === "check_again" ? "outline" : "primary"}
-              icon={row.action === "check_again" ? "refresh" : undefined}
-              data-auto-action={row.action === "check_again" ? "check" : "give"}
-              data-target-id={row.target.id}
-            >
-              {row.actionLabel}
-            </Button>
-          </div>
-          {row.record && <RecordLine record={row.record} valueWord="IP" />}
-          {row.help && <p class="nz-hint">{row.help}</p>}
-          <p class="nz-small nz-dim" data-auto-message aria-live="polite">{row.message}</p>
+          <AppAddress
+            address={row.address}
+            idPrefix={`nz-auto-${row.target.id}`}
+            checkWith="domains"
+            give={row.without > 0 && setUp(row.readiness) ? { label: row.actionLabel } : null}
+          />
         </li>
       ))
     }
   </ul>
-  <details class="nz-collapsible nz-about-https">
-    <summary><span class="nz-label">About HTTPS</span><Icon name="chevron-down" /></summary>
-    {about.map((line) => <p class="nz-dim">{line}</p>)}
-  </details>
+  <p class="nz-small nz-dim nz-auto-help">
+    {card.httpsHelp} <a class="nz-text-link" href={card.learnMore} target="_blank" rel="noopener noreferrer">Learn more</a>
+  </p>
 </section>

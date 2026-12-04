@@ -83,7 +83,7 @@ interface SetupRunView {
 }
 ```
 
-**Events.** `run` `{ run }` (on open and at every change, including a new run starting: the stream then follows it from its first line) and `log` `{ seq, text }` with id `<run id>:<seq>`; `Last-Event-ID` (or `?lastEventId=`) resumes after that line. Keep-alive comments every 15 s.
+**Events.** `run` `{ run }` (on open and at every change, including a new run starting: the stream then follows it from its first line), `log` `{ seq, text }` with id `<run id>:<seq>`, and `server` `{ server }` (the same view as `GET /servers/:id`: on open, after every `run`, and when the server's runner connects or goes away or a joined server is marked ready; sent only when it changed). `Last-Event-ID` (or `?lastEventId=`) resumes after that line. Keep-alive comments every 15 s. The console paints every place that shows the server from `server` (spec 32.1).
 
 ## Host keys
 
@@ -142,7 +142,14 @@ Setup writes the runner's settings from the install: the encrypted address serve
 
 ## Console
 
-The Servers page mounts `ServerSetupDialogs` in `[data-server-setup-mount]` and asks for the dialogs with `nz:server-setup` and `nz:server-details` (`client/servers.ts`). **Server setup**: the name, `user@address:port`, the state badge, the DNS card, the notice, the state line with a 15-segment progress, the failure with its next step (**Use <user> and run setup again**, **Trust this host key and run setup again**, the fix command with Copy, **Run setup again**), and "Setup logs · live" with Copy. On success: the toast "Server setup completed"; a run the dialog followed that fails: the toast "Setup failed" (G3-08); with the DNS record still missing it stays open with "Server setup completed. Add the DNS record above so apps here get their own address.", otherwise it closes and the page reloads. **Server details**: address, port, user, SSH key, host key fingerprint, setup finished, runner, description, the DNS card, the validation grid and verdict (Check again), the security audit (Run audit), the daily cleanup switch, and a placeholder for monitoring (spec 14.2). A ready server's `nz:server-setup` opens the details.
+The Servers page mounts `ServerDialog` in `[data-server-setup-mount]` and asks for it with `nz:server-setup` (Create and Run setup again: it opens on Setup and starts setup, or rejoins the run going) and `nz:server-details` (View) (`client/servers.ts`, `client/server-dialog.ts`). One dialog with a header (the name, `user@address`, one status badge: Ready, Setting up, Setup needed, Failed, Not reporting) and tabs that switch in place (the WAI-ARIA tabs pattern; a server that needs setup opens on Setup, any other on Overview, and the chosen tab stays while it is open):
+- **Overview**: Connection (address, port, user, SSH key, host key fingerprint with Copy, Forget host key), Setup and runner (setup finished, runner, runner version), Description, App addresses (the plain line of docs/api/domains.md), Maintenance (the daily cleanup switch) and Monitoring (spec 14.2).
+- **Checks**: the validation verdict and grid, Check again.
+- **Security**: the security audit, Run audit.
+- **DNS**: the server's hostname record in plain words, with the provider's steps folded, or how to get a domain.
+- **Setup**: the notice, the state line, the failure with its next step (**Use <user> and run setup again**, **Trust this host key and run setup again**, **Forget host key and run setup again**, the fix command with Copy), the fifteen steps, "Setup logs · live" with Copy, and **Run setup** / **Run setup again**. On success of a run the dialog followed: the toast "Server setup completed"; with the DNS record still missing it stays open with "Server setup completed. Add one DNS record so apps here get their own address." and **Show DNS record**, otherwise it closes. A followed run that fails: the toast "Setup failed" (G3-08).
+
+The dialog follows `GET /servers/:id/setup/events` while it is open and publishes each `server` event to `client/server-state.ts`, which repaints every card of that server (status, phone line, error, the menu's Run setup again) and drops prefetched pages; a card still setting up with no dialog following it is read again every 5 seconds (for up to 20 minutes without a change). At phone width the dialog is a full-height sheet.
 
 ## Tests
 

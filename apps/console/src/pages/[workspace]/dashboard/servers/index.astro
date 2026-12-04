@@ -1,8 +1,8 @@
 ---
 import TerminalDialog from "../../../../components/deploys/TerminalDialog.astro";
 import ServerCard from "../../../../components/servers/ServerCard.astro";
+import ServerDialog from "../../../../components/servers/ServerDialog.astro";
 import ServerDialogs from "../../../../components/servers/ServerDialogs.astro";
-import ServerSetupDialogs from "../../../../components/servers/ServerSetupDialogs.astro";
 import SshKeys from "../../../../components/servers/SshKeys.astro";
 import Button from "../../../../components/ui/Button.astro";
 import EmptyState from "../../../../components/ui/EmptyState.astro";
@@ -12,15 +12,15 @@ import PageHead from "../../../../components/ui/PageHead.astro";
 import AppShell from "../../../../layouts/AppShell.astro";
 import { isApiError } from "../../../../lib/api-error.ts";
 import type { ServerRecord } from "../../../../lib/data/index.ts";
-import { READINESS_FILTERS } from "../../../../lib/domains.ts";
 import { dashboardContext, isManager } from "../../../../lib/page.ts";
 import { dashboardPath } from "../../../../lib/routes.ts";
+import { SERVER_STATUS_FILTERS } from "../../../../lib/servers.ts";
 
-// Servers (spec 9.1, 9.2, 9.6, 9.7): server cards with search and a status filter, and the SSH
-// keys tab (?tab=ssh-keys). The main button beside the title follows the tab. The setup and
-// details dialogs belong to the server setup milestone: this page leaves them a mount point
-// ([data-server-setup-mount]) and asks for them with the `nz:server-setup` and
-// `nz:server-details` events (client/servers.ts).
+// Servers (spec 9.1, 9.2, 9.6, 9.7, 32.2): server cards with search and a status filter, and the
+// SSH keys tab (?tab=ssh-keys). The main button beside the title follows the tab. The server
+// dialog (spec 32.1) sits in [data-server-setup-mount]; the page asks for it with the
+// `nz:server-setup` and `nz:server-details` events (client/servers.ts), and every card follows
+// its server's live state (client/server-state.ts).
 const ctx = await dashboardContext(Astro);
 if (ctx instanceof Response) return ctx;
 const slug = ctx.workspace.slug;
@@ -37,7 +37,9 @@ const canSeeRouterFiles =
   ctx.access.capabilities.includes("router-files.read");
 const tab = canSeeKeys && Astro.url.searchParams.get("tab") === "ssh-keys" ? "ssh-keys" : "servers";
 const q = (Astro.url.searchParams.get("q") ?? "").slice(0, 200);
-const status = READINESS_FILTERS.some((item) => item.value === Astro.url.searchParams.get("status"))
+const status = SERVER_STATUS_FILTERS.some(
+  (item) => item.value === Astro.url.searchParams.get("status"),
+)
   ? (Astro.url.searchParams.get("status") as string)
   : "all";
 
@@ -92,7 +94,7 @@ const tabs = [
           <label class="nz-select-wrap nz-toolbar-filter nz-native-select">
             <span class="nz-visually-hidden">Status</span>
             <select class="nz-select nz-select--toolbar" name="status" aria-label="Status" data-default="all">
-              {READINESS_FILTERS.map((option) => <option value={option.value} selected={option.value === status}>{option.label}</option>)}
+              {SERVER_STATUS_FILTERS.map((option) => <option value={option.value} selected={option.value === status}>{option.label}</option>)}
             </select>
             <Icon name="chevron-down" />
           </label>
@@ -129,7 +131,7 @@ const tabs = [
         ))
     }
     {tab === "ssh-keys" && <SshKeys keys={keys} canManage={canManageKeys} />}
-    <div data-server-setup-mount><ServerSetupDialogs /></div>
+    <div data-server-setup-mount><ServerDialog domainsHref={dashboardPath(slug, "domains")} /></div>
   </div>
 
   <Fragment slot="dialogs">

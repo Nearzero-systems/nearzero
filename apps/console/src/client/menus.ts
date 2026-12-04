@@ -59,7 +59,7 @@ function items(popover: HTMLElement): HTMLElement[] {
     popover.querySelectorAll<HTMLElement>(
       '[role="menuitem"]:not([aria-disabled="true"]), [role="menuitemradio"], [role="menuitemcheckbox"]',
     ),
-  ).filter((element) => !(element as HTMLButtonElement).disabled);
+  ).filter((element) => !(element as HTMLButtonElement).disabled && !element.closest("[hidden]"));
 }
 
 export function initMenus(): void {

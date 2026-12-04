@@ -593,12 +593,33 @@ describe("hostnames at deploy (spec 10.2)", () => {
       badgeLabel: "Not set up",
       without: 2,
       subtitle: "2 services without a hostname",
+      readiness: "ready",
+      // The plain line (spec 32.3): the record to add, named inside its zone.
+      address: {
+        server: "Prod 1",
+        hostname: `*.prod-1.${DOMAIN}`,
+        status: "waiting_dns",
+        statusLabel: "Waiting for DNS",
+        sentence: "Add one DNS record so apps on Prod 1 get their own address.",
+        record: { type: "A", name: "*.prod-1.apps", value: SERVER_IP, zone: "example.com" },
+        recordFolded: false,
+        canCheck: true,
+      },
+    });
+    expect(card.body.card).toMatchObject({
+      httpsHelp: "Certificates are free, come from Let's Encrypt, and renew on their own.",
+      learnMore: "https://nearzero.dev/docs/domains-and-https",
     });
     records.set(`*.prod-1.${DOMAIN}`, [SERVER_IP]);
     const checked = await owner.post(`/domains/targets/${serverId}/check`);
     expect(checked.body.row).toMatchObject({
       badge: "points_here",
       actionLabel: "Give 2 a hostname",
+      address: {
+        status: "ready",
+        sentence: `Apps on Prod 1 get addresses like web.prod-1.${DOMAIN}, with HTTPS.`,
+        recordFolded: true,
+      },
     });
     const given = await owner.post(`/domains/targets/${serverId}/give-hostnames`);
     expect(given.body.message).toBe(
@@ -667,9 +688,88 @@ describe("hostnames at deploy (spec 10.2)", () => {
       record: { type: "A", name: "*.prod-1.apps", value: SERVER_IP, proxy: "DNS only" },
       zoneLine: `In the domain example.com. The full name is *.prod-1.${DOMAIN}.`,
       badgeLabel: "Not added yet",
+      readiness: "ready",
+      address: { status: "waiting_dns", record: { name: "*.prod-1.apps", value: SERVER_IP } },
     });
     expect(card.body.card.steps.join(" ")).toContain("Turn Proxy status off");
     expect((await owner.get("/servers/host/dns-card")).body.card.shown).toBe(false);
+  });
+
+  test("32.3: a server that isn't set up reads Not set up, on the Domains page and in its dialog", async () => {
+    const added = await owner.post("/servers", {
+      name: "Nolimit",
+      sshKeyId: keyId,
+      address: "198.51.100.77",
+      sshUser: "root",
+    });
+    const id = added.body.server.id as string;
+    try {
+      // DNS that already points here doesn't matter until setup has finished.
+      records.set(`*.nolimit.${DOMAIN}`, ["198.51.100.77"]);
+      const card = await owner.get("/domains/automatic?fresh=1");
+      const row = card.body.card.rows.find(
+        (item: { target: { id: string } }) => item.target.id === id,
+      );
+      expect(row).toMatchObject({
+        readiness: "setup_needed",
+        address: {
+          status: "not_set_up",
+          statusLabel: "Not set up",
+          sentence: "This server needs setup before its apps get addresses.",
+          recordFolded: true,
+          canCheck: false,
+        },
+      });
+      const dns = (await owner.get(`/servers/${id}/dns-card?fresh=1`)).body.card;
+      expect(dns.address).toMatchObject({ status: "not_set_up", hostname: `*.nolimit.${DOMAIN}` });
+      // Points elsewhere names the address and the fix, once it's set up.
+      await harness.test.db
+        .updateTable("server")
+        .set({ setup_state: "ready" })
+        .where("id", "=", id)
+        .execute();
+      records.set(`*.nolimit.${DOMAIN}`, ["203.0.113.9"]);
+      const checked = await owner.post(`/domains/targets/${id}/check`);
+      expect(checked.body.row.address).toMatchObject({
+        status: "points_elsewhere",
+        sentence: `*.nolimit.${DOMAIN} points to 203.0.113.9, not to Nolimit (198.51.100.77). Change the record's value to 198.51.100.77.`,
+        pointsTo: ["203.0.113.9"],
+      });
+    } finally {
+      records.delete(`*.nolimit.${DOMAIN}`);
+      await owner.delete(`/servers/${id}`);
+    }
+  });
+
+  test("32.3: a server's names answered by the platform's own wildcard have no record of their own yet", async () => {
+    const savedHost = records.get(`*.${DOMAIN}`);
+    const savedServer = records.get(`*.prod-1.${DOMAIN}`);
+    // DNS answers names under the server's label from *.<platform domain> until the server's
+    // record exists: that reads Waiting for DNS, not "points elsewhere, change its value".
+    records.set(`*.${DOMAIN}`, [HOST_IP]);
+    records.set(`*.prod-1.${DOMAIN}`, [HOST_IP]);
+    try {
+      const checked = await owner.post(`/domains/targets/${serverId}/check`);
+      expect(checked.body.row).toMatchObject({
+        badge: "not_set_up",
+        address: {
+          status: "waiting_dns",
+          sentence: "Add one DNS record so apps on Prod 1 get their own address.",
+        },
+      });
+      // A record of its own that points elsewhere still says so.
+      records.set(`*.prod-1.${DOMAIN}`, ["192.0.2.55"]);
+      const elsewhere = await owner.post(`/domains/targets/${serverId}/check`);
+      expect(elsewhere.body.row.address).toMatchObject({
+        status: "points_elsewhere",
+        pointsTo: ["192.0.2.55"],
+      });
+    } finally {
+      if (savedHost) records.set(`*.${DOMAIN}`, savedHost);
+      else records.delete(`*.${DOMAIN}`);
+      if (savedServer) records.set(`*.prod-1.${DOMAIN}`, savedServer);
+      else records.delete(`*.prod-1.${DOMAIN}`);
+    }
   });
 
   test("G3-07: the card collapses once the record points here, and Check again says what it found", async () => {

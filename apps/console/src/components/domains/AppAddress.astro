@@ -1,0 +1,104 @@
+---
+import type { AppAddressView } from "../../lib/data/index.ts";
+import { addressTone } from "../../lib/domains.ts";
+import Button from "../ui/Button.astro";
+
+/**
+ * A server's automatic app addresses in plain words (spec 32.3): one line with the server's
+ * name, the hostname its apps get and one status, one sentence, and the DNS record (type, name
+ * and value, each with Copy). When nothing needs doing (Ready) or setup comes first (Not set up),
+ * the record waits behind "Show DNS record"; otherwise it shows, with Check again. The Domains
+ * page renders it with its row's data; the server dialog renders it empty (`address` null) and
+ * client/app-address.ts paints it, the same way Check again repaints a row in place.
+ *
+ * On phones the record's fields stack, each with its Copy button (spec 21.8).
+ */
+interface Props {
+  address: AppAddressView | null;
+  /** Unique within the page: the record's region is labelled by it. */
+  idPrefix: string;
+  /** Where Check again asks: the Domains page's target check, or the server's DNS card. */
+  checkWith: "domains" | "server";
+  /** Give N a hostname, on the Domains page (spec 10.2). */
+  give?: { label: string } | null;
+  /** The provider's steps, folded (the server dialog's DNS tab). */
+  steps?: boolean;
+  /** Hides the line's server name where the context already says it (the server dialog). */
+  hideServer?: boolean;
+}
+
+const {
+  address,
+  idPrefix,
+  checkWith,
+  give = null,
+  steps = false,
+  hideServer = false,
+} = Astro.props;
+const folded = address ? address.recordFolded : true;
+const field = (key: "type" | "name" | "value") =>
+  key === "type" ? (address?.record.type ?? "A") : (address?.record[key] ?? "");
+const value = address?.record.value ?? null;
+---
+
+<div
+  class="nz-address"
+  data-address
+  data-address-check-with={checkWith}
+  data-target-id={address?.targetId ?? ""}
+  data-address-status={address?.status ?? ""}
+  hidden={!address}
+>
+  <div class="nz-address-line">
+    <span class="nz-address-server" data-address-server hidden={hideServer}>{address?.server ?? ""}</span>
+    <code class="nz-code nz-address-host" data-address-host>{address?.hostname ?? ""}</code>
+    <span class="nz-pill nz-address-badge" data-status={address ? addressTone(address.status) : "idle"} data-address-badge>
+      {address?.statusLabel ?? ""}
+    </span>
+  </div>
+  <p class="nz-address-sentence" data-address-sentence>{address?.sentence ?? ""}</p>
+  <details class="nz-address-fold" data-address-fold data-fixed={folded ? undefined : ""} open={!folded}>
+    <summary class="nz-btn nz-btn--ghost nz-address-toggle" data-address-toggle>
+      <span class="nz-address-show">Show DNS record</span>
+      <span class="nz-address-hide">Hide DNS record</span>
+    </summary>
+    <div class="nz-address-record" id={`${idPrefix}-record`} role="group" aria-label="DNS record to add">
+      <dl class="nz-address-fields">
+        {
+          (["type", "name", "value"] as const).map((key) => (
+            <div class="nz-address-field">
+              <dt>{key === "type" ? "Type" : key === "name" ? "Name" : "Value"}</dt>
+              <dd>
+                <code class="nz-code" data-address-field={key}>
+                  {key === "value" && address && !value ? "(server address unknown)" : field(key)}
+                </code>
+                <Button
+                  variant="icon"
+                  icon="copy"
+                  label={`Copy ${key}`}
+                  data-copy={key === "value" ? (value ?? "") : field(key)}
+                  data-address-copy={key}
+                  disabled={key === "value" && address !== null && !value}
+                />
+              </dd>
+            </div>
+          ))
+        }
+      </dl>
+      <p class="nz-hint" data-address-hint>{address?.recordHint ?? ""}</p>
+      {
+        steps && (
+          <details class="nz-address-steps" data-address-steps-wrap hidden>
+            <summary class="nz-small" data-address-steps-title>Steps</summary>
+            <ol class="nz-small nz-dim" data-address-steps />
+          </details>
+        )
+      }
+    </div>
+  </details>
+  <div class="nz-address-actions" data-address-actions hidden={!address?.canCheck && !give}>
+    <Button variant="outline" data-address-check hidden={!address?.canCheck}>Check again</Button>
+    {give && <Button variant="primary" data-auto-action="give" data-target-id={address?.targetId ?? ""}>{give.label}</Button>}
+  </div>
+  <p class="nz-small nz-dim nz-address-message" data-address-message aria-live="polite"></p>
+</div>

@@ -600,10 +600,10 @@ export async function deleteServer(
  * Marks a server that joined with the join command ready once its runner connected with every
  * mandatory check passing. A server set up over SSH is marked by its setup run instead, which
  * also validates what the runner can't see (spec 9.4), so a running or failed setup is left as
- * it is.
+ * it is. Answers whether it changed anything.
  */
-export async function markReadyFromRunner(db: Db, serverId: string): Promise<void> {
-  await db
+export async function markReadyFromRunner(db: Db, serverId: string): Promise<boolean> {
+  const updated = await db
     .updateTable("server")
     .set({
       setup_state: "ready",
@@ -613,5 +613,6 @@ export async function markReadyFromRunner(db: Db, serverId: string): Promise<voi
     })
     .where("id", "=", serverId)
     .where("setup_state", "=", "not_started")
-    .execute();
+    .executeTakeFirst();
+  return Number(updated.numUpdatedRows) > 0;
 }

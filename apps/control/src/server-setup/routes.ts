@@ -72,7 +72,12 @@ export function serverSetupRoutes(services: ControlServices): Hono<AppEnv> {
     return c.json({ setup: result.view, started: result.started }, 202);
   });
 
-  /** The run's log and state as server-sent events; resumes from Last-Event-ID (<run>:<seq>). */
+  /**
+   * The run's log and state, and the server's own view, as server-sent events; resumes from
+   * Last-Event-ID (<run>:<seq>). `server` comes on open and whenever the server's readiness can
+   * have changed (a run's state, its runner connecting or going away), so the dialog and every
+   * place that shows the server follow one live state (spec 32.1).
+   */
   app.get("/servers/:id/setup/events", async (c) => {
     const actor = await workspaceActorFor(c, services);
     const id = serverId(c.req.param("id"));
@@ -91,10 +96,24 @@ export function serverSetupRoutes(services: ControlServices): Hono<AppEnv> {
         if (run && run.server_id !== id) run = undefined;
         let runId = run?.id ?? null;
         let seq = resume && resume.id === runId ? resume.position : 0;
+        /** What the last `run` event said, so a server change re-sends only a run that moved. */
+        let sentRun = "";
         const sendRun = async (view: SetupRunView | null) => {
+          sentRun = view ? `${view.id}:${view.state}:${view.step ?? ""}` : "";
           await writer.send("run", { run: view });
         };
+        let sentServer = "";
+        const sendServer = async () => {
+          // A server deleted meanwhile ends nothing here: the stream just stops saying more.
+          const view = await loadView(services, actor.workspace.id, id).catch(() => null);
+          if (!view) return;
+          const text = JSON.stringify(view);
+          if (text === sentServer) return;
+          sentServer = text;
+          await writer.send("server", { server: view });
+        };
         await sendRun(run ? runView(run) : null);
+        await sendServer();
         const catchUp = async () => {
           if (!runId) return;
           for (;;) {
@@ -120,7 +139,7 @@ export function serverSetupRoutes(services: ControlServices): Hono<AppEnv> {
             }
             seq = event.seq;
             await writer.send("log", { seq: event.seq, text: event.text }, `${runId}:${event.seq}`);
-          } else {
+          } else if (event.type === "run") {
             const fresh = await loadRun(services.db, event.runId);
             if (!fresh || fresh.server_id !== id) continue;
             if (fresh.id !== runId) {
@@ -130,6 +149,22 @@ export function serverSetupRoutes(services: ControlServices): Hono<AppEnv> {
             }
             await sendRun(runView(fresh));
             await catchUp();
+            await sendServer();
+          } else {
+            // The server changed: its view, and the newest run when that moved too.
+            const newest = await latestRun(services.db, id);
+            if (newest) {
+              const view = runView(newest);
+              if (`${view.id}:${view.state}:${view.step ?? ""}` !== sentRun) {
+                if (newest.id !== runId) {
+                  runId = newest.id;
+                  seq = 0;
+                }
+                await sendRun(view);
+                await catchUp();
+              }
+            }
+            await sendServer();
           }
         }
       } finally {

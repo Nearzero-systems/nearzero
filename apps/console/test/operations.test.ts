@@ -11,6 +11,7 @@ import {
   liveUrl,
 } from "../src/lib/deploys.ts";
 import {
+  addressTone,
   canvasHostname,
   checkedAtLabel,
   chooseDomainsTab,
@@ -18,7 +19,6 @@ import {
   httpsPill,
   httpsStepMessage,
   parseHostnameFilter,
-  READINESS,
   serviceLine,
   visibleTabs,
   WIZARD_HTTPS_TRIES,
@@ -380,7 +380,10 @@ describe("domains (spec 10)", () => {
     expect(dnsPill("points_elsewhere")).toBe("fail");
     expect(httpsPill("valid")).toBe("ok");
     expect(httpsPill("paused")).toBe("warn");
-    expect(READINESS.inactive.label).toBe("Inactive");
+    expect(addressTone("ready")).toBe("ok");
+    expect(addressTone("waiting_dns")).toBe("warn");
+    expect(addressTone("points_elsewhere")).toBe("fail");
+    expect(addressTone("not_set_up")).toBe("idle");
     expect(serviceLine(entry({}))).toBe("shop / production · Nearzero host");
     expect(serviceLine(entry({ service: null }))).toBe("Not connected");
     expect(checkedAtLabel(null)).toBe("Not checked yet");
