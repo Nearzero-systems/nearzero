@@ -9,6 +9,7 @@ import {
   turnFooter,
 } from "@nearzero/shared";
 import { sql } from "kysely";
+import type { Redactor } from "../access/redact.ts";
 import type { WorkspaceActor } from "../http/actor.ts";
 import type { ControlServices } from "../services.ts";
 import { agentPoliciesFor } from "../settings/agent-policies.ts";
@@ -305,6 +306,8 @@ async function runLoop(
       deploys: (turn.deploys as Record<string, number>) ?? {},
     },
   };
+  // Set once the person's access is known: their answer never names a server they can't see.
+  let redactServers: Redactor = (text) => text;
   const persist = () =>
     db
       .updateTable("agent_turn")
@@ -312,7 +315,7 @@ async function runLoop(
         rounds: state.rounds,
         steps: state.steps,
         failed_steps: state.failedSteps,
-        answer_text: state.answer,
+        answer_text: redactServers(state.answer),
         deploys: JSON.stringify(state.book.deploys),
         failures: JSON.stringify(state.book.failures),
       })
@@ -347,6 +350,10 @@ async function runLoop(
   } catch (error) {
     return fail("internal", (error as Error).message);
   }
+  // What the turn shows and what the model reads never name a server the person can't see,
+  // whatever a log, an error or a stored check says (spec 32.11).
+  redactServers = await actor.access.serverRedactor();
+  events.redactWith(redactServers);
   const policies = (await agentPoliciesFor(db, turn.workspace_id)).switches;
 
   const key = await readWorkspaceKey(services, turn.workspace_id, "model");
@@ -440,7 +447,9 @@ async function runLoop(
   const systemText = personName ? system.replace(` ${actor.email} (`, ` ${personName} (`) : system;
 
   const items: StoredItem[] = await loadItems(db, turn.session_id);
-  const remember = async (item: ModelItem) => {
+  const remember = async (given: ModelItem) => {
+    const item =
+      given.role === "tool" ? { ...given, content: redactServers(given.content) } : given;
     await saveItem(db, turn.session_id, turnId, item);
     items.push({ turnId, item });
   };

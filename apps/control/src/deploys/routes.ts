@@ -254,7 +254,11 @@ export function deployRoutes(services: ControlServices): Hono<AppEnv> {
   app.get("/deployments/:deploymentId/log", async (c) => {
     const actor = await workspaceActorFor(c, services);
     const row = await visibleDeployment(db, actor, c.req.param("deploymentId"));
-    const { text, seq } = await readLogText(db, row.id);
+    // Written once for every reader: a server the person can't see isn't named in it (32.11).
+    const redact = await actor.access.serverRedactor();
+    const stored = await readLogText(db, row.id);
+    const text = redact(stored.text);
+    const seq = stored.seq;
     const all = c.req.query("lines") === "all";
     const lines = text.split("\n");
     if (lines.at(-1) === "") lines.pop();
@@ -286,6 +290,11 @@ export function deployRoutes(services: ControlServices): Hono<AppEnv> {
     const row = await visibleDeployment(db, actor, c.req.param("deploymentId"));
     const resume = lastEventId(c);
     let after = resume && resume.id === row.id ? resume.position : 0;
+    const redact = await actor.access.serverRedactor();
+    const errorOf = async (id: string) => {
+      const error = await storedError(id);
+      return error === null ? null : redact(error);
+    };
     return sseResponse(c, async (writer, aborted) => {
       const queue = new EventQueue<
         "poke" | { status: string; error: string | null; finished: boolean }
@@ -299,7 +308,7 @@ export function deployRoutes(services: ControlServices): Hono<AppEnv> {
           for (const piece of pieces) {
             await writer.send(
               "log",
-              { text: piece.text, seq: piece.seq },
+              { text: redact(piece.text), seq: piece.seq },
               `${row.id}:${piece.seq}`,
             );
             after = piece.seq;
@@ -404,7 +413,7 @@ export function deployRoutes(services: ControlServices): Hono<AppEnv> {
     return found?.status ?? null;
   }
 
-  async function errorOf(id: string): Promise<string | null> {
+  async function storedError(id: string): Promise<string | null> {
     const found = await db
       .selectFrom("deployment")
       .select("error")

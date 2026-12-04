@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { ObjectRegistry } from "../src/access/objects.ts";
+import { DeployLog, deployBus } from "../src/deploys/log.ts";
+import { deployingLine } from "../src/deploys/pipeline.ts";
 import { type DnsLookup, LookupError } from "../src/domains/settings.ts";
 import { registerProjectObjects } from "../src/projects/objects.ts";
 import { registerServerObjects } from "../src/servers/servers.ts";
@@ -443,6 +445,115 @@ describe("a member given only Nolimit sees and uses only Nolimit (32.11)", () =>
     // The service itself is theirs (its project was given), but its server isn't named.
     const service = await asMember("get", `/services/${apiOnSuperblocks}`);
     expect(service.status).toBe(200);
+  });
+
+  test("a deploy log of their service on Superblocks never names it: stored, live, its error, and runtime errors", async () => {
+    const environmentId = (await owner.get(`/projects/${projectId}/environments`)).body
+      .environments[0].id;
+    const offline = `The runner on "${HIDDEN}" isn't connected, so Nearzero can't reach that server right now.`;
+    const row = await harness.test.db
+      .insertInto("deployment")
+      .values({
+        workspace_id: workspaceId,
+        service_id: apiOnSuperblocks,
+        project_id: projectId,
+        environment_id: environmentId,
+        service_kind: "redis",
+        service_name: "api",
+        app_name: "api-x",
+        project_name: "Shop",
+        environment_name: "development",
+        server_id: superblocks,
+        server_name: HIDDEN,
+        trigger: "manual",
+        status: "building",
+        started_at: new Date(),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    // Written the way the pipeline writes it, as every log before 32.11 was.
+    const log = await DeployLog.open(harness.test.db, row.id);
+    log.line(
+      deployingLine(
+        { name: "api", kind: "redis" },
+        {
+          project_name: "Shop",
+          environment_name: "development",
+          server_name: HIDDEN,
+          trigger: "manual",
+        },
+      ),
+    );
+    log.line(
+      `Queued: this deploy builds, and ${HIDDEN} builds one app at a time. It starts when the build running there ends.`,
+    );
+    await log.flush();
+
+    // The stored log.
+    const stored = await asMember("get", `/deployments/${row.id}/log?lines=all`);
+    expect(stored.status).toBe(200);
+    expect(stored.body.text).toContain(
+      "Deploying api (Redis) in Shop / development on another server, started by manual.",
+    );
+    expect(stored.body.text).toContain("and another server builds one app at a time");
+    expect(stored.body.text).not.toContain(HIDDEN);
+    const ownLog = await owner.get(`/deployments/${row.id}/log?lines=all`);
+    expect(ownLog.body.text).toContain(`on ${HIDDEN}, started by manual.`);
+
+    // The live log: what was stored, then a line written while they watch, then the end.
+    const cookie = [...member.cookies].map(([name, value]) => `${name}=${value}`).join("; ");
+    const response = await harness.app.request(`/api/v1/deployments/${row.id}/events`, {
+      headers: { cookie },
+    });
+    expect(response.status).toBe(200);
+    const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+    const decoder = new TextDecoder();
+    let live = "";
+    const readUntil = async (marker: string) => {
+      const deadline = Date.now() + 10_000;
+      while (!live.includes(marker)) {
+        if (Date.now() > deadline) throw new Error(`no "${marker}" in the live log: ${live}`);
+        const { value, done } = await reader.read();
+        if (done) break;
+        live += decoder.decode(value, { stream: true });
+      }
+    };
+    await readUntil("started by manual.");
+    log.line(offline);
+    await log.flush();
+    await readUntil("isn't connected");
+    const error = `Deployment failed: ${offline}`;
+    await harness.test.db
+      .updateTable("deployment")
+      .set({ status: "failed", error, finished_at: new Date() })
+      .where("id", "=", row.id)
+      .execute();
+    deployBus.emit(row.id, { type: "status", status: "failed", error, finished: true });
+    await readUntil("event: end");
+    await reader.cancel().catch(() => {});
+    seenByMember.push(live);
+    expect(live).toContain("on another server, started by manual.");
+    expect(live).toContain('The runner on \\"another server\\" isn');
+    expect(live).not.toContain(HIDDEN);
+
+    // The deployment's error, in its view and its list row.
+    const detail = await asMember("get", `/deployments/${row.id}`);
+    expect(detail.body.deployment.error).toBe(
+      "Deployment failed: The runner on \"another server\" isn't connected, so Nearzero can't reach that server right now.",
+    );
+    expect((await owner.get(`/deployments/${row.id}`)).body.deployment.error).toBe(error);
+    await asMember("get", "/deployments");
+
+    // A runtime log of the service while Superblocks' runner is away: the refusal doesn't name it.
+    const runtime = await asMember("get", `/services/${apiOnSuperblocks}/logs`);
+    expect(runtime.status).toBeGreaterThanOrEqual(400);
+    expect(runtime.body.error.message).not.toContain(HIDDEN);
+    const ownRuntime = await owner.get(`/services/${apiOnSuperblocks}/logs`);
+    expect(ownRuntime.body.error.message).toBe(
+      runtime.body.error.message.replaceAll("another server", HIDDEN),
+    );
+
+    await harness.test.db.deleteFrom("deployment").where("id", "=", row.id).execute();
   });
 
   test("nothing the member was sent names Superblocks", () => {

@@ -141,7 +141,8 @@ export function deploymentView(
     builder: row.builder,
     framework: row.framework,
     image: row.image,
-    error: row.error,
+    // Its error may name the server (a runner that isn't connected): not to someone without it.
+    error: actor ? actor.access.serverText(row.server_id, row.server_name, row.error) : row.error,
     createdAt: row.created_at.toISOString(),
     startedAt: row.started_at?.toISOString() ?? null,
     finishedAt: row.finished_at?.toISOString() ?? null,

@@ -7,6 +7,7 @@ import {
 } from "@nearzero/shared";
 import type { Context, ErrorHandler, NotFoundHandler } from "hono";
 import { HTTPException } from "hono/http-exception";
+import { redactDeep } from "../access/redact.ts";
 import type { AppEnv } from "./context.ts";
 
 const CODE_BY_STATUS = new Map<number, ErrorCode>(
@@ -23,15 +24,33 @@ function send(c: Context<AppEnv>, error: AppError) {
 }
 
 /**
+ * A message may name a server the person wasn't given, such as a runner that isn't connected
+ * on their service's server: that name is taken out (spec 32.11).
+ */
+async function withoutUnseenServers(c: Context<AppEnv>, error: AppError): Promise<AppError> {
+  const access = c.get("access");
+  if (!access) return error;
+  const redact = await access.serverRedactor().catch(() => null);
+  if (!redact) return error;
+  const message = redact(error.message);
+  const fields = error.fields ? redactDeep(error.fields, redact) : undefined;
+  if (message === error.message && fields === error.fields) return error;
+  const copy = new AppError(error.code, message, { ...(fields ? { fields } : {}), cause: error });
+  const retryAfter = (error as { retryAfterSeconds?: unknown }).retryAfterSeconds;
+  if (retryAfter !== undefined) Object.assign(copy, { retryAfterSeconds: retryAfter });
+  return copy;
+}
+
+/**
  * Turns anything a handler throws into the standard error body. Known errors keep their own
  * words; anything else gets a message with the request id, which is logged with the full error
  * (spec 23.8: never "Internal server error" when the cause is known).
  */
-export const handleError: ErrorHandler<AppEnv> = (error, c) => {
+export const handleError: ErrorHandler<AppEnv> = async (error, c) => {
   const log = c.get("log");
   if (error instanceof AppError) {
     if (error.status >= 500) log.error("request failed", { error });
-    return send(c, error);
+    return send(c, await withoutUnseenServers(c, error));
   }
   if (error instanceof HTTPException && error.status < 500) {
     const code = CODE_BY_STATUS.get(error.status) ?? "invalid_request";

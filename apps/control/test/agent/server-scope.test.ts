@@ -8,6 +8,8 @@ import {
   test,
 } from "bun:test";
 import { NO_SERVER_ACCESS } from "../../src/agent/resolve.ts";
+import { DeployLog } from "../../src/deploys/log.ts";
+import { deployingLine } from "../../src/deploys/pipeline.ts";
 import type { Browser } from "../support/harness.ts";
 import { setUpNamedOwner } from "../support/harness.ts";
 import { addMember, makeProject, makeService, workspaceIdOf } from "../support/projects.ts";
@@ -235,6 +237,79 @@ describe("naming another server is refused (32.11)", () => {
     expect(result).toContain("cache");
     expect(result).toContain("another server");
     expect(result).not.toContain(HIDDEN);
+  });
+});
+
+describe("the Agent's log reading never names an unseen server (32.11)", () => {
+  test("read_deployment_log of their service on Superblocks: not in what the model reads or the rows; the owner reads it", async () => {
+    const { owner, member, superblocks, project } = await world();
+    const environmentId = project.environments.development as string;
+    const made = await makeService(owner, environmentId, {
+      kind: "redis",
+      name: "cache",
+      serverId: superblocks,
+    });
+    const error = `Deployment failed: The runner on "${HIDDEN}" isn't connected, so Nearzero can't reach that server right now.`;
+    const deployment = await a.db
+      .insertInto("deployment")
+      .values({
+        workspace_id: await workspaceIdOf(owner),
+        service_id: made.service.id,
+        project_id: project.projectId,
+        environment_id: environmentId,
+        service_kind: "redis",
+        service_name: "cache",
+        app_name: "cache-x",
+        project_name: "shop",
+        environment_name: "development",
+        server_id: superblocks,
+        server_name: HIDDEN,
+        trigger: "manual",
+        status: "failed",
+        error,
+        finished_at: new Date(),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const log = await DeployLog.open(a.db, deployment.id);
+    log.line(
+      deployingLine(
+        { name: "cache", kind: "redis" },
+        {
+          project_name: "shop",
+          environment_name: "development",
+          server_name: HIDDEN,
+          trigger: "manual",
+        },
+      ),
+    );
+    log.line(`Docker Compose 2.29 on ${HIDDEN}.`);
+    log.line(error);
+    await log.flush();
+
+    a.model.queue.push(
+      call("read_deployment_log", { service: "cache", project: "shop" }),
+      call("follow_deployment", { service: "cache", project: "shop", seconds: 5 }),
+      say(`The deploy of cache failed on ${HIDDEN}.`),
+    );
+    const sent = await send(member, "why did cache fail?");
+    await waitClosed(a.db, sent.turn.id);
+    const result = toolResults();
+    expect(result).toContain("on another server, started by manual.");
+    expect(result).toContain("Docker Compose 2.29 on another server.");
+    expect(result).not.toContain(HIDDEN);
+    const shown = JSON.stringify(await savedEvents(a.db, sent.turn.id));
+    expect(shown).not.toContain(HIDDEN);
+    const seen = JSON.stringify((await member.get(`/agent/sessions/${sent.session.id}`)).body);
+    expect(seen).not.toContain(HIDDEN);
+
+    a.model.queue.push(
+      call("read_deployment_log", { service: "cache", project: "shop" }),
+      say("It failed."),
+    );
+    const own = await send(owner, "why did cache fail?");
+    await waitClosed(a.db, own.turn.id);
+    expect(toolResults()).toContain(`on ${HIDDEN}, started by manual.`);
   });
 });
 

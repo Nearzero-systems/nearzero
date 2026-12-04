@@ -17,6 +17,7 @@ import {
   reservedPortMessage,
   SERVER_RESERVED_PORTS,
   SERVICE_KIND_LABELS,
+  type ServiceKind,
 } from "@nearzero/shared";
 import { sql } from "kysely";
 import { composePublishedPorts } from "../compose-runtime/plan.ts";
@@ -1258,13 +1259,21 @@ async function hostMountChecks(
   }
 }
 
+/**
+ * A deploy log's first line. It names the server, as every log has since 1.0: readers who can't
+ * see that server get it without the name (deploy routes and the Agent, spec 32.11).
+ */
+export function deployingLine(
+  service: { name: string; kind: ServiceKind },
+  deployment: Pick<DeploymentRow, "project_name" | "environment_name" | "server_name" | "trigger">,
+): string {
+  return `Deploying ${service.name} (${SERVICE_KIND_LABELS[service.kind]}) in ${deployment.project_name} / ${deployment.environment_name} on ${deployment.server_name}, started by ${deployment.trigger}.`;
+}
+
 /** Runs the deploy and says how it ended; throws only Cancelled (and for a stopping process). */
 export async function runPipeline(ctx: PipelineContext): Promise<DeployOutcome> {
   const service = await loadFullService(ctx.services.db, ctx.deployment);
-  const server = ctx.deployment.server_name;
-  ctx.log.line(
-    `Deploying ${service.name} (${SERVICE_KIND_LABELS[service.kind]}) in ${ctx.deployment.project_name} / ${ctx.deployment.environment_name} on ${server}, started by ${ctx.deployment.trigger}.`,
-  );
+  ctx.log.line(deployingLine(service, ctx.deployment));
   await hostChecks(ctx, service);
   await rebuildRunningCommit(ctx, service);
   let outcome: DeployOutcome;

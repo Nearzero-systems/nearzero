@@ -19,6 +19,7 @@ import {
 } from "./evaluate.ts";
 import type { Action } from "./matrix.ts";
 import type { AccessTarget, ObjectRegistry } from "./objects.ts";
+import { nameRedactor, type Redactor, redactDeep } from "./redact.ts";
 
 /**
  * Loads what a person holds in a workspace and exposes the one question every endpoint asks:
@@ -234,6 +235,59 @@ export class WorkspaceAccess {
   serverName(id: string | null, name: string): string {
     if (id === null || id === HOST_SERVER_ID) return name;
     return this.nameFor({ kind: "server", id }, name);
+  }
+
+  /**
+   * Takes one server's name out of text about it when the person can't see that server (32.11):
+   * text written once for every reader, such as a stored DNS check or a deployment's error.
+   */
+  serverText<T>(id: string | null, name: string | null | undefined, value: T): T {
+    if (id === null || id === HOST_SERVER_ID || this.seesServer(id)) return value;
+    return redactDeep(value, nameRedactor([name]));
+  }
+
+  #redactor: Promise<Redactor> | undefined;
+
+  /**
+   * Takes the name of every server in the workspace the person can't see out of text (32.11):
+   * their names now and the names deployments recorded for them (a renamed server's old name
+   * stays in its old logs). Owners, admins and "All servers" members get text unchanged.
+   */
+  serverRedactor(): Promise<Redactor> {
+    this.#redactor ??= this.#loadRedactor();
+    return this.#redactor;
+  }
+
+  async #loadRedactor(): Promise<Redactor> {
+    if (this.reach("server") === "all") return nameRedactor([]);
+    const [servers, recorded] = await Promise.all([
+      this.db
+        .selectFrom("server")
+        .select(["id", "name"])
+        .where("workspace_id", "=", this.workspaceId)
+        .execute(),
+      this.db
+        .selectFrom("deployment")
+        .select(["server_id", "server_name"])
+        .distinct()
+        .where("workspace_id", "=", this.workspaceId)
+        .where("server_id", "is not", null)
+        .execute(),
+    ]);
+    const seen = new Set(
+      servers.filter((server) => this.seesServer(server.id)).map((server) => server.name),
+    );
+    const unseen = [
+      ...servers.filter((server) => !this.seesServer(server.id)).map((server) => server.name),
+      ...recorded.filter((row) => !this.seesServer(row.server_id)).map((row) => row.server_name),
+    ];
+    // A name one of their own servers has now stays (an old name a server they see took over).
+    return nameRedactor(unseen.filter((name) => !seen.has(name)));
+  }
+
+  /** {@link serverRedactor} applied to one text, or every string inside a value. */
+  async redactServers<T>(value: T): Promise<T> {
+    return redactDeep(value, await this.serverRedactor());
   }
 
   /** Keeps the objects the person can see, for lists and pickers. */

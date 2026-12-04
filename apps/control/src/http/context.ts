@@ -1,5 +1,6 @@
 import { newRequestId, REQUEST_ID_HEADER, REQUEST_ID_PATTERN } from "@nearzero/shared";
 import type { MiddlewareHandler } from "hono";
+import type { WorkspaceAccess } from "../access/grants.ts";
 import type { SessionContext } from "../identity/sessions.ts";
 import type { Logger } from "../log.ts";
 import type { SocketHandler } from "../runners/sockets.ts";
@@ -18,6 +19,8 @@ export interface AppEnv {
     log: Logger;
     /** The signed-in person's session, when the request carries a valid session cookie. */
     session: SessionContext | undefined;
+    /** The person's access in their workspace, once a handler worked it out (error messages). */
+    access?: WorkspaceAccess;
   };
 }
 

@@ -980,8 +980,11 @@ export async function buildViews(
       uploads,
       (row.dns ?? null) as DnsCheck | null,
     );
-    const https = httpsView(facts, row.last_attempt_at?.getTime() ?? null);
-    const dns = dnsColumn(row, zoneName, target, services);
+    // Checks are stored once for every reader and may name the server: not to someone without it.
+    const unseen = <T>(value: T): T =>
+      actor ? actor.access.serverText(row.target, target?.name, value) : value;
+    const https = unseen(httpsView(facts, row.last_attempt_at?.getTime() ?? null));
+    const dns = unseen(dnsColumn(row, zoneName, target, services));
     const manage = actor
       ? service
         ? actor.access.can("service.hostnames", serviceAccessTarget(service))
@@ -1233,7 +1236,8 @@ export async function previewHostname(
     proxy: "DNS only" as const,
   };
   const inZone = source === "zone";
-  return {
+  // The checks' words may name the server: not to someone who wasn't given it (32.11).
+  return actor.access.serverText(target, info?.name, {
     valid: true,
     hostname: host,
     source,
@@ -1275,7 +1279,7 @@ export async function previewHostname(
     addressHelp: info?.ipv4
       ? null
       : (info?.unknownAddress ?? "Server address unknown. Correct it under About Nearzero."),
-  };
+  });
 }
 
 // ---- Changes

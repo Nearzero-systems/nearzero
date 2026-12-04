@@ -1,4 +1,5 @@
 import type { AgentEventMap, AgentEventType } from "@nearzero/shared";
+import { type Redactor, redactDeep, redacts } from "../access/redact.ts";
 import type { Db } from "../db/database.ts";
 import { EventQueue, type SseWriter } from "../deploys/streaming.ts";
 import type { Logger } from "../log.ts";
@@ -57,12 +58,16 @@ const writers = new Map<string, Promise<TurnEvents>>();
  * per process ({@link TurnEvents.open} hands out the same one), and a number taken meanwhile by
  * another process is skipped, so every event gets its own place in order.
  */
+/** Events that carry nothing written about a server. */
+const UNREDACTED = new Set<AgentEventType>(["turn.started"]);
+
 export class TurnEvents {
   #seq: number;
   #chain: Promise<unknown> = Promise.resolve();
   #text = "";
   #timer: ReturnType<typeof setTimeout> | null = null;
   #failed = false;
+  #redact: Redactor | null = null;
 
   private constructor(
     private readonly db: Db,
@@ -103,6 +108,14 @@ export class TurnEvents {
     return this.#seq;
   }
 
+  /**
+   * Takes the names of servers the person can't see out of what this turn shows (spec 32.11):
+   * the rows, statuses, forms, notices and words.
+   */
+  redactWith(redact: Redactor): void {
+    this.#redact = redacts(redact) ? redact : null;
+  }
+
   emit<K extends AgentEventType>(type: K, data: AgentEventMap[K] & Record<string, unknown>) {
     this.#flushText();
     return this.#write(type, data);
@@ -141,7 +154,8 @@ export class TurnEvents {
     void this.#write("text", { delta });
   }
 
-  #write(type: AgentEventType, data: Record<string, unknown>): Promise<StoredEvent> {
+  #write(type: AgentEventType, given: Record<string, unknown>): Promise<StoredEvent> {
+    const data = this.#redact && !UNREDACTED.has(type) ? redactDeep(given, this.#redact) : given;
     const written = this.#chain.then(async () => {
       const insert = (seq: number) =>
         this.db

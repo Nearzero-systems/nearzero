@@ -86,12 +86,15 @@ export async function workspaceActorFor(
     isInstanceAdmin: instanceAdmin,
     hostAllowed,
   });
+  const access = new WorkspaceAccess(services.db, services.objects, grants);
+  // Error messages are written for anyone: servers this person can't see are taken out (32.11).
+  c.set("access", access);
   return {
     ...actor,
     workspace,
     role: workspace.role,
     isInstanceAdmin: instanceAdmin,
-    access: new WorkspaceAccess(services.db, services.objects, grants),
+    access,
   };
 }
 
