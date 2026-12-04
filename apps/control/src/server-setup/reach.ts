@@ -5,6 +5,7 @@ import {
   type ControlAddressView,
   controlAddressLine,
   controlAddressWarning,
+  type ReachUnchecked,
   type RunnerLinkAddress,
   runnerMoveTarget,
   SETUP_MESSAGES,
@@ -23,13 +24,15 @@ import { shellQuote } from "./ssh.ts";
  *   SUSE, Arch and Amazon Linux): its /dev/tcp/<host>/<port> redirection opens a TCP connection.
  *   It is bash's own, not a file, so the POSIX shells some systems use as /bin/sh (dash on
  *   Debian and Ubuntu, BusyBox ash on Alpine) don't have it; the check runs it under bash.
- * - otherwise BusyBox nc (Alpine's base system, which has no bash): `nc -z -w`, which connects
- *   and closes without sending anything.
+ *   A bash built without it (the redirection then names a file /dev/tcp/… that doesn't exist)
+ *   falls back to nc (32.23c).
+ * - otherwise BusyBox nc (Alpine's base system, which has no bash): `nc -z -w <s> -- <host>
+ *   <port>`, which connects and closes without sending anything.
  * - the timeout comes from `timeout` (GNU coreutils everywhere but Alpine, BusyBox on Alpine),
  *   with a small sleep-and-kill watchdog in plain sh if it is ever missing.
  * The check sends nothing on the connection: the runner link's TLS server only sees a connection
- * open and close. A server with neither bash nor nc isn't one of the supported systems; there
- * setup says it couldn't check and goes on.
+ * open and close. When the check can't run (no bash or nc, a bash without /dev/tcp and no nc, or
+ * the script couldn't be saved on the server), setup stops and says so; it never goes on unchecked.
  */
 
 /** How long one connection attempt may take, in seconds. */
@@ -79,16 +82,32 @@ elif command -v nc >/dev/null 2>&1; then
   nz_tool=nc
 else
   echo "reach_tool=none"
+  echo "reach_why=no_tool"
   exit 0
 fi
 echo "reach_tool=$nz_tool"
 nz_try() {
   if [ "$nz_tool" = bash ]; then
     nz_said=$(nz_limit bash -c 'exec 3<>"/dev/tcp/$1/$2"' nz-reach "$2" "$3" 2>&1)
-  else
-    nz_said=$(nz_limit nc -z -w ${REACH_SECONDS} "$2" "$3" 2>&1)
+    nz_rc=$?
+    case "$nz_said" in
+      */dev/tcp/*"No such file or directory"*)
+        # This bash was built without /dev/tcp: nc does it, or the check can't run here.
+        if command -v nc >/dev/null 2>&1; then
+          nz_tool=nc
+          echo "reach_tool=nc"
+        else
+          echo "reach_tool=none"
+          echo "reach_why=no_dev_tcp"
+          exit 0
+        fi
+        ;;
+    esac
   fi
-  nz_rc=$?
+  if [ "$nz_tool" = nc ]; then
+    nz_said=$(nz_limit nc -z -w ${REACH_SECONDS} -- "$2" "$3" 2>&1)
+    nz_rc=$?
+  fi
   echo "reach_$1_rc=$nz_rc"
   printf 'reach_%s_said=%s\\n' "$1" "$(printf '%s\\n' "$nz_said" | tr -d '\\r' | sed '/^[[:space:]]*$/d' | tail -n 1)"
   if [ "$4" = lookup ] && command -v getent >/dev/null 2>&1; then
@@ -113,8 +132,10 @@ export interface ReachAttempt {
 }
 
 export interface ReachReport {
-  /** What connected: null when the check couldn't run (no bash or nc, or no answer). */
+  /** What connected: null when the check couldn't run. */
   tool: "bash" | "nc" | null;
+  /** Why it couldn't run, when it couldn't. */
+  unchecked: ReachUnchecked | null;
   /** One per target tried, in order; the check stops at the first that answers. */
   attempts: ReachAttempt[];
 }
@@ -143,7 +164,12 @@ export function parseReach(out: string, targets: number): ReachReport {
       values.set(line.slice(0, index), line.slice(index + 1));
   }
   const tool = values.get("reach_tool");
-  if (tool !== "bash" && tool !== "nc") return { tool: null, attempts: [] };
+  if (tool !== "bash" && tool !== "nc") {
+    const why = values.get("reach_why");
+    const unchecked: ReachUnchecked =
+      tool === "none" ? (why === "no_dev_tcp" ? "no_dev_tcp" : "no_tool") : "no_answer";
+    return { tool: null, unchecked, attempts: [] };
+  }
   const attempts: ReachAttempt[] = [];
   for (let index = 0; index < targets; index++) {
     const rc = values.get(`reach_${index}_rc`);
@@ -159,7 +185,8 @@ export function parseReach(out: string, targets: number): ReachReport {
       ip: ip && addressKind(ip) ? ip : null,
     });
   }
-  return { tool, attempts };
+  if (attempts.length === 0) return { tool: null, unchecked: "no_answer", attempts };
+  return { tool, unchecked: null, attempts };
 }
 
 /** A failed attempt in a few words, for the message. */
@@ -197,6 +224,37 @@ export function hostKind(host: string): AddressKind | null {
   return null;
 }
 
+/** How long Add server and the setup dialog wait to learn what a name points to. */
+const NAME_LOOKUP_MS = 2_000;
+
+/**
+ * What a host name points to when that isn't public (32.23c), as the Nearzero host's resolver
+ * sees it: the first address, and its kind, when every address it has is loopback, private,
+ * shared or link-local. A name that points anywhere public, or can't be looked up, is null:
+ * servers elsewhere may reach it, and setup's own check asks the server.
+ */
+export async function nameKind(
+  resolve: ((host: string) => Promise<string[]>) | undefined,
+  host: string,
+): Promise<{ kind: Exclude<AddressKind, "public">; address: string } | null> {
+  if (!resolve) return null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const addresses = await Promise.race([
+    resolve(host).catch(() => [] as string[]),
+    new Promise<string[]>((done) => {
+      timer = setTimeout(() => done([]), NAME_LOOKUP_MS);
+    }),
+  ]).finally(() => clearTimeout(timer));
+  let first: { kind: Exclude<AddressKind, "public">; address: string } | null = null;
+  for (const address of addresses) {
+    const kind = addressKind(address);
+    if (!kind) continue;
+    if (kind === "public") return null;
+    first ??= { kind, address };
+  }
+  return first;
+}
+
 /** The address servers' runners use, when setup would accept it (never plain, never unpinned IP). */
 export async function usableRunnerLink(
   services: Pick<ControlServices, "runnerLink">,
@@ -205,9 +263,12 @@ export async function usableRunnerLink(
   return link && runnerMoveTarget.safeParse(link).success ? link : null;
 }
 
-/** "Servers reach Nearzero at <address>", with a warning when servers may not (spec 32.14). */
+/**
+ * "Servers reach Nearzero at <address>", with a warning when servers may not (spec 32.14): an
+ * address by its kind, a name by what it points to (32.23c).
+ */
 export async function controlAddressView(
-  services: Pick<ControlServices, "runnerLink">,
+  services: Pick<ControlServices, "runnerLink"> & Partial<Pick<ControlServices, "resolveHost">>,
 ): Promise<ControlAddressView> {
   const link = await usableRunnerLink(services);
   if (!link) {
@@ -220,12 +281,23 @@ export async function controlAddressView(
     };
   }
   const target = reachTarget(link.url);
+  const line = controlAddressLine(target.url);
   const kind = hostKind(target.host);
+  if (kind) {
+    return {
+      url: target.url,
+      host: target.host,
+      kind,
+      line,
+      warning: controlAddressWarning(target.host, kind),
+    };
+  }
+  const named = await nameKind(services.resolveHost, target.host);
   return {
     url: target.url,
     host: target.host,
-    kind,
-    line: controlAddressLine(target.url),
-    warning: kind ? controlAddressWarning(target.host, kind) : null,
+    kind: named?.kind ?? null,
+    line,
+    warning: named ? controlAddressWarning(target.host, named.kind, named.address) : null,
   };
 }

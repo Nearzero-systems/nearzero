@@ -12,6 +12,7 @@ import {
   passwordlessSudoMessage,
   SETUP_MESSAGES,
   SETUP_STALLED_MS,
+  SETUP_STOPPED_REPORTING_MS,
   wrongUserMessage,
 } from "@nearzero/shared";
 import { sql } from "kysely";
@@ -22,6 +23,8 @@ import type { WorkspaceActor } from "../src/http/actor.ts";
 import { registerProjectObjects } from "../src/projects/objects.ts";
 import type { Socket, SocketHandler } from "../src/runners/sockets.ts";
 import { carryOutSetup } from "../src/server-setup/job.ts";
+import { setupBus } from "../src/server-setup/log.ts";
+import { endStaleRuns } from "../src/server-setup/runs.ts";
 import { configureServerSetup } from "../src/server-setup/settings.ts";
 import {
   type CommandResult,
@@ -86,6 +89,12 @@ interface Script {
   legacyRemovals?: number;
   /** What setup's check that the server reaches Nearzero answers, per address tried (32.14). */
   reach?: (host: string, port: number) => { rc: number; said?: string; ip?: string };
+  /** The reach check's whole answer, when the check itself can't run there (32.23c). */
+  reachRaw?: { stdout: string; code: number };
+  /** Runs while the reach check is on its way, before it answers. */
+  duringReach?: () => Promise<void>;
+  /** What host names point to, as the Nearzero host's resolver sees them. */
+  names?: Record<string, string[]>;
   /** Every script setup sent, by its first meaningful line, in order. */
   scripts: string[];
 }
@@ -226,7 +235,11 @@ function connector() {
               `uid=${target.user === "root" ? 0 : 1000}\nuser=${target.user}\narch=x86_64\nbash=/bin/bash\nsudo=/usr/bin/sudo\nsystemd=yes\nmem_kb=2000000\nswap_kb=0\ndisk_free_kb=40000000\n::os-release::begin\n${user.release ?? UBUNTU}::os-release::end\n`,
             );
           }
-          if (input.includes('echo "reach_tool=$nz_tool"')) return result(reachAnswer(input));
+          if (input.includes('echo "reach_tool=$nz_tool"')) {
+            await server.duringReach?.();
+            if (server.reachRaw) return result(server.reachRaw.stdout, server.reachRaw.code);
+            return result(reachAnswer(input));
+          }
           // The uninstaller, which setup runs to find and remove Nearzero 0.1.x (spec 32.10).
           if (input.startsWith("set -- --list-0.1.x\n")) {
             return result(server.legacy ? LEGACY_LIST : "legacy=none\n");
@@ -291,6 +304,14 @@ beforeEach(async () => {
   server.legacy = false;
   server.legacyRemovals = 0;
   server.reach = undefined;
+  server.reachRaw = undefined;
+  server.duringReach = undefined;
+  server.names = {};
+  harness.services.resolveHost = async (host) => {
+    const found = server.names?.[host];
+    if (!found) throw Object.assign(new Error(`${host} not found`), { code: "ENOTFOUND" });
+    return found;
+  };
   server.scripts = [];
   harness.services.runnerLinkSettings.outright = {
     url: "https://nearzero.example.com",
@@ -536,6 +557,138 @@ describe("runs (spec 9.3)", () => {
     );
   });
 
+  test("32.23c: a run that stops reporting for 10 minutes ends as failed; its banner goes and Run setup again comes back", async () => {
+    server.users.root = { kind: "ok" };
+    const id = await addServer("root");
+    const first = await owner.post(`/servers/${id}/setup`, {});
+    const runId = first.body.setup.run.id as string;
+    const quiet = (ms: number) =>
+      harness.test.db
+        .updateTable("server_setup_run")
+        .set({ last_activity_at: new Date(Date.now() - ms) })
+        .where("id", "=", runId)
+        .execute();
+    // Nine quiet minutes: still running (stalled, so starting setup would retry it).
+    await quiet(SETUP_STOPPED_REPORTING_MS - 60_000);
+    const nine = (await owner.get(`/servers/${id}/setup`)).body.setup;
+    expect(nine.run.state).toBe("running");
+    expect(nine.notice).toBe(SETUP_MESSAGES.stalledRetrying);
+    // Ten: reading the setup view ends it, and the dialog following it hears of it.
+    const heard: string[] = [];
+    const unsubscribe = setupBus.subscribe(id, (event) => {
+      if (event.type === "run") heard.push(event.runId);
+    });
+    await quiet(SETUP_STOPPED_REPORTING_MS + 1_000);
+    const view = (await owner.get(`/servers/${id}/setup`)).body.setup;
+    unsubscribe();
+    expect(view.run).toMatchObject({
+      id: runId,
+      state: "failed",
+      stateLine: "Setup stopped.",
+      failure: { kind: "stalled", message: "Setup stopped reporting." },
+    });
+    expect(view.run.failure.hints[0]).toContain("Run setup again");
+    expect(view.notice).toBeNull();
+    expect(view.server.setupState).toBe("failed");
+    expect(heard).toEqual([runId]);
+    // The server reads Failed with the reason, everywhere it shows.
+    const shown = (await owner.get(`/servers/${id}`)).body.server;
+    expect(shown.readiness).toBe("setup_failed");
+    expect(shown.setup.error).toBe("Setup stopped reporting.");
+    const log = (await owner.get(`/servers/${id}/setup/log`)).body.text as string;
+    expect(log).toContain("Setup stopped reporting.");
+    // Run setup again starts a new run, not a retry of a run that is still going.
+    const again = await owner.post(`/servers/${id}/setup`, {});
+    expect(again.body.started).toBe(true);
+    expect(again.body.setup.notice).toBeNull();
+    expect(again.body.setup.run.retriedStalled).toBe(false);
+  });
+
+  test("32.23c: a run ended as stopped reporting keeps its end when its setup fails later; the next run's server state stays", async () => {
+    server.users.root = { kind: "ok" };
+    const id = await addServer("root");
+    const first = await owner.post(`/servers/${id}/setup`, {});
+    const oldRun = first.body.setup.run.id as string;
+    let newRun = "";
+    // While the old run is still at work, it is ended as stopped reporting and setup is started
+    // again; then the old run's own check fails.
+    server.duringReach = async () => {
+      server.duringReach = undefined;
+      await harness.test.db
+        .updateTable("server_setup_run")
+        .set({ last_activity_at: new Date(Date.now() - SETUP_STOPPED_REPORTING_MS - 1_000) })
+        .where("id", "=", oldRun)
+        .execute();
+      expect(await endStaleRuns(harness.test.db, { serverId: id })).toBe(1);
+      const again = await owner.post(`/servers/${id}/setup`, {});
+      expect(again.body.started).toBe(true);
+      newRun = again.body.setup.run.id;
+    };
+    server.reachRaw = { stdout: "", code: 97 };
+    await carryOutSetup(harness.services, oldRun, {
+      signal: new AbortController().signal,
+      job: { id: 1, kind: "servers.setup", payload: {}, attempt: 1, maxAttempts: 2 },
+    });
+    expect(newRun).not.toBe("");
+    const runs = await harness.test.db
+      .selectFrom("server_setup_run")
+      .select(["id", "state", "failure"])
+      .execute();
+    const byId = Object.fromEntries(runs.map((row) => [row.id, row]));
+    expect(byId[oldRun]?.state).toBe("failed");
+    const failure = byId[oldRun]?.failure;
+    const ended = (typeof failure === "string" ? JSON.parse(failure) : failure) as {
+      message?: string;
+    } | null;
+    expect(ended?.message).toBe("Setup stopped reporting.");
+    expect(byId[newRun]?.state).toBe("running");
+    const shown = (await owner.get(`/servers/${id}`)).body.server;
+    // Without the check, the old run's failure would have marked the server Failed.
+    expect(shown.readiness).toBe("setup_running");
+    expect(shown.setup.error).toBeNull();
+  });
+
+  test("32.23c: ending runs that stopped reporting covers every server, and leaves working and finished runs alone", async () => {
+    server.users.root = { kind: "ok" };
+    const quietId = await addServer("root");
+    const busyKey = await owner.post("/ssh-keys", { name: "other", ...keyPair });
+    const busyId = (
+      await owner.post("/servers", {
+        name: "prod-2",
+        sshKeyId: busyKey.body.key.id,
+        address: "203.0.113.11",
+        sshUser: "root",
+      })
+    ).body.server.id as string;
+    const quietRun = (await owner.post(`/servers/${quietId}/setup`, {})).body.setup.run.id;
+    const busyRun = (await owner.post(`/servers/${busyId}/setup`, {})).body.setup.run.id;
+    const long = new Date(Date.now() - SETUP_STOPPED_REPORTING_MS - 60_000);
+    await harness.test.db
+      .updateTable("server_setup_run")
+      .set({ last_activity_at: long })
+      .where("id", "=", quietRun)
+      .execute();
+    expect(await endStaleRuns(harness.test.db)).toBe(1);
+    expect(await endStaleRuns(harness.test.db)).toBe(0);
+    const states = await harness.test.db
+      .selectFrom("server_setup_run")
+      .select(["id", "state"])
+      .execute();
+    expect(Object.fromEntries(states.map((row) => [row.id, row.state]))).toEqual({
+      [quietRun]: "failed",
+      [busyRun]: "running",
+    });
+    expect((await owner.get(`/servers/${busyId}`)).body.server.readiness).toBe("setup_running");
+    expect((await owner.get(`/servers/${quietId}`)).body.server.readiness).toBe("setup_failed");
+    // A finished run that went quiet long ago stays as it finished.
+    await harness.test.db
+      .updateTable("server_setup_run")
+      .set({ state: "succeeded", finished_at: long, last_activity_at: long })
+      .where("id", "=", busyRun)
+      .execute();
+    expect(await endStaleRuns(harness.test.db)).toBe(0);
+  });
+
   test("the host isn't set up over SSH, and members need the right", async () => {
     expect((await owner.post("/servers/host/setup", {})).status).toBe(400);
     server.users.root = { kind: "ok" };
@@ -649,6 +802,43 @@ describe("the server must reach Nearzero, checked first (spec 32.14)", () => {
     );
   });
 
+  test("32.23c: when the check itself can't run there, setup stops and says why; it never goes on", async () => {
+    server.users.root = STOP_AT_STEP_2;
+    linkAt("https://203.0.113.7:3443");
+    const id = await addServer("root");
+    const cases: [{ stdout: string; code: number }, string][] = [
+      [
+        { stdout: "", code: 97 },
+        "because setup couldn't save the check in the server's temporary folder (is /tmp full or read-only?). Free some space in /tmp or make it writable, then run setup again.",
+      ],
+      [
+        { stdout: "reach_tool=none\nreach_why=no_tool\n", code: 0 },
+        "because the server has neither bash nor nc to open a connection with. Install bash or netcat (nc) on the server, then run setup again.",
+      ],
+      [
+        { stdout: "reach_tool=none\nreach_why=no_dev_tcp\n", code: 0 },
+        "because the server's bash was built without /dev/tcp, and the server has no nc. Install netcat (nc) on the server, then run setup again.",
+      ],
+      [
+        { stdout: "", code: 2 },
+        "because the check gave no answer (exit code 2). Run setup again; if it stops here again, check that the SSH user can run sh.",
+      ],
+    ];
+    for (const [answer, why] of cases) {
+      server.scripts = [];
+      server.reachRaw = answer;
+      const { setup } = await runSetup(id);
+      expect(setup.run.state, why).toBe("failed");
+      expect(setup.run.failure.kind, why).toBe("reach_unchecked");
+      expect(setup.run.failure.message, why).toBe(
+        `Setup stopped before installing anything: it couldn't check that this server reaches Nearzero at https://203.0.113.7:3443, ${why}`,
+      );
+      // Nothing after the check: nothing installed or uploaded.
+      expect(server.scripts, why).toEqual(["facts", "reach"]);
+      expect(await logOf(id)).toContain(setup.run.failure.message);
+    }
+  });
+
   test("a loopback address that answers is allowed (a tunnel), and so is the link port the runner falls back to", async () => {
     server.users.root = STOP_AT_STEP_2;
     const id = await addServer("root");
@@ -694,10 +884,20 @@ describe("the server must reach Nearzero, checked first (spec 32.14)", () => {
     expect(added.status).toBe(200);
     expect(added.body.controlAddress).toEqual(view);
     linkAt("https://nearzero.example.com", null);
+    server.names = { "nearzero.example.com": ["203.0.113.7"] };
     expect((await owner.get("/servers/control-address")).body.controlAddress).toMatchObject({
       url: "https://nearzero.example.com",
       warning: null,
     });
+    // 32.23c: a name that points to a private address gets the private-address warning.
+    linkAt("https://nz.internal", null);
+    server.names = { "nz.internal": ["10.20.30.41"] };
+    const named = (await owner.get(`/servers/${id}/setup`)).body.setup.controlAddress;
+    expect(named).toMatchObject({ url: "https://nz.internal", kind: "private" });
+    expect(named.warning).toStartWith(
+      "nz.internal points to 10.20.30.41, a private address: only servers on the same network",
+    );
+    expect((await owner.get("/servers/control-address")).body.controlAddress).toEqual(named);
   });
 
   test("GET /servers/control-address: who may add servers; refused without the right, and the right is the active workspace's", async () => {

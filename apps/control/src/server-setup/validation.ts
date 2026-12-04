@@ -2,7 +2,6 @@ import {
   formatBytes,
   missingVerdict,
   reportedAsVerdict,
-  SERVER_READINESS_LABELS,
   type ServerReadiness,
   VALIDATION_VERDICTS,
   type ValidationCheckView,
@@ -42,34 +41,91 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** Docker's words, on one line and at most 200 characters, for quoting. */
+function quote(text: string): string {
+  const line = text.trim().replace(/\s+/g, " ");
+  return line.length > 200 ? `${line.slice(0, 200)}…` : line;
+}
+
+/** Docker saying the object doesn't exist: the only answer that means "no such object" (32.22). */
+const NO_SUCH = /no such (container|network|object)|\bnot found\b/i;
+
+type Inspected =
+  | { state: "found"; object: Record<string, unknown> }
+  | { state: "absent" }
+  | { state: "unreadable"; problem: string };
+
 /**
- * The router container from `docker container inspect`'s JSON answer, read whole (spec 32.22):
- * a field Docker leaves out (Docker 29) or gives as null (Docker 28) is none. No answer, or `[]`
- * (Docker found no such container), is a router that isn't running; an answer that can't be read
- * says so and quotes Docker.
+ * One object from a `docker … inspect` answer, read whole from standard output (spec 32.22),
+ * with the last line Docker wrote to standard error beside it (`said`). An empty answer (Docker
+ * didn't answer: not installed, its daemon down, no permission) and one that can't be read are
+ * "Couldn't check", quoting Docker (32.23c). `[]` is absent only when Docker says there's no such
+ * object; Docker answers `[]` when it couldn't ask its daemon too.
  */
-export function routerFrom(
-  answer: string,
-):
-  | { state: "running" | "stopped"; image: string | null }
-  | { state: "unreadable"; problem: string } {
-  if (answer.trim() === "") return { state: "stopped", image: null };
+export function inspected(answer: string, said = ""): Inspected {
+  if (answer.trim() === "") {
+    return {
+      state: "unreadable",
+      problem: said.trim() ? `Docker said: "${quote(said)}"` : "Docker gave no answer",
+    };
+  }
   let list: unknown;
   try {
     list = JSON.parse(answer);
   } catch {
     list = null;
   }
-  const router = Array.isArray(list) ? list[0] : null;
-  if (!Array.isArray(list) || (list.length > 0 && !isRecord(router))) {
-    const text = answer.trim().replace(/\s+/g, " ");
-    const quoted = text.length > 200 ? `${text.slice(0, 200)}…` : text;
-    return { state: "unreadable", problem: `Docker's answer couldn't be read: "${quoted}"` };
+  const first = Array.isArray(list) ? list[0] : null;
+  if (!Array.isArray(list) || (list.length > 0 && !isRecord(first))) {
+    return { state: "unreadable", problem: `Docker's answer couldn't be read: "${quote(answer)}"` };
   }
-  const state = isRecord(router) && isRecord(router.State) ? router.State : null;
-  const config = isRecord(router) && isRecord(router.Config) ? router.Config : null;
+  if (isRecord(first)) return { state: "found", object: first };
+  if (said.trim() && !NO_SUCH.test(said)) {
+    return { state: "unreadable", problem: `Docker said: "${quote(said)}"` };
+  }
+  return { state: "absent" };
+}
+
+/**
+ * The router container from `docker container inspect`'s JSON answer (spec 32.22): a field
+ * Docker leaves out (Docker 29) or gives as null (Docker 28) is none. A container Docker says it
+ * doesn't have isn't running; see {@link inspected} for answers that can't be read.
+ */
+export function routerFrom(
+  answer: string,
+  said = "",
+):
+  | { state: "running" | "stopped"; image: string | null }
+  | { state: "unreadable"; problem: string } {
+  const found = inspected(answer, said);
+  if (found.state === "unreadable") return found;
+  if (found.state === "absent") return { state: "stopped", image: null };
+  const router = found.object;
+  const state = isRecord(router.State) ? router.State : null;
+  const config = isRecord(router.Config) ? router.Config : null;
   const image = typeof config?.Image === "string" && config.Image !== "" ? config.Image : null;
   return { state: state?.Running === true ? "running" : "stopped", image };
+}
+
+/**
+ * The private network from `docker network inspect`'s JSON answer (32.23c): its name when Docker
+ * has it, missing when Docker says it doesn't; see {@link inspected} for the rest.
+ */
+export function networkFrom(
+  answer: string,
+  said = "",
+):
+  | { state: "present"; name: string | null }
+  | { state: "missing" }
+  | {
+      state: "unreadable";
+      problem: string;
+    } {
+  const found = inspected(answer, said);
+  if (found.state === "unreadable") return found;
+  if (found.state === "absent") return { state: "missing" };
+  const name = found.object.Name;
+  return { state: "present", name: typeof name === "string" && name !== "" ? name : null };
 }
 
 /** Builds the checks from the validation script's answer and the runner's link. */
@@ -176,13 +232,16 @@ export function checksFrom(
     );
   }
 
+  const network = networkFrom(get("network"), get("network_said"));
   checks.push(
-    get("network")
-      ? check("network", "Private network", true, "ready", get("network"))
-      : check("network", "Private network", true, "not_ready", "Missing"),
+    network.state === "unreadable"
+      ? check("network", "Private network", true, "unknown", network.problem)
+      : network.state === "present"
+        ? check("network", "Private network", true, "ready", network.name)
+        : check("network", "Private network", true, "not_ready", "Missing"),
   );
 
-  const router = routerFrom(get("router"));
+  const router = routerFrom(get("router"), get("router_said"));
   const owner = get("router_dir_owner");
   checks.push(
     router.state === "unreadable"
@@ -230,7 +289,17 @@ export function checksFrom(
   return checks;
 }
 
-/** The verdict sentence (spec 9.4). */
+/** Why a server isn't Ready, when nothing more precise is known. */
+const NOT_READY_BECAUSE: Record<Exclude<ServerReadiness, "ready" | "setup_running">, string> = {
+  setup_needed: "setup hasn't run",
+  setup_failed: "setup stopped",
+  inactive: "its runner isn't connected",
+};
+
+/**
+ * The verdict sentence (spec 9.4), in the header badge's words (32.23c): "Finish setup before
+ * deploying." only while setup isn't finished.
+ */
 export function verdictOf(
   checks: ValidationCheckView[],
   readiness: ServerReadiness | null,
@@ -245,10 +314,7 @@ export function verdictOf(
   if (readiness && readiness !== "ready" && readiness !== "setup_running") {
     return {
       ok: true,
-      verdict: reportedAsVerdict(
-        SERVER_READINESS_LABELS[readiness],
-        reason ?? "setup hasn't finished",
-      ),
+      verdict: reportedAsVerdict(readiness, reason ?? NOT_READY_BECAUSE[readiness]),
     };
   }
   return { ok: true, verdict: VALIDATION_VERDICTS.ready };

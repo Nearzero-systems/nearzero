@@ -15,7 +15,15 @@ import { cleanupView, setCleanup } from "./cleanup.ts";
 import { auditServer, checkServer, validationOnOpen } from "./inspect.ts";
 import { readSetupLog, type SetupEvent, setupBus } from "./log.ts";
 import { latestRemoval } from "./removal.ts";
-import { failureOf, latestRun, loadRun, runView, setupView, startSetup } from "./runs.ts";
+import {
+  endStaleRuns,
+  failureOf,
+  latestRun,
+  loadRun,
+  runView,
+  setupView,
+  startSetup,
+} from "./runs.ts";
 import { storedValidation } from "./validation.ts";
 
 /**
@@ -98,7 +106,8 @@ export function serverSetupRoutes(services: ControlServices): Hono<AppEnv> {
    * The run's log and state, and the server's own view, as server-sent events; resumes from
    * Last-Event-ID (<run>:<seq>). `server` comes on open and whenever the server's readiness can
    * have changed (a run's state, its runner connecting or going away), so the dialog and every
-   * place that shows the server follow one live state (spec 32.1).
+   * place that shows the server follow one live state (spec 32.1). A run that stops reporting
+   * while it is followed ends within half a minute of its tenth quiet minute (32.23c).
    */
   app.get("/servers/:id/setup/events", async (c) => {
     const actor = await workspaceActorFor(c, services);
@@ -151,7 +160,11 @@ export function serverSetupRoutes(services: ControlServices): Hono<AppEnv> {
         for (;;) {
           const event = await queue.next(aborted, 30_000);
           if (event === "aborted") return;
-          if (event === "timeout") continue;
+          if (event === "timeout") {
+            // Ending it tells the bus, so the next event here is the run's new state.
+            await endStaleRuns(services.db, { serverId: id, now: services.now() }).catch(() => 0);
+            continue;
+          }
           if (event.type === "log") {
             if (event.runId !== runId) continue;
             if (event.seq <= seq) continue;

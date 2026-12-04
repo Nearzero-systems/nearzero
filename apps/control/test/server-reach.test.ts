@@ -7,6 +7,7 @@ import {
   causeWords,
   controlAddressView,
   hostKind,
+  nameKind,
   parseReach,
   REACH_SECONDS,
   reachScript,
@@ -44,6 +45,39 @@ async function runScript(script: string): Promise<{ code: number; out: string }>
     const child = Bun.spawn(["sh", file], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
     const out = await new Response(child.stdout).text();
     return { code: await child.exited, out };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Runs the script under this machine's sh with stand-ins for the server's tools, as shell
+ * functions (they come before PATH): `timeout` runs what it is given, and `bash` and `nc` do what
+ * the case needs. What nc was called with is written to `nc.args`.
+ */
+async function runWithTools(
+  script: string,
+  tools: { bash?: string; nc?: string },
+): Promise<{ out: string; ncArgs: string }> {
+  const dir = await mkdtemp(join(tmpdir(), "nz-reach-"));
+  try {
+    const file = join(dir, "step");
+    await Bun.write(file, script);
+    const functions = [
+      'timeout() { shift; "$@"; }',
+      tools.bash ? `bash() { ${tools.bash}; }` : "",
+      tools.nc ? `nc() { printf '%s|' "$@" >> "$NZ_DIR/nc.args"; ${tools.nc}; }` : "",
+    ].join("\n");
+    const child = Bun.spawn(["sh", "-c", `${functions}\n. "$NZ_DIR/step"`], {
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+      env: { ...process.env, NZ_DIR: dir },
+    });
+    const out = await new Response(child.stdout).text();
+    await child.exited;
+    const args = Bun.file(join(dir, "nc.args"));
+    return { out, ncArgs: (await args.exists()) ? await args.text() : "" };
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -138,12 +172,69 @@ describe("the script, under a real sh", () => {
 
   test("the script is plain sh: no bash-only syntax outside the bash it starts", () => {
     const script = reachScript([{ url: "https://10.0.0.5:3443", host: "10.0.0.5", port: 3443 }]);
-    const outside = script.replace(/bash -c '[^']*'/g, "bash -c …");
+    // Outside the bash it starts, /dev/tcp appears only as text a bash without it says (32.23c).
+    const outside = script
+      .replace(/bash -c '[^']*'/g, "bash -c …")
+      .replace(/^\s*#.*$/gm, "")
+      .replace('*/dev/tcp/*"No such file or directory"*)', "…)");
     expect(outside).not.toMatch(/\[\[ |\bfunction\b|^\s*local\s|<<<|\$\{[^}]*[:/]|\/dev\/tcp/m);
     expect(script).toContain(`timeout ${REACH_SECONDS} "$@"`);
-    expect(script).toContain(`nc -z -w ${REACH_SECONDS}`);
+    // nc gets `--` before the address, so no address is ever read as an option (32.23c).
+    expect(script).toContain(`nc -z -w ${REACH_SECONDS} -- "$2" "$3"`);
     // Addresses are quoted for the shell.
     expect(reachScript([{ url: "https://x", host: "a'b", port: 1 }])).toContain(`'a'"'"'b'`);
+  });
+});
+
+describe("a bash without /dev/tcp, and no tool at all (spec 32.23c)", () => {
+  // What a bash built without /dev/tcp says: the redirection names a file that doesn't exist.
+  const noDevTcp =
+    'echo "nz-reach: line 1: /dev/tcp/$4/$5: No such file or directory" >&2; return 1';
+  const targets = [
+    { url: "https://10.0.0.5:3443", host: "10.0.0.5", port: 3443 },
+    { url: "https://203.0.113.7:3443", host: "203.0.113.7", port: 3443 },
+  ];
+
+  test("falls back to nc, which gets -- before the address", async () => {
+    const { out, ncArgs } = await runWithTools(reachScript(targets), {
+      bash: noDevTcp,
+      nc: '[ "$6" = 3443 ] && [ "$5" = 203.0.113.7 ] && return 0; echo "nc: 10.0.0.5 (10.0.0.5:3443): Connection refused" >&2; return 1',
+    });
+    const report = parseReach(out, 2);
+    expect(report.tool).toBe("nc");
+    expect(report.unchecked).toBeNull();
+    expect(report.attempts).toEqual([
+      {
+        ok: false,
+        cause: "refused",
+        said: "nc: 10.0.0.5 (10.0.0.5:3443): Connection refused",
+        ip: null,
+      },
+      { ok: true, cause: null, said: "", ip: null },
+    ]);
+    expect(ncArgs).toBe(
+      `-z|-w|${REACH_SECONDS}|--|10.0.0.5|3443|-z|-w|${REACH_SECONDS}|--|203.0.113.7|3443|`,
+    );
+  });
+
+  test("without nc either, it says the check can't run; it never reads as a firewall", async () => {
+    // No nc on this server: the script asks for one by a name nothing answers to.
+    const withoutNc = reachScript(targets).replaceAll("command -v nc", "command -v nz-no-such-nc");
+    const none = await runWithTools(withoutNc, { bash: noDevTcp });
+    expect(parseReach(none.out, 2)).toEqual({
+      tool: null,
+      unchecked: "no_dev_tcp",
+      attempts: [],
+    });
+  });
+
+  test("a bash that has /dev/tcp and is refused is still read as refused", async () => {
+    const { out, ncArgs } = await runWithTools(reachScript(targets.slice(1)), {
+      bash: 'echo "nz-reach: line 1: /dev/tcp/$4/$5: Connection refused" >&2; return 1',
+      nc: "return 0",
+    });
+    expect(parseReach(out, 1)).toMatchObject({ tool: "bash", attempts: [{ cause: "refused" }] });
+    expect(ncArgs).toBe("");
   });
 });
 
@@ -171,8 +262,19 @@ describe("reading the answer", () => {
   });
 
   test("no tool, no answer, and an address the server resolved", () => {
-    expect(parseReach("reach_tool=none\n", 1)).toEqual({ tool: null, attempts: [] });
-    expect(parseReach("", 1)).toEqual({ tool: null, attempts: [] });
+    expect(parseReach("reach_tool=none\nreach_why=no_tool\n", 1)).toEqual({
+      tool: null,
+      unchecked: "no_tool",
+      attempts: [],
+    });
+    expect(parseReach("reach_tool=none\nreach_why=no_dev_tcp\n", 1).unchecked).toBe("no_dev_tcp");
+    expect(parseReach("", 1)).toEqual({ tool: null, unchecked: "no_answer", attempts: [] });
+    // A tool and no attempt at all is no answer either.
+    expect(parseReach("reach_tool=bash\n", 1)).toEqual({
+      tool: null,
+      unchecked: "no_answer",
+      attempts: [],
+    });
     const report = parseReach(
       "reach_tool=nc\nreach_0_rc=1\nreach_0_said=\nreach_0_ip=10.1.2.3\n",
       1,
@@ -186,8 +288,15 @@ describe("reading the answer", () => {
 });
 
 describe("Servers reach Nearzero at <address>", () => {
-  const view = (link: RunnerLinkAddress | null) =>
-    controlAddressView({ runnerLink: async () => link });
+  const view = (link: RunnerLinkAddress | null, names: Record<string, string[]> = {}) =>
+    controlAddressView({
+      runnerLink: async () => link,
+      resolveHost: async (host) => {
+        const found = names[host];
+        if (!found) throw Object.assign(new Error("not found"), { code: "ENOTFOUND" });
+        return found;
+      },
+    });
 
   test("addresses by kind, and names", () => {
     expect(hostKind("127.0.0.1")).toBe("loopback");
@@ -213,8 +322,49 @@ describe("Servers reach Nearzero at <address>", () => {
     const publicOne = await view({ url: "https://203.0.113.7:3443", fingerprint: FINGERPRINT });
     expect(publicOne.kind).toBe("public");
     expect(publicOne.warning).toBeNull();
-    const domain = await view({ url: "https://nearzero.example.com", fingerprint: null });
+    const domain = await view(
+      { url: "https://nearzero.example.com", fingerprint: null },
+      { "nearzero.example.com": ["203.0.113.7"] },
+    );
     expect(domain).toMatchObject({ kind: null, warning: null });
+  });
+
+  test("a name that points to a private address gets the private-address warning (spec 32.23c)", async () => {
+    const internal = await view(
+      { url: "https://nz.internal", fingerprint: null },
+      { "nz.internal": ["10.1.2.3"] },
+    );
+    expect(internal).toMatchObject({
+      url: "https://nz.internal",
+      host: "nz.internal",
+      kind: "private",
+    });
+    expect(internal.warning).toBe(
+      "nz.internal points to 10.1.2.3, a private address: only servers on the same network as the Nearzero host reach it. For servers elsewhere, give Nearzero a domain under Settings → Domain, or its public IP address by running the install command again on the Nearzero host.",
+    );
+    const linkLocal = await view(
+      { url: "https://nz.lan:3443", fingerprint: FINGERPRINT },
+      { "nz.lan": ["fe80::5", "169.254.0.9"] },
+    );
+    expect(linkLocal.kind).toBe("link_local");
+    expect(linkLocal.warning).toStartWith("nz.lan points to fe80::5, a link-local address");
+    // A name with any public address may be reached from elsewhere: no warning.
+    const mixed = await view(
+      { url: "https://nz.example.com", fingerprint: null },
+      { "nz.example.com": ["10.1.2.3", "203.0.113.7"] },
+    );
+    expect(mixed).toMatchObject({ kind: null, warning: null });
+    // A name that can't be looked up here isn't guessed at.
+    const unknown = await view({ url: "https://nz.nowhere.example", fingerprint: null });
+    expect(unknown).toMatchObject({ kind: null, warning: null });
+  });
+
+  test("a lookup that hangs doesn't hold the dialog: it gives up within two seconds", async () => {
+    const started = Date.now();
+    const hanging = await nameKind(() => new Promise(() => {}), "nz.slow.example");
+    expect(hanging).toBeNull();
+    expect(Date.now() - started).toBeLessThan(3_000);
+    expect(await nameKind(undefined, "nz.internal")).toBeNull();
   });
 
   test("no address setup would give a server: none, and why", async () => {

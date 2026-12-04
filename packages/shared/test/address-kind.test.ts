@@ -5,6 +5,8 @@ import {
   controlAddressLine,
   controlAddressWarning,
   nearzeroUnreachableMessage,
+  REACH_UNCHECKED,
+  reachUncheckedMessage,
   SETUP_FAILURE_KINDS,
 } from "../src/browser.ts";
 
@@ -148,8 +150,34 @@ describe("Servers reach Nearzero at <address> (Add server, the setup dialog)", (
       controlAddressWarning("fe80::1", "link_local"),
     ]) {
       expect(words).toEndWith(
-        "give Nearzero a domain under About Nearzero (Configure public domain), or its public IP address by running the install command again on the Nearzero host.",
+        "give Nearzero a domain under Settings → Domain, or its public IP address by running the install command again on the Nearzero host.",
       );
+    }
+  });
+
+  test("a name that points to a private address says what it points to (spec 32.23c)", () => {
+    expect(controlAddressWarning("nz.internal", "private", "10.0.0.5")).toBe(
+      "nz.internal points to 10.0.0.5, a private address: only servers on the same network as the Nearzero host reach it. For servers elsewhere, give Nearzero a domain under Settings → Domain, or its public IP address by running the install command again on the Nearzero host.",
+    );
+    expect(controlAddressWarning("nz.local", "loopback", "127.0.1.1")).toStartWith(
+      "nz.local points to 127.0.1.1, a loopback address: on each server it means that server itself",
+    );
+    expect(controlAddressWarning("nz.example.com", "public", "203.0.113.7")).toBeNull();
+  });
+
+  test("no message sends people to About Nearzero for the domain any more (spec 32.23c)", () => {
+    const messages = [
+      ...(["loopback", "private", "shared", "link_local"] as const).map((kind) =>
+        controlAddressWarning("h", kind),
+      ),
+      ...(["loopback", "private", "shared", "link_local", "public", "lookup"] as const).map(
+        (kind) =>
+          nearzeroUnreachableMessage({ url: "https://h", host: "h", port: 1, kind, cause: "c" }),
+      ),
+    ];
+    for (const message of messages) {
+      expect(message ?? "").not.toContain("About Nearzero");
+      expect(message ?? "").not.toContain("Configure public domain");
     }
   });
 });
@@ -169,7 +197,7 @@ describe("setup's stop when the server can't reach Nearzero", () => {
       kind: "loopback",
     });
     expect(message).toBe(
-      "Setup stopped before installing anything: this server couldn't reach Nearzero at https://127.0.0.1:3443 (TCP 3443: the connection was refused). 127.0.0.1 is this server itself, not the Nearzero host, so the runner would never connect. If a tunnel on this server should forward 127.0.0.1:3443 to Nearzero, start it; otherwise give Nearzero a domain under About Nearzero (Configure public domain), or its public IP address by running the install command again on the Nearzero host. Then run setup again.",
+      "Setup stopped before installing anything: this server couldn't reach Nearzero at https://127.0.0.1:3443 (TCP 3443: the connection was refused). 127.0.0.1 is this server itself, not the Nearzero host, so the runner would never connect. If a tunnel on this server should forward 127.0.0.1:3443 to Nearzero, start it; otherwise give Nearzero a domain under Settings → Domain, or its public IP address by running the install command again on the Nearzero host. Then run setup again.",
     );
   });
 
@@ -221,5 +249,16 @@ describe("setup's stop when the server can't reach Nearzero", () => {
       "(TCP 443: its name couldn't be looked up). Its own link port at https://203.0.113.7:3443 didn't answer either. This server couldn't look up nz.example.com.",
     );
     expect(message).toEndWith("then run setup again.");
+  });
+});
+
+describe("setup's stop when the check itself can't run (spec 32.23c)", () => {
+  test("it is a failure kind of its own, and each cause ends with what to do", () => {
+    expect(SETUP_FAILURE_KINDS).toContain("reach_unchecked");
+    const words = REACH_UNCHECKED.no_dev_tcp;
+    expect(reachUncheckedMessage("https://203.0.113.7:3443", words.why, words.todo)).toBe(
+      "Setup stopped before installing anything: it couldn't check that this server reaches Nearzero at https://203.0.113.7:3443, because the server's bash was built without /dev/tcp, and the server has no nc. Install netcat (nc) on the server, then run setup again.",
+    );
+    for (const { todo } of Object.values(REACH_UNCHECKED)) expect(todo).toContain("setup again");
   });
 });

@@ -5,6 +5,7 @@ import {
   SETUP_STALLED_MS,
   SETUP_STATE_LABELS,
   SETUP_STEPS,
+  SETUP_STOPPED_REPORTING_MS,
   type SetupFailureView,
   type SetupRunView,
   type SetupStepView,
@@ -19,7 +20,7 @@ import { JobQueue } from "../jobs/queue.ts";
 import { isOurId } from "../projects/objects.ts";
 import { HOST_TARGET } from "../runners/hub.ts";
 import type { ControlServices } from "../services.ts";
-import { setupBus } from "./log.ts";
+import { SetupLog, setupBus } from "./log.ts";
 import { controlAddressView } from "./reach.ts";
 import type { SetupRunState, StoredStep } from "./tables.ts";
 
@@ -32,6 +33,12 @@ import type { SetupRunState, StoredStep } from "./tables.ts";
  * heartbeat; a working run beats every 30 seconds), or when its job is no longer queued or
  * running. Starting setup then retries it ("Previous setup looks stalled. Retrying…"); otherwise
  * it answers with the running one ("Setup is already running…").
+ *
+ * Stopped reporting (spec 32.23c): a run nothing was heard from for 10 minutes ends as failed,
+ * "Setup stopped reporting.", whether or not anyone starts setup again: its banner goes and "Run
+ * setup again" comes back. Reading the setup view (opening the server's dialog, or the Servers
+ * page watching a card that has read Setting up for 10 minutes) and a dialog following the run
+ * (within half a minute) each end such runs.
  */
 
 export const SETUP_JOB = "servers.setup";
@@ -180,6 +187,72 @@ export const STALLED_FAILURE: SetupFailureView = {
   presentedFingerprint: null,
 };
 
+/** What a run that stopped reporting ends with (spec 32.23c). */
+export const STOPPED_REPORTING_FAILURE: SetupFailureView = {
+  kind: "stalled",
+  message: SETUP_MESSAGES.stoppedReporting,
+  hints: [SETUP_MESSAGES.stoppedReportingHint],
+  suggestedUser: null,
+  fixCommand: null,
+  presentedFingerprint: null,
+};
+
+/**
+ * Ends the runs, of one server or of all, that showed no sign of life (no log line, no heartbeat)
+ * for SETUP_STOPPED_REPORTING_MS (spec 32.23c): each fails with "Setup stopped reporting.", its
+ * server reads Failed unless another run of it is going, its log says so, and every dialog
+ * following it hears of it. Answers how many ended.
+ */
+export async function endStaleRuns(
+  db: Db,
+  options: { serverId?: string; now?: number } = {},
+): Promise<number> {
+  const now = new Date(options.now ?? Date.now());
+  const cutoff = new Date(now.getTime() - SETUP_STOPPED_REPORTING_MS);
+  const ended = await db.transaction().execute(async (trx) => {
+    let query = trx
+      .updateTable("server_setup_run")
+      .set({
+        state: "failed",
+        failure: JSON.stringify(STOPPED_REPORTING_FAILURE),
+        finished_at: now,
+      })
+      .where("state", "=", "running")
+      .where("last_activity_at", "<", cutoff);
+    if (options.serverId) query = query.where("server_id", "=", options.serverId);
+    const rows = await query.returning(["id", "server_id", "log_seq"]).execute();
+    for (const serverId of new Set(rows.map((row) => row.server_id))) {
+      const going = await trx
+        .selectFrom("server_setup_run")
+        .select("id")
+        .where("server_id", "=", serverId)
+        .where("state", "=", "running")
+        .executeTakeFirst();
+      if (going) continue;
+      await trx
+        .updateTable("server")
+        .set({
+          setup_state: "failed",
+          setup_error: STOPPED_REPORTING_FAILURE.message,
+          updated_at: now,
+        })
+        .where("id", "=", serverId)
+        .where("setup_state", "=", "running")
+        .execute();
+    }
+    return rows;
+  });
+  for (const row of ended) {
+    const log = new SetupLog(db, row.id, row.server_id, row.log_seq);
+    log.line("");
+    log.line(STOPPED_REPORTING_FAILURE.message);
+    for (const hint of STOPPED_REPORTING_FAILURE.hints) log.line(`  ${hint}`);
+    await log.flush();
+    setupBus.emit(row.server_id, { type: "run", runId: row.id });
+  }
+  return ended.length;
+}
+
 interface ServerRow {
   id: string;
   name: string;
@@ -227,6 +300,9 @@ export async function setupView(
   if (serverId === HOST_TARGET)
     throw new AppError("invalid_request", SETUP_MESSAGES.hostOpensDetails);
   await actor.access.require("server.see", { kind: "server", id: serverId });
+  // A run that stopped reporting ends before it is shown (spec 32.23c).
+  await serverRow(services.db, actor.workspace.id, serverId);
+  await endStaleRuns(services.db, { serverId, now: services.now() });
   const server = await serverRow(services.db, actor.workspace.id, serverId);
   const run = await latestRun(services.db, serverId);
   // The notices speak of a run in progress, so they come only while the newest run is running

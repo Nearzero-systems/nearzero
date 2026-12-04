@@ -12,14 +12,14 @@ Code: `apps/control/src/server-setup/` (`ssh.ts` the SSH client, `connection.ts`
 - **First command.** `echo ::nz-ok::`. A cloud image that refuses the user answers with its own message and runs nothing; "Please login as the user "ubuntu" rather than the user "root"" becomes the wrong-user failure with `suggestedUser`.
 - **sudo.** Users other than root need passwordless sudo, checked with `sudo -n true` (never a prompt). Every step then runs through `sudo -n`.
 
-Failures (`failure.kind`, `failure.message`): `key_rejected` ("Couldn't connect to your server — the SSH key was not accepted." with hints), `unreachable` ("Couldn't connect to your server at <address>:<port> (<cause>). The address or port may be wrong, a firewall may block SSH from Nearzero, or the server may be off."), `wrong_user` (`This server does not allow logging in as "root". It asks for the user "ubuntu": change the server's SSH user to "ubuntu" and run setup again.`), `sudo_missing` (`The user "X" needs passwordless sudo for setup. On the server, run: echo 'X ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/X, then run setup again.`, with `fixCommand`; variants when sudo isn't installed or wants a terminal), `host_key_unknown`, `host_key_changed`, `unsupported_system` (the spec's sentence; also for CPUs other than amd64 and arm64), `no_control_address` (the install has no address servers can reach), `nearzero_unreachable` (below), `step_failed`, `validation_failed`, `stalled`, `internal`.
+Failures (`failure.kind`, `failure.message`): `key_rejected` ("Couldn't connect to your server — the SSH key was not accepted." with hints), `unreachable` ("Couldn't connect to your server at <address>:<port> (<cause>). The address or port may be wrong, a firewall may block SSH from Nearzero, or the server may be off."), `wrong_user` (`This server does not allow logging in as "root". It asks for the user "ubuntu": change the server's SSH user to "ubuntu" and run setup again.`), `sudo_missing` (`The user "X" needs passwordless sudo for setup. On the server, run: echo 'X ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/X, then run setup again.`, with `fixCommand`; variants when sudo isn't installed or wants a terminal), `host_key_unknown`, `host_key_changed`, `unsupported_system` (the spec's sentence; also for CPUs other than amd64 and arm64), `no_control_address` (the install has no address servers can reach), `nearzero_unreachable` (below), `reach_unchecked` (below), `step_failed`, `validation_failed`, `stalled` (also "Setup stopped reporting.", below), `internal`.
 
 ## The server must reach Nearzero, checked first (spec 32.14)
 
 Right after signing in and reading the system, before anything is installed or uploaded (bash on Alpine included), setup checks from the server that the address its runner will use answers: a TCP connection with a 5-second timeout to the runner link's host and port (`reach.ts`), then, if that fails and the install has one, to Nearzero's own link port, which the runner falls back to. It runs as the SSH user under `sh`, sends nothing on the connection, and uses only what every supported system has before setup adds anything:
 
 - **bash's `/dev/tcp/<host>/<port>`** where bash is installed: every supported system except Alpine has bash from the start (essential on Debian, Ubuntu and Raspberry Pi OS; the login shell on the Red Hat family, Fedora, SUSE, Arch and Amazon Linux). `/dev/tcp` is a feature of bash itself, not a file, so it isn't in the `sh` some systems use (dash on Debian and Ubuntu, BusyBox ash on Alpine); the check starts bash for it.
-- **BusyBox `nc -z -w 5`** where there is no bash (Alpine's base system).
+- **BusyBox `nc -z -w 5 -- <host> <port>`** where there is no bash (Alpine's base system), and where bash was built without `/dev/tcp` (its redirection then names a file `/dev/tcp/…` that doesn't exist): the check falls back to `nc` (spec 32.23c).
 - **`timeout 5`** around either (GNU coreutils, or BusyBox on Alpine), with a plain-sh sleep-and-kill watchdog if it is missing.
 - The server's own `getent hosts` reads what a name resolves to there, for the message.
 
@@ -27,12 +27,14 @@ Checked against minimal images of Debian 12 and 13, Ubuntu 22.04 and 24.04, Fedo
 
 A loopback address that answers (a tunnel on the server) passes. When nothing answers, setup stops at once with `failure.kind: "nearzero_unreachable"`, uploads nothing, and the message names the address and gives the reason by its kind, ending with what to do:
 
-- loopback: "Setup stopped before installing anything: this server couldn't reach Nearzero at https://127.0.0.1:3443 (TCP 3443: the connection was refused). 127.0.0.1 is this server itself, not the Nearzero host, so the runner would never connect. If a tunnel on this server should forward 127.0.0.1:3443 to Nearzero, start it; otherwise give Nearzero a domain under About Nearzero (Configure public domain), or its public IP address by running the install command again on the Nearzero host. Then run setup again."
+- loopback: "Setup stopped before installing anything: this server couldn't reach Nearzero at https://127.0.0.1:3443 (TCP 3443: the connection was refused). 127.0.0.1 is this server itself, not the Nearzero host, so the runner would never connect. If a tunnel on this server should forward 127.0.0.1:3443 to Nearzero, start it; otherwise give Nearzero a domain under Settings → Domain, or its public IP address by running the install command again on the Nearzero host. Then run setup again."
 - private, shared (100.64.0.0/10) or link-local: "… <host> is a private address, so this server must be on the same network as the Nearzero host to reach it. Put this server on that network (or join the two with a VPN), or give Nearzero a domain …, then run setup again."
 - public: "… A firewall or security group is blocking TCP <port>, or nothing answers there. Allow <port>/tcp from this server in the Nearzero host's firewall and in its cloud provider's security group, then run setup again."
 - a name the server can't look up: "… This server couldn't look up <name>. Check that the domain's DNS record exists and that this server's DNS settings work, then run setup again."
 
 A name goes by the address the server resolved it to; one it resolved to nothing Nearzero can place reads as public.
+
+When the check itself can't run on the server, setup stops there too, with `failure.kind: "reach_unchecked"`, and never goes on unchecked (spec 32.23c): "Setup stopped before installing anything: it couldn't check that this server reaches Nearzero at <url>, because <why>. <what to do>", where the reason is that the check couldn't be saved in the server's temporary folder (`/tmp` full or read-only), that the server has neither bash nor nc, that its bash has no `/dev/tcp` and it has no nc, or that the check gave no answer.
 
 **Where servers reach Nearzero.** `GET /servers/control-address` (who may add servers) → `{ controlAddress: ControlAddressView }`, and `SetupView.controlAddress` carries the same:
 
@@ -40,11 +42,13 @@ A name goes by the address the server resolved it to; one it resolved to nothing
 interface ControlAddressView {
   url: string | null;      // the runner link's origin; null when setup would give a server none
   host: string | null;
-  kind: "loopback" | "private" | "shared" | "link_local" | "public" | null;   // null for a name
+  kind: "loopback" | "private" | "shared" | "link_local" | "public" | null;   // a name: what it points to, or null
   line: string;            // "Servers reach Nearzero at https://…"
   warning: string | null;  // loopback, private, shared or link-local: why, and what to do
 }
 ```
+
+A host name goes by what the Nearzero host's resolver says it points to (spec 32.23c), within 2 seconds: when every address it has is loopback, private, shared or link-local, `kind` is that and the warning says so ("nz.internal points to 10.0.0.5, a private address: …"); a name with a public address, or one that can't be looked up, has no warning.
 
 Add server and the setup dialog's Setup tab show the line and the warning (`components/servers/ControlAddress.astro`).
 
@@ -99,6 +103,7 @@ Then "Setup Server: ✅" and the validation below; missing mandatory checks fail
 `host` answers 400 "The Nearzero host is set up by the installer, not over SSH."
 
 - A run is a job (`servers.setup`, two attempts: a control plane that stopped mid-run starts it again from step 1).
+- A run nothing was heard from for 10 minutes (no log line and no heartbeat) has **stopped reporting** (spec 32.23c): it ends as failed with `failure.kind: "stalled"` and the message "Setup stopped reporting.", its log says so, and its server reads Failed, so the banner goes and "Run setup again" comes back. Reading `GET /servers/:id/setup` ends such a run, and so does the events stream below while it follows one (it looks every 30 s).
 - Only one run per server goes at a time. A run is **stalled** when nothing happened for 5 minutes (no log line and no heartbeat; a working run beats every 30 s) or its job is gone. `POST` on a server with a run going answers it with `started: false` and `notice: "Setup is already running…"`; with a stalled one it ends that one (`failure.kind: "stalled"`) and starts another with `retriedStalled: true` and `notice: "Previous setup looks stalled. Retrying…"`. `GET` shows the same notices. A notice speaks of a run in progress, so it is `null` whenever the newest run isn't running, and a run the `POST` itself just started has none (spec 32.12).
 
 ```ts
@@ -140,7 +145,7 @@ interface SetupRunView {
 
 Both checks only read the server, so anyone who can see it may run them; changing anything still needs the server's manage rights (spec 30, decisions part 2, R3-06). The Agent's `validate_server` and `security_audit` follow the same rule.
 
-`ValidationView`: `{ checkedAt, checks: { id, label, mandatory, state: "ready" | "not_ready" | "version" | "unknown", value }[], ok, verdict }`. Mandatory: Docker (version, with Compose and buildx), Nearzero's folders, the builders (each pinned version), rclone, the container runtime (Docker Engine, not rootless), passwordless sudo and Docker group membership (non-root users), the private network, the router (running, as which user) and the runner (connected, its version). Optional: swap, monitoring. Verdicts: "All mandatory checks passed and the server is ready for deployments.", "Nearzero reports this server as X (Y). Finish setup before deploying.", "Mandatory checks still missing: …", "Nearzero could not confirm every mandatory server check." (also when the server can't be signed in to, with the reason).
+`ValidationView`: `{ checkedAt, checks: { id, label, mandatory, state: "ready" | "not_ready" | "version" | "unknown", value }[], ok, verdict }`. Mandatory: Docker (version, with Compose and buildx), Nearzero's folders, the builders (each pinned version), rclone, the container runtime (Docker Engine, not rootless), passwordless sudo and Docker group membership (non-root users), the private network, the router (running, as which user) and the runner (connected, its version). Optional: swap, monitoring. The private network and the router are read from `docker network inspect` and `docker container inspect`'s JSON (no template), with the last line Docker wrote to stderr: an empty answer, one that can't be read, or `[]` without Docker saying the object doesn't exist (Docker also answers `[]` when it can't reach its daemon) is `unknown`, which the console shows as "Couldn't check", with the value quoting Docker (`Docker said: "…"`); only Docker saying there is no such network or container makes them "Missing" or "Not running" (spec 32.23c). Verdicts: "All mandatory checks passed and the server is ready for deployments.", "Nearzero reports this server as X (Y). Finish setup before deploying." with X in the header badge's words (Setup needed, Failed), "Nearzero reports this server as Not reporting (its runner isn't connected)." (setup finished, so nothing to finish), "Mandatory checks still missing: …", "Nearzero could not confirm every mandatory server check." (also when the server can't be signed in to, with the reason).
 
 `AuditView`: `{ checkedAt, items: { id: "firewall" | "ssh_password" | "ssh_keys" | "ssh_root" | "intrusion_ban", label, state: "good" | "attention" | "unknown", value, recommendation }[], error }`: ufw, firewalld or iptables, and whether it denies incoming traffic by default (ufw's default incoming policy, the firewalld default zone's target, an iptables DROP or REJECT policy or catch-all rule); an active firewall that lets in what no rule mentions needs attention. `sshd -T`'s password, keyboard-interactive, key, PAM and root settings. fail2ban, sshguard or CrowdSec running, installed or absent, whether it starts on boot (systemd or OpenRC), and for fail2ban whether an SSH jail is on: running without one, or not starting on boot, needs attention (R3-07).
 

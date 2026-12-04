@@ -7,6 +7,7 @@
  */
 
 import type { AddressKind } from "./addresses.ts";
+import { SERVER_STATUS, type ServerReadiness, serverIsSetUp } from "./server-status.ts";
 
 /** The numbered steps of a setup run, in order (spec 9.3). */
 export const SETUP_STEPS = [
@@ -31,6 +32,13 @@ export const SETUP_STEP_COUNT = SETUP_STEPS.length;
 
 /** A run that showed no sign of life for this long counts as stalled and is retried. */
 export const SETUP_STALLED_MS = 5 * 60_000;
+
+/**
+ * A run that showed no sign of life (no log line and no heartbeat) for this long has stopped
+ * reporting: it ends as failed with SETUP_MESSAGES.stoppedReporting, so its banner goes and
+ * "Run setup again" comes back (spec 32.23c).
+ */
+export const SETUP_STOPPED_REPORTING_MS = 10 * 60_000;
 
 export const SETUP_MESSAGES = {
   title: "Server setup",
@@ -70,6 +78,10 @@ export const SETUP_MESSAGES = {
   hostOpensDetails: "The Nearzero host is set up by the installer, not over SSH.",
   removalStarted: "Deleting the server's services, then the server.",
   serverDeleted: "Server deleted",
+  /** A run nothing was heard from for 10 minutes (spec 32.23c). */
+  stoppedReporting: "Setup stopped reporting.",
+  stoppedReportingHint:
+    "Nothing was heard from it for 10 minutes: Nearzero may have restarted, or lost the connection to the server. Run setup again; it starts from the first step and keeps what is already on the server.",
 } as const;
 
 export const SETUP_STATES = ["not_started", "running", "ready", "failed"] as const;
@@ -98,6 +110,8 @@ export const SETUP_FAILURE_KINDS = [
   "legacy_found",
   /** The server couldn't open a connection to the runner's address (spec 32.14). */
   "nearzero_unreachable",
+  /** The check that the server reaches Nearzero couldn't run there (spec 32.23c). */
+  "reach_unchecked",
   "stalled",
   "internal",
 ] as const;
@@ -207,8 +221,14 @@ export const VALIDATION_VERDICTS = {
 export const VALIDATION_FRESH_MS = 60_000;
 export const VALIDATION_CHECKING = "Checking server configuration…";
 
-export function reportedAsVerdict(label: string, reason: string): string {
-  return `Nearzero reports this server as ${label} (${reason}). Finish setup before deploying.`;
+/**
+ * The verdict when every check passed but the server isn't Ready, in the header badge's words
+ * (spec 32.1, 32.23c): "Nearzero reports this server as Failed (…)." "Finish setup before
+ * deploying." follows only while setup isn't finished, so not for Not reporting.
+ */
+export function reportedAsVerdict(readiness: ServerReadiness, reason: string): string {
+  const finish = serverIsSetUp(readiness) ? "" : " Finish setup before deploying.";
+  return `Nearzero reports this server as ${SERVER_STATUS[readiness].label} (${reason}).${finish}`;
 }
 
 export function missingVerdict(missing: readonly string[]): string {
@@ -219,7 +239,8 @@ export const VALIDATION_STATE_LABELS: Record<ValidationCheckState, string> = {
   ready: "Ready",
   not_ready: "Not ready",
   version: "Ready",
-  unknown: "Unknown",
+  /** Docker's answer was empty or couldn't be read: the check's value quotes it (32.23c). */
+  unknown: "Couldn't check",
 };
 
 // ---- Security audit (spec 9.4)
@@ -332,7 +353,10 @@ export interface ControlAddressView {
   url: string | null;
   /** Its host name or address, without brackets. */
   host: string | null;
-  /** What the address is ("localhost" is loopback), or null for another name. */
+  /**
+   * What the address is ("localhost" is loopback); for another name, what it points to when that
+   * isn't public (32.23c), else null.
+   */
   kind: AddressKind | null;
   /** "Servers reach Nearzero at https://…". */
   line: string;
@@ -346,9 +370,9 @@ export function controlAddressLine(url: string): string {
 
 export const CONTROL_ADDRESS_NONE = "Servers can't reach Nearzero yet: it has no address for them.";
 
-/** What gives Nearzero an address servers elsewhere reach. */
+/** What gives Nearzero an address servers elsewhere reach (the domain is in Settings → Domain, 32.5). */
 const GIVE_ADDRESS =
-  "give Nearzero a domain under About Nearzero (Configure public domain), or its public IP address by running the install command again on the Nearzero host";
+  "give Nearzero a domain under Settings → Domain, or its public IP address by running the install command again on the Nearzero host";
 
 const KIND_WORDS: Record<Exclude<AddressKind, "loopback" | "public">, string> = {
   private: "a private address",
@@ -356,17 +380,26 @@ const KIND_WORDS: Record<Exclude<AddressKind, "loopback" | "public">, string> = 
   link_local: "a link-local address",
 };
 
-/** The warning beside "Servers reach Nearzero at …": loopback, private, shared or link-local. */
-export function controlAddressWarning(host: string, kind: AddressKind): string | null {
+/**
+ * The warning beside "Servers reach Nearzero at …": loopback, private, shared or link-local.
+ * `address` is what a host name points to (32.23c): "nz.internal points to 10.0.0.5, a private
+ * address: …"; an address stands for itself: "10.0.0.5 is a private address: …".
+ */
+export function controlAddressWarning(
+  host: string,
+  kind: AddressKind,
+  address?: string | null,
+): string | null {
+  const is = address ? `${host} points to ${address},` : `${host} is`;
   switch (kind) {
     case "public":
       return null;
     case "loopback":
-      return `${host} is a loopback address: on each server it means that server itself, so setup works only where a tunnel on the server forwards it to Nearzero. For servers to reach Nearzero directly, ${GIVE_ADDRESS}.`;
+      return `${is} a loopback address: on each server it means that server itself, so setup works only where a tunnel on the server forwards it to Nearzero. For servers to reach Nearzero directly, ${GIVE_ADDRESS}.`;
     case "link_local":
-      return `${host} is ${KIND_WORDS.link_local}: only machines on the same network link as the Nearzero host reach it. For servers elsewhere, ${GIVE_ADDRESS}.`;
+      return `${is} ${KIND_WORDS.link_local}: only machines on the same network link as the Nearzero host reach it. For servers elsewhere, ${GIVE_ADDRESS}.`;
     default:
-      return `${host} is ${KIND_WORDS[kind]}: only servers on the same network as the Nearzero host reach it. For servers elsewhere, ${GIVE_ADDRESS}.`;
+      return `${is} ${KIND_WORDS[kind]}: only servers on the same network as the Nearzero host reach it. For servers elsewhere, ${GIVE_ADDRESS}.`;
   }
 }
 
@@ -398,6 +431,35 @@ export function nearzeroUnreachableMessage(input: {
     default:
       return `${head} ${host} is ${KIND_WORDS[input.kind]}, so this server must be on the same network as the Nearzero host to reach it. Put this server on that network (or join the two with a VPN), or ${GIVE_ADDRESS}, then run setup again.`;
   }
+}
+
+/**
+ * Why setup couldn't check that the server reaches Nearzero (spec 32.23c), and what to do. Setup
+ * stops then, as it does when the server can't reach Nearzero: it never goes on unchecked.
+ */
+export const REACH_UNCHECKED = {
+  temp_folder: {
+    why: "setup couldn't save the check in the server's temporary folder (is /tmp full or read-only?)",
+    todo: "Free some space in /tmp or make it writable, then run setup again.",
+  },
+  no_tool: {
+    why: "the server has neither bash nor nc to open a connection with",
+    todo: "Install bash or netcat (nc) on the server, then run setup again.",
+  },
+  no_dev_tcp: {
+    why: "the server's bash was built without /dev/tcp, and the server has no nc",
+    todo: "Install netcat (nc) on the server, then run setup again.",
+  },
+  no_answer: {
+    why: "the check gave no answer",
+    todo: "Run setup again; if it stops here again, check that the SSH user can run sh.",
+  },
+} as const;
+export type ReachUnchecked = keyof typeof REACH_UNCHECKED;
+
+/** "Setup stopped before installing anything: it couldn't check …, because …. <what to do>" */
+export function reachUncheckedMessage(url: string, why: string, todo: string): string {
+  return `Setup stopped before installing anything: it couldn't check that this server reaches Nearzero at ${url}, because ${why}. ${todo}`;
 }
 
 export interface SetupRunView {

@@ -2,7 +2,10 @@ import {
   formatBytes,
   missingChecksMessage,
   nearzeroUnreachableMessage,
+  REACH_UNCHECKED,
+  type ReachUnchecked,
   type RunnerLinkAddress,
+  reachUncheckedMessage,
   runnerMoveTarget,
   SETUP_MESSAGES,
   SETUP_STEPS,
@@ -309,7 +312,8 @@ class SetupProcess {
    * Spec 32.14: from the server, a TCP connection to the address its runner will use (then to
    * Nearzero's own link port, which the runner falls back to), with a short timeout. When none
    * answers, setup stops here, having installed and uploaded nothing. A loopback address that
-   * answers (a tunnel on the server) is fine.
+   * answers (a tunnel on the server) is fine. When the check itself can't run there, setup stops
+   * too and says why (32.23c): it never goes on unchecked.
    */
   async #checkReach(): Promise<void> {
     const link = this.#link as RunnerLinkAddress;
@@ -318,6 +322,7 @@ class SetupProcess {
     if (this.#fallback) targets.push(reachTarget(this.#fallback.url));
     this.#line(`Checking that this server reaches Nearzero at ${primary.url}`);
     let out = "";
+    let code: number | null = null;
     try {
       const result = await this.#session_.exec(remoteCommand({ shell: "sh", sudo: false }), {
         stdin: reachScript(targets),
@@ -325,6 +330,7 @@ class SetupProcess {
         signal: this.#signal,
       });
       out = result.stdout;
+      code = result.code;
     } catch (error) {
       if (this.#signal.aborted) throw error;
       const detail =
@@ -338,10 +344,21 @@ class SetupProcess {
     }
     const report = parseReach(out, targets.length);
     if (!report.tool) {
-      this.#line(
-        "This server has neither bash nor nc, so setup couldn't check that it reaches Nearzero; going on.",
+      // The script couldn't be saved in the temporary folder (remoteCommand's exit code 97).
+      const why: ReachUnchecked = code === 97 ? "temp_folder" : (report.unchecked ?? "no_answer");
+      const words = REACH_UNCHECKED[why];
+      throw new SetupStop(
+        failure(
+          "reach_unchecked",
+          reachUncheckedMessage(
+            primary.url,
+            why === "no_answer" && code !== null && code !== 0
+              ? `${words.why} (exit code ${code})`
+              : words.why,
+            words.todo,
+          ),
+        ),
       );
-      return;
     }
     const [first, second] = report.attempts;
     const where = `${primary.host}:${primary.port}`;
@@ -848,7 +865,11 @@ class SetupProcess {
     });
     for (const item of view.checks) {
       const state =
-        item.state === "not_ready" ? "not ready" : item.state === "unknown" ? "unknown" : "ready";
+        item.state === "not_ready"
+          ? "not ready"
+          : item.state === "unknown"
+            ? "couldn't check"
+            : "ready";
       this.#line(
         `  ${item.label}: ${item.value ? `${item.value} (${state})` : state}${item.mandatory ? "" : " (optional)"}`,
       );
@@ -917,7 +938,9 @@ class SetupProcess {
     if (failed.fixCommand) this.#line(`  ${failed.fixCommand}`);
     const now = new Date();
     await this.#db.transaction().execute(async (trx) => {
-      await trx
+      // Only a run still running fails here: one already ended as stopped reporting (32.23c),
+      // with perhaps another setup started since, keeps its end, and the server its state.
+      const updated = await trx
         .updateTable("server_setup_run")
         .set({
           state: "failed",
@@ -928,7 +951,8 @@ class SetupProcess {
         })
         .where("id", "=", this.#run.id)
         .where("state", "=", "running")
-        .execute();
+        .executeTakeFirst();
+      if (Number(updated.numUpdatedRows) === 0) return;
       await trx
         .updateTable("server")
         .set({ setup_state: "failed", setup_error: failed.message, updated_at: now })

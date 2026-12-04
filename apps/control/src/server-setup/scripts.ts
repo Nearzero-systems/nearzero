@@ -987,9 +987,10 @@ echo "folders_missing=$missing"
 echo "router_dir_owner=$(stat -c %U ${PATHS.routerDir} 2>/dev/null)"
 ${tools}
 echo "rclone_version=$(rclone version 2>/dev/null | head -n 1 | awk '{print $2}')"
-echo "network=$(docker network inspect ${NETWORK_NAME} --format '{{.Name}}' 2>/dev/null)"
-# Docker's JSON answer on one line, read whole by validation.ts (spec 32.22): no template.
-echo "router=$(docker container inspect nearzero-router 2>/dev/null | tr -d '\\n')"
+# Docker's JSON answers on one line, read whole by validation.ts (spec 32.22, 32.23c): no
+# template; each with the last line Docker wrote to stderr, which says why an answer is empty.
+echo "network=$(docker network inspect ${NETWORK_NAME} 2>/dev/null | tr -d '\\n')"; echo "network_said=$(docker network inspect ${NETWORK_NAME} 2>&1 >/dev/null | tr -d '\\r' | sed '/^[[:space:]]*$/d' | tail -n 1)"
+echo "router=$(docker container inspect nearzero-router 2>/dev/null | tr -d '\\n')"; echo "router_said=$(docker container inspect nearzero-router 2>&1 >/dev/null | tr -d '\\r' | sed '/^[[:space:]]*$/d' | tail -n 1)"
 echo "runner_installed=$([ -x ${PATHS.runnerBinary} ] && echo yes)"
 echo "credential=$([ -s ${PATHS.stateDir}/credential ] && echo yes)"
 echo "swap_kb=$(awk '/^SwapTotal:/ {print $2}' /proc/meminfo)"

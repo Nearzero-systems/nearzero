@@ -9,6 +9,7 @@ import {
   SETUP_MESSAGES,
   stepFailureMessage,
   sudoFixCommand,
+  VALIDATION_STATE_LABELS,
   VALIDATION_VERDICTS,
   wrongUserMessage,
 } from "@nearzero/shared";
@@ -53,9 +54,16 @@ import {
   remoteCommand,
   runnerEnvironmentLines,
   STEP_PRELUDE,
+  validationScript,
 } from "../src/server-setup/scripts.ts";
 import { classifyClientError, fingerprintOfHostKey } from "../src/server-setup/ssh.ts";
-import { checksFrom, verdictOf } from "../src/server-setup/validation.ts";
+import {
+  checksFrom,
+  inspected,
+  networkFrom,
+  routerFrom,
+  verdictOf,
+} from "../src/server-setup/validation.ts";
 
 /**
  * Server setup's rules that are easy to get wrong (spec 09 9.3, 9.4; 23.1 "Scripts are safe to
@@ -619,7 +627,7 @@ describe("validation verdicts (spec 9.4)", () => {
       (release) => `tool_${release.tool}_${release.version.replace(/\W/g, "_")}=${release.version}`,
     ),
     "rclone_version=v1.71.2",
-    "network=nearzero-edge",
+    `network=[    {        "Name": "nearzero-edge",        "Id": "9c1e",        "Driver": "bridge"    }]`,
     `router=[    {        "Id": "4f1c",        "State": {            "Running": true        },        "Config": {            "Image": "traefik:v3.7.18"        }    }]`,
     "runner_installed=yes",
     "swap_kb=0",
@@ -644,7 +652,11 @@ describe("validation verdicts (spec 9.4)", () => {
   });
 
   test("missing mandatory checks are named", () => {
-    const checks = checksFrom(allReady.replace("network=nearzero-edge", "network="), {
+    const missingNetwork = allReady.replace(
+      /^network=.*$/m,
+      "network=[]\nnetwork_said=Error response from daemon: network nearzero-edge not found",
+    );
+    const checks = checksFrom(missingNetwork, {
       user: "ubuntu",
       sudoWorks: true,
       runner: { online: false, version: null },
@@ -655,7 +667,7 @@ describe("validation verdicts (spec 9.4)", () => {
     );
   });
 
-  test("all checks pass but setup isn't finished", () => {
+  test("all checks pass but setup isn't finished: the badge's words, and Finish setup only then (32.23c)", () => {
     const checks = checksFrom(allReady, {
       user: "ubuntu",
       sudoWorks: true,
@@ -663,8 +675,29 @@ describe("validation verdicts (spec 9.4)", () => {
       metricsRecently: true,
     });
     expect(verdictOf(checks, "setup_failed", "SSH hardening failed").verdict).toBe(
-      "Nearzero reports this server as Setup failed (SSH hardening failed). Finish setup before deploying.",
+      "Nearzero reports this server as Failed (SSH hardening failed). Finish setup before deploying.",
     );
+    expect(verdictOf(checks, "setup_failed", null).verdict).toBe(
+      "Nearzero reports this server as Failed (setup stopped). Finish setup before deploying.",
+    );
+    expect(verdictOf(checks, "setup_needed", "setup hasn't run").verdict).toBe(
+      "Nearzero reports this server as Setup needed (setup hasn't run). Finish setup before deploying.",
+    );
+    // Not reporting: setup finished, so there is nothing to finish.
+    expect(verdictOf(checks, "inactive", null)).toEqual({
+      ok: true,
+      verdict: "Nearzero reports this server as Not reporting (its runner isn't connected).",
+    });
+    // Setting up and Ready: the checks speak for themselves.
+    for (const readiness of ["ready", "setup_running", null] as const) {
+      expect(verdictOf(checks, readiness, null).verdict).toBe(VALIDATION_VERDICTS.ready);
+    }
+    // The words the old verdict used are gone.
+    for (const readiness of ["setup_failed", "setup_needed", "inactive"] as const) {
+      expect(verdictOf(checks, readiness, null).verdict).not.toMatch(
+        /Inactive|Setup failed|Setup running/,
+      );
+    }
   });
 
   test("root skips sudo and the Docker group", () => {
@@ -724,12 +757,130 @@ describe("validation verdicts (spec 9.4)", () => {
 
   test("a router Docker doesn't have, or that has stopped, isn't running", () => {
     for (const line of [
-      "router=[]",
-      "router=",
+      "router=[]\nrouter_said=Error: No such container: nearzero-router",
+      "router=[]\nrouter_said=Error: No such object: nearzero-router",
       routerAnswer([{ State: { Status: "exited", Running: false }, Config: { Image: "x" } }]),
       routerAnswer([{ Config: { Image: "x" } }]),
     ]) {
       expect(routerCheck(line)).toMatchObject({ state: "not_ready", value: "Not running" });
+    }
+  });
+
+  test("an empty answer, or Docker answering [] because it couldn't ask its daemon, is Couldn't check, quoting Docker (32.23c)", () => {
+    const daemon =
+      "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?";
+    expect(VALIDATION_STATE_LABELS.unknown).toBe("Couldn't check");
+    const cases: [string, string][] = [
+      [`router=\nrouter_said=${daemon}`, `Docker said: "${daemon}"`],
+      [`router=[]\nrouter_said=${daemon}`, `Docker said: "${daemon}"`],
+      ["router=", "Docker gave no answer"],
+      [
+        "router=\nrouter_said=bash: line 14: docker: command not found",
+        'Docker said: "bash: line 14: docker: command not found"',
+      ],
+    ];
+    for (const [line, value] of cases) {
+      expect(routerCheck(line), line).toMatchObject({ state: "unknown", mandatory: true, value });
+    }
+    const network = (line: string) =>
+      checksFrom(allReady.replace(/^network=.*$/m, line), {
+        user: "ubuntu",
+        sudoWorks: true,
+        runner,
+        metricsRecently: true,
+      }).find((item) => item.id === "network");
+    expect(network(`network=\nnetwork_said=${daemon}`)).toMatchObject({
+      label: "Private network",
+      state: "unknown",
+      value: `Docker said: "${daemon}"`,
+    });
+    expect(
+      network(`network=[]\nnetwork_said=permission denied while trying to connect`),
+    ).toMatchObject({
+      state: "unknown",
+      value: 'Docker said: "permission denied while trying to connect"',
+    });
+    expect(network("network=not json")).toMatchObject({
+      state: "unknown",
+      value: `Docker's answer couldn't be read: "not json"`,
+    });
+    // An empty answer never reads "Not running" or "Missing".
+    expect(routerCheck("router=")?.value).not.toBe("Not running");
+    expect(network("network=")?.value).not.toBe("Missing");
+  });
+
+  test("the network is read from Docker's JSON, Docker 29's and Docker 28's (32.23c)", () => {
+    const docker29 = JSON.stringify([{ Name: "nearzero-edge", Id: "9c1e", Driver: "bridge" }]);
+    const docker28 = JSON.stringify(
+      [{ Name: "nearzero-edge", Id: "9c1e", Labels: null, Options: null }],
+      null,
+      4,
+    ).replace(/\n/g, "");
+    for (const answer of [docker29, docker28]) {
+      expect(networkFrom(answer)).toEqual({ state: "present", name: "nearzero-edge" });
+    }
+    expect(networkFrom("[{}]")).toEqual({ state: "present", name: null });
+    expect(networkFrom("[]", "Error: No such network: nearzero-edge")).toEqual({
+      state: "missing",
+    });
+    expect(inspected("[]", "")).toEqual({ state: "absent" });
+    expect(routerFrom("[1]")).toMatchObject({ state: "unreadable" });
+  });
+
+  test("the script's own lines give Docker's JSON and what Docker said, under bash (32.23c)", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "nz-validate-"));
+    try {
+      const file = join(dir, "validate.sh");
+      await writeFile(file, validationScript({ user: "root", builders: TOOL_RELEASES }));
+      const run = (docker: string) => {
+        const env: Record<string, string> = {
+          PATH: process.env.PATH ?? "/usr/bin:/bin",
+          "BASH_FUNC_docker%%": `() { ${docker}; }`,
+        };
+        const output = Bun.spawnSync(["bash", file], {
+          env,
+          stdout: "pipe",
+          stderr: "pipe",
+        }).stdout.toString();
+        const checks = checksFrom(output, {
+          user: "root",
+          sudoWorks: true,
+          runner,
+          metricsRecently: true,
+        });
+        return {
+          network: checks.find((item) => item.id === "network"),
+          router: checks.find((item) => item.id === "router"),
+        };
+      };
+      // Docker's daemon is down: inspect prints [] and says why on stderr.
+      const down = run(
+        'case "$2" in inspect) echo "[]"; echo "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?" >&2; return 1 ;; *) return 1 ;; esac',
+      );
+      for (const item of [down.network, down.router]) {
+        expect(item).toMatchObject({
+          state: "unknown",
+          value:
+            'Docker said: "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?"',
+        });
+      }
+      // Neither exists: Docker says so.
+      const absent = run(
+        'case "$1 $2" in "network inspect") echo "[]"; echo "Error response from daemon: network $3 not found" >&2; return 1 ;; "container inspect") echo "[]"; echo "Error: No such container: $3" >&2; return 1 ;; *) return 1 ;; esac',
+      );
+      expect(absent.network).toMatchObject({ state: "not_ready", value: "Missing" });
+      expect(absent.router).toMatchObject({ state: "not_ready", value: "Not running" });
+      // Both there, in Docker's indented JSON.
+      const present = run(
+        `case "$1 $2" in "network inspect") printf '[\n    {\n        "Name": "%s",\n        "Driver": "bridge"\n    }\n]\n' "$3" ;; "container inspect") printf '[\n    {\n        "State": { "Running": true },\n        "Config": { "Image": "traefik:v3.7.18" }\n    }\n]\n' ;; *) return 1 ;; esac`,
+      );
+      expect(present.network).toMatchObject({ state: "ready", value: "nearzero-edge" });
+      expect(present.router).toMatchObject({
+        state: "ready",
+        value: "Running as its folder's owner (traefik:v3.7.18)",
+      });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
     }
   });
 
