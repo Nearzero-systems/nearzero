@@ -1,5 +1,5 @@
 import type { ServerRecord } from "../lib/data/operations-types.ts";
-import { isSettling, serverCardModel } from "../lib/servers.ts";
+import { isSettling, mayHaveStoppedReporting, serverCardModel } from "../lib/servers.ts";
 import { callApi } from "./api.ts";
 import { dropPrefetched } from "./prefetch.ts";
 
@@ -13,7 +13,12 @@ import { dropPrefetched } from "./prefetch.ts";
  *   (they were rendered before the change) and fires `nz:server-state` { server, before } on
  *   `document` for anything else that shows it.
  * - While a server on the page is still setting up and no stream follows it (its dialog was
- *   closed), the page asks for it every few seconds until it settles.
+ *   closed), the page asks for it every few seconds until it settles, however long that takes
+ *   (spec 32.23c). Once its run is old enough to have stopped reporting, the page also reads its
+ *   setup view now and then, which ends a run that did ("Setup stopped reporting."), so the card
+ *   turns Failed and offers Run setup again.
+ * - `watchSetup(id)`: a setup was just started from this page (its dialog may already be closed):
+ *   the page reads the server now, so its card says Setting up and is watched from there.
  */
 
 export type ServerView = ServerRecord;
@@ -22,10 +27,10 @@ const views = new Map<string, ServerView>();
 /** Servers a dialog's event stream follows right now: no need to ask for them. */
 const followed = new Set<string>();
 const WATCH_MS = 5_000;
-/** A setup that hasn't moved for this long is left alone (it shows as stalled when opened). */
-const WATCH_FOR_MS = 20 * 60_000;
-/** When each server last changed, as far as this page saw. */
-const changedAt = new Map<string, number>();
+/** How often a setup that may have stopped reporting has its setup view read. */
+const SETUP_LOOK_MS = 30_000;
+/** When the page last read each server's setup view. */
+const setupLookedAt = new Map<string, number>();
 let watchTimer = 0;
 
 export function latestServer(id: string): ServerView | null {
@@ -87,7 +92,6 @@ export function publishServer(server: ServerView): void {
   views.set(server.id, server);
   for (const card of cards(server.id)) paintServerCard(card, server);
   if (!sameView(before, server)) {
-    changedAt.set(server.id, Date.now());
     // Pages fetched before this change would show the old state (spec 21.7).
     dropPrefetched();
     document.dispatchEvent(
@@ -104,46 +108,62 @@ export function followServer(id: string, following: boolean): void {
   scheduleWatch();
 }
 
-/** Servers on the page still on their way somewhere that nothing follows. */
+/** Servers on the page still on their way somewhere that nothing follows, with no time limit. */
 function watched(): string[] {
   const ids = new Set<string>();
   for (const card of document.querySelectorAll<HTMLElement>("[data-server-card]")) {
     const id = card.dataset.serverCard ?? "";
     const readiness = views.get(id)?.readiness ?? card.dataset.readiness ?? "";
-    const since = changedAt.get(id) ?? Date.now();
-    if (!changedAt.has(id)) changedAt.set(id, since);
-    if (id && !followed.has(id) && isSettling(readiness) && Date.now() - since < WATCH_FOR_MS)
-      ids.add(id);
+    if (id && !followed.has(id) && isSettling(readiness)) ids.add(id);
   }
   return [...ids];
+}
+
+/** Reads a server and publishes it; a server deleted or out of reach meanwhile is skipped. */
+async function look(id: string): Promise<void> {
+  const path = `/servers/${encodeURIComponent(id)}`;
+  const known = latestServer(id);
+  const now = Date.now();
+  if (
+    known &&
+    mayHaveStoppedReporting(known, now) &&
+    now - (setupLookedAt.get(id) ?? 0) >= SETUP_LOOK_MS
+  ) {
+    setupLookedAt.set(id, now);
+    // Reading the setup view ends a run that stopped reporting (spec 32.23c).
+    await callApi("GET", `${path}/setup`).catch(() => null);
+  }
+  try {
+    const answer = await callApi<{ server: ServerView }>("GET", path);
+    // The card may have left the page meanwhile; publishing then only keeps the view.
+    publishServer(answer.server);
+  } catch {
+    // The next look tries again, or stops when the card goes.
+  }
 }
 
 function scheduleWatch(): void {
   if (watchTimer || watched().length === 0) return;
   watchTimer = window.setTimeout(async () => {
     watchTimer = 0;
-    const ids = watched();
-    await Promise.all(
-      ids.map(async (id) => {
-        try {
-          const answer = await callApi<{ server: ServerView }>(
-            "GET",
-            `/servers/${encodeURIComponent(id)}`,
-          );
-          // The card may have left the page meanwhile; publishing then only keeps the view.
-          publishServer(answer.server);
-        } catch {
-          // A server deleted or out of reach meanwhile: the next look tries again, or stops.
-        }
-      }),
-    );
+    await Promise.all(watched().map(look));
     scheduleWatch();
   }, WATCH_MS);
+}
+
+/**
+ * A setup was just started from this page (spec 32.23c): reads the server at once, so its card
+ * says Setting up and the page watches it until it settles, even when no dialog follows it.
+ */
+export async function watchSetup(id: string): Promise<void> {
+  if (followed.has(id)) return;
+  await look(id);
+  scheduleWatch();
 }
 
 /** Starts watching whatever the new page shows (call on every page load). */
 export function watchServersOnPage(): void {
   views.clear();
-  changedAt.clear();
+  setupLookedAt.clear();
   scheduleWatch();
 }

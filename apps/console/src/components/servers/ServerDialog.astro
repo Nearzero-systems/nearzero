@@ -20,7 +20,8 @@ import ControlAddress from "./ControlAddress.astro";
  *   the app address card (32.3), the daily Docker cleanup and the server's monitoring;
  * - Checks: the setup validation and Check again;
  * - Security: the security audit and Run audit;
- * - DNS: the server's hostname record in plain words, with the provider's steps folded;
+ * - DNS: the server's hostname record in plain words, with the provider's steps folded, or,
+ *   when it can't be read, why, with Try again (32.23c);
  * - Setup: where servers reach Nearzero (32.14), the last setup run's steps and live log, its
  *   failure with the next step, and Run setup again.
  * A server that needs setup opens on Setup, any other on Overview, and the chosen tab stays
@@ -134,6 +135,10 @@ const { domainsHref } = Astro.props;
         <div class="nz-sd-empty" data-sd-no-domain hidden>
           <p>There's no domain for automatic app addresses yet, so apps here get none. Add one under Domains.</p>
           <Button variant="outline" href={domainsHref}>Open Domains</Button>
+        </div>
+        <div class="nz-sd-empty" data-sd-dns-error role="alert" hidden>
+          <p data-sd-dns-error-text>Couldn't look up the server's DNS record.</p>
+          <Button variant="outline" data-sd-dns-retry>Try again</Button>
         </div>
         <p class="nz-small nz-dim" data-sd-dns-loading>Looking up the server's DNS record…</p>
       </section>

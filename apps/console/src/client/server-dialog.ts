@@ -21,6 +21,7 @@ import {
 } from "@nearzero/shared/browser";
 import { browserCopyEnvironment, COPY_REFUSED_MESSAGE, copyText } from "../lib/copy-text.ts";
 import {
+  dnsCardError,
   noticeForRun,
   noticeForView,
   overviewGroups,
@@ -31,7 +32,13 @@ import {
 import { asApiError, callApi } from "./api.ts";
 import { loadServerAddresses } from "./app-address.ts";
 import { openDialog } from "./dialogs.ts";
-import { followServer, latestServer, publishServer, type ServerView } from "./server-state.ts";
+import {
+  followServer,
+  latestServer,
+  publishServer,
+  type ServerView,
+  watchSetup,
+} from "./server-state.ts";
 import { showToast } from "./toasts.ts";
 
 /**
@@ -333,14 +340,27 @@ function renderCleanup(root: HTMLElement, view: DockerCleanupView | null): void 
 
 // ---- App addresses (spec 32.3)
 
+/**
+ * Reads the server's DNS card and shows it. The DNS tab never goes blank (spec 32.23c): a card
+ * that can't be read says so, with Try again.
+ */
 async function loadAddresses(root: HTMLElement, serverId: string, fresh: boolean) {
-  const card = await loadServerAddresses(serverId, fresh);
-  if (session?.serverId !== serverId) return card;
-  const shown = Boolean(card?.shown && card.address);
-  show(q(root, "[data-sd-address-group]"), shown);
-  show(q(root, "[data-sd-no-domain]"), card !== null && !card.shown);
-  show(q(root, "[data-sd-dns-loading]"), false);
-  return card;
+  try {
+    const card = await loadServerAddresses(serverId, fresh);
+    if (session?.serverId !== serverId) return card;
+    show(q(root, "[data-sd-address-group]"), Boolean(card.shown && card.address));
+    show(q(root, "[data-sd-no-domain]"), !card.shown);
+    show(q(root, "[data-sd-dns-error]"), false);
+    show(q(root, "[data-sd-dns-loading]"), false);
+    return card;
+  } catch (error) {
+    if (session?.serverId !== serverId) return null;
+    text(root, "[data-sd-dns-error-text]", dnsCardError(asApiError(error).message));
+    show(q(root, "[data-sd-no-domain]"), false);
+    show(q(root, "[data-sd-dns-loading]"), false);
+    show(q(root, "[data-sd-dns-error]"), true);
+    return null;
+  }
 }
 
 // ---- Setup (spec 9.3)
@@ -601,7 +621,7 @@ async function start(
   body: Record<string, unknown> = {},
   path = "setup",
 ) {
-  text(root, "[data-setup-state]", SETUP_MESSAGES.starting);
+  if (session?.serverId === serverId) text(root, "[data-setup-state]", SETUP_MESSAGES.starting);
   try {
     const answer = await callApi<{ setup: SetupView; started: boolean }>(
       "POST",
@@ -609,8 +629,12 @@ async function start(
       body,
     );
     // A run this dialog started is followed from its first state, however fast it fails.
-    if (answer.setup.run && session) session.followed.add(answer.setup.run.id);
+    if (answer.setup.run && session?.serverId === serverId)
+      session.followed.add(answer.setup.run.id);
     if (session?.serverId === serverId) renderSetup(root, answer.setup);
+    // Its card says Setting up and turns Ready with no reload, even with this dialog closed
+    // before the run began (spec 32.23c).
+    void watchSetup(serverId);
   } catch (error) {
     const message = asApiError(error).message;
     if (session?.serverId === serverId) {
@@ -676,6 +700,7 @@ function reset(root: HTMLElement, server: ServerView | null): void {
   show(q(root, "[data-details-forget-key]"), false);
   show(q(root, "[data-sd-address-group]"), false);
   show(q(root, "[data-sd-no-domain]"), false);
+  show(q(root, "[data-sd-dns-error]"), false);
   show(q(root, "[data-sd-dns-loading]"), true);
   for (const address of root.querySelectorAll<HTMLElement>("[data-address]")) {
     address.hidden = true;
@@ -757,7 +782,12 @@ export async function openServer(serverId: string, options: OpenOptions = {}): P
     callApi<{ audit: AuditView | null }>("GET", `/servers/${id}/security-audit`),
     callApi<{ cleanup: DockerCleanupView }>("GET", `/servers/${id}/docker-cleanup`),
   ]);
-  if (session?.serverId !== serverId) return;
+  if (session?.serverId !== serverId) {
+    // Closed before setup began: the person still asked for it, and the page watches it from
+    // here (spec 32.23c).
+    if (options.start) await start(root, serverId);
+    return;
+  }
   if (server.status === "fulfilled") {
     publishServer(server.value.server);
     // Opened before its view was known: a server that needs setup moves to Setup, unless the
@@ -860,6 +890,17 @@ function onClick(event: MouseEvent): void {
       resetLog(root);
       noticeOf(root, null, "run");
       await start(root, serverId);
+    });
+    return;
+  }
+  const dnsRetry = target.closest<HTMLButtonElement>("[data-sd-dns-retry]");
+  if (dnsRetry) {
+    // The message and its button stay while it looks again (the button reads busy).
+    void busy(dnsRetry, async () => {
+      const card = await loadAddresses(root, serverId, false);
+      // Loaded: the button went with the message, so focus moves to what replaced it.
+      if (card && session?.serverId === serverId)
+        q<HTMLElement>(root, '[data-sd-panel="dns"]')?.focus();
     });
     return;
   }

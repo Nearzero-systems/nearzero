@@ -1,5 +1,6 @@
 import {
   SERVER_STATUS_FILTERS,
+  SETUP_STOPPED_REPORTING_MS,
   type StatusTone,
   serverIsSetUp,
   serverSignIn,
@@ -160,9 +161,31 @@ export function setUpChanged(before: string | undefined, after: string): boolean
   return before !== undefined && serverIsSetUp(before) !== serverIsSetUp(after);
 }
 
-/** Readiness that is still on its way somewhere: the page keeps watching these servers. */
+/**
+ * Readiness that is still on its way somewhere: the page keeps watching these servers, for as
+ * long as it takes (spec 32.23c).
+ */
 export function isSettling(readiness: string): boolean {
   return readiness === "setup_running";
+}
+
+/**
+ * Whether a server's setup may have stopped reporting (spec 32.23c): it reads Setting up, and its
+ * run started at least SETUP_STOPPED_REPORTING_MS ago, so it can have been quiet that long. The
+ * page then reads its setup view, which ends such a run ("Setup stopped reporting.").
+ */
+export function mayHaveStoppedReporting(
+  server: Pick<ServerLike, "readiness" | "setup">,
+  now: number,
+): boolean {
+  if (!isSettling(server.readiness) || !server.setup.startedAt) return false;
+  const started = Date.parse(server.setup.startedAt);
+  return Number.isFinite(started) && now - started >= SETUP_STOPPED_REPORTING_MS;
+}
+
+/** What the DNS tab says when the server's DNS card can't be read (spec 32.23c), with Try again. */
+export function dnsCardError(message: string): string {
+  return `Couldn't look up the server's DNS record: ${message}`;
 }
 
 /**

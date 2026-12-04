@@ -14,7 +14,9 @@ import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
  * - the server dialog's tabs follow the WAI-ARIA pattern (arrow keys, Home and End) and the
  *   chosen tab stays while the dialog is open; a server that needs setup opens on Setup;
  * - the bug: a server whose setup finishes while its dialog is open reads Ready in the dialog,
- *   on its card behind it and in its menu, with no reload (it read "Setup needed" before);
+ *   on its card behind it and in its menu, with no reload (it read "Setup needed" before); and
+ *   one whose setup was started from its dialog turns Ready on its card and in its menu even
+ *   when the dialog was closed before setup began (spec 32.23c);
  * - the Domains page's automatic hostnames panel shows Ready, Waiting for DNS, Points elsewhere
  *   and Not set up in plain words, and Check again repaints a line in place;
  * - at 375px in Light, Dark and Dusk: the Servers page's cards, the dialog as a full-height sheet
@@ -303,6 +305,20 @@ async function openFromMenu(which: ServerKey, item: string): Promise<void> {
   await page.getByRole("menuitem", { name: item }).click();
 }
 
+/**
+ * Opens a server's menu and reads the items it shows. The menu is placed, then shown, by its
+ * toggle event (client/menus.ts), a moment after the click: until then it is open but hidden, so
+ * the items are read once the first one shows.
+ */
+async function menuItems(which: ServerKey): Promise<string[]> {
+  await page.getByRole("button", { name: `Actions for ${SERVERS[which].name}` }).click();
+  const menu = page.locator(`#nz-server-menu-${ids[which]}`);
+  await menu.locator('[role="menuitem"]').first().waitFor({ state: "visible" });
+  return (await menu.locator('[role="menuitem"]:visible').allTextContents()).map((item) =>
+    item.trim(),
+  );
+}
+
 const dialog = () => page.locator("#nz-server-details");
 
 async function selectedTab(): Promise<string> {
@@ -458,11 +474,7 @@ describe("spec 32.1: the server dialog", () => {
     expect(JSON.parse((await card("nolimit").getAttribute("data-server")) ?? "{}").readiness).toBe(
       "ready",
     );
-    await page.getByRole("button", { name: "Actions for Nolimit" }).click();
-    const items = await page
-      .locator(`#nz-server-menu-${ids.nolimit} [role="menuitem"]:visible`)
-      .allTextContents();
-    expect(items.map((item) => item.trim())).toEqual([
+    expect(await menuItems("nolimit")).toEqual([
       "View",
       "Terminal",
       "Edit",
@@ -494,6 +506,93 @@ describe("spec 32.1: the server dialog", () => {
     await until("Fresh to need setup", async () => (await readiness(fresh)) === "setup_needed");
   }, 120_000);
 
+  test("32.23c: setup started from the dialog turns Ready on the card and in its menu, though the dialog closed before setup began", async () => {
+    const fresh = ids.fresh;
+    await page.goto(`${base}/servers`);
+    await page.evaluate(() => {
+      (window as unknown as { __u1closed: number }).__u1closed = 1;
+    });
+    expect(await card("fresh").locator("[data-server-badge]").textContent()).toBe("Setup needed");
+    expect(await menuItems("fresh")).toEqual([
+      "View",
+      "Run setup again",
+      "Terminal",
+      "Edit",
+      "Router files",
+      "Delete",
+    ]);
+    await page.keyboard.press("Escape");
+    // The dialog's first look at the setup waits until the person has closed it, so setup
+    // begins only after the dialog is gone. The start itself is answered as the control plane
+    // answers it, with its run going (these servers don't answer SSH: the steps aren't run here).
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let startedRun = "";
+    const setupUrl = `**/api/v1/servers/${fresh}/setup`;
+    await page.route(setupUrl, async (route) => {
+      const method = route.request().method();
+      if (method === "GET") {
+        await held;
+        await route.continue();
+        return;
+      }
+      if (method === "POST") {
+        startedRun = await setupRunning(fresh);
+        const view = await api.call<{ setup: unknown }>("GET", `/servers/${fresh}/setup`);
+        await route.fulfill({
+          status: 202,
+          contentType: "application/json",
+          body: JSON.stringify({ setup: view.setup, started: true }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+    try {
+      await openFromMenu("fresh", "Run setup again");
+      await dialog().waitFor({ state: "visible" });
+      await page.keyboard.press("Escape");
+      await dialog().waitFor({ state: "hidden" });
+      expect(startedRun).toBe("");
+      release();
+      // Setup starts though the dialog is closed, and the card follows it from there.
+      await card("fresh")
+        .locator("[data-server-badge]", { hasText: "Setting up" })
+        .waitFor({ timeout: 20_000 });
+      expect(startedRun).not.toBe("");
+      expect(await dialog().isVisible()).toBe(false);
+      await setupSucceeds(fresh, startedRun);
+      await joinServer(fresh);
+      // Nothing follows it but the page's own watch.
+      await card("fresh")
+        .locator("[data-server-badge]", { hasText: "Ready" })
+        .waitFor({ timeout: 20_000 });
+      expect(JSON.parse((await card("fresh").getAttribute("data-server")) ?? "{}").readiness).toBe(
+        "ready",
+      );
+      expect(await menuItems("fresh")).toEqual([
+        "View",
+        "Terminal",
+        "Edit",
+        "Router files",
+        "Delete",
+      ]);
+      await page.keyboard.press("Escape");
+      expect(
+        await page.evaluate(() => (window as unknown as { __u1closed?: number }).__u1closed),
+      ).toBe(1);
+    } finally {
+      release();
+      await page.unroute(setupUrl);
+    }
+    // Back to needing setup, for the Domains panel's Not set up line.
+    await db`update server set setup_state = 'not_started', setup_finished_at = null where id = ${fresh}`;
+    for (const runner of runners.splice(-1)) runner.stop();
+    await until("Fresh to need setup", async () => (await readiness(fresh)) === "setup_needed");
+  }, 120_000);
+
   test("Overview's copy buttons, Checks and Security open in place", async () => {
     await page.goto(`${base}/servers`);
     await openFromMenu("nolimit", "View");
@@ -508,6 +607,43 @@ describe("spec 32.1: the server dialog", () => {
     await dialog().getByRole("button", { name: "Run audit" }).waitFor();
     expect(await dialog().locator("[data-audit-items]").textContent()).toContain("Not run yet.");
     await page.keyboard.press("Escape");
+  }, 60_000);
+
+  test("32.23c: the DNS tab says when its card can't load, and Try again loads it", async () => {
+    const cardUrl = `**/api/v1/servers/${ids.nolimit}/dns-card**`;
+    await page.route(cardUrl, (route) =>
+      route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({
+          error: { code: "unavailable", message: "The DNS lookup timed out. Try again." },
+        }),
+      }),
+    );
+    try {
+      await page.goto(`${base}/servers`);
+      await openFromMenu("nolimit", "View");
+      await dialog().waitFor({ state: "visible" });
+      await dialog().getByRole("tab", { name: "DNS" }).click();
+      const panel = dialog().locator('[data-sd-panel="dns"]');
+      const error = panel.locator("[data-sd-dns-error]");
+      await error.waitFor({ state: "visible" });
+      expect((await error.locator("[data-sd-dns-error-text]").textContent())?.trim()).toBe(
+        "Couldn't look up the server's DNS record: The DNS lookup timed out. Try again.",
+      );
+      expect(await panel.locator("[data-sd-dns-loading]").isVisible()).toBe(false);
+      expect(await panel.locator("[data-address]").isVisible()).toBe(false);
+      await page.unroute(cardUrl);
+      await panel.getByRole("button", { name: "Try again" }).click();
+      await panel.locator("[data-address]").waitFor({ state: "visible" });
+      expect(await error.isVisible()).toBe(false);
+      expect((await panel.locator("[data-address-badge]").textContent())?.trim()).toBe(
+        "Waiting for DNS",
+      );
+      await page.keyboard.press("Escape");
+    } finally {
+      await page.unroute(cardUrl);
+    }
   }, 60_000);
 });
 

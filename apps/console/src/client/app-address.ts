@@ -109,22 +109,21 @@ export function paintServerAddresses(serverId: string, answer: ServerCardAnswer[
   }
 }
 
+/**
+ * Reads a server's DNS card and paints its lines. A card that can't be read throws, and the lines
+ * stay as they were: the caller says so (the DNS tab with Try again, Check again with a toast),
+ * so nothing goes blank (spec 32.23c).
+ */
 export async function loadServerAddresses(
   serverId: string,
   fresh: boolean,
-): Promise<ServerCardAnswer["card"] | null> {
-  try {
-    const answer = await callApi<ServerCardAnswer>(
-      "GET",
-      `/servers/${encodeURIComponent(serverId)}/dns-card${fresh ? "?fresh=1" : ""}`,
-    );
-    paintServerAddresses(serverId, answer.card);
-    return answer.card;
-  } catch {
-    // The card is optional: a server whose DNS can't be read now just doesn't show it.
-    paintServerAddresses(serverId, { shown: false });
-    return null;
-  }
+): Promise<ServerCardAnswer["card"]> {
+  const answer = await callApi<ServerCardAnswer>(
+    "GET",
+    `/servers/${encodeURIComponent(serverId)}/dns-card${fresh ? "?fresh=1" : ""}`,
+  );
+  paintServerAddresses(serverId, answer.card);
+  return answer.card;
 }
 
 async function checkAgain(root: HTMLElement, button: HTMLButtonElement): Promise<void> {
@@ -137,7 +136,7 @@ async function checkAgain(root: HTMLElement, button: HTMLButtonElement): Promise
       const serverId = root.dataset.serverId ?? "";
       const card = await loadServerAddresses(serverId, true);
       // Check again always ends by saying what it found (G3-07).
-      if (card?.checkToast)
+      if (card.checkToast)
         showToast(card.checkToast, { tone: card.address?.status === "ready" ? "success" : "info" });
       return;
     }

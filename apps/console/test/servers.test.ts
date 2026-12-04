@@ -5,12 +5,15 @@ import {
   SERVER_DIALOG_TABS,
   SERVER_STATUS,
   SETUP_MESSAGES,
+  SETUP_STOPPED_REPORTING_MS,
   serverSignIn,
   serverStatus,
 } from "@nearzero/shared/browser";
 import type { ServerRecord } from "../src/lib/data/operations-types.ts";
 import {
+  dnsCardError,
   isSettling,
+  mayHaveStoppedReporting,
   noticeForRun,
   noticeForView,
   overviewGroups,
@@ -284,5 +287,62 @@ describe("the Setup tab's banner tells the truth (spec 32.12)", () => {
     expect(
       noticeForView(removing, { notice: SETUP_MESSAGES.stalledRetrying, run: running })?.text,
     ).toBe(SETUP_MESSAGES.stalledRetrying);
+  });
+});
+
+describe("spec 32.23c: setup and the console", () => {
+  test("a setup is watched with no time limit, and one old enough may have stopped reporting", () => {
+    const started = Date.parse("2026-11-29T09:50:00.000Z");
+    const running = server({
+      readiness: "setup_running",
+      setup: {
+        state: "running",
+        error: null,
+        startedAt: "2026-11-29T09:50:00.000Z",
+        finishedAt: null,
+      },
+    });
+    // Still watched a day later: nothing on the page gives up on it.
+    expect(isSettling(running.readiness)).toBe(true);
+    expect(mayHaveStoppedReporting(running, started + 9 * 60_000 + 59_999)).toBe(false);
+    expect(mayHaveStoppedReporting(running, started + SETUP_STOPPED_REPORTING_MS)).toBe(true);
+    expect(mayHaveStoppedReporting(running, started + 24 * 60 * 60_000)).toBe(true);
+    // Only a setup still going, with a known start.
+    expect(mayHaveStoppedReporting(server(), started + 60 * 60_000)).toBe(false);
+    expect(
+      mayHaveStoppedReporting(
+        { ...running, setup: { ...running.setup, startedAt: null } },
+        started + 60 * 60_000,
+      ),
+    ).toBe(false);
+    expect(
+      mayHaveStoppedReporting(
+        { ...running, setup: { ...running.setup, startedAt: "not a date" } },
+        started + 60 * 60_000,
+      ),
+    ).toBe(false);
+    // A run that stopped reporting reads Failed with its message, and Run setup again is back.
+    const ended = serverCardModel(
+      server({
+        readiness: "setup_failed",
+        setup: {
+          state: "failed",
+          error: SETUP_MESSAGES.stoppedReporting,
+          startedAt: running.setup.startedAt,
+          finishedAt: null,
+        },
+      }),
+    );
+    expect(ended).toMatchObject({
+      label: "Failed",
+      error: "Setup stopped reporting.",
+      offerSetup: true,
+    });
+  });
+
+  test("the DNS tab says why its card couldn't be read", () => {
+    expect(dnsCardError("The DNS lookup timed out. Try again.")).toBe(
+      "Couldn't look up the server's DNS record: The DNS lookup timed out. Try again.",
+    );
   });
 });
