@@ -137,7 +137,9 @@ describe("HTTP/3's port in setup (R3-22)", () => {
   test("setup's firewall step and the cloud firewall reminder keep 443/udp", () => {
     const script = firewallScript();
     expect(script).toContain("ufw allow 443/udp");
-    expect(script).toContain("--add-port=443/udp");
+    // firewalld opens each port it doesn't have yet (and notes it, spec 32.23b).
+    expect(script).toContain("for port in 80/tcp 443/tcp 443/udp; do");
+    expect(script).toContain('--add-port="$port"');
     expect(script).toContain('"-p udp --dport 443"');
     expect(SETUP_MESSAGES.cloudFirewall).toContain("443/udp");
   });

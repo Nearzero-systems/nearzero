@@ -39,6 +39,10 @@ export const PATHS = {
   runnerPid: "/run/nearzero-runner.pid",
   dockerdLog: "/var/log/nearzero-dockerd.log",
   sshdConfig: "/etc/ssh/sshd_config",
+  /** What setup added that doesn't carry Nearzero's name, one line each (see RECORD_ADDED). */
+  setupAdded: "/var/lib/nearzero/setup-added",
+  cliPluginsParent: "/usr/local/lib/docker",
+  cliPlugins: "/usr/local/lib/docker/cli-plugins",
 } as const;
 
 export const NETWORK_NAME = PRIVATE_NETWORK;
@@ -126,6 +130,23 @@ nz_pkg() {
   done
 }
 `;
+
+/**
+ * What setup adds to a server without Nearzero's name on it is written down in
+ * PATHS.setupAdded, so uninstalling removes exactly that and nothing the person had (spec
+ * 32.23b; installer/uninstall.sh's NEARZERO_SETUP_ADDED block, which the runner's removal script
+ * carries too, reads these lines):
+ *   firewall ufw|firewalld|iptables 80/tcp|443/tcp|443/udp   a rule it opened (not one already there)
+ *   cli-plugin docker-compose|docker-buildx                   a Docker CLI plugin it installed
+ *   folder /usr/local/lib/docker[/cli-plugins]                a folder it made for them
+ * Its SSH configuration backup and Nearzero's Docker daemon log carry Nearzero's name, as does
+ * /var/lib/nearzero itself (made by every step, so it is there even after a setup that stopped
+ * early), and go with Nearzero anyway.
+ */
+const RECORD_ADDED = `nz_added() {
+  touch ${PATHS.setupAdded}
+  if ! grep -qxF -- "$*" ${PATHS.setupAdded}; then printf '%s\\n' "$*" >> ${PATHS.setupAdded}; fi
+}`;
 
 /** A step that changes the server: the prelude, then its scratch folder, then the body. */
 function stepScript(body: string): string {
@@ -399,8 +420,11 @@ function pluginInstall(tool: PinnedTool, arch: Architecture, command: string, fi
   tmp=$(mktemp -d ${PATHS.scratchDir}/plugin.XXXXXX)
   nz_fetch ${shellQuote(asset.url)} "$tmp/${file}"
   nz_verify "$tmp/${file}" ${asset.sha256}
-  install -d -m 0755 /usr/local/lib/docker/cli-plugins
-  install -m 0755 "$tmp/${file}" /usr/local/lib/docker/cli-plugins/${file}
+  if [ ! -d ${PATHS.cliPluginsParent} ]; then nz_added folder ${PATHS.cliPluginsParent}; fi
+  if [ ! -d ${PATHS.cliPlugins} ]; then nz_added folder ${PATHS.cliPlugins}; fi
+  install -d -m 0755 ${PATHS.cliPlugins}
+  install -m 0755 "$tmp/${file}" ${PATHS.cliPlugins}/${file}
+  nz_added cli-plugin ${file}
   rm -rf "$tmp"
   nz_note "Installed the ${command} plugin ${tool.version}."
 fi`;
@@ -420,6 +444,7 @@ export function dockerScript(inputs: ScriptInputs): string {
   const arch = architecture(inputs);
   const init = inputs.facts.init;
   return stepScript(`
+${RECORD_ADDED}
 nz_doing "Checking how Docker is installed"
 if [ -e /snap/bin/docker ] || { nz_has snap && snap list docker >/dev/null 2>&1; }; then
   nz_doing "Docker from Snap can't be used"
@@ -718,28 +743,50 @@ fi
 `);
 }
 
-/** Step 10: web ports in the host firewall, when one is active; never the monitoring port. */
+/**
+ * Step 10: web ports in the host firewall, when one is active; never the monitoring port. Each
+ * rule it adds is written down (RECORD_ADDED), and only one that wasn't there already, so
+ * uninstalling removes setup's rules and never the person's own.
+ */
 export function firewallScript(): string {
   return stepScript(`
+${RECORD_ADDED}
 nz_doing "Checking the host firewall"
 ufw_status=$(nz_has ufw && ufw status 2>/dev/null || true)
 input_rules=$(nz_has iptables && iptables -S INPUT 2>/dev/null || true)
 if grep -qi '^status: active' <<<"$ufw_status"; then
   nz_doing "Opening 80/tcp, 443/tcp and 443/udp in ufw"
-  ufw allow 80/tcp >/dev/null
-  ufw allow 443/tcp >/dev/null
-  ufw allow 443/udp >/dev/null
+  # ufw says "Skipping adding existing rule" for a rule it already has.
+  nz_ufw_added() {
+    case "$2" in *Skipping*) ;; *) nz_added firewall ufw "$1" ;; esac
+  }
+  said=$(ufw allow 80/tcp)
+  nz_ufw_added 80/tcp "$said"
+  said=$(ufw allow 443/tcp)
+  nz_ufw_added 443/tcp "$said"
+  said=$(ufw allow 443/udp)
+  nz_ufw_added 443/udp "$said"
   nz_note "Opened 80/tcp, 443/tcp and 443/udp in ufw."
 elif nz_has firewall-cmd && firewall-cmd --state >/dev/null 2>&1; then
   nz_doing "Opening 80/tcp, 443/tcp and 443/udp in firewalld"
-  firewall-cmd --permanent --add-port=80/tcp --add-port=443/tcp --add-port=443/udp >/dev/null
+  for port in 80/tcp 443/tcp 443/udp; do
+    if ! firewall-cmd --permanent --query-port="$port" >/dev/null 2>&1; then
+      firewall-cmd --permanent --add-port="$port" >/dev/null
+      nz_added firewall firewalld "$port"
+    fi
+  done
   firewall-cmd --reload >/dev/null
   nz_note "Opened 80/tcp, 443/tcp and 443/udp in firewalld."
 elif grep -Eq '^-P INPUT (DROP|REJECT)|^-A INPUT .*-j (DROP|REJECT)' <<<"$input_rules"; then
   nz_doing "Opening 80/tcp, 443/tcp and 443/udp in iptables"
   for rule in "-p tcp --dport 80" "-p tcp --dport 443" "-p udp --dport 443"; do
     # shellcheck disable=SC2086
-    iptables -C INPUT $rule -j ACCEPT 2>/dev/null || iptables -I INPUT 1 $rule -j ACCEPT
+    if ! iptables -C INPUT $rule -j ACCEPT 2>/dev/null; then
+      iptables -I INPUT 1 $rule -j ACCEPT
+      # shellcheck disable=SC2086
+      set -- $rule
+      nz_added firewall iptables "$4/$2"
+    fi
   done
   nz_note "Opened 80/tcp, 443/tcp and 443/udp in iptables. Save the rules with your distribution's tool to keep them after a reboot."
 else
