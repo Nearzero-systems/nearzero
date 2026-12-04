@@ -106,7 +106,7 @@ const newServiceFields = {
     .max(300)
     .optional()
     .describe(
-      'The server\'s name or address, or "host" for the Nearzero host. Ask the person when several are ready.',
+      "The server's name or address. Never the Nearzero host: new services go on the person's servers. Ask the person when several are ready.",
     ),
 };
 
@@ -159,7 +159,6 @@ async function createRecord(
     serverName: place.name,
     copies: created.alsoAddedTo.map((copy) => copy.environmentName),
     notes: [
-      ...(place.note ? [place.note] : []),
       ...(created.message ? [created.message] : []),
       ...created.notes,
       ...created.notAddedTo.map((left) => `${left.environmentName}: ${left.reason}`),

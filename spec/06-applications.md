@@ -15,7 +15,7 @@ An application is one container built from a Git repository, an uploaded archive
 **Configure step**
 - Display name and App name. The app name is prefilled from the project and must use lowercase letters, numbers and single dashes, start with a letter and end with a letter or number. "A unique suffix is added automatically" (a dash and 6 random characters).
 - Branch; Build path (for monorepos, a picker of detected app folders plus "Custom build path").
-- Server (the Nearzero host or a ready server the person can use; see 22 for who may use the host).
+- Server: a ready server the person can use, the first one chosen by default. Never the Nearzero host, which runs Nearzero only (32.21). With no ready server, the message that there's no server to deploy to yet, and how to add one.
 - Description.
 - Domain: a preview of the generated hostname, **Service port** (default 3000; "Enter a valid service port (1–65535).") and "Also assign a hostname from the workspace's DNS zone" when one exists.
 - "Advanced build commands": Install, Build, Start (optional).

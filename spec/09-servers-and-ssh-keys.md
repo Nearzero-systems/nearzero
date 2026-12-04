@@ -1,6 +1,6 @@
 # 09. Servers and SSH keys
 
-A **server** is a Linux machine Nearzero deploys onto. The **Nearzero host** (the control-plane machine) is always available as a deploy target for instance administrators (and workspaces they allow, see G3). Other servers are added over SSH with a saved **SSH key**.
+A **server** is a Linux machine Nearzero deploys onto, added over SSH with a saved **SSH key**. The **Nearzero host** (the control-plane machine) runs Nearzero only and is not a deploy target: no new service goes there, and none is moved there (32.21). It stays on the Servers page for its metrics and checks, and the services that were already on it keep running and deploying there (see G3).
 
 ## 9.1 Servers page
 
@@ -124,6 +124,6 @@ Dialog "Delete server — This server will be removed from your workspace."
 | See servers | Server access; members only their granted servers |
 | Add, edit, set up, delete servers | "Add and remove servers" (owners and admins by default) |
 | Terminal on a server | Manage rights on that server |
-| Use the Nearzero host | Instance administrator, or a workspace an instance administrator allows |
+| Use the Nearzero host: deploy and manage the services already on it (no new service goes there, for anyone, 32.21) | Instance administrator, or a workspace an instance administrator allows |
 | See SSH keys / use them in forms | "Use the workspace's SSH keys"; "Add and remove servers" also covers choosing a saved key in the server forms (31c G3-06) |
 | Add, edit, delete SSH keys | "Add and remove SSH keys" |

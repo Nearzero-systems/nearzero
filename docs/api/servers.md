@@ -4,7 +4,7 @@ Endpoints for servers and SSH keys as records, the Nearzero host as a deploy tar
 
 Conventions (errors, JSON bodies, the session cookie, `Cache-Control: no-store`) are those of [`identity.md`](identity.md). Request schemas are in `packages/shared/src/servers.ts` and `runner-protocol.ts`.
 
-Wherever a path takes `:id`, a server id works, and so does `host` for the Nearzero host. The host belongs to no workspace: deploying to it needs **Use the Nearzero host** (instance administrators, or a workspace they allowed, where members need the host among the servers they were given: spec 32.11); reading or operating it (containers, logs, terminals, metrics, router files, routes) is for instance administrators only (spec 22.2).
+Wherever a path takes `:id`, a server id works, and so does `host` for the Nearzero host. The host belongs to no workspace and takes no new services (spec 32.21): creating one there, or copying one there into a new environment, is refused for everyone. Deploying the services already there needs **Use the Nearzero host** (instance administrators, or a workspace they allowed, where members need the host among the servers they were given: spec 32.11); reading or operating it (containers, logs, terminals, metrics, router files, routes) is for instance administrators only (spec 22.2).
 
 ## Shapes
 
@@ -71,7 +71,7 @@ Checks and refusals: "Invalid public key format" (not one `ssh-rsa`/`ssh-ed25519
 | Endpoint | Needs | Request | Response |
 | --- | --- | --- | --- |
 | `GET /servers?q=&status=` | Server access (members: their granted servers) | `q` searches name, address, description and SSH user; `status` is a readiness or `all` | `{ servers: Server[] }` |
-| `GET /servers/targets` | | | `{ targets: { id, name, readiness, host }[] }`: where a service can go (members: only the servers they were given); the host only when the person may use it |
+| `GET /servers/targets` | | | `{ targets: { id, name, readiness, host }[] }`: the servers the person can use (members: only the servers they were given), and the host only when the person may use it, for the services already there; the create dialogs offer only the ready servers, never the host (spec 32.21) |
 | `GET /servers/control-address` | Add servers | | `{ controlAddress: { url, host, kind, line, warning } }`: "Servers reach Nearzero at <address>" for Add server, with a warning for loopback, private, shared and link-local addresses (spec 32.14; [`server-setup.md`](server-setup.md)) |
 | `POST /servers` | Add and remove servers, plus Use the workspace's SSH keys | `{ name, description?, sshKeyId, address, port?: 22, sshUser }` | 201 `{ server }` |
 | `GET /servers/:id` | Server access | | `{ server }` (for `host`: `{ host }`, below) |
@@ -94,9 +94,9 @@ A server that joined with the join command becomes ready when its runner connect
 | --- | --- | --- |
 | `GET /host` | Use the Nearzero host | `{ host: { id: "host", name: "Nearzero host", available: true, canManage, runner } }`; `runner` has only `state`, `version`, `message`, `updateNeeded` unless `canManage`. Others get 404 ("The Nearzero host isn't available to this workspace."; a member of a workspace that may use it who wasn't given it: "This server doesn't exist in this workspace, or you don't have access to it."). |
 | `GET /host/allowed-workspaces` | instance administrator | `{ workspaces: { workspaceId, name, first, allowed, allowedAt }[] }` |
-| `PUT /host/allowed-workspaces/:workspaceId` | instance administrator | `{ allowed: boolean }` → the same list; audited. Withdrawing an allowance stops the workspace's deploys and Reloads on the host (403 `This workspace isn't allowed on the Nearzero host any more, so nothing of it deploys there. …`; push and webhook deploys fail with it), and its new environments don't copy its host services (they are in `notCopied`); what runs there keeps running |
+| `PUT /host/allowed-workspaces/:workspaceId` | instance administrator | `{ allowed: boolean }` → the same list; audited. Withdrawing an allowance stops the workspace's deploys and Reloads on the host (403 `This workspace isn't allowed on the Nearzero host any more, so nothing of it deploys there. …`; push and webhook deploys fail with it), what runs there keeps running. New environments never copy host services, whoever creates them (they are in `notCopied`, spec 32.21) |
 
-In a workspace that may use the host (the first workspace, or an allowed one), owners and admins may place services on it, and so may members given it among their servers (ticked, or "All servers, including new ones"; spec 32.11); the host's containers, logs, terminals, metrics and router files stay with instance administrators.
+In a workspace that may use the host (the first workspace, or an allowed one), owners and admins may deploy the services already on it, and so may members given it among their servers (ticked, or "All servers, including new ones"; spec 32.11); the host's containers, logs, terminals, metrics and router files stay with instance administrators.
 
 ## Runner status and metrics (spec 14.2)
 

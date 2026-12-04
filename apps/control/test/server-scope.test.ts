@@ -256,7 +256,8 @@ describe("a member given only Nolimit sees and uses only Nolimit (32.11)", () =>
     expect(ids((await owner.get("/servers/targets")).body.targets)).toEqual(
       sorted(["host", nolimit, superblocks]),
     );
-    // New service: only Nolimit takes it; Superblocks and the host aren't theirs.
+    // New service: only Nolimit takes it; Superblocks isn't theirs, and the host takes nothing
+    // new from anyone (spec 32.21).
     const env = (await owner.get(`/projects/${projectId}/environments`)).body.environments[0].id;
     const there = await asMember("post", `/environments/${env}/services`, {
       kind: "redis",
@@ -264,15 +265,22 @@ describe("a member given only Nolimit sees and uses only Nolimit (32.11)", () =>
       serverId: nolimit,
     });
     expect(there.status).toBe(201);
-    for (const serverId of [superblocks, "host"]) {
-      const refused = await asMember("post", `/environments/${env}/services`, {
-        kind: "redis",
-        name: "cache-2",
-        serverId,
-      });
-      expect(refused.status).toBe(404);
-      expect(refused.body.error.message).toBe(NOT_FOUND);
-    }
+    const refused = await asMember("post", `/environments/${env}/services`, {
+      kind: "redis",
+      name: "cache-2",
+      serverId: superblocks,
+    });
+    expect(refused.status).toBe(404);
+    expect(refused.body.error.message).toBe(NOT_FOUND);
+    const onHost = await asMember("post", `/environments/${env}/services`, {
+      kind: "redis",
+      name: "cache-2",
+      serverId: "host",
+    });
+    expect(onHost.status).toBe(400);
+    expect(onHost.body.error.message).toBe(
+      "Nearzero's own machine isn't a place to deploy. Choose one of your servers.",
+    );
     // Tasks.
     const places = (await asMember("get", "/tasks/places")).body.places;
     expect(ids(places.servers)).toEqual([nolimit]);

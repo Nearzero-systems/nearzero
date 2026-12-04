@@ -15,7 +15,8 @@ import { settingsPath, settingsVisibility } from "../../../../lib/routes.ts";
 
 // About Nearzero (spec 18.2, 32.5): the version, the server IP (instance administrators can
 // correct it), the console's public URL (its domain is set up under Settings → Domain), which
-// workspaces may deploy to the Nearzero host, the host's daily Docker cleanup (spec 9.4), and a
+// workspaces may keep deploying their services already on the Nearzero host (spec 32.21), the
+// host's daily Docker cleanup (spec 9.4), and a
 // place for the host's monitoring ([data-host-monitoring-mount]). The first-time setup
 // checklist is gone (spec 32.5).
 const ctx = await dashboardContext(Astro);
@@ -99,7 +100,7 @@ const domainPage = settingsVisibility(ctx.access).domain
         <div class="nz-section-head">
           <div class="min-w-0">
             <h2 class="nz-about-heading" id="nz-about-host">Deploying to the Nearzero host</h2>
-            <p class="nz-dim">Which workspaces besides the first may place services on the host. Its containers, logs and router files stay with instance administrators.</p>
+            <p class="nz-dim">Which workspaces besides the first may keep deploying the services they already have on the host. New services go on servers, never on the host. Its containers, logs and router files stay with instance administrators.</p>
           </div>
         </div>
         <div class="nz-stack-sm nz-switch-list">

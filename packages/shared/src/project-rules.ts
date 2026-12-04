@@ -14,8 +14,18 @@ export const ENVIRONMENT_NAME_MAX = 32;
 export const DEFAULT_ENVIRONMENT_NAME = "development";
 export const PRODUCTION_ENVIRONMENT_NAME = "production";
 
-/** The Nearzero host as a server target: always there, never a row in the servers list. */
+/**
+ * The Nearzero host's server id: never a row in the servers list. Services from before 32.21
+ * may run there; no new service goes there.
+ */
 export const HOST_SERVER_ID = "host";
+
+/**
+ * The answer to putting a new service on the Nearzero host, or moving one there (spec 32.21):
+ * the host runs Nearzero only.
+ */
+export const HOST_NOT_A_DEPLOY_TARGET =
+  "Nearzero's own machine isn't a place to deploy. Choose one of your servers.";
 
 export const SERVICE_KINDS = [
   "application",

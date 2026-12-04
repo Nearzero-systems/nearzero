@@ -277,6 +277,11 @@ export const updateServiceRequestSchema = z.object({
   description: descriptionField.optional(),
   /** Checked against the service's kind. */
   settings: z.record(z.string(), z.unknown()).optional(),
+  /**
+   * A service stays on its server: moving one isn't in 1.0 (spec 08), and moving one onto the
+   * Nearzero host is refused (spec 32.21).
+   */
+  serverId: z.string().trim().max(64).optional(),
 });
 
 // Deleting

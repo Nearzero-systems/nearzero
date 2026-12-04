@@ -8,6 +8,7 @@ import {
   GIT_PROVIDER_KINDS,
   GIT_PROVIDER_LABELS,
   type GitProviderKind,
+  HOST_NOT_A_DEPLOY_TARGET,
   providerSourceRequestSchema,
   slugify,
 } from "@nearzero/shared";
@@ -24,15 +25,15 @@ import {
 import { HOST_TARGET } from "../../runners/hub.ts";
 import { saveBuild, saveSource } from "../../service-runtime/settings.ts";
 import { createService } from "../../services/records.ts";
-import { asRequest, requireServerReady } from "../catalog/common.ts";
+import { asRequest, readyServers, requireServerReady } from "../catalog/common.ts";
 import { agentCreateOptions } from "../context.ts";
 import {
   editDistance,
   matchByName,
+  namesNearzeroHost,
   normalizeName,
   resolveServer,
   visibleProjects,
-  visibleServers,
 } from "../resolve.ts";
 import { agentSettings } from "../settings.ts";
 import { makeProjectRow } from "./create-project.ts";
@@ -115,8 +116,6 @@ export interface ImportState extends FlowState {
   exampleNames: string[];
   deploy: DeployState | null;
 }
-
-const NEARZERO_HOST_LABEL = "Nearzero host — the machine Nearzero itself runs on";
 
 function shortName(fullName: string): string {
   return fullName.split("/").pop() ?? fullName;
@@ -374,11 +373,21 @@ async function serverStep(run: FlowRun, state: ImportState): Promise<FlowResult 
   const { ctx } = run;
   if (state.want.server) {
     let server: Awaited<ReturnType<typeof resolveServer>> | null = null;
-    try {
-      server = await resolveServer(ctx, state.want.server);
-    } catch (error) {
-      if (!expected(error)) throw error;
-      run.say(`There's no server called "${state.want.server}" that you can use, so pick one.`);
+    if (await namesNearzeroHost(ctx, state.want.server)) {
+      // Nothing new goes on the Nearzero host (spec 32.21): the person picks one of theirs.
+      run.say(HOST_NOT_A_DEPLOY_TARGET);
+      state.want.server = null;
+    } else {
+      try {
+        server = await resolveServer(ctx, state.want.server);
+      } catch (error) {
+        if (!expected(error)) throw error;
+        run.say(`There's no server called "${state.want.server}" that you can use, so pick one.`);
+      }
+    }
+    if (server?.isHost) {
+      run.say(HOST_NOT_A_DEPLOY_TARGET);
+      server = null;
     }
     if (server) {
       // A named server that isn't set up takes nothing (31d G4-03).
@@ -389,57 +398,27 @@ async function serverStep(run: FlowRun, state: ImportState): Promise<FlowResult 
         run.say(reasonOf(error));
         return { kind: "done", summary: `${server.name} isn't set up; nothing was created.` };
       }
-      state.server = {
-        id: server.id,
-        name: server.isHost ? "Nearzero host" : server.name,
-        onHost: server.isHost,
-      };
+      state.server = { id: server.id, name: server.name, onHost: false };
       return null;
     }
   }
-  const reachable = await visibleServers(ctx);
-  const others = reachable.filter((server) => !server.isHost);
-  const ready = others.length
-    ? await ctx.services.db
-        .selectFrom("server")
-        .select(["id", "name", "address"])
-        .where("workspace_id", "=", ctx.actor.workspace.id)
-        .where(
-          "id",
-          "in",
-          others.map((server) => server.id),
-        )
-        .where("setup_state", "=", "ready")
-        .orderBy("name")
-        .execute()
-    : [];
-  const hostUsable = reachable.some((server) => server.isHost);
+  const ready = await readyServers(ctx);
   if (ready.length === 0) {
-    if (!hostUsable) {
-      run.say(
-        "You have no server that's ready for deployments yet. Add one under Servers (or ask me to set one up), then ask again.",
-      );
-      return { kind: "done", summary: "No server is ready for deployments." };
-    }
-    state.server = { id: HOST_TARGET, name: "Nearzero host", onHost: true };
     run.say(
-      "No server is ready for deployments yet, so I'm putting it on the Nearzero host, the machine Nearzero itself runs on.",
+      "You have no server that's ready for deployments yet. Add one under Servers (or ask me to set one up), then ask again.",
     );
-    return null;
+    return { kind: "done", summary: "No server is ready for deployments." };
   }
-  const options = [
-    ...ready.map((server) => ({
-      value: server.id,
-      label: server.name,
-      ...(server.address ? { description: server.address } : {}),
-    })),
-    ...(hostUsable ? [{ value: HOST_TARGET, label: NEARZERO_HOST_LABEL }] : []),
-  ];
-  if (options.length === 1) {
+  if (ready.length === 1) {
     const only = ready[0] as (typeof ready)[number];
     state.server = { id: only.id, name: only.name, onHost: false };
     return null;
   }
+  const options = ready.map((server) => ({
+    value: server.id,
+    label: server.name,
+    ...(server.address ? { description: server.address } : {}),
+  }));
   return ask(
     state,
     "server",
@@ -1006,10 +985,12 @@ export async function resumeImport(
           : { id: value, name: labelOf(value) };
       break;
     case "server":
-      state.server =
-        value === HOST_TARGET
-          ? { id: HOST_TARGET, name: "Nearzero host", onHost: true }
-          : { id: value, name: labelOf(value), onHost: false };
+      // A picker from before spec 32.21 may still offer the Nearzero host: it takes nothing new.
+      if (value === HOST_TARGET) {
+        run.say(HOST_NOT_A_DEPLOY_TARGET);
+        break;
+      }
+      state.server = { id: value, name: labelOf(value), onHost: false };
       break;
     case "how":
       state.how = state.howOptions.find((option) => optionValue(option) === value) ?? null;

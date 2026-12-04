@@ -183,7 +183,7 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
     fakes,
     app: createApp({ db: test.db, log: silentLogger, services }),
     restart: () => createApp({ db: test.db, log: silentLogger, services }),
-    browser: (browserOptions) => new Browser(harness.app, browserOptions),
+    browser: (browserOptions) => linkBrowser(new Browser(harness.app, browserOptions), harness),
     async reset() {
       await sql`
         truncate person, workspace, install_state, attempt_record, audit_event,
@@ -213,6 +213,21 @@ export interface Reply {
   body: any;
   headers: Headers;
   setCookies: string[];
+}
+
+const browserHarness = new WeakMap<Browser, Harness>();
+
+/** Remembers which harness a browser talks to, for helpers that also write to its database. */
+export function linkBrowser(browser: Browser, harness: Harness): Browser {
+  browserHarness.set(browser, harness);
+  return browser;
+}
+
+/** The harness a browser from `harness.browser()` talks to. */
+export function harnessOf(browser: Browser): Harness {
+  const harness = browserHarness.get(browser);
+  if (!harness) throw new Error("This browser wasn't made by harness.browser().");
+  return harness;
 }
 
 /** One browser: keeps its cookies like a real one, and talks JSON. */

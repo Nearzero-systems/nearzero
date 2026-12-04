@@ -9,7 +9,7 @@ Six types: **PostgreSQL, MySQL, MariaDB, MongoDB, Redis, libSQL**. Each runs as 
 | Field | Applies to | Rules |
 | --- | --- | --- |
 | Name | all | Required |
-| Server | all | The Nearzero host ("Nearzero (local)") or a ready server the person can use |
+| Server | all | A ready server the person can use, the first one chosen by default; never the Nearzero host (32.21). With none, the message that there's no server to deploy to yet, and how to add one |
 | App name | all | Prefilled from the project and the name; a random suffix is added; duplicates refused ("Service with this app name already exists") |
 | Description | all | Optional |
 | Database name | Postgres, MySQL, MariaDB | Defaults "postgres", "app" (MySQL's own "mysql" schema is a system schema), "mariadb". Backups refuse system schemas |

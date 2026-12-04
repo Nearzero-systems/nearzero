@@ -102,7 +102,7 @@ const all = (status: number) => ({
 });
 
 describe("owners and admins reach everything in their workspace", () => {
-  test("an admin of a workspace that isn't the first can't use the Nearzero host", async () => {
+  test("an admin of a workspace that isn't the first can't put anything on the Nearzero host", async () => {
     const w = await world();
     const team = await w.owner.post("/workspaces", { name: "Team Two" });
     await w.owner.post(`/workspaces/${team.body.workspace.id}/switch`);
@@ -115,8 +115,11 @@ describe("owners and admins reach everything in their workspace", () => {
       name: "cache",
       serverId: "host",
     });
-    expect(host.status).toBe(403);
-    expect(host.body.error.message).toBe("Only Nearzero administrators can use the Nearzero host.");
+    // Nobody can, since spec 32.21.
+    expect(host.status).toBe(400);
+    expect(host.body.error.message).toBe(
+      "Nearzero's own machine isn't a place to deploy. Choose one of your servers.",
+    );
   });
 
   test("an admin sees, creates, changes and deletes", async () => {
@@ -362,7 +365,7 @@ describe("the workspace boundary (spec 22.4, rule 1)", () => {
       w.owner.post(`/environments/${w.development}/services`, {
         kind: "redis",
         name: "x",
-        serverId: "host",
+        serverId: w.serverId,
       }),
       w.owner.patch(`/services/${w.api}`, { description: "x" }),
       w.owner.put(`/services/${w.api}/variables`, { text: "A=1\n" }),

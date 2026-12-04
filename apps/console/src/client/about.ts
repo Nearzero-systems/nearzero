@@ -3,7 +3,8 @@ import { showToast } from "./toasts.ts";
 
 /**
  * About Nearzero's switches for instance administrators (spec 18.2, 24 G3, 9.4): which
- * workspaces may place services on the host, and the host's daily Docker cleanup. And Settings →
+ * workspaces may keep deploying their services already on the host (no new ones go there, spec
+ * 32.21), and the host's daily Docker cleanup. And Settings →
  * Domain's "Check again" (spec 32.5): DNS is asked now, then the page shows where it stands.
  */
 

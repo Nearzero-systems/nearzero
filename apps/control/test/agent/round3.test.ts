@@ -256,6 +256,7 @@ describe("guided flows' words in a shared chat (C1-15)", () => {
     usePublicHost();
     publicHost.refs = { kind: "public", defaultBranch: "main", branches: ["main"] };
     const browser = await owner();
+    await readyServer(browser, "prod-1");
     const sent = await send(browser, "just import https://github.com/acme/payroll-internal");
     await waitClosed(a.db, sent.turn.id);
     expect(await a.db.selectFrom("service").select("name").execute()).toEqual([
@@ -272,12 +273,12 @@ describe("guided flows' words in a shared chat (C1-15)", () => {
         events.filter((event) => event.type !== "turn.started" && event.type !== "session.titled"),
       );
     expect(turn.answerText).not.toContain("payroll-internal");
-    expect(turn.answerText).not.toContain("Nearzero host");
+    expect(turn.answerText).not.toContain("prod-1");
     expect(turn.answerText).toBe(
-      "_This part of the answer is shown only to the person who asked: it may name things you don't have access to._\n\n_This part of the answer is shown only to the person who asked: it may name things you don't have access to._",
+      "_This part of the answer is shown only to the person who asked: it may name things you don't have access to._",
     );
     expect(written(turn.events)).not.toContain("payroll-internal");
-    expect(written(turn.events)).not.toContain("Nearzero host");
+    expect(written(turn.events)).not.toContain("prod-1");
     // The live stream gives the same words.
     const stream = await member.request("GET", `/agent/turns/${sent.turn.id}/events`, undefined, {
       "last-event-id": `${sent.turn.id}:3`,
@@ -285,7 +286,7 @@ describe("guided flows' words in a shared chat (C1-15)", () => {
     const streamed = new TextDecoder().decode(stream.body as ArrayBuffer);
     expect(streamed).toContain("shown only to the person who asked");
     expect(streamed).not.toContain("payroll-internal");
-    expect(streamed).not.toContain("Nearzero host");
+    expect(streamed).not.toContain("prod-1");
     // The author reads every word.
     const own = (await browser.get(`/agent/sessions/${sent.session.id}`)).body.turns[0];
     expect(own.answerText).toContain("Created **payroll-internal**");
@@ -408,6 +409,7 @@ describe("a pasted link with other words runs the checked import (31d R4-01, G4-
       "package.json": "{}",
     };
     const browser = await owner();
+    await readyServer(browser, "prod-1");
     const sent = await send(browser, "just import https://github.com/acme/web with its Dockerfile");
     await waitClosed(a.db, sent.turn.id);
     const web = await serviceSettings("web");
@@ -429,6 +431,7 @@ describe("a pasted link with other words runs the checked import (31d R4-01, G4-
       "apps/web/package.json": '{"scripts":{"start":"next start"}}',
     };
     const browser = await owner();
+    await readyServer(browser, "prod-1");
     const sent = await send(
       browser,
       "just import gitlab.com/acme/backend as api with nixpacks from the apps/api folder",
@@ -446,6 +449,7 @@ describe("a pasted link with other words runs the checked import (31d R4-01, G4-
     publicHost.refs = { kind: "public", defaultBranch: "main", branches: ["main"] };
     publicHost.files = { "package.json": "{}" };
     const browser = await owner();
+    await readyServer(browser, "prod-1");
     const sent = await send(browser, "just import github.com/acme/web from the apps/api folder");
     await waitClosed(a.db, sent.turn.id);
     expect(textOf((await savedEvents(a.db, sent.turn.id)) as Saved[])).toContain(
@@ -457,6 +461,7 @@ describe("a pasted link with other words runs the checked import (31d R4-01, G4-
   test("the guided Git import keeps a builder and a folder too (G4-06)", async () => {
     const browser = await owner();
     await connectGithub(browser);
+    await readyServer(browser, "prod-1");
     const sent = await send(browser, "just import acme/web with railpack from the apps/api folder");
     await waitClosed(a.db, sent.turn.id);
     const api = await serviceSettings("api");
@@ -472,12 +477,13 @@ describe("the model's Git URL action is checked like a pasted link (31d R4-01)",
     const browser = await owner();
     const providerId = await connectGithub(browser);
     await makeProject(browser, "shop");
+    await readyServer(browser, "prod-1");
     a.model.queue.push(
       call("create_app_from_git_url", {
         project: "shop",
         name: "web",
         url: "https://github.com/acme/web",
-        server: "host",
+        server: "prod-1",
       }),
       say("Created."),
     );
@@ -497,12 +503,13 @@ describe("the model's Git URL action is checked like a pasted link (31d R4-01)",
     publicHost.refs = { kind: "public", defaultBranch: "master", branches: ["master", "dev"] };
     const browser = await owner();
     await makeProject(browser, "shop");
+    await readyServer(browser, "prod-1");
     a.model.queue.push(
       call("create_app_from_git_url", {
         project: "shop",
         name: "web",
         url: "https://github.com/acme/site",
-        server: "host",
+        server: "prod-1",
       }),
       say("Created."),
     );
@@ -521,12 +528,13 @@ describe("the model's Git URL action is checked like a pasted link (31d R4-01)",
     usePublicHost();
     const browser = await owner();
     await makeProject(browser, "shop");
+    await readyServer(browser, "prod-1");
     a.model.queue.push(
       call("create_app_from_git_url", {
         project: "shop",
         name: "web",
         url: "https://github.com/acme/secret",
-        server: "host",
+        server: "prod-1",
       }),
       say("Waiting for access."),
       say("Created it."),
@@ -589,6 +597,8 @@ describe("guided imports check the Agent policies when they create (C1-16)", () 
     publicHost.refs = { kind: "public", defaultBranch: "main", branches: ["main"] };
     const browser = await owner();
     const serverId = await readyServer(browser, "prod-1");
+    // Two ready servers, so the import asks which (one alone is taken without asking).
+    await readyServer(browser, "prod-2");
     const sent = await send(browser, "just import https://github.com/acme/web");
     const form = await nextForm(sent.turn.id);
     expect(form.form.purpose).toBe("server");
@@ -668,19 +678,20 @@ describe("no half-made app on a build error (C1-19)", () => {
   test("a two-line build command is refused before anything exists; the corrected call works", async () => {
     const browser = await owner();
     await makeProject(browser, "shop");
+    await readyServer(browser, "prod-1");
     a.model.queue.push(
       call("create_app_from_git_url", {
         project: "shop",
         name: "web",
         url: "https://git.example.com/acme/web",
-        server: "host",
+        server: "prod-1",
         buildCommand: "npm ci\nnpm run build",
       }),
       call("create_app_from_git_url", {
         project: "shop",
         name: "web",
         url: "https://git.example.com/acme/web",
-        server: "host",
+        server: "prod-1",
         buildCommand: "npm ci && npm run build",
       }),
       say("Done."),
@@ -704,12 +715,13 @@ describe("no half-made app on a build error (C1-19)", () => {
     const browser = await owner();
     await connectGithub(browser);
     await makeProject(browser, "shop");
+    await readyServer(browser, "prod-1");
     a.model.queue.push(
       call("create_app_from_git_url", {
         project: "shop",
         name: "site",
         url: "https://github.com/acme/site",
-        server: "host",
+        server: "prod-1",
         startCommand: "node a.js\nnode b.js",
       }),
       call("create_app_from_provider", {
@@ -717,7 +729,7 @@ describe("no half-made app on a build error (C1-19)", () => {
         name: "web",
         provider: "GitHub",
         repository: "acme/web",
-        server: "host",
+        server: "prod-1",
         installCommand: "npm ci\r\nrm -rf /",
       }),
       call("create_app_from_provider", {
@@ -725,7 +737,7 @@ describe("no half-made app on a build error (C1-19)", () => {
         name: "nope",
         provider: "GitHub",
         repository: "acme/not-there",
-        server: "host",
+        server: "prod-1",
       }),
       say("Refused."),
     );

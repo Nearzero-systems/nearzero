@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { connectionUrl, encodeCredential, MASK, publicHint } from "../src/lib/connection.ts";
 import type { ServiceView } from "../src/lib/data/index.ts";
 import { startDeploy } from "../src/lib/deploys.ts";
@@ -12,9 +14,11 @@ import {
 import {
   canvasDetail,
   databaseSettings,
+  NO_SERVER_MESSAGE,
   onCanvas,
   SERVICE_STATUS,
   serverChoices,
+  serverOptions,
   serviceKindName,
   serviceTypeLabel,
 } from "../src/lib/projects.ts";
@@ -36,6 +40,8 @@ import {
   textProblems,
   warningsFor,
 } from "../src/lib/variables-editor.ts";
+
+const SRC = resolve(import.meta.dir, "../src");
 
 function service(overrides: Partial<ServiceView>): ServiceView {
   return {
@@ -331,18 +337,53 @@ describe("services on the Overview (spec 05 5.2)", () => {
     });
   });
 
-  test("the server picker: the host as Nearzero (local), then ready servers", () => {
-    expect(
-      serverChoices([
-        { id: "s2", name: "builder", readiness: "setup_needed", host: false },
-        { id: "host", name: "Nearzero host", readiness: "inactive", host: true },
-        { id: "s1", name: "eu-1", readiness: "ready", host: false },
-      ]),
-    ).toEqual([
-      { id: "host", label: "Nearzero (local)" },
-      { id: "s1", label: "eu-1" },
+  test("the server picker: the ready servers only, never the Nearzero host (spec 32.21)", () => {
+    const choices = serverChoices([
+      { id: "host", name: "Nearzero host", readiness: "ready", host: true },
+      { id: "s2", name: "builder", readiness: "setup_needed", host: false },
+      { id: "s1", name: "eu-1", readiness: "ready", host: false },
+      { id: "s3", name: "us-1", readiness: "ready", host: false },
+      { id: "s4", name: "asia-1", readiness: "inactive", host: false },
     ]);
+    expect(choices).toEqual([
+      { id: "s1", label: "eu-1" },
+      { id: "s3", label: "us-1" },
+    ]);
+    // The first ready server is chosen by default.
+    expect(serverOptions(choices)).toEqual([
+      { value: "s1", label: "eu-1", selected: true },
+      { value: "s3", label: "us-1", selected: false },
+    ]);
+    // With only the host, or nothing ready, there's nothing to pick: the dialogs say so.
+    expect(
+      serverChoices([{ id: "host", name: "Nearzero host", readiness: "ready", host: true }]),
+    ).toEqual([]);
     expect(serverChoices([])).toEqual([]);
+    expect(serverOptions([])).toEqual([]);
+  });
+
+  test("every create dialog picks from the ready servers and says when there is none (spec 32.21)", () => {
+    expect(NO_SERVER_MESSAGE).toBe(
+      "There's no server you can deploy to yet. Add a server under Servers, or ask an owner or admin for access to one.",
+    );
+    const dialogs = [
+      "components/projects/DatabaseDialog.astro",
+      "components/projects/ComposeDialog.astro",
+      "pages/[workspace]/dashboard/projects/[project]/[environment]/new-application.astro",
+    ];
+    for (const path of dialogs) {
+      const source = readFileSync(resolve(SRC, path), "utf8");
+      expect(source).toContain("serverOptions(");
+      expect(source).toContain("{NO_SERVER_MESSAGE}");
+      expect(source).not.toContain("Nearzero (local)");
+    }
+    // The pages that give the dialogs their servers build them with serverChoices.
+    for (const path of [
+      "pages/[workspace]/dashboard/projects/[project]/[environment]/[section].astro",
+      "pages/[workspace]/dashboard/projects/[project]/[environment]/new-application.astro",
+    ]) {
+      expect(readFileSync(resolve(SRC, path), "utf8")).toContain("serverChoices(");
+    }
   });
 });
 

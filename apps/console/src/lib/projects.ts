@@ -257,16 +257,25 @@ export interface ServerChoice {
 }
 
 /**
- * The server picker of the create dialogs (spec 08 8.1, 06 6.1): the Nearzero host as
- * "Nearzero (local)" when the person may use it, then the ready servers they can use.
+ * The server picker of the create dialogs (spec 08 8.1, 06 6.1): the ready servers the person
+ * can use, the first chosen by default. Never the Nearzero host, which takes no new services
+ * (spec 32.21).
  */
 export function serverChoices(targets: readonly ServerTarget[]): ServerChoice[] {
-  const host = targets.filter((target) => target.host);
-  const ready = targets.filter((target) => !target.host && target.readiness === "ready");
-  return [
-    ...host.map((target) => ({ id: target.id, label: "Nearzero (local)" })),
-    ...ready.map((target) => ({ id: target.id, label: target.name })),
-  ];
+  return targets
+    .filter((target) => !target.host && target.readiness === "ready")
+    .map((target) => ({ id: target.id, label: target.name }));
+}
+
+/** The picker's options, the first ready server selected (spec 32.21). */
+export function serverOptions(
+  choices: readonly ServerChoice[],
+): { value: string; label: string; selected: boolean }[] {
+  return choices.map((choice, index) => ({
+    value: choice.id,
+    label: choice.label,
+    selected: index === 0,
+  }));
 }
 
 export const NO_SERVER_MESSAGE =

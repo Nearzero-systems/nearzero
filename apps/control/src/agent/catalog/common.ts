@@ -2,10 +2,12 @@ import { AppError, SERVICE_KIND_LABELS } from "@nearzero/shared";
 import { z } from "zod";
 import { check } from "../../http/validate.ts";
 import { HOST_TARGET } from "../../runners/hub.ts";
+import { hostRefusal } from "../../services/placement.ts";
 import { pause } from "../abort.ts";
 import type { AccessRef, AgentContext } from "../context.ts";
 import { requireProductionAllowed, ServerChoiceNeeded } from "../context.ts";
 import {
+  namesNearzeroHost,
   type ProjectRef,
   resolveEnvironment,
   resolveProject,
@@ -122,14 +124,6 @@ export async function findProjectEnvironment(
   return { project, environment };
 }
 
-/** The Nearzero host as the server picker offers it (the guided import's words). */
-export const NEARZERO_HOST_OPTION = "Nearzero host — the machine Nearzero itself runs on";
-
-/**
- * Where a new service goes: the named server; else, when any server is ready, the person picks
- * one (or the Nearzero host when they may use it) in a form, never placed silently (30d R4-08);
- * else the Nearzero host when they may use it (the reply says so, spec 19.12).
- */
 /**
  * A server that isn't set up can't take a new service or a deploy (31d G4-03): what the person
  * reads says so and points at setup, instead of a runner that "reconnects by itself". The
@@ -164,53 +158,56 @@ export async function requireServerReady(
   );
 }
 
+/**
+ * Where a new service goes: the named server; else, when any server is ready, the person picks
+ * one in a form, never placed silently (30d R4-08). Never the Nearzero host (spec 32.21): naming
+ * it is refused, and it is not among the choices.
+ */
 export async function placeService(
   ctx: AgentContext,
   server: string | undefined,
-): Promise<{ id: string; name: string; note: string | null }> {
+): Promise<{ id: string; name: string }> {
   if (server?.trim()) {
+    if (await namesNearzeroHost(ctx, server)) throw hostRefusal("server");
     const found = await resolveServer(ctx, server);
+    if (found.isHost) throw hostRefusal("server");
     await requireServerReady(ctx, found, "created");
-    return { id: found.id, name: found.name, note: null };
+    return { id: found.id, name: found.name };
   }
-  const reachable = await visibleServers(ctx);
-  const others = reachable.filter((item) => !item.isHost);
-  const ready = others.length
-    ? await ctx.services.db
-        .selectFrom("server")
-        .select(["id", "name", "address"])
-        .where(
-          "id",
-          "in",
-          others.map((item) => item.id),
-        )
-        .where("setup_state", "=", "ready")
-        .orderBy("name")
-        .execute()
-    : [];
+  const ready = await readyServers(ctx);
   if (ready.length > 0) {
-    throw new ServerChoiceNeeded([
-      ...ready.map((item) => ({
+    throw new ServerChoiceNeeded(
+      ready.map((item) => ({
         value: item.id,
         label: item.name,
         ...(item.address ? { description: item.address } : {}),
       })),
-      ...(reachable.some((item) => item.isHost)
-        ? [{ value: HOST_TARGET, label: NEARZERO_HOST_OPTION }]
-        : []),
-    ]);
-  }
-  if (reachable.some((item) => item.isHost)) {
-    return {
-      id: HOST_TARGET,
-      name: "Nearzero host",
-      note: "No ready server was named or available, so it was placed on the Nearzero host (the machine Nearzero itself runs on). Tell the person.",
-    };
+    );
   }
   throw new AppError(
     "invalid_request",
     "The person has no ready server to put this on. Ask them to add and set up a server first.",
   );
+}
+
+/** The person's servers that are ready for deployments, by name; never the Nearzero host. */
+export async function readyServers(
+  ctx: AgentContext,
+): Promise<{ id: string; name: string; address: string }[]> {
+  const servers = (await visibleServers(ctx)).filter((item) => !item.isHost);
+  if (servers.length === 0) return [];
+  return ctx.services.db
+    .selectFrom("server")
+    .select(["id", "name", "address"])
+    .where("workspace_id", "=", ctx.actor.workspace.id)
+    .where(
+      "id",
+      "in",
+      servers.map((item) => item.id),
+    )
+    .where("setup_state", "=", "ready")
+    .orderBy("name")
+    .execute();
 }
 
 /** Parses with an area's own request schema, so refusals use the console's words. */

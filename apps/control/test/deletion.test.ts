@@ -40,7 +40,10 @@ async function setStatus(serviceId: string, status: "deploying" | "running" | "s
   await p.h.test.db.updateTable("service").set({ status }).where("id", "=", serviceId).execute();
 }
 
-/** A project with services on two servers: the host and one remote server. */
+/**
+ * A project with services on two servers: the host (a database from before spec 32.21) and one
+ * remote server.
+ */
 async function twoServerProject(owner: Browser) {
   const workspaceId = await workspaceIdOf(owner);
   const serverId = p.servers.add(workspaceId, "33333333-3333-4333-8333-333333333333");
@@ -125,7 +128,7 @@ describe("deleting a project (spec 05 5.1)", () => {
     const add = await owner.post(`/environments/${environmentId}/services`, {
       kind: "redis",
       name: "late",
-      serverId: "host",
+      serverId,
     });
     expect(add.status).toBe(409);
 

@@ -4,6 +4,7 @@ import {
   blankValues,
   type createEnvironmentRequestSchema,
   duplicateEnvironmentMessage,
+  HOST_NOT_A_DEPLOY_TARGET,
   isProductionEnvironment,
   type updateEnvironmentRequestSchema,
 } from "@nearzero/shared";
@@ -347,16 +348,12 @@ export async function createEnvironment(
         continue;
       }
       usedNames.add(nameKey);
-      // The Nearzero host is a deploy target only for instance administrators and allowed
-      // workspaces (spec 24 G3; B1-07): a copy never lands there for anyone else.
-      if (template.server_id === null && !actor.access.can("host.use")) {
+      // Nothing new goes on the Nearzero host (spec 32.21), so a copy never lands there, for
+      // anyone: the services already there keep running, but don't spread to new environments.
+      if (template.server_id === null) {
         notCopied.push({
           name: template.name,
-          reason: `${template.name} runs on the Nearzero host, which ${
-            actor.access.grants.hostAllowed
-              ? "you don't have access to"
-              : "this workspace can't use"
-          }, so it wasn't copied. Create it in this environment on another server.`,
+          reason: `${template.name} runs on the Nearzero host, so it wasn't copied. ${HOST_NOT_A_DEPLOY_TARGET}`,
         });
         continue;
       }

@@ -10,9 +10,9 @@ The error shape, codes and cookies are those of [identity.md](identity.md). Code
 
 | Code | Status | Meaning here |
 | --- | --- | --- |
-| `invalid_request` | 400 | A field is wrong; `fields` names it. Variables errors use `lines.N` (text mode) or `rows.N` (form mode, 1-based); create-time variable rows use `variables.N` (0-based). A typed confirmation that doesn't match uses `fields.confirm`. |
+| `invalid_request` | 400 | A field is wrong; `fields` names it. Variables errors use `lines.N` (text mode) or `rows.N` (form mode, 1-based); create-time variable rows use `variables.N` (0-based). A typed confirmation that doesn't match uses `fields.confirm`. The Nearzero host as a new service's server: `Nearzero's own machine isn't a place to deploy. Choose one of your servers.` in `message` and `fields.serverId`, for everyone (spec 32.21). |
 | `unauthenticated` | 401 | No live session |
-| `forbidden` | 403 | The object is visible but the action isn't allowed; the message names the capability (`it needs the "Create services" permission`) or the rule (`Only Nearzero administrators can use the Nearzero host.`) |
+| `forbidden` | 403 | The object is visible but the action isn't allowed; the message names the capability (`it needs the "Create services" permission`) or the rule |
 | `not_found` | 404 | Doesn't exist, is in another workspace, or the person can't see it. These look the same on purpose (spec 22.4 rules 1 and 3), for owners too. |
 | `conflict` | 409 | The current state refuses it: duplicate names, a non-empty environment, deploying services, a stale delete plan, a delete already running, a newer saved version of variables (also when two first saves of the same set race: one saves, the other gets this), a workspace with projects |
 
@@ -33,7 +33,7 @@ The error shape, codes and cookies are those of [identity.md](identity.md). Code
 | See the names of shared variables | the environment in scope |
 | See the values of shared variables, and edit them | the whole environment in scope: all its services, not only some (an environment ticked only as the parent of a granted service doesn't count), since its shared values reach every service in it (decision on B1-33) |
 | Read and edit a service's variables; show a database password | the service in scope |
-| Put a service on the Nearzero host | instance administrator (spec 22.2, G3) |
+| Put a service on the Nearzero host | nobody (spec 32.21); the services already there keep deploying for whoever may use the host (spec 22.2, G3) |
 | Put a service on a server | the server in scope (servers register with the permission module in M6) |
 
 Something a member creates (a project, a service and its copies) is added to their direct access when their scope wouldn't otherwise reach it, so they can open what they just made.
@@ -144,7 +144,7 @@ A delete runs as the background job `deletion.remove-services`: each service is 
 | Endpoint | Request | Response |
 | --- | --- | --- |
 | `GET /projects/:projectId/environments` | | `{ environments: EnvironmentView[], can: { create } }` |
-| `POST /projects/:projectId/environments` | `{ name, description?, variables?: { from: environmentId \| null, values?: boolean } }` | 201 `{ environment, message: "Created <name>", copiedServices, notCopied: { name, reason }[] }` |
+| `POST /projects/:projectId/environments` | `{ name, description?, variables?: { from: environmentId \| null, values?: boolean } }` | 201 `{ environment, message: "Created <name>", copiedServices, notCopied: { name, reason }[] }`; a service on the Nearzero host is never copied (`<name> runs on the Nearzero host, so it wasn't copied. Nearzero's own machine isn't a place to deploy. Choose one of your servers.`, spec 32.21) |
 | `GET /environments/:environmentId` | | `{ environment: EnvironmentView & { project: { id, name } } }` |
 | `PATCH /environments/:environmentId` | `{ name?, description? }` | `{ environment }` |
 | `DELETE /environments/:environmentId` | | `{ deleted: true }`; 409 "Delete or move its N services first." or for the default environment |

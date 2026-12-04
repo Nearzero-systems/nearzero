@@ -409,16 +409,30 @@ export async function visibleServers(ctx: AgentContext): Promise<ServerRef[]> {
       aliases: [row.address],
       isHost: false,
     }));
-  if (ctx.actor.access.can("host.use")) {
-    servers.push({
-      id: HOST_TARGET,
-      name: "Nearzero host",
-      address: null,
-      aliases: ["host", "nearzero", "the host", "nearzero-host", "control plane"],
-      isHost: true,
-    });
-  }
+  if (ctx.actor.access.can("host.use")) servers.push(nearzeroHostRef());
   return servers;
+}
+
+/** The Nearzero host under the names people give it. */
+function nearzeroHostRef(): ServerRef {
+  return {
+    id: HOST_TARGET,
+    name: "Nearzero host",
+    address: null,
+    aliases: ["host", "nearzero", "the host", "nearzero-host", "control plane"],
+    isHost: true,
+  };
+}
+
+/**
+ * Whether the server named for a new service is the Nearzero host, for anyone, whether or not
+ * they may use it (spec 32.21): "host", its other names, or a close spelling of them that no
+ * server of theirs matches better.
+ */
+export async function namesNearzeroHost(ctx: AgentContext, query: string): Promise<boolean> {
+  const servers = (await visibleServers(ctx)).filter((server) => !server.isHost);
+  const match = matchByName([...servers, nearzeroHostRef()], query);
+  return match.kind === "one" && match.item.isHost;
 }
 
 /** The answer when a member names a server that isn't one of theirs (spec 32.11). */

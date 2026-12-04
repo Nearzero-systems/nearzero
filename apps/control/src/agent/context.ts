@@ -70,9 +70,9 @@ export class PolicyRefusal extends Error {
 
 /** A refusal of the model's input itself (a secret-looking command, file contents…). */
 /**
- * No server was named and at least one ready server exists (30d R4-08): the person picks one,
- * or the Nearzero host when they may use it, in the same picker the guided import uses, and the
- * action runs again with their choice.
+ * No server was named and at least one ready server exists (30d R4-08): the person picks one of
+ * their ready servers (never the Nearzero host, spec 32.21) in the same picker the guided import
+ * uses, and the action runs again with their choice.
  */
 export class ServerChoiceNeeded extends Error {
   constructor(readonly options: { value: string; label: string; description?: string }[]) {

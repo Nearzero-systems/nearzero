@@ -1,5 +1,7 @@
-import type { Capability } from "@nearzero/shared";
+import { randomUUID } from "node:crypto";
+import { type Capability, createServiceRequestSchema, HOST_SERVER_ID } from "@nearzero/shared";
 import { sql } from "kysely";
+import { loadGrants, WorkspaceAccess } from "../../src/access/grants.ts";
 import type { AccessTarget } from "../../src/access/objects.ts";
 import { ObjectRegistry } from "../../src/access/objects.ts";
 import { removeServicesJob } from "../../src/deletion/job.ts";
@@ -9,15 +11,24 @@ import type {
   TeardownResult,
   TeardownTarget,
 } from "../../src/deletion/teardown.ts";
+import type { WorkspaceActor } from "../../src/http/actor.ts";
+import { check } from "../../src/http/validate.ts";
 import { JobQueue } from "../../src/jobs/queue.ts";
 import { JobWorker } from "../../src/jobs/worker.ts";
 import { silentLogger } from "../../src/log.ts";
 import { registerProjectObjects } from "../../src/projects/objects.ts";
+import { createServiceAt } from "../../src/services/records.ts";
+import {
+  isInstanceAdmin,
+  type WorkspaceSummary,
+  workspaceMayUseHost,
+} from "../../src/workspaces/workspaces.ts";
 import {
   addMemberThroughInvitation,
   type Browser,
   createHarness,
   type Harness,
+  harnessOf,
   INSTANCE_RESEND,
   personIdOf,
 } from "./harness.ts";
@@ -77,6 +88,8 @@ export class FakeServers {
 export interface ProjectsHarness {
   h: Harness;
   servers: FakeServers;
+  /** A new server in the browser's active workspace, for services the API puts on a server. */
+  serverFor(browser: Browser): Promise<string>;
   teardown: FakeTeardown;
   /** Runs every due job (deletes) until none is left. */
   runJobs(): Promise<number>;
@@ -101,6 +114,9 @@ export async function createProjectsHarness(): Promise<ProjectsHarness> {
   return {
     h,
     servers,
+    async serverFor(browser) {
+      return servers.add(await workspaceIdOf(browser), randomUUID());
+    },
     teardown,
     async runJobs() {
       let ran = 0;
@@ -208,15 +224,103 @@ export async function makeProject(
   return result;
 }
 
+/**
+ * A new service. On a server (`serverId`), it is made through the API. Without one, or with
+ * "host", it is a service from before spec 32.21 on the Nearzero host: the API no longer puts
+ * new services there, so it is set up directly, through the services area with the host as its
+ * server, by the same person, who must have been allowed on the host then.
+ */
 export async function makeService(
   browser: Browser,
   environmentId: string,
   body: Record<string, unknown>,
 ) {
-  const reply = await browser.post(`/environments/${environmentId}/services`, {
-    serverId: "host",
-    ...body,
+  if (body.serverId !== undefined && body.serverId !== HOST_SERVER_ID) {
+    const reply = await browser.post(`/environments/${environmentId}/services`, body);
+    if (reply.status !== 201) throw new Error(JSON.stringify(reply.body));
+    return reply.body;
+  }
+  const harness = harnessOf(browser);
+  const actor = await actorOf(harness, browser);
+  await actor.access.require("host.use");
+  const input = check(createServiceRequestSchema, { ...body, serverId: HOST_SERVER_ID });
+  const created = await createServiceAt(harness.services, actor, environmentId, null, input);
+  // What the API would have answered.
+  return JSON.parse(JSON.stringify(created));
+}
+
+let servers = 0;
+
+/**
+ * A server record in the browser's active workspace, as a finished setup leaves it, for
+ * harnesses that register the real server objects. No runner is connected unless the test
+ * connects one (FakeRunner.connect with its id).
+ */
+export async function addServer(
+  harness: Harness,
+  browser: Browser,
+  name = "prod-1",
+  setupState: "ready" | "not_started" | "running" | "failed" = "ready",
+): Promise<string> {
+  const workspaceId = await workspaceIdOf(browser);
+  const n = ++servers;
+  const key = await harness.test.db
+    .insertInto("ssh_key")
+    .values({
+      workspace_id: workspaceId,
+      name: `${name}-key-${n}`,
+      key_type: "ed25519",
+      public_key: "ssh-ed25519 AAAA",
+      fingerprint: `SHA256:${name}-${n}`,
+      private_key_sealed: "nzs1.x",
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const row = await harness.test.db
+    .insertInto("server")
+    .values({
+      workspace_id: workspaceId,
+      name,
+      address: `198.51.100.${(n % 250) + 1}`,
+      port: 2200 + Math.floor(n / 250),
+      ssh_user: "root",
+      ssh_key_id: key.id,
+      label: `s${n}-${Date.now().toString(36)}`,
+      setup_state: setupState,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  return row.id;
+}
+
+/** The person a browser is signed in as, in their active workspace, as a request sees them. */
+export async function actorOf(harness: Harness, browser: Browser): Promise<WorkspaceActor> {
+  const session = (await browser.get("/auth/session")).body;
+  if (!session.signedIn || !session.workspace) throw new Error(JSON.stringify(session));
+  const { db, objects } = harness.services;
+  const personId = session.person.id as string;
+  const workspace = session.workspace as WorkspaceSummary;
+  const [instanceAdmin, hostAllowed] = await Promise.all([
+    isInstanceAdmin(db, personId),
+    workspaceMayUseHost(db, workspace.id),
+  ]);
+  const grants = await loadGrants(db, {
+    personId,
+    workspaceId: workspace.id,
+    role: workspace.role,
+    isInstanceAdmin: instanceAdmin,
+    hostAllowed,
   });
-  if (reply.status !== 201) throw new Error(JSON.stringify(reply.body));
-  return reply.body;
+  return {
+    personId,
+    email: session.person.email,
+    sessionId: "test-session",
+    clientAddress: "127.0.0.1",
+    secure: false,
+    userAgent: null,
+    workspace,
+    role: workspace.role,
+    isInstanceAdmin: instanceAdmin,
+    access: new WorkspaceAccess(db, objects, grants),
+  };
 }

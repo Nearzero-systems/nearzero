@@ -172,6 +172,48 @@ async function logOf(id: string): Promise<string> {
   return (await owner.get(`/deployments/${id}/log?lines=all`)).body.text as string;
 }
 
+describe("a service already on the Nearzero host keeps working (spec 32.21)", () => {
+  test("it deploys, redeploys, takes setting changes and shows its logs there", async () => {
+    // Set up as a service from before 32.21: nothing new can be put on the host.
+    const service = await app();
+    const row = await h.test.db
+      .selectFrom("service")
+      .select("server_id")
+      .where("id", "=", service.id)
+      .executeTakeFirstOrThrow();
+    expect(row.server_id).toBeNull();
+    expect((await owner.get(`/services/${service.id}`)).body.service.serverId).toBe("host");
+    const first = await deploy(service.id);
+    await runJobs();
+    expect((await deployment(first.id)).status).toBe("active");
+    expect(await logOf(first.id)).toContain("Deployment complete");
+    expect(runner.serviceContainers(service.id)).toHaveLength(1);
+    const changed = await owner.patch(`/services/${service.id}`, {
+      settings: { image: "nginx:1.27-alpine" },
+    });
+    expect(changed.status).toBe(200);
+    const again = await owner.post(`/deployments/${first.id}/redeploy`, {});
+    expect(again.status).toBe(202);
+    await runJobs();
+    const listed = (await owner.get(`/services/${service.id}/deployments`)).body.deployments;
+    expect(listed.map((item: { statusLabel: string }) => item.statusLabel)).toEqual([
+      "Active",
+      "Previous version",
+    ]);
+    expect(runner.serviceContainers(service.id)).toHaveLength(1);
+    expect((await owner.get(`/services/${service.id}`)).body.service.settings.source).toMatchObject(
+      { type: "image", image: "nginx:1.27-alpine" },
+    );
+    for (const container of runner.serviceContainers(service.id)) container.output = "ready\n";
+    const cookie = [...owner.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
+    const logs = await h.app.request(`/api/v1/services/${service.id}/logs?follow=0&tail=100`, {
+      headers: { cookie },
+    });
+    expect(logs.status).toBe(200);
+    expect(await logs.text()).toContain("ready");
+  });
+});
+
 describe("deploying an image (spec 6.5)", () => {
   test("a slow DNS lookup never holds a deploy up: its note follows in the log (punch list 18)", async () => {
     let answer: (lines: string[]) => void = () => {};

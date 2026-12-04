@@ -1,5 +1,6 @@
 import {
   createServerRequestSchema,
+  HOST_NOT_A_DEPLOY_TARGET,
   portNumberSchema,
   SERVER_READINESS_LABELS,
   updateServerRequestSchema,
@@ -66,7 +67,7 @@ export const listServersCapability = defineCapability({
   name: "list_servers",
   area: "servers",
   description:
-    'List the servers the person can reach, each with whether it is "ready for deployments" and the next step. Includes the Nearzero host when the person may use it.',
+    'List the servers the person can reach, each with whether it is "ready for deployments" and the next step. Includes the Nearzero host when the person may use it: it runs Nearzero and the services already on it, and takes no new ones.',
   input: z.object({}),
   policies: [],
   changes: false,
@@ -84,11 +85,15 @@ export const listServersCapability = defineCapability({
           ? {
               nearzeroHost: {
                 name: "Nearzero host",
-                description: "The machine Nearzero itself runs on.",
-                readyForDeployments: online,
-                nextStep: online
-                  ? "Ready for deployments."
-                  : "Its runner isn't connected. On the host, check it with: sudo nearzero status",
+                description: `The machine Nearzero itself runs on. ${HOST_NOT_A_DEPLOY_TARGET} The services already on it keep running there.`,
+                takesNewServices: false,
+                runnerConnected: online,
+                ...(online
+                  ? {}
+                  : {
+                      nextStep:
+                        "Its runner isn't connected. On the host, check it with: sudo nearzero status",
+                    }),
               },
             }
           : {}),
@@ -114,7 +119,9 @@ export const readServerCapability = defineCapability({
         target: "Nearzero host",
         result: {
           name: "Nearzero host",
-          readyForDeployments: ctx.services.runners.isOnline(HOST_TARGET),
+          description: `The machine Nearzero itself runs on. ${HOST_NOT_A_DEPLOY_TARGET}`,
+          takesNewServices: false,
+          runnerConnected: ctx.services.runners.isOnline(HOST_TARGET),
         },
       };
     }

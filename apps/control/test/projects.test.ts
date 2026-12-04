@@ -201,7 +201,11 @@ describe("environments (spec 05 5.3)", () => {
   test("delete is allowed only when the environment is empty", async () => {
     const owner = await setUpNamedOwner(p.h);
     const { environments } = await makeProject(owner, "Web", ["staging"]);
-    await makeService(owner, environments.development as string, { kind: "redis", name: "cache" });
+    await makeService(owner, environments.development as string, {
+      kind: "redis",
+      name: "cache",
+      serverId: await p.serverFor(owner),
+    });
     const busy = await owner.delete(`/environments/${environments.staging}`);
     expect(busy.status).toBe(409);
     expect(busy.body.error.message).toBe("Delete or move its 1 service first.");
@@ -229,16 +233,18 @@ describe("environments (spec 05 5.3)", () => {
     const owner = await setUpNamedOwner(p.h);
     const { projectId, environments } = await makeProject(owner, "Shop");
     const development = environments.development as string;
+    const serverId = await p.serverFor(owner);
     await makeService(owner, development, {
       kind: "application",
       name: "api",
+      serverId,
       variables: [
         { name: "API_KEY", value: "s3cret" },
         { name: "MODE", value: "dev" },
       ],
     });
-    await makeService(owner, development, { kind: "postgres", name: "db" });
-    await makeService(owner, development, { kind: "redis", name: "cache" });
+    await makeService(owner, development, { kind: "postgres", name: "db", serverId });
+    await makeService(owner, development, { kind: "redis", name: "cache", serverId });
     await owner.put(`/environments/${development}/variables`, {
       text: "# shared\nREGION=eu\nTOKEN=abc\n",
     });

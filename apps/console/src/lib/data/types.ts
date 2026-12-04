@@ -409,7 +409,10 @@ export interface ServiceDetail extends ServiceView {
   copies: ServiceCopy[];
 }
 
-/** Where a service can go: the Nearzero host (when the person may use it) or a server. */
+/**
+ * A server the person can use, or the Nearzero host when they may use it (for the services
+ * already there; no new service goes on the host, spec 32.21).
+ */
 export interface ServerTarget {
   id: string;
   name: string;

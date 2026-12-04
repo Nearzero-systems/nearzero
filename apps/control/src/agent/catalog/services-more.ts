@@ -132,7 +132,6 @@ export const createComposeFromYaml = defineCapability({
         created: { id: created.service.id, name: created.service.name, server: place.name },
         alsoAddedTo: created.alsoAddedTo.map((copy) => copy.environmentName),
         notes: [
-          ...(place.note ? [place.note] : []),
           ...(created.message ? [created.message] : []),
           ...created.notes,
           ...created.notAddedTo.map((left) => `${left.environmentName}: ${left.reason}`),
@@ -196,7 +195,6 @@ export const createComposeFromRepository = defineCapability({
       result: {
         created: { id: created.service.id, name: created.service.name, server: place.name },
         notes: [
-          ...(place.note ? [place.note] : []),
           ...saved.notes,
           ...created.notAddedTo.map((left) => `${left.environmentName}: ${left.reason}`),
         ],
@@ -281,14 +279,11 @@ export const createDatabase = defineCapability({
       agentCreateOptions(ctx),
     );
     const saved = created.service.settings as Record<string, unknown>;
-    const server =
-      place.id === "host"
-        ? null
-        : await ctx.services.db
-            .selectFrom("server")
-            .select(["address"])
-            .where("id", "=", place.id)
-            .executeTakeFirst();
+    const server = await ctx.services.db
+      .selectFrom("server")
+      .select(["address"])
+      .where("id", "=", place.id)
+      .executeTakeFirst();
     const port = Number(saved.port ?? 0) || null;
     return {
       target: `${created.service.name} on ${place.name}`,
@@ -311,7 +306,6 @@ export const createDatabase = defineCapability({
           "Generated and stored by Nearzero. The person sees it and the full connection URLs on the database's page.",
         alsoAddedTo: created.alsoAddedTo.map((copy) => copy.environmentName),
         notes: [
-          ...(place.note ? [place.note] : []),
           ...(created.message ? [created.message] : []),
           ...created.notes,
           ...created.notAddedTo.map((left) => `${left.environmentName}: ${left.reason}`),

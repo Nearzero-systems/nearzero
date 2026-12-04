@@ -7,13 +7,20 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
+import { HOST_NOT_A_DEPLOY_TARGET } from "@nearzero/shared";
 import {
   agentSettingsFromEnv,
   configureAgent,
   ignoredLegacyAgentSettings,
 } from "../../src/agent/settings.ts";
 import { setUpNamedOwner } from "../support/harness.ts";
-import { addMember, makeProject, makeService, workspaceIdOf } from "../support/projects.ts";
+import {
+  addMember,
+  addServer,
+  makeProject,
+  makeService,
+  workspaceIdOf,
+} from "../support/projects.ts";
 import {
   type AgentHarness,
   call,
@@ -66,14 +73,15 @@ async function rows(browser: Awaited<ReturnType<typeof owner>>, text: string) {
 }
 
 describe("a member of a host-allowed workspace (B1-28)", () => {
-  test("creates a project, then a service on the Nearzero host, in one turn", async () => {
+  test("creates a project, then a service in it, in one turn; never on the Nearzero host (spec 32.21)", async () => {
     const browser = await owner();
     const workspaceId = await workspaceIdOf(browser);
     await a.db.insertInto("host_allowed_workspace").values({ workspace_id: workspaceId }).execute();
-    // The host is among the servers they were given (32.11).
+    const serverId = await addServer(a.h, browser, "prod-1");
+    // The host and prod-1 are the servers they were given (32.11).
     const member = await addMember(a.h, browser, "mia@example.com", {
       capabilities: ["projects.create", "services.create"],
-      scope: { serverIds: ["host"] },
+      scope: { serverIds: ["host", serverId] },
     });
     a.model.queue.push(
       call("create_project", { name: "orders" }),
@@ -83,11 +91,74 @@ describe("a member of a host-allowed workspace (B1-28)", () => {
         kind: "redis",
         server: "host",
       }),
+      call("create_database", {
+        project: "orders",
+        name: "cache",
+        kind: "redis",
+        server: "prod-1",
+      }),
       say("Done."),
     );
-    const finished = await rows(member, "make an orders project with a redis cache on the host");
-    expect(finished.map((row) => row.state)).toEqual(["succeeded", "succeeded"]);
-    expect(finished[1]?.target).toBe("cache on Nearzero host");
+    const finished = await rows(member, "make an orders project with a redis cache");
+    expect(finished.map((row) => row.state)).toEqual(["succeeded", "failed", "succeeded"]);
+    expect(finished[1]?.reason).toBe(HOST_NOT_A_DEPLOY_TARGET);
+    expect(results()[1]).toContain(HOST_NOT_A_DEPLOY_TARGET);
+    expect(finished[2]?.target).toBe("cache on prod-1");
+    const made = await a.db.selectFrom("service").select(["name", "server_id"]).execute();
+    expect(made).toEqual([{ name: "cache", server_id: serverId }]);
+  });
+});
+
+describe("nothing new goes on the Nearzero host through the Agent (spec 32.21)", () => {
+  test("every create action refuses it by any of its names, for an instance administrator too", async () => {
+    const browser = await owner();
+    expect((await browser.get("/workspace")).body.isInstanceAdmin).toBe(true);
+    await makeProject(browser, "shop");
+    await addServer(a.h, browser, "prod-1");
+    a.model.queue.push(
+      call("create_app_from_image", {
+        project: "shop",
+        name: "web",
+        image: "nginx:1",
+        server: "host",
+      }),
+      call("create_app_from_image", {
+        project: "shop",
+        name: "web",
+        image: "nginx:1",
+        server: "Nearzero host",
+      }),
+      call("create_app_from_git_url", {
+        project: "shop",
+        name: "site",
+        url: "https://git.example.com/acme/site",
+        server: "nearzero",
+      }),
+      call("create_compose_from_yaml", {
+        project: "shop",
+        name: "stack",
+        yaml: "services:\n  web:\n    image: nginx:1\n",
+        server: "the host",
+      }),
+      call("create_database", { project: "shop", name: "cache", kind: "redis", server: "host" }),
+      call("list_servers"),
+      say("Refused."),
+    );
+    const finished = await rows(browser, "put them all on the nearzero machine");
+    expect(finished.map((row) => row.state)).toEqual([
+      "failed",
+      "failed",
+      "failed",
+      "failed",
+      "failed",
+      "succeeded",
+    ]);
+    for (const row of finished.slice(0, 5)) expect(row.reason).toBe(HOST_NOT_A_DEPLOY_TARGET);
+    expect(await a.db.selectFrom("service").select("id").execute()).toEqual([]);
+    // The host is still listed, saying it takes nothing new.
+    const listed = JSON.parse(results()[5] as string);
+    expect(JSON.stringify(listed)).toContain('"takesNewServices":false');
+    expect(JSON.stringify(listed)).toContain(HOST_NOT_A_DEPLOY_TARGET);
   });
 });
 
@@ -243,12 +314,13 @@ describe("Git imports set the builder when they create the app (30d R4-06)", () 
     });
     const browser = await owner();
     await makeProject(browser, "shop");
+    await addServer(a.h, browser, "prod-1");
     a.model.queue.push(
       call("create_app_from_git_url", {
         project: "shop",
         name: "web",
         url: "github.com/acme/web",
-        server: "host",
+        server: "prod-1",
         builder: "dockerfile",
         dockerfilePath: "docker/Dockerfile",
         startCommand: "node server.js",
@@ -257,7 +329,7 @@ describe("Git imports set the builder when they create the app (30d R4-06)", () 
         project: "shop",
         name: "api",
         url: "github.com/acme/api",
-        server: "host",
+        server: "prod-1",
         buildCommand: "API_TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123456789 npm run build",
       }),
       say("Created."),
@@ -289,12 +361,13 @@ describe("databases with their image, database name and user (30d R4-07)", () =>
   test("a postgres 15 database called orders; passwords and fields a kind lacks are refused", async () => {
     const browser = await owner();
     await makeProject(browser, "shop");
+    await addServer(a.h, browser, "prod-1");
     a.model.queue.push(
       call("create_database", {
         project: "shop",
         name: "orders",
         kind: "postgres",
-        server: "host",
+        server: "prod-1",
         image: "postgres:15",
         databaseName: "orders",
         user: "shop",
@@ -303,21 +376,21 @@ describe("databases with their image, database name and user (30d R4-07)", () =>
         project: "shop",
         name: "cache",
         kind: "redis",
-        server: "host",
+        server: "prod-1",
         password: "hunter22",
       }),
       call("create_database", {
         project: "shop",
         name: "cache",
         kind: "redis",
-        server: "host",
+        server: "prod-1",
         databaseName: "zero",
       }),
       call("create_database", {
         project: "shop",
         name: "odd",
         kind: "postgres",
-        server: "host",
+        server: "prod-1",
         image: "postgres 15",
       }),
       say("Created."),

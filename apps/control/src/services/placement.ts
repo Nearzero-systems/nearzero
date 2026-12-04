@@ -1,4 +1,9 @@
-import { AppError, HOST_SERVER_ID, PUBLIC_PORT_RANGE } from "@nearzero/shared";
+import {
+  AppError,
+  HOST_NOT_A_DEPLOY_TARGET,
+  HOST_SERVER_ID,
+  PUBLIC_PORT_RANGE,
+} from "@nearzero/shared";
 import { sql } from "kysely";
 import { notFound } from "../access/grants.ts";
 import { composePublishedPorts } from "../compose-runtime/plan.ts";
@@ -9,12 +14,12 @@ import { readAppSettings } from "../service-runtime/app-settings.ts";
 import { appNameSuffix } from "./generate.ts";
 
 /**
- * Where a service runs and what it takes there: the server (the Nearzero host or one of the
- * workspace's servers), a unique internal app name, and for databases a public port that no
- * other service on the same server uses (spec 06 6.1, spec 08 8.1).
+ * Where a service runs and what it takes there: one of the workspace's servers, a unique
+ * internal app name, and for databases a public port that no other service on the same server
+ * uses (spec 06 6.1, spec 08 8.1). Services from before 32.21 may still run on the Nearzero host.
  */
 
-/** The stored server id: null is the Nearzero host. */
+/** The stored server id: null is the Nearzero host, where only services from before 32.21 run. */
 export type Placement = string | null;
 
 export function serverIdOut(serverId: Placement): string {
@@ -22,16 +27,23 @@ export function serverIdOut(serverId: Placement): string {
 }
 
 /**
- * Checks the person may put a service on this server and returns where it goes. The Nearzero
- * host is for instance administrators (spec 22.2, spec 24 G3). Other servers must be in the
- * workspace and in the person's reach; they are resolved through the permission module, so
- * until the servers milestone registers them every server id is "not found".
+ * The refusal of the Nearzero host as the server of a new service, or of one moved there, for
+ * everyone, instance administrators too (spec 32.21): the host runs Nearzero only. A refused
+ * choice, like any other: 400 `invalid_request` with the field named.
  */
-export async function choosePlacement(actor: WorkspaceActor, serverId: string): Promise<Placement> {
-  if (serverId === HOST_SERVER_ID) {
-    await actor.access.require("host.use");
-    return null;
-  }
+export function hostRefusal(field = "serverId"): AppError {
+  return new AppError("invalid_request", HOST_NOT_A_DEPLOY_TARGET, {
+    fields: { [field]: HOST_NOT_A_DEPLOY_TARGET },
+  });
+}
+
+/**
+ * Checks the person may put a new service on this server and returns where it goes: one of the
+ * workspace's servers in the person's reach, never the Nearzero host (spec 32.21). Servers are
+ * resolved through the permission module, so one the person can't use is "not found".
+ */
+export async function choosePlacement(actor: WorkspaceActor, serverId: string): Promise<string> {
+  if (serverId === HOST_SERVER_ID) throw hostRefusal();
   // Server ids are uuids like every other id; anything else can't be one of them.
   if (!isOurId(serverId)) throw notFound("server");
   await actor.access.require("server.see", { kind: "server", id: serverId });

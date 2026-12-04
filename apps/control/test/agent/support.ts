@@ -14,6 +14,7 @@ import {
   FakeObjects,
   type Harness,
   INSTANCE_RESEND,
+  linkBrowser,
   Outside,
   TEST_SECRET,
 } from "../support/harness.ts";
@@ -389,7 +390,7 @@ export async function createAgentHarness(prefix = "nz_m11_"): Promise<AgentHarne
     fakes: new FakeObjects(),
     app,
     restart: () => createApp({ db: test.db, log, services }),
-    browser: (options) => new Browser(app, options),
+    browser: (options) => linkBrowser(new Browser(app, options), h),
     async reset() {
       await waitAllClosed(test.db);
       await sql`

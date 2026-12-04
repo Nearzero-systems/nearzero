@@ -8,7 +8,7 @@ import {
   SERVICE_NAME_MAX,
   suggestAppNameBase,
 } from "@nearzero/shared/browser";
-import { NO_SERVER_MESSAGE, type ServerChoice } from "../../lib/projects.ts";
+import { NO_SERVER_MESSAGE, type ServerChoice, serverOptions } from "../../lib/projects.ts";
 import Button from "../ui/Button.astro";
 import Dialog from "../ui/Dialog.astro";
 import Field from "../ui/Field.astro";
@@ -94,7 +94,7 @@ const kinds = [...DATABASE_KINDS].sort((a, b) => rank(a) - rank(b));
           name="serverId"
           label="Select a Server"
           as="select"
-          options={servers.map((server, index) => ({ value: server.id, label: server.label, selected: index === 0 }))}
+          options={serverOptions(servers)}
         />
       ) : (
         <div data-field>

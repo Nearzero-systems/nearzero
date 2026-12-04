@@ -255,11 +255,13 @@ describe("SSH keys (spec 9.7)", () => {
 
   test("a key apps clone with lists them, and deleting it is allowed (spec 9.7)", async () => {
     const key = await addKey(owner);
+    // The app runs on a server that signs in with another key.
+    const server = await addServer(owner, (await addKey(owner, "server")).id);
     const project = await owner.post("/projects", { name: "shop" });
     const service = await owner.post(`/environments/${project.body.environmentId}/services`, {
       kind: "application",
       name: "web",
-      serverId: "host",
+      serverId: server.body.server.id,
       settings: { image: "nginx:alpine", servicePort: 80 },
     });
     expect(service.status).toBe(201);

@@ -110,6 +110,9 @@ export function serverRoutes(services: ControlServices): Hono<AppEnv> {
 
   // ---- Deploy targets and the Nearzero host
 
+  // The servers the person can use, and the Nearzero host when they may use it: the services
+  // already there keep deploying, and pages name the host. No new service goes there (spec
+  // 32.21), so the create dialogs leave it out.
   app.get("/servers/targets", async (c) => {
     const actor = await workspaceActorFor(c, services);
     const servers = await listServers(services, actor);

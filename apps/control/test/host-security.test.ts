@@ -30,7 +30,7 @@ import {
   INSTANCE_RESEND,
   setUpNamedOwner,
 } from "./support/harness.ts";
-import { makeProject, makeService } from "./support/projects.ts";
+import { addServer, makeProject, makeService } from "./support/projects.ts";
 
 /**
  * The Nearzero host and copies (spec 24 G3, 22.2, 05 5.4): application bind mounts on the host
@@ -356,7 +356,7 @@ describe("withdrawing a workspace's host allowance (B1-07, spec 24 G3, 22.2)", (
     expect(
       (await owner.put(`/host/allowed-workspaces/${team.teamId}`, { allowed: false })).status,
     ).toBe(200);
-    // Creating a host service was already refused; deploying one is now too.
+    // Nobody creates a host service any more (spec 32.21); deploying one is now refused too.
     const refused = await deployBy(team.ann, team.id);
     expect(refused.status).toBe(403);
     expect(refused.body.error.message).toContain(
@@ -378,7 +378,7 @@ describe("withdrawing a workspace's host allowance (B1-07, spec 24 G3, 22.2)", (
       {
         name: "web",
         reason:
-          "web runs on the Nearzero host, which this workspace can't use, so it wasn't copied. Create it in this environment on another server.",
+          "web runs on the Nearzero host, so it wasn't copied. Nearzero's own machine isn't a place to deploy. Choose one of your servers.",
       },
     ]);
     // An instance administrator can still deploy it.
@@ -408,11 +408,15 @@ describe("copies get their own data (B1-05, B1-30, spec 05 5.4)", () => {
       }).mounts,
     ).toEqual([{ type: "volume", id: "m1", name: "data", containerPath: "/data" }]);
 
-    // End to end: the report's imported app, then a staging copy deployed and deleted.
+    // End to end: the report's imported app, then a staging copy deployed and deleted. Copies
+    // go on the original's server, never the Nearzero host (spec 32.21).
     const { environments, projectId } = await makeProject(owner, "Shop");
+    const serverId = await addServer(h, owner);
+    const server = await FakeRunner.connect(h.test.db, h.services.runners, serverId);
     const created = await makeService(owner, environments.development as string, {
       kind: "application",
       name: "web",
+      serverId,
       settings: { image: "nginx:alpine", servicePort: 80 },
     });
     const id = created.service.id as string;
@@ -450,10 +454,10 @@ describe("copies get their own data (B1-05, B1-30, spec 05 5.4)", () => {
     const deployed = await deployBy(owner, copy.id);
     await runJobs();
     expect((await deploymentOf(deployed.body.deployment.id)).status).toBe("active");
-    const mounts = runner.commands.find((command) => command.kind === "container.create")?.params
+    const mounts = server.commands.find((command) => command.kind === "container.create")?.params
       .mounts as { source: string }[];
     expect(mounts.map((mount) => mount.source)).toEqual([`${copy.app_name}-data`]);
-    expect(runner.volumes.has("legacy_shop_data")).toBe(false);
+    expect(server.volumes.has("legacy_shop_data")).toBe(false);
   });
 
   test("a removed volume's data goes only when nothing uses it, and the log says what happened (C1-10)", async () => {
@@ -761,6 +765,7 @@ describe("copies get their own data (B1-05, B1-30, spec 05 5.4)", () => {
     const created = await makeService(owner, environments.development as string, {
       kind: "application",
       name: "site",
+      serverId: await addServer(h, owner),
       settings: {},
     });
     const id = created.service.id as string;

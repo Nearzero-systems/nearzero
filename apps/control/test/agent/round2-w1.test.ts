@@ -168,7 +168,10 @@ async function projectNames(): Promise<string[]> {
   );
 }
 
+let servers = 0;
+
 async function readyServer(browser: Browser, name: string): Promise<string> {
+  servers += 1;
   const workspaceId = await workspaceIdOf(browser);
   const key = await a.db
     .insertInto("ssh_key")
@@ -187,7 +190,7 @@ async function readyServer(browser: Browser, name: string): Promise<string> {
     .values({
       workspace_id: workspaceId,
       name,
-      address: "198.51.100.4",
+      address: `198.51.100.${servers}`,
       ssh_user: "root",
       ssh_key_id: key.id,
       label: `${name}${Date.now().toString(36)}`,
@@ -265,8 +268,9 @@ describe("production is left out of the Agent's copies while production changes 
   test("a database created in development isn't copied into production", async () => {
     const browser = await owner();
     const project = await makeProject(browser, "shop", ["staging", "production"]);
+    await readyServer(browser, "prod-1");
     a.model.queue.push(
-      call("create_database", { kind: "redis", project: "shop", name: "cache" }),
+      call("create_database", { kind: "redis", project: "shop", name: "cache", server: "prod-1" }),
       say("Created."),
     );
     const sent = await send(browser, "create a redis called cache in shop");
@@ -440,7 +444,7 @@ describe("a shared chat shows others only what they may see (B1-22)", () => {
 });
 
 describe("the model asks which server, never placing silently (30d R4-08)", () => {
-  test("with exactly one ready server, the person picks it (or the Nearzero host)", async () => {
+  test("with exactly one ready server, the person picks it, never the Nearzero host (spec 32.21)", async () => {
     const browser = await owner();
     const serverId = await readyServer(browser, "prod-1");
     await makeProject(browser, "shop");
@@ -451,10 +455,7 @@ describe("the model asks which server, never placing silently (30d R4-08)", () =
     const sent = await send(browser, "run nginx as web in shop");
     const form = await nextForm(sent.turn.id);
     expect(form.form).toMatchObject({ kind: "picker", purpose: "server" });
-    expect(form.form.options.map((option: { value: string }) => option.value)).toEqual([
-      serverId,
-      "host",
-    ]);
+    expect(form.form.options.map((option: { value: string }) => option.value)).toEqual([serverId]);
     expect(await a.db.selectFrom("service").select("id").execute()).toEqual([]);
     await answer(browser, sent.turn.id, form.formId, { outcome: "chosen", option: serverId });
     await waitClosed(a.db, sent.turn.id);
@@ -497,9 +498,15 @@ describe("pasted repository links are checked before anything is promised (30d R
     publicHost.refs = { kind: "public", defaultBranch: "master", branches: ["master", "dev"] };
     const browser = await owner();
     const serverId = await readyServer(browser, "prod-1");
+    const other = await readyServer(browser, "prod-2");
     const sent = await send(browser, "deploy https://github.com/acme/web");
     const server = await nextForm(sent.turn.id);
     expect(server.form).toMatchObject({ kind: "picker", purpose: "server" });
+    // The person's ready servers, never the Nearzero host (spec 32.21).
+    expect(server.form.options.map((option: { value: string }) => option.value)).toEqual([
+      serverId,
+      other,
+    ]);
     await answer(browser, sent.turn.id, server.formId, { outcome: "chosen", option: serverId });
     const variables = await nextForm(sent.turn.id, server.formId);
     expect(variables.form.kind).not.toBe("picker");
@@ -524,6 +531,7 @@ describe("pasted repository links are checked before anything is promised (30d R
     usePublicHost();
     publicHost.refs = { kind: "public", defaultBranch: "main", branches: ["main", "dev"] };
     const browser = await owner();
+    await readyServer(browser, "prod-1");
     const sent = await send(browser, "deploy github.com/acme/web/tree/dev");
     await nextForm(sent.turn.id);
     expect(publicHost.calls).toContain("inspect https://github.com/acme/web.git dev");
@@ -545,6 +553,7 @@ describe("pasted repository links are checked before anything is promised (30d R
   test("a private or missing repository: the access card, nothing created; Check again continues once it can be read", async () => {
     usePublicHost();
     const browser = await owner();
+    await readyServer(browser, "prod-1");
     const sent = await send(browser, "deploy https://github.com/acme/secret");
     const card = await nextForm(sent.turn.id);
     const events = (await savedEvents(a.db, sent.turn.id)) as Saved[];

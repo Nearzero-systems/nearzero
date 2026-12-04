@@ -7,6 +7,7 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
+import { HOST_NOT_A_DEPLOY_TARGET } from "@nearzero/shared";
 import { configureAgent } from "../../src/agent/settings.ts";
 import { removeServicesJob } from "../../src/deletion/job.ts";
 import { JobQueue } from "../../src/jobs/queue.ts";
@@ -15,7 +16,13 @@ import { silentLogger } from "../../src/log.ts";
 import { FakeGitHosts, type FakeRepository } from "../support/fake-git-hosts.ts";
 import type { Browser } from "../support/harness.ts";
 import { setUpNamedOwner } from "../support/harness.ts";
-import { addMember, FakeTeardown, makeProject, makeService } from "../support/projects.ts";
+import {
+  addMember,
+  addServer,
+  FakeTeardown,
+  makeProject,
+  makeService,
+} from "../support/projects.ts";
 import {
   type AgentHarness,
   call,
@@ -576,6 +583,8 @@ describe('"deploy <name>" and keeping going (spec 19.7)', () => {
 describe("import from Git (spec 19.7)", () => {
   test("a Dockerfile and a Compose file: it asks which; the variables form comes before the first deploy", async () => {
     const browser = await owner();
+    // The only ready server is taken without asking; never the Nearzero host (spec 32.21).
+    const serverId = await addServer(a.h, browser, "prod-1");
     hosts.gitea.repositories.splice(
       0,
       hosts.gitea.repositories.length,
@@ -623,7 +632,7 @@ describe("import from Git (spec 19.7)", () => {
       .select(["id", "name", "settings", "server_id"])
       .executeTakeFirstOrThrow();
     expect(service.name).toBe("web");
-    expect(service.server_id).toBeNull();
+    expect(service.server_id).toBe(serverId);
     expect((service.settings as { build?: { type: string } }).build?.type).toBe("dockerfile");
     expect((service.settings as { source?: { repository: string } }).source?.repository).toBe(
       "team/web",
@@ -633,11 +642,9 @@ describe("import from Git (spec 19.7)", () => {
     await waitClosed(a.db, sent.turn.id);
     const events = (await savedEvents(a.db, sent.turn.id)) as Saved[];
     const text = textOf(events);
+    expect(text).not.toContain("Nearzero host");
     expect(text).toContain(
-      "No server is ready for deployments yet, so I'm putting it on the Nearzero host",
-    );
-    expect(text).toContain(
-      "Created **web** in **web** / development on Nearzero host, from team/web (main)",
+      "Created **web** in **web** / development on prod-1, from team/web (main)",
     );
     expect(text).toContain("**web** is deployed");
     expect(await projectNames()).toEqual(["web"]);
@@ -666,6 +673,7 @@ describe("import from Git (spec 19.7)", () => {
     );
     await connectGitea(browser);
     await makeProject(browser, "shop");
+    await addServer(a.h, browser, "prod-1");
     const sent = await send(browser, "just import my docs repo");
     const project = await nextForm(sent.turn.id);
     expect(project.form.purpose).toBe("project");
@@ -686,6 +694,65 @@ describe("import from Git (spec 19.7)", () => {
     expect(textOf(events)).toContain("built with automatic language detection");
     expect(textOf(events)).toContain("I didn't deploy it, as you asked.");
     expect(await a.db.selectFrom("deployment").select("id").execute()).toHaveLength(0);
+  });
+
+  test("on the Nearzero host: refused in words, then the person's ready servers to pick from (spec 32.21)", async () => {
+    // The owner of the first workspace is an instance administrator, and still can't.
+    const browser = await owner();
+    const first = await addServer(a.h, browser, "prod-1");
+    const second = await addServer(a.h, browser, "prod-2");
+    hosts.gitea.repositories.splice(
+      0,
+      hosts.gitea.repositories.length,
+      repo("team/web", { Dockerfile: "FROM node:24-alpine\n" }),
+    );
+    await connectGitea(browser);
+    const sent = await send(browser, "import team/web on the nearzero host");
+    const server = await nextForm(sent.turn.id);
+    expect(server.form).toMatchObject({ kind: "picker", purpose: "server" });
+    expect(server.form.options.map((option: { value: string }) => option.value)).toEqual([
+      first,
+      second,
+    ]);
+    expect(textOf((await savedEvents(a.db, sent.turn.id)) as Saved[])).toContain(
+      HOST_NOT_A_DEPLOY_TARGET,
+    );
+    // A picker from before 32.21 that still offered the host: the answer is refused the same way.
+    await answer(browser, sent.turn.id, server.formId, { outcome: "chosen", option: "host" });
+    const again = await nextForm(sent.turn.id, server.formId);
+    expect(again.form).toMatchObject({ kind: "picker", purpose: "server" });
+    expect(await a.db.selectFrom("service").select("id").execute()).toEqual([]);
+    expect(await projectNames()).toEqual([]);
+    await answer(browser, sent.turn.id, again.formId, { outcome: "chosen", option: second });
+    await nextForm(sent.turn.id, again.formId);
+    const service = await a.db
+      .selectFrom("service")
+      .select(["server_id"])
+      .executeTakeFirstOrThrow();
+    expect(service.server_id).toBe(second);
+    await browser.post(`/agent/turns/${sent.turn.id}/stop`);
+    await waitClosed(a.db, sent.turn.id);
+  });
+
+  test("no ready server: it says so and creates nothing, even for an instance administrator (spec 32.21)", async () => {
+    const browser = await owner();
+    // A server that isn't set up yet doesn't count.
+    await addServer(a.h, browser, "prod-1", "not_started");
+    hosts.gitea.repositories.splice(
+      0,
+      hosts.gitea.repositories.length,
+      repo("team/web", { Dockerfile: "FROM node:24-alpine\n" }),
+    );
+    await connectGitea(browser);
+    const sent = await send(browser, "import team/web");
+    await waitClosed(a.db, sent.turn.id);
+    const text = textOf((await savedEvents(a.db, sent.turn.id)) as Saved[]);
+    expect(text).toBe(
+      "You have no server that's ready for deployments yet. Add one under Servers (or ask me to set one up), then ask again.",
+    );
+    expect(text).not.toContain("Nearzero host");
+    expect(await a.db.selectFrom("service").select("id").execute()).toEqual([]);
+    expect(await projectNames()).toEqual([]);
   });
 
   test("no usable account: Connect buttons that come back to the chat, and the import resumes there", async () => {

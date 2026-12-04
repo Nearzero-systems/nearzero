@@ -5,6 +5,7 @@ import {
   type CreateServiceRequest,
   checkEnvText,
   checkRows,
+  HOST_SERVER_ID,
   isProductionEnvironment,
   publicSecretWarnings,
   SERVICE_KIND_LABELS,
@@ -40,6 +41,7 @@ import {
   allocatePublicPort,
   choosePlacement,
   DUPLICATE_APP_NAME,
+  hostRefusal,
   NO_FREE_PORT_NOTE,
   type Placement,
   serverIdOut,
@@ -398,10 +400,31 @@ export interface CreateServiceOptions {
   skipCopy?: (environment: { id: string; name: string }) => string | null;
 }
 
+/**
+ * Every route and Agent tool creates services here: on one of the person's servers, never on
+ * the Nearzero host (spec 32.21).
+ */
 export async function createService(
   services: ControlServices,
   actor: WorkspaceActor,
   environmentId: string,
+  input: CreateServiceRequest,
+  options: CreateServiceOptions = {},
+): Promise<CreateServiceResult> {
+  await actor.access.require("service.create", { kind: "environment", id: environmentId });
+  const placement = await choosePlacement(actor, input.serverId);
+  return createServiceAt(services, actor, environmentId, placement, input, options);
+}
+
+/**
+ * createService once the server is settled. No route or Agent tool calls it: the tests use it
+ * to set up services from before 32.21 that are already on the Nearzero host.
+ */
+export async function createServiceAt(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  environmentId: string,
+  placement: Placement,
   input: CreateServiceRequest,
   options: CreateServiceOptions = {},
 ): Promise<CreateServiceResult> {
@@ -414,7 +437,6 @@ export async function createService(
     .where("e.workspace_id", "=", actor.workspace.id)
     .where("e.id", "=", environmentId)
     .executeTakeFirstOrThrow();
-  const placement = await choosePlacement(actor, input.serverId);
   const module = kindModule(input.kind);
 
   const rows = input.variables
@@ -681,6 +703,8 @@ export async function updateService(
   const row = await loadService(db, actor.workspace.id, serviceId);
   if (!row)
     throw new AppError("not_found", "This service doesn't exist in this workspace any more.");
+  // Nothing moves onto the Nearzero host (spec 32.21).
+  if (input.serverId === HOST_SERVER_ID && row.server_id !== null) throw hostRefusal();
   let settings = row.settings ?? {};
   const notes: string[] = [];
   if (input.settings !== undefined) {

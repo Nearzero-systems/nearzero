@@ -16,7 +16,7 @@ import { connectPath, PROVIDER_ORDER, withProvider } from "../../../../../../lib
 import { GIT_URL_MESSAGE } from "../../../../../../lib/new-application.ts";
 import { dashboardContext } from "../../../../../../lib/page.ts";
 import { loadProjectPage } from "../../../../../../lib/project-page.ts";
-import { NO_SERVER_MESSAGE, serverChoices } from "../../../../../../lib/projects.ts";
+import { NO_SERVER_MESSAGE, serverChoices, serverOptions } from "../../../../../../lib/projects.ts";
 import { dashboardPath, projectPath, settingsPath } from "../../../../../../lib/routes.ts";
 
 // "Create a new application" (spec 06 6.1, 21.10): "← Overview", the centred title and "Create
@@ -53,11 +53,8 @@ const byKind = PROVIDER_ORDER.map((kind) => ({
 // Create & deploy is for people who may deploy what they create here (spec 6.1); the others
 // get Create application as the main button.
 const canDeploy = environment.can.deployNewService !== false;
-const serverOptions = servers.map((server, index) => ({
-  value: server.id,
-  label: server.label,
-  selected: index === 0,
-}));
+// The first ready server is chosen by default; the Nearzero host is never offered (spec 32.21).
+const serverPicker = serverOptions(servers);
 ---
 
 <ProjectLayout page={page} section="new-application" title="New application" menu={false}>
@@ -251,7 +248,7 @@ const serverOptions = servers.map((server, index) => ({
           </div>
           {
             servers.length > 0 ? (
-              <Field id="nz-app-server" name="serverId" label="Server" as="select" options={serverOptions} />
+              <Field id="nz-app-server" name="serverId" label="Server" as="select" options={serverPicker} />
             ) : (
               <div data-field>
                 <span class="nz-label">Server</span>
@@ -343,7 +340,7 @@ const serverOptions = servers.map((server, index) => ({
         />
         {
           servers.length > 0 ? (
-            <Field id="nz-app-image-server" name="serverId" label="Server" as="select" options={serverOptions} />
+            <Field id="nz-app-image-server" name="serverId" label="Server" as="select" options={serverPicker} />
           ) : (
             <div data-field>
               <span class="nz-label">Server</span>
