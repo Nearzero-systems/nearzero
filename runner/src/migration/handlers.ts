@@ -574,7 +574,10 @@ const restoreVolume: Handler<"volume.restore"> = async (params, context) => {
     }
     // Any image will do for a container that never runs; the router's is already on the server.
     const image = context.router.settings.image;
-    if (!(await docker.imageExists(image))) await docker.pullImage(image);
+    if (!(await docker.imageExists(image))) {
+      await docker.pullImage(image);
+      await docker.noteBrought?.(image);
+    }
     holder = await docker.createContainer(
       `nearzero-restore-${params.archiveId.slice(0, 8)}-${Math.random().toString(36).slice(2, 8)}`,
       {

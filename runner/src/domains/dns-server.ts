@@ -136,6 +136,7 @@ export class BuiltinDns {
     if (!(await this.#docker.imageExists(s.image))) {
       this.#log.info("downloading the DNS server image", { image: s.image });
       await this.#docker.pullImage(s.image);
+      await this.#docker.noteBrought?.(s.image);
     }
     const binding = [{ HostIp: s.bindAddress, HostPort: String(s.port) }];
     await this.#docker.createContainer(DNS_CONTAINER, {

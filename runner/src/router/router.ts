@@ -184,6 +184,8 @@ export class Router {
   #image: string | null = null;
   #checkedAt = 0;
   #ensuring: Promise<void> | null = null;
+  /** Set by retire(): the router, its network and volume are no longer kept (spec 32.10). */
+  #retired = false;
   /** The user the certificates volume was given to by this process, once it was. */
   #certificatesOwner: string | null = null;
   /** When giving it away last failed: tried again after a while, not at every check. */
@@ -299,6 +301,8 @@ export class Router {
    * connects, while its first check is creating the router).
    */
   ensure(): Promise<void> {
+    // Nearzero is being removed from this server (spec 32.10): nothing is put back.
+    if (this.#retired) return Promise.resolve();
     if (this.#ensuring) {
       this.#ensuringAgain ??= this.#ensuring
         .catch(() => {})
@@ -341,6 +345,20 @@ export class Router {
     await mkdir(folder, { recursive: true, mode: 0o750 });
     const owner = await stat(this.settings.directory);
     await chown(folder, owner.uid, owner.gid).catch(() => {});
+  }
+
+  /**
+   * Stops keeping the router, the private network and the certificates volume, for removing
+   * Nearzero from this server (spec 32.10): later checks do nothing. Waits for a check running now.
+   */
+  async retire(): Promise<void> {
+    this.#retired = true;
+    await this.#ensuringAgain?.catch(() => {});
+    await this.#ensuring?.catch(() => {});
+  }
+
+  get retired(): boolean {
+    return this.#retired;
   }
 
   /** Uses the network when it exists; never replaces one of the same name (spec 9.3 step 6). */
@@ -474,6 +492,7 @@ export class Router {
       if (!(await this.#docker.imageExists(this.settings.image))) {
         this.#log.info("downloading the router image", { image: this.settings.image });
         await this.#docker.pullImage(this.settings.image);
+        await this.#docker.noteBrought?.(this.settings.image);
       }
     }
     // Once per runner start (which repairs routers made before this step existed), and whenever

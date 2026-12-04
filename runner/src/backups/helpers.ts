@@ -94,6 +94,7 @@ export async function ensureImage(
   if (await docker.imageExists(image)) return;
   out(`Pulling ${image}\n`);
   await docker.pullImage(image, { signal, onProgress: () => {} });
+  await docker.noteBrought?.(image);
   out(`Pulled ${image}\n`);
 }
 

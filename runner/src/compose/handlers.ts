@@ -10,6 +10,8 @@ import {
   type ParsedCommandParams,
   SERVICE_FOLDER_VARIABLE,
 } from "@nearzero/shared";
+import { BUILD_CACHE_FILE, withBuildCacheRecorded } from "../builds/build-cache.ts";
+import { PULLED_IMAGES_FILE, recordPulledImages } from "../builds/pulled-images.ts";
 import type { CommandContext } from "../commands.ts";
 import { DockerError } from "../docker/client.ts";
 import { runCommand } from "../exec/command.ts";
@@ -190,6 +192,42 @@ export function composeUpArgs(removeOrphans: boolean): string[] {
   ];
 }
 
+type ComposeRun = (
+  args: string[],
+  timeoutMs: number,
+) => Promise<{ exitCode: number | null; output: string }>;
+
+/** The images a stack names (`docker compose config --images`) that aren't on the server. */
+export async function missingImages(context: CommandContext, run: ComposeRun): Promise<string[]> {
+  const listed = await run(["config", "--images"], 2 * 60_000).catch(() => null);
+  if (listed?.exitCode !== 0) return [];
+  const references = [
+    ...new Set(
+      listed.output
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => /^[a-z0-9][^\s]*$/i.test(line)),
+    ),
+  ];
+  const missing: string[] = [];
+  for (const reference of references) {
+    if (!(await context.docker.imageExists(reference).catch(() => true))) missing.push(reference);
+  }
+  return missing;
+}
+
+/** Records those of them that are on the server now. */
+export async function recordNewImages(context: CommandContext, references: readonly string[]) {
+  if (references.length === 0) return;
+  const present: string[] = [];
+  for (const reference of references) {
+    if (await context.docker.imageExists(reference).catch(() => false)) present.push(reference);
+  }
+  await recordPulledImages(join(context.workDirectory, PULLED_IMAGES_FILE), present).catch(
+    () => {},
+  );
+}
+
 export const composeHandlers: { [K in ComposeCommandKind]: Handler<K> } = {
   "compose.prepare": async (params, context): Promise<ComposePrepared> => {
     await mkdir(join(context.workDirectory, "compose"), { recursive: true, mode: 0o700 });
@@ -304,21 +342,35 @@ export const composeHandlers: { [K in ComposeCommandKind]: Handler<K> } = {
     if (validated.exitCode !== 0)
       return fail("validate", explain("Docker Compose refused the file", validated));
 
+    // The stack's images that aren't on the server yet: those Compose pulls or builds now are
+    // Nearzero's, and recorded so uninstalling removes them (spec 32.10). Images that were here
+    // before are never recorded.
+    const newImages = await missingImages(context, run).catch(() => []);
+    const noteNewImages = () => recordNewImages(context, newImages).catch(() => {});
+
     if (params.pull) {
       stream.text("Pulling images\n");
       const pulled = await run(["pull", "--ignore-buildable"], 30 * 60_000);
+      await noteNewImages();
       if (pulled.cancelled) throw new Error("The command was cancelled.");
       if (pulled.exitCode !== 0) return fail("pull", explain("Pulling the images failed", pulled));
     }
     if (params.build) {
       stream.text(`Building images${params.noCache ? ", without cached layers" : ""}\n`);
-      const built = await run(["build", ...(params.noCache ? ["--no-cache"] : [])], 60 * 60_000);
+      // The cache this build makes is noted, so uninstalling removes it (spec 32.10).
+      const built = await withBuildCacheRecorded(
+        context.docker,
+        join(context.workDirectory, BUILD_CACHE_FILE),
+        () => run(["build", ...(params.noCache ? ["--no-cache"] : [])], 60 * 60_000),
+      );
+      await noteNewImages();
       if (built.cancelled) throw new Error("The command was cancelled.");
       if (built.exitCode !== 0) return fail("build", explain("Building the images failed", built));
     }
 
     stream.text("Starting the stack\n");
     const up = await run(composeUpArgs(params.removeOrphans), 15 * 60_000);
+    await noteNewImages();
     if (up.cancelled) throw new Error("The command was cancelled.");
     if (up.exitCode !== 0) return fail("up", explain("docker compose up failed", up), true);
 

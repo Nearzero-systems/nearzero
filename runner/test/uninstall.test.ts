@@ -1,0 +1,450 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { NEARZERO_LABELS } from "@nearzero/shared";
+import {
+  BUILD_CACHE_FILE,
+  readBuildCacheRecord,
+  recordBuildCache,
+  withBuildCacheRecorded,
+} from "../src/builds/build-cache.ts";
+import { type CommandContext, CommandError, handlerFor } from "../src/commands.ts";
+import { missingImages, recordNewImages } from "../src/compose/handlers.ts";
+import { type DockerClient, DockerError } from "../src/docker/client.ts";
+import { silentLog } from "../src/log.ts";
+import { Router } from "../src/router/router.ts";
+import {
+  removalScript,
+  SERVER_FILES,
+  type UninstallDeps,
+  uninstallServer,
+} from "../src/uninstall/handlers.ts";
+
+/**
+ * `server.uninstall` (spec 32.10) against a pretend Docker: it removes what carries Nearzero's
+ * label, the networks of its Compose stacks, what it recorded pulling and the build cache it
+ * recorded making, and nothing else; then it starts the removal of its own files outside its
+ * service.
+ */
+
+const EDITION = { [NEARZERO_LABELS.edition]: "1", [NEARZERO_LABELS.managed]: "true" };
+const PROJECT = "com.docker.compose.project";
+
+interface Thing {
+  id: string;
+  name: string;
+  labels: Record<string, string>;
+  image?: string;
+  /** Networks and volumes something else still uses refuse to go. */
+  inUse?: boolean;
+}
+
+function pretendDocker() {
+  const containers: Thing[] = [
+    { id: "c1", name: "web-abc123", labels: EDITION, image: "nearzero/web:1" },
+    {
+      id: "c2",
+      name: "shop-db-1",
+      labels: { ...EDITION, [PROJECT]: "shop" },
+      image: "postgres:16",
+    },
+    { id: "c3", name: "nearzero-router", labels: EDITION, image: "traefik:v3" },
+    { id: "c4", name: "mine", labels: { [PROJECT]: "mine" }, image: "nginx:mine" },
+  ];
+  const networks: Thing[] = [
+    { id: "n1", name: "nearzero-edge", labels: EDITION },
+    { id: "n2", name: "shop_default", labels: { [PROJECT]: "shop" } },
+    { id: "n3", name: "blog_default", labels: { [PROJECT]: "blog" } },
+    { id: "n4", name: "mine_default", labels: { [PROJECT]: "mine" } },
+    { id: "n5", name: "bridge", labels: {} },
+  ];
+  const volumes: Thing[] = [
+    { id: "v1", name: "shop_data", labels: { ...EDITION, [PROJECT]: "shop" } },
+    { id: "v2", name: "nearzero-web-uploads", labels: EDITION },
+    { id: "v3", name: "mine_data", labels: { [PROJECT]: "mine" } },
+  ];
+  const images: Thing[] = [
+    { id: "sha256:i1", name: "nearzero/web:1", labels: EDITION },
+    { id: "sha256:i2", name: "nearzero/shared:1", labels: EDITION },
+    { id: "sha256:i3", name: "paketobuildpacks/builder:base", labels: {} },
+    { id: "sha256:i4", name: "nginx:mine", labels: {} },
+    { id: "sha256:i5", name: "postgres:16", labels: {} },
+  ];
+  let cache = ["aaa111", "bbb222", "ccc333", "mine999"];
+  /** Records a newer one builds on: they go only after it. */
+  const parentOf: Record<string, string> = { aaa111: "bbb222" };
+  const calls: string[] = [];
+  const has = (thing: Thing, wanted: string[]) =>
+    wanted.every((label) => {
+      const [key, value] = label.split("=");
+      return thing.labels[key as string] === value;
+    });
+  const docker = {
+    async listContainers(options: { all?: boolean; labels?: string[] }) {
+      return containers
+        .filter((one) => has(one, options.labels ?? []))
+        .map((one) => ({ Id: one.id, Names: [`/${one.name}`], Labels: one.labels }));
+    },
+    async removeContainer(id: string, options: { force?: boolean }) {
+      calls.push(`rm container ${id}${options.force ? " --force" : ""}`);
+      const index = containers.findIndex((one) => one.id === id);
+      if (index < 0) throw new DockerError(404, "no such container");
+      containers.splice(index, 1);
+    },
+    async listNetworks(labels: string[]) {
+      return networks
+        .filter((one) => has(one, labels))
+        .map((one) => ({ Id: one.id, Name: one.name, Labels: one.labels }));
+    },
+    async removeNetwork(id: string) {
+      calls.push(`rm network ${id}`);
+      const index = networks.findIndex((one) => one.id === id);
+      if (networks[index]?.inUse) throw new DockerError(403, "network has active endpoints");
+      networks.splice(index, 1);
+    },
+    async listVolumes(labels: string[]) {
+      return volumes
+        .filter((one) => has(one, labels))
+        .map((one) => ({ Name: one.name, Labels: one.labels }));
+    },
+    async removeVolume(name: string) {
+      calls.push(`rm volume ${name}`);
+      const index = volumes.findIndex((one) => one.name === name);
+      if (volumes[index]?.inUse) throw new DockerError(409, "volume is in use");
+      volumes.splice(index, 1);
+    },
+    async listImages(options: { labels?: string[] }) {
+      return images
+        .filter((one) => has(one, options.labels ?? []))
+        .map((one) => ({ Id: one.id, RepoTags: [one.name], Labels: one.labels }));
+    },
+    async imageExists(reference: string) {
+      return images.some((one) => one.name === reference || one.id === reference);
+    },
+    async containersUsing(image: string) {
+      const named = images.find((one) => one.id === image || one.name === image)?.name;
+      return containers.filter((one) => one.image === named).map((one) => one.id);
+    },
+    async removeImage(reference: string, force = false) {
+      calls.push(`rm image ${reference}${force ? " --force" : ""}`);
+      const index = images.findIndex((one) => one.id === reference || one.name === reference);
+      if (index < 0) throw new DockerError(404, "no such image");
+      images.splice(index, 1);
+    },
+    async buildCacheIds() {
+      return [...cache];
+    },
+    async pruneBuildCacheRecord(id: string) {
+      calls.push(`prune cache ${id}`);
+      if (
+        Object.entries(parentOf).some(([parent, child]) => parent === id && cache.includes(child))
+      )
+        return { SpaceReclaimed: 0 };
+      cache = cache.filter((one) => one !== id);
+      return { SpaceReclaimed: 1 };
+    },
+  };
+  return {
+    docker,
+    calls,
+    containers,
+    networks,
+    volumes,
+    images,
+    get cache() {
+      return cache;
+    },
+  };
+}
+
+let work = "";
+let retired = 0;
+
+beforeEach(async () => {
+  work = await mkdtemp(join(tmpdir(), "nz1-uninstall-"));
+  retired = 0;
+});
+
+afterEach(async () => {
+  await rm(work, { recursive: true, force: true });
+});
+
+function context(world: ReturnType<typeof pretendDocker>, containerized = false): CommandContext {
+  return {
+    docker: world.docker,
+    router: {
+      retire: async () => {
+        retired++;
+      },
+    },
+    log: { info() {}, warn() {}, error() {}, debug() {} },
+    workDirectory: work,
+    dockerSocket: "/var/run/docker.sock",
+    containerized,
+    buildersDir: join(work, "builders"),
+    controlFetch: async () => new Response(null),
+    signal: new AbortController().signal,
+    stream: null,
+  } as unknown as CommandContext;
+}
+
+function deps(overrides: Partial<UninstallDeps> = {}) {
+  const ran: string[][] = [];
+  const detached: string[][] = [];
+  const scripts: string[] = [];
+  const value: UninstallDeps = {
+    uid: () => 0,
+    run: async (argv) => {
+      ran.push([...argv]);
+      return true;
+    },
+    detach: async (argv) => {
+      detached.push([...argv]);
+      return true;
+    },
+    writeScript: async (text) => {
+      scripts.push(text);
+      return "/tmp/nearzero-uninstall-test.sh";
+    },
+    systemd: async () => true,
+    firewall: async () => ({ removed: [{ port: 8080 }], notRemoved: [] }),
+    pid: 4242,
+    ...overrides,
+  };
+  return { value, ran, detached, scripts };
+}
+
+async function recorded(world: ReturnType<typeof pretendDocker>) {
+  await writeFile(join(work, "pulled-images"), "paketobuildpacks/builder:base\nnginx:mine\n");
+  await recordBuildCache(join(work, BUILD_CACHE_FILE), ["aaa111", "bbb222", "ccc333"]);
+  // A stack deployed earlier whose containers are gone, and a folder that isn't a project name.
+  await mkdir(join(work, "compose", "blog"), { recursive: true });
+  await mkdir(join(work, "compose", "Not A Project"), { recursive: true });
+  return world;
+}
+
+describe("server.uninstall (spec 32.10)", () => {
+  test("removes what Nearzero created, found by its labels and records, and nothing else", async () => {
+    const world = await recorded(pretendDocker());
+    const { value, ran, scripts } = deps();
+    const answer = await uninstallServer({ delaySeconds: 5 }, context(world), value);
+    expect(retired).toBe(1);
+    // Containers: its own, with their anonymous volumes; never the person's.
+    expect(world.containers.map((one) => one.name)).toEqual(["mine"]);
+    expect(world.calls).toContain("rm container c1 --force");
+    // Networks: its own, and its stacks' (shop by a container, blog by its folder).
+    expect(world.networks.map((one) => one.name)).toEqual(["mine_default", "bridge"]);
+    // Volumes: those carrying its label.
+    expect(world.volumes.map((one) => one.name)).toEqual(["mine_data"]);
+    // Images: its own and the builder it pulled; nginx:mine, a recorded pull the person's
+    // container uses, and postgres:16, never recorded, stay.
+    expect(world.images.map((one) => one.name)).toEqual(["nginx:mine", "postgres:16"]);
+    // Build cache: what it recorded, the record another builds on after it; never the person's.
+    expect(world.cache).toEqual(["mine999"]);
+    expect(world.calls.filter((call) => call.startsWith("prune cache"))).not.toContain(
+      "prune cache mine999",
+    );
+    expect(answer).toEqual({
+      removed: {
+        containers: 3,
+        volumes: 2,
+        networks: 3,
+        images: 3,
+        buildCache: 3,
+        firewallRules: 1,
+      },
+      kept: ["the image nginx:mine, which a container that isn't Nearzero's uses"],
+      files: "removing",
+    });
+    // Its files go after it answered, in a unit of their own (stopping its service would stop
+    // a child of it).
+    expect(scripts[0]).toBe(removalScript({ delaySeconds: 5, runnerPid: 4242 }));
+    expect(ran).toHaveLength(1);
+    expect(ran[0]?.slice(0, 2)).toEqual(["systemd-run", "--unit"]);
+    expect(ran[0]?.slice(-2)).toEqual(["/bin/sh", "/tmp/nearzero-uninstall-test.sh"]);
+  });
+
+  test("a network or volume something else still uses stays, and is named", async () => {
+    const world = pretendDocker();
+    (world.networks[0] as Thing).inUse = true;
+    (world.volumes[1] as Thing).inUse = true;
+    const answer = await uninstallServer({ delaySeconds: 0 }, context(world), deps().value);
+    expect(answer.kept).toContain("the network nearzero-edge, which something else still uses");
+    expect(answer.kept).toContain(
+      "the volume nearzero-web-uploads, which something else still uses",
+    );
+  });
+
+  test("the Nearzero host's runner refuses: the uninstaller there removes it", async () => {
+    const world = pretendDocker();
+    const promise = uninstallServer({ delaySeconds: 0 }, context(world, true), deps().value);
+    await expect(promise).rejects.toBeInstanceOf(CommandError);
+    await expect(promise).rejects.toThrow("the uninstaller on the host removes it");
+    expect(world.calls).toEqual([]);
+    expect(retired).toBe(0);
+  });
+
+  test("without root, it uses sudo; without sudo its files stay (no_rights)", async () => {
+    const withSudo = deps({ uid: () => 1000, systemd: async () => false });
+    const answer = await uninstallServer(
+      { delaySeconds: 0 },
+      context(pretendDocker()),
+      withSudo.value,
+    );
+    expect(answer.files).toBe("removing");
+    expect(withSudo.ran).toEqual([["sudo", "-n", "true"]]);
+    expect(withSudo.detached).toEqual([
+      ["sudo", "-n", "--", "setsid", "/bin/sh", "/tmp/nearzero-uninstall-test.sh"],
+    ]);
+
+    const noSudo = deps({ uid: () => 1000, run: async () => false });
+    const refused = await uninstallServer(
+      { delaySeconds: 0 },
+      context(pretendDocker()),
+      noSudo.value,
+    );
+    expect(refused.files).toBe("no_rights");
+    expect(noSudo.scripts).toEqual([]);
+  });
+
+  test("without systemd-run it detaches with setsid, else plain sh", async () => {
+    const noUnit = deps({ run: async () => false });
+    await uninstallServer({ delaySeconds: 0 }, context(pretendDocker()), noUnit.value);
+    expect(noUnit.detached[0]).toEqual(["setsid", "/bin/sh", "/tmp/nearzero-uninstall-test.sh"]);
+    let tries = 0;
+    const noSetsid = deps({
+      systemd: async () => false,
+      detach: async (argv) => {
+        tries++;
+        return argv[0] !== "setsid";
+      },
+    });
+    const answer = await uninstallServer(
+      { delaySeconds: 0 },
+      context(pretendDocker()),
+      noSetsid.value,
+    );
+    expect(tries).toBe(2);
+    expect(answer.files).toBe("removing");
+  });
+
+  test("the removal script stops the service, then removes exactly setup's files", () => {
+    const script = removalScript({ delaySeconds: 7, runnerPid: 321 });
+    expect(script).toContain("sleep 7\n");
+    expect(script).toContain("systemctl disable --now nearzero-runner.service");
+    expect(script).toContain(`rm -f ${SERVER_FILES.systemdUnit}`);
+    expect(script).toContain("rc-update del nearzero-runner default");
+    expect(script).toContain(" 321; do");
+    expect(script).toContain(
+      "rm -rf /etc/nearzero /var/lib/nearzero-runner /var/lib/nearzero /usr/local/lib/nearzero\n",
+    );
+    expect(script).toContain(
+      "rm -f /usr/local/bin/nearzero-runner /var/log/nearzero-runner.log /run/nearzero-runner.pid\n",
+    );
+    // Nothing broad: every path it removes is one of Nearzero's.
+    for (const line of script.split("\n").filter((one) => /^rm /.test(one))) {
+      for (const path of line.split(" ").slice(2)) {
+        expect(path === '"$0"' || path.includes("nearzero")).toBe(true);
+      }
+    }
+  });
+
+  test("the command is in the runner's table, so the control plane can send it", () => {
+    expect(handlerFor("server.uninstall")).toBeDefined();
+  });
+});
+
+describe("the build cache Nearzero's builds make (spec 32.10)", () => {
+  test("records only what appeared while a build ran, even when it failed", async () => {
+    let ids = ["old1"];
+    const docker = { buildCacheIds: async () => [...ids] };
+    const file = join(work, BUILD_CACHE_FILE);
+    await withBuildCacheRecorded(docker, file, async () => {
+      ids = [...ids, "new1", "new2"];
+    });
+    await expect(
+      withBuildCacheRecorded(docker, file, async () => {
+        ids = [...ids, "new3"];
+        throw new Error("build failed");
+      }),
+    ).rejects.toThrow("build failed");
+    expect(await readBuildCacheRecord(file)).toEqual(["new1", "new2", "new3"]);
+    // Kept once, and never anything that isn't an id.
+    await recordBuildCache(file, ["new1", "../etc", "has space"]);
+    expect((await readFile(file, "utf8")).split("\n").filter(Boolean)).toEqual([
+      "new1",
+      "new2",
+      "new3",
+    ]);
+  });
+
+  test("a Docker that can't list the cache leaves the build alone", async () => {
+    const file = join(work, BUILD_CACHE_FILE);
+    expect(await withBuildCacheRecorded({}, file, async () => "built")).toBe("built");
+    const failing = {
+      buildCacheIds: async () => {
+        throw new Error("no");
+      },
+    };
+    expect(await withBuildCacheRecorded(failing, file, async () => "built")).toBe("built");
+    expect(await readBuildCacheRecord(file)).toEqual([]);
+  });
+});
+
+describe("the router while Nearzero is removed (spec 32.10)", () => {
+  test("once retired, it isn't put back", async () => {
+    const asked: string[] = [];
+    const docker = new Proxy(
+      {},
+      {
+        get: (_target, name) => async () => {
+          asked.push(String(name));
+          throw new Error("Docker isn't here");
+        },
+      },
+    ) as DockerClient;
+    const router = new Router(
+      docker,
+      {
+        directory: work,
+        hostDirectory: work,
+        image: "traefik:v3.7.18",
+        acmeEmail: "",
+        httpPort: 80,
+        httpsPort: 443,
+        network: "nearzero-edge",
+      },
+      silentLog,
+    );
+    await expect(router.ensure()).rejects.toThrow();
+    const before = asked.length;
+    expect(before).toBeGreaterThan(0);
+    await router.retire();
+    expect(router.retired).toBe(true);
+    await router.ensure();
+    expect(asked.length).toBe(before);
+  });
+});
+
+describe("the images a Compose stack brings (spec 32.10)", () => {
+  test("those not on the server before are recorded once there; those that were, never", async () => {
+    const present = new Set(["postgres:16"]);
+    const ctx = {
+      docker: { imageExists: async (reference: string) => present.has(reference) },
+      workDirectory: work,
+    } as unknown as CommandContext;
+    const run = async (args: string[]) => {
+      expect(args).toEqual(["config", "--images"]);
+      return { exitCode: 0, output: "postgres:16\nredis:7\nshop-web\nredis:7\n" };
+    };
+    const missing = await missingImages(ctx, run);
+    expect(missing).toEqual(["redis:7", "shop-web"]);
+    // Compose pulled redis; the build of shop-web failed.
+    present.add("redis:7");
+    await recordNewImages(ctx, missing);
+    expect(await readFile(join(work, "pulled-images"), "utf8")).toBe("redis:7\n");
+    // Compose that can't list them records nothing.
+    expect(await missingImages(ctx, async () => ({ exitCode: 1, output: "" }))).toEqual([]);
+  });
+});

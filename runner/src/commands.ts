@@ -11,6 +11,7 @@ import {
 import { accessLogHandlers } from "./access-log/handlers.ts";
 import { backupHandlers } from "./backups/handlers.ts";
 import { BuildError, buildApp, pruneRailpackCache } from "./builds/build.ts";
+import { BUILD_CACHE_FILE, withBuildCacheRecorded } from "./builds/build-cache.ts";
 import { labelledCopy } from "./builds/own-image.ts";
 import { PULLED_IMAGES_FILE } from "./builds/pulled-images.ts";
 import { MissingToolError, requireGit } from "./builds/tools.ts";
@@ -39,6 +40,7 @@ import { ArchiveError } from "./sources/zip.ts";
 import { LineChunker } from "./streams/buffer.ts";
 import type { RunnerStream } from "./streams/stream.ts";
 import { taskHandlers } from "./tasks/handlers.ts";
+import { uninstallHandlers } from "./uninstall/handlers.ts";
 
 /**
  * What the runner does for each command (docs/runner-protocol.md lists them). Handlers get
@@ -158,6 +160,11 @@ async function putFiles(
   }
 }
 
+/** Where the runner notes the build cache its builds make (builds/build-cache.ts). */
+function buildCacheFile(context: CommandContext): string {
+  return join(context.workDirectory, BUILD_CACHE_FILE);
+}
+
 function insideWorkDirectory(context: CommandContext, path: string): string {
   const full = resolve(context.workDirectory, path);
   if (full !== context.workDirectory && !full.startsWith(`${context.workDirectory}/`)) {
@@ -265,15 +272,18 @@ const handlers: { [K in CommandKind]: Handler<K> } = {
       argv.push("--label", `${key}=${value}`);
     }
     argv.push(directory);
-    const result = await runCommand({
-      argv,
-      cwd: directory,
-      env: dockerEnv(context, { ...params.buildArgs, DOCKER_BUILDKIT: "1" }),
-      timeoutMs: 60 * 60_000,
-      secrets: params.secrets,
-      signal: context.signal,
-      onOutput: (text) => stream.text(text),
-    });
+    // The cache this build makes is noted, so uninstalling removes it (spec 32.10).
+    const result = await withBuildCacheRecorded(context.docker, buildCacheFile(context), () =>
+      runCommand({
+        argv,
+        cwd: directory,
+        env: dockerEnv(context, { ...params.buildArgs, DOCKER_BUILDKIT: "1" }),
+        timeoutMs: 60 * 60_000,
+        secrets: params.secrets,
+        signal: context.signal,
+        onOutput: (text) => stream.text(text),
+      }),
+    );
     if (result.timedOut)
       throw new CommandError("timeout", "The build ran for more than an hour and was stopped.");
     if (result.exitCode !== 0) {
@@ -538,15 +548,17 @@ const handlers: { [K in CommandKind]: Handler<K> } = {
     const folder = appFolder(context, params.appKey);
     const env = builderEnv(context);
     await mkdir(env.HOME as string, { recursive: true, mode: 0o700 });
-    return buildApp(params, {
-      folder,
-      buildersDir: context.buildersDir,
-      containerized: context.containerized,
-      env,
-      signal: context.signal,
-      out: (text) => stream.text(text),
-      pulledImagesFile: join(context.workDirectory, PULLED_IMAGES_FILE),
-    });
+    return withBuildCacheRecorded(context.docker, buildCacheFile(context), () =>
+      buildApp(params, {
+        folder,
+        buildersDir: context.buildersDir,
+        containerized: context.containerized,
+        env,
+        signal: context.signal,
+        out: (text) => stream.text(text),
+        pulledImagesFile: join(context.workDirectory, PULLED_IMAGES_FILE),
+      }),
+    );
   },
 
   "workdir.remove": async (params, context) => {
@@ -732,6 +744,8 @@ const handlers: { [K in CommandKind]: Handler<K> } = {
   ...migrationHandlers,
   // Published ports in a remote server's host firewall (30b R2-13).
   ...firewallHandlers,
+  // Removing Nearzero from this server (spec 32.10).
+  ...uninstallHandlers,
 };
 
 export function handlerFor<K extends CommandKind>(kind: K): Handler<K> {

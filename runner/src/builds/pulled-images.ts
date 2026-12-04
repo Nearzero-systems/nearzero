@@ -8,8 +8,11 @@ import { writeFileAtomically } from "../router/files.ts";
  * the buildpacks' builder image and the run image it names by their own names, and a labelled
  * copy under the same name would change what pack runs. So the ones the runner brought onto the
  * server are recorded instead, one reference per line in `pulled-images` in its work folder;
- * images that were on the server before are never recorded. The uninstaller removes what is
- * listed there (from the runner's state volume on the Nearzero host) unless a container uses it.
+ * images that were on the server before are never recorded. Recorded here too (spec 32.10): a
+ * Compose stack's images that weren't on the server before its deploy (pulled or built by
+ * Compose, without Nearzero's label), and the images the runner pulls because they aren't there
+ * (the router's, the DNS server's, backup helpers'; DockerClient.noteBrought). The uninstaller removes what is listed there (from the runner's
+ * state volume on the Nearzero host; `server.uninstall` on a server) unless a container uses it.
  */
 
 export const PULLED_IMAGES_FILE = "pulled-images";

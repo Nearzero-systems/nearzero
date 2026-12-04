@@ -1,7 +1,9 @@
 import { hostname } from "node:os";
+import { join as joinPath } from "node:path";
 import { PRODUCT_NAME, VERSION } from "@nearzero/shared";
 import { AccessLogRuntime, attachAccessLog } from "./access-log/runtime.ts";
 import { startLeftStopped } from "./backups/handlers.ts";
+import { PULLED_IMAGES_FILE, recordPulledImages } from "./builds/pulled-images.ts";
 import { type RunnerConfig, readConfig } from "./config.ts";
 import {
   checkCredential,
@@ -254,6 +256,9 @@ async function serve(options: {
   log.info("starting", { version: VERSION, control: config.controlUrl });
 
   const docker = new DockerClient({ socketPath: config.dockerSocket });
+  // Images it brings onto the server are recorded, so uninstalling removes them (spec 32.10).
+  docker.onImageBrought = (reference) =>
+    recordPulledImages(joinPath(config.workDirectory, PULLED_IMAGES_FILE), [reference]);
   let hostDirectory: string;
   try {
     await docker.negotiate();

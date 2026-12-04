@@ -16,6 +16,9 @@ function oneLabels(): Record<string, string> {
   return editionLabels(process.env.NEARZERO_MIGRATION_ATTEMPT);
 }
 
+/** A BuildKit cache record's id: letters and digits only, so it is safe in a pattern. */
+export const BUILD_CACHE_ID = /^[A-Za-z0-9]{1,128}$/;
+
 /** Newest Engine API version the runner asks for; older engines are spoken to in their own. */
 const MAX_API_VERSION = "1.47";
 /** Docker 20.10. Older engines lack what the runner needs (BuildKit by default, start-first). */
@@ -181,9 +184,19 @@ export function imageWithTag(reference: string): string {
 export class DockerClient {
   readonly socketPath: string;
   #apiVersion: string | null = null;
+  /**
+   * Told of each image the runner pulled because it wasn't on the server (the router's, the DNS
+   * server's, a backup helper's), so uninstalling removes it (spec 32.10; builds/pulled-images.ts).
+   */
+  onImageBrought: ((reference: string) => Promise<void>) | null = null;
 
   constructor(options: { socketPath: string }) {
     this.socketPath = options.socketPath;
+  }
+
+  /** Records an image pulled because it wasn't on the server; never fails. */
+  async noteBrought(reference: string): Promise<void> {
+    await this.onImageBrought?.(reference).catch(() => {});
   }
 
   get apiVersion(): string | null {
@@ -620,6 +633,42 @@ export class DockerClient {
   /** Removes every unused build cache record (not only dangling ones, spec 9.4, R3-04). */
   async pruneBuildCache(): Promise<{ SpaceReclaimed: number }> {
     return this.json("POST", "/build/prune", { query: { all: true } });
+  }
+
+  /** The ids of the Engine builder's cache records (spec 32.10: which ones a build made). */
+  async buildCacheIds(): Promise<string[]> {
+    const answer = await this.json<{ BuildCache?: { ID?: string }[] | null }>("GET", "/system/df", {
+      query: { type: "build-cache" },
+    });
+    return (answer?.BuildCache ?? [])
+      .map((record) => record.ID ?? "")
+      .filter((id) => BUILD_CACHE_ID.test(id));
+  }
+
+  /**
+   * Removes one build cache record by its id, when nothing uses it. The Engine matches the id
+   * filter as a pattern, so it is anchored to exactly that id.
+   */
+  async pruneBuildCacheRecord(id: string): Promise<{ SpaceReclaimed: number }> {
+    if (!BUILD_CACHE_ID.test(id)) return { SpaceReclaimed: 0 };
+    return this.json("POST", "/build/prune", {
+      query: { all: true, filters: JSON.stringify({ id: [`^${id}$`] }) },
+    });
+  }
+
+  listNetworks(
+    labels: string[],
+  ): Promise<{ Id: string; Name: string; Labels: Record<string, string> | null }[]> {
+    const filters = labels.length ? JSON.stringify({ label: labels }) : undefined;
+    return this.json("GET", "/networks", { query: { filters } });
+  }
+
+  /** Containers, running or not, made from an image (by its id or a reference). */
+  async containersUsing(image: string): Promise<string[]> {
+    const list = await this.json<{ Id: string }[]>("GET", "/containers/json", {
+      query: { all: true, filters: JSON.stringify({ ancestor: [image] }) },
+    });
+    return (list ?? []).map((item) => item.Id);
   }
 
   // ---- Events

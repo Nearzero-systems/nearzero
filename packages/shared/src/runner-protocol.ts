@@ -8,6 +8,7 @@ import { domainCommandSchemas } from "./runner-domains.ts";
 import { firewallCommandSchemas } from "./runner-firewall.ts";
 import { migrationCommandSchemas } from "./runner-migration.ts";
 import { TASK_STREAMING_COMMANDS, taskCommandSchemas } from "./runner-tasks.ts";
+import { uninstallCommandSchemas } from "./runner-uninstall.ts";
 
 /**
  * The protocol between the control plane and the runner on every server (spec 25 D1 option C,
@@ -549,6 +550,8 @@ export const commandParamsSchemas = {
   ...migrationCommandSchemas,
   // Published ports in a remote server's host firewall (30b R2-13; runner-firewall.ts).
   ...firewallCommandSchemas,
+  // Removing Nearzero from a server it manages (spec 32.10; runner-uninstall.ts).
+  ...uninstallCommandSchemas,
 } as const;
 
 export type CommandKind = keyof typeof commandParamsSchemas;
