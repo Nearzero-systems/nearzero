@@ -42,6 +42,18 @@ bun run dev                                      # control plane on :4100, conso
 
 Database tests read `NEARZERO_TEST_DATABASE_URL` when it is set, and otherwise use the development database. They create and drop their own databases and never touch your data.
 
+### End-to-end suites and their Docker
+
+The suites in `e2e/` (`bun run --cwd e2e test:deploys`, `test:install` and the others in `e2e/package.json`) stand a throwaway Docker-in-Docker host in for a server. `NZ1_E2E_DOCKER` picks the Docker those hosts run (spec 32.24):
+
+| `NZ1_E2E_DOCKER` | The test servers run |
+| --- | --- |
+| unset, or `29` | Docker 29 (`docker:29-dind`) with the containerd image store, what a new server gets |
+| `newest` | Docker's newest stable release (`docker:dind`), with the image store a new install of it uses |
+| `29-classic` | Docker 29 with the classic image store, which servers upgraded from Docker 28 keep |
+
+Any other value stops the run and lists these. Before its first test, each suite prints the Docker it tested, for example `Test server: Docker 29.2.1, containerd image store`, and it fails before any test when the image store isn't the one asked for. The "Newest Docker" workflow runs every Docker-in-Docker suite with `newest` and with `29-classic` each Monday, and a release runs the deploys suite with `newest` before it publishes.
+
 ## Rules that apply to every change
 
 From [`spec/26-build-plan.md`](spec/26-build-plan.md) 26.2:

@@ -1,0 +1,80 @@
+name: Newest Docker
+
+# Every Docker-in-Docker suite on Docker's newest stable release and on Docker 29's classic image
+# store (spec 32.24). Server setup installs whatever Docker is newest, so a release that answers
+# differently shows up here before people's servers get it (spec 32.22); servers upgraded from
+# Docker 28 keep the classic store. NZ1_E2E_DOCKER picks the test servers' Docker
+# (e2e/test-docker.ts). Each suite and setting is a job of its own, so one failure doesn't hide
+# the others, and each job's summary names the Docker version and image store it tested.
+
+on:
+  schedule:
+    # Mondays, 06:00 UTC.
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: newest-docker-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  suite:
+    name: ${{ matrix.suite }} suite on ${{ matrix.docker }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [runner, deploys, domains, backups, m10, compose, install, uninstall]
+        docker: [newest, 29-classic]
+    # The suites that run a control plane in this job keep their throwaway databases here.
+    services:
+      postgres:
+        image: postgres:18.1-alpine
+        env:
+          POSTGRES_USER: nearzero
+          POSTGRES_PASSWORD: nearzero-dev
+          POSTGRES_DB: nearzero
+        ports:
+          - 55440:5432
+        options: >-
+          --health-cmd "pg_isready -U nearzero -d nearzero"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      NEARZERO_TEST_DATABASE_URL: postgres://nearzero:nearzero-dev@127.0.0.1:55440/nearzero
+      NZ1_E2E_DOCKER: ${{ matrix.docker }}
+      SUITE: ${{ matrix.suite }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Run the suite
+        run: bun run --cwd e2e "test:$SUITE" 2>&1 | tee "$RUNNER_TEMP/suite.log"
+
+      # The suite prints "Test server: Docker <version>, <store> image store" before its first
+      # test, and stops there when the store isn't the one asked for.
+      - name: Name the Docker it tested
+        if: always()
+        run: |
+          tested=$(grep -m1 '^Test server: ' "$RUNNER_TEMP/suite.log" 2>/dev/null || true)
+          counts=$(grep -E '^ *[0-9]+ (pass|fail)$' "$RUNNER_TEMP/suite.log" 2>/dev/null | xargs || true)
+          {
+            echo "### $SUITE suite, NZ1_E2E_DOCKER=$NZ1_E2E_DOCKER"
+            echo
+            echo "${tested:-No Docker was tested: the suite stopped before its test server started.}"
+            if [ -n "$counts" ]; then
+              echo
+              echo "Tests: $counts"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

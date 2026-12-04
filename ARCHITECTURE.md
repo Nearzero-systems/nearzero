@@ -146,3 +146,4 @@ Designed from [`spec/22-security-and-permissions.md`](spec/22-security-and-permi
 - Unit tests (`bun test`) cover rules that are easy to get wrong; database tests run against real PostgreSQL in throwaway databases.
 - `bun run test:e2e` builds what it tests and drives it from outside. From M1 the harness also creates throwaway Docker-in-Docker hosts and real VMs (spec 26.3).
 - CI runs lint, typecheck, unit tests, the end-to-end smoke run and the build on every pull request, and checks commit sign-offs.
+- The Docker-in-Docker hosts run the Docker `NZ1_E2E_DOCKER` picks (`e2e/test-docker.ts`): Docker 29 with the containerd image store by default, `newest` or `29-classic`. The "Newest Docker" workflow runs every such suite on the last two each Monday, and a release runs the deploys suite on `newest` (spec 32.24).
