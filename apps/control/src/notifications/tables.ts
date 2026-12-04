@@ -1,7 +1,7 @@
 import type { ChannelType } from "@nearzero/shared";
 import type { ColumnType, Generated, Selectable } from "kysely";
 
-/** Types for migration 0503 (spec 15), added to the control plane's `Database` type. */
+/** Types for migrations 0503, 0781 and 0985 (spec 15, 32.23a), added to the control plane's `Database` type. */
 
 type DbTime = ColumnType<Date, Date | string | undefined, Date | string>;
 
@@ -20,6 +20,11 @@ export interface NotificationChannelTable {
   /** Whether it may send to private and internal addresses (an instance administrator saved it). */
   internal_allowed: ColumnType<boolean, boolean | undefined, boolean>;
   created_by: string | null;
+  /**
+   * The channel's person (migration 0985, spec 32.23a): who last set where it sends. It gets only
+   * what this person may see; null sends for the workspace's owners.
+   */
+  sends_for: ColumnType<string | null, string | null | undefined, string | null>;
   created_at: DbTime;
   updated_at: DbTime;
 }

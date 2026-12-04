@@ -19,10 +19,11 @@ export const createChannelRequestSchema = z.object({
 });
 export type CreateChannelRequest = z.input<typeof createChannelRequestSchema>;
 
+/** Each part left out stays as saved: a rename keeps the channel's fields and events. */
 export const updateChannelRequestSchema = z.object({
   name: name.optional(),
-  fields: fields.optional(),
-  events: events.optional(),
+  fields: z.record(z.string().max(64), z.unknown()).optional(),
+  events: z.array(z.enum(NOTIFICATION_EVENTS)).max(NOTIFICATION_EVENTS.length).optional(),
 });
 export type UpdateChannelRequest = z.input<typeof updateChannelRequestSchema>;
 

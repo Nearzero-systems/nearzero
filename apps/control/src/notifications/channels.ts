@@ -93,6 +93,43 @@ function context(id: string): string {
   return `notification-channel:${id}`;
 }
 
+/**
+ * Fields that only change how a channel's messages look. Every other field says where it sends
+ * (a URL, an address, a chat or a key), and whoever changes one becomes the channel's person: it
+ * then sends only what they may see (spec 32.23a, audience.ts).
+ */
+const LOOKS_ONLY: Partial<Record<ChannelType, readonly string[]>> = {
+  discord: ["decoration"],
+  email: ["from"],
+  resend: ["from"],
+  gotify: ["priority", "decoration"],
+  ntfy: ["priority"],
+  mattermost: ["username"],
+  pushover: ["priority", "retry", "expire"],
+};
+
+function typed(value: unknown): boolean {
+  if (value === undefined || value === null) return false;
+  if (typeof value === "string") return value.trim() !== "";
+  if (Array.isArray(value)) return value.length > 0;
+  return true;
+}
+
+/** Whether an edit sets where the channel sends: a key typed, or another field changed. */
+export function setsWhereItSends(
+  type: ChannelType,
+  input: Record<string, unknown>,
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+): boolean {
+  const looks = LOOKS_ONLY[type] ?? [];
+  return CHANNEL_TYPE_INFO[type].fields.some((field) => {
+    if (looks.includes(field.key)) return false;
+    if (field.secret) return typed(input[field.key]);
+    return JSON.stringify(before[field.key] ?? null) !== JSON.stringify(after[field.key] ?? null);
+  });
+}
+
 export function openSecrets(
   services: ControlServices,
   row: Pick<ChannelRow, "id" | "secrets_sealed">,
@@ -284,6 +321,8 @@ export async function createChannel(
             : null,
         events,
         created_by: actor.personId,
+        // It sends what its creator may see (spec 32.23a).
+        sends_for: actor.personId,
         internal_allowed: actor.isInstanceAdmin,
       })
       .execute();
@@ -336,6 +375,11 @@ export async function updateChannel(
     patch.last_failure = null;
     patch.last_failure_at = null;
     patch.internal_allowed = actor.isInstanceAdmin;
+    // Pointing it elsewhere makes this person the channel's: it then sends only what they may
+    // see (spec 32.23a).
+    if (setsWhereItSends(row.type, request.fields, saved.settings, checked.settings)) {
+      patch.sends_for = actor.personId;
+    }
   }
   if (request.events !== undefined)
     patch.events = await checkEvents(services, actor, request.events);

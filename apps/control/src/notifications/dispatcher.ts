@@ -3,6 +3,13 @@ import { sql } from "kysely";
 import type { Db } from "../db/database.ts";
 import type { Logger } from "../log.ts";
 import type { ControlServices } from "../services.ts";
+import {
+  ChannelPeople,
+  eventSubject,
+  mayReceive,
+  PERSON_LEFT_REASON,
+  payloadFor,
+} from "./audience.ts";
 import { openSecrets } from "./channels.ts";
 import { buildMessage } from "./messages.ts";
 import { onEventRecorded } from "./outbox.ts";
@@ -11,9 +18,11 @@ import { dispatchSettingsOf } from "./transport.ts";
 
 /**
  * Sending the outbox (spec 15.3). Each new event becomes one delivery per channel of its
- * workspace that subscribes to it (unique per event and channel, so it is sent once), then the
- * event is marked delivered (fanned out). Deliveries that are due are claimed with
- * FOR UPDATE SKIP LOCKED and a short lease, so several processes never send one twice. A failed
+ * workspace that subscribes to it and whose person may see what it is about (spec 32.23a,
+ * audience.ts), unique per event and channel so it is sent once; then the event is marked
+ * delivered (fanned out). Deliveries that are due are claimed with FOR UPDATE SKIP LOCKED and a
+ * short lease, so several processes never send one twice; each is checked against its channel's
+ * person again when it goes out, and its text passes through that person's redaction. A failed
  * delivery is retried 3 times with back-off; the channel's row shows "Last delivery failed:
  * <reason>" until one succeeds again.
  */
@@ -29,14 +38,25 @@ export interface DispatchResult {
   sent: number;
   failed: number;
   retrying: number;
+  /** Deliveries whose channel's person may no longer see their event: never sent. */
+  dropped: number;
 }
 
-/** Turns new events into deliveries. */
-export async function fanOut(db: Db): Promise<number> {
-  return db.transaction().execute(async (trx) => {
+type Services = Pick<ControlServices, "db" | "objects">;
+
+/**
+ * Turns new events into deliveries: one for each subscribed channel whose person may see what
+ * the event is about (spec 32.23a). A channel whose person left the workspace gets none, and its
+ * row says why.
+ */
+export async function fanOut(
+  services: Services,
+  people = new ChannelPeople(services),
+): Promise<number> {
+  return services.db.transaction().execute(async (trx) => {
     const events = await trx
       .selectFrom("notification_outbox")
-      .select(["id", "workspace_id", "event"])
+      .select(["id", "workspace_id", "event", "payload"])
       .where("delivered_at", "is", null)
       .orderBy("id")
       .limit(FAN_OUT_BATCH)
@@ -46,15 +66,37 @@ export async function fanOut(db: Db): Promise<number> {
     for (const event of events) {
       const channels = await trx
         .selectFrom("notification_channel")
-        .select("id")
+        .select(["id", "sends_for"])
         .where("workspace_id", "=", event.workspace_id)
         .where(sql<boolean>`${event.event} = any(events)`)
         .execute();
+      const receiving: string[] = [];
+      const left: string[] = [];
       if (channels.length > 0) {
+        const subject = await eventSubject(
+          services,
+          event.workspace_id,
+          event.event,
+          (event.payload ?? {}) as Record<string, unknown>,
+        );
+        for (const channel of channels) {
+          const person = await people.of(event.workspace_id, channel.sends_for);
+          if (person === "left") left.push(channel.id);
+          else if (mayReceive(person, subject)) receiving.push(channel.id);
+        }
+      }
+      if (receiving.length > 0) {
         await trx
           .insertInto("notification_delivery")
-          .values(channels.map((channel) => ({ outbox_id: event.id, channel_id: channel.id })))
+          .values(receiving.map((channel) => ({ outbox_id: event.id, channel_id: channel })))
           .onConflict((conflict) => conflict.columns(["outbox_id", "channel_id"]).doNothing())
+          .execute();
+      }
+      if (left.length > 0) {
+        await trx
+          .updateTable("notification_channel")
+          .set({ last_failure: PERSON_LEFT_REASON, last_failure_at: sql<Date>`now()` })
+          .where("id", "in", left)
           .execute();
       }
       await trx
@@ -104,7 +146,8 @@ async function sendOne(
   services: ControlServices,
   log: Logger,
   claimed: Claimed,
-): Promise<"sent" | "failed" | "retrying"> {
+  people: ChannelPeople,
+): Promise<"sent" | "failed" | "retrying" | "dropped"> {
   const { db } = services;
   const settings = dispatchSettingsOf(services);
   const maxAttempts = settings.retryDelaysMs.length + 1;
@@ -122,17 +165,37 @@ async function sendOne(
     await db.deleteFrom("notification_delivery").where("id", "=", claimed.id).execute();
     return "failed";
   }
+  // Checked again as it goes out: the channel may have been pointed elsewhere, or its person's
+  // access narrowed, since the event was fanned out (spec 32.23a).
+  const person = await people.of(event.workspace_id, channel.sends_for);
+  const subject = await eventSubject(
+    services,
+    event.workspace_id,
+    event.event,
+    (event.payload ?? {}) as Record<string, unknown>,
+  );
+  if (person === "left" || !mayReceive(person, subject)) {
+    await db.deleteFrom("notification_delivery").where("id", "=", claimed.id).execute();
+    return "dropped";
+  }
   let reason: string | null = null;
   const opened = openSecrets(services, channel);
   if (!opened.ok) {
     reason = "the channel's secrets can't be read any more; edit it and enter them again";
   } else {
-    const message = buildMessage(event.event, (event.payload ?? {}) as Record<string, unknown>, {
+    // What this channel's person may read: servers and destinations they weren't given aren't
+    // named (32.11, 32.13).
+    const payload = await payloadFor(
+      person,
+      subject,
+      (event.payload ?? {}) as Record<string, unknown>,
+    );
+    const message = buildMessage(event.event, payload, {
       consoleUrl: services.consoleUrl(),
       workspaceSlug: await workspaceSlug(db, event.workspace_id),
       recordedAt: new Date(event.created_at),
     });
-    message.data = (event.payload ?? {}) as Record<string, unknown>;
+    message.data = payload;
     try {
       await deliver(
         settings.transport,
@@ -190,16 +253,18 @@ export async function dispatchNotifications(
   services: ControlServices,
   log: Logger = services.log,
 ): Promise<DispatchResult> {
-  const result: DispatchResult = { fannedOut: 0, sent: 0, failed: 0, retrying: 0 };
+  const result: DispatchResult = { fannedOut: 0, sent: 0, failed: 0, retrying: 0, dropped: 0 };
+  // Each channel's person is looked up once per pass.
+  const people = new ChannelPeople(services);
   for (;;) {
-    const count = await fanOut(services.db);
+    const count = await fanOut(services, people);
     result.fannedOut += count;
     if (count < FAN_OUT_BATCH) break;
   }
   for (;;) {
     const claimed = await claimDue(services.db);
     if (claimed.length === 0) break;
-    const outcomes = await Promise.all(claimed.map((item) => sendOne(services, log, item)));
+    const outcomes = await Promise.all(claimed.map((item) => sendOne(services, log, item, people)));
     for (const outcome of outcomes) result[outcome]++;
     if (claimed.length < SEND_BATCH) break;
   }

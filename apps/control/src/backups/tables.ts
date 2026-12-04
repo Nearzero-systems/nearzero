@@ -45,6 +45,11 @@ export interface BackupScheduleTable {
   /** Moved from 0.1.x: 0.1.x's files in its folder are its own (migration 0750). */
   legacy_files: ColumnType<boolean, boolean | undefined, boolean>;
   created_by: string | null;
+  /**
+   * Who the schedule runs for (migration 0985, spec 32.23a): whoever last edited it, else who
+   * added it. Null runs with the workspace owners' rights.
+   */
+  runs_for: ColumnType<string | null, string | null | undefined, string | null>;
   created_at: DbTime;
   updated_at: DbTime;
 }
