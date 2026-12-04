@@ -509,7 +509,15 @@ describe("the nearzero command", () => {
   });
 
   test("help, unknown commands, unknown services and the 0.1.x placeholders", async () => {
-    expect(await mustInHost("nearzero help")).toContain("Usage: sudo nearzero [command]");
+    const help = await mustInHost("nearzero help");
+    expect(help).toContain("Usage: sudo nearzero [command]");
+    // The move from 0.1.x isn't offered (spec 32.8, 32.23b).
+    expect(help).not.toMatch(/^ {2}(import|migrate|export)\b/m);
+    const imported = await inHost("nearzero import /root/nz1/install.sh");
+    expect(imported.code).toBe(1);
+    expect(imported.out.trim()).toBe(
+      "Moving from Nearzero 0.1.x isn't available, so nothing was imported.",
+    );
     const unknown = await inHost("nearzero frobnicate");
     expect(unknown.code).toBe(1);
     expect(unknown.out).toContain("Unknown command: frobnicate");
@@ -517,7 +525,9 @@ describe("the nearzero command", () => {
     expect(service.out).toContain("There's no Nearzero service called nope.");
     const exported = await inHost("nearzero export");
     expect(exported.code).toBe(1);
-    expect(exported.out).toContain("This server runs Nearzero 1.0, so there is nothing to export.");
+    expect(exported.out.trim()).toBe(
+      "This server runs Nearzero 1.0, so there is nothing to export.",
+    );
     const nothing = await inHost("nearzero migrate rollback --yes");
     expect(nothing.code).toBe(1);
     expect(nothing.out).toContain("This server has no 0.1.x install to go back to.");
@@ -978,6 +988,33 @@ describe("removing Nearzero 0.1.x before installing 1.0 (spec 32.8)", () => {
       "NEARZERO_VERSION=0.1.80\nNEARZERO_PUBLIC_IP=192.0.3.10\n",
     );
     expect(await nothingLabeledLeft()).toBe("");
+  }, 300_000);
+
+  test("without 0.1.x's settings file, the installer still finds it by its containers and services (32.23b)", async () => {
+    const before = await names("docker ps -aq");
+    await mustInHost("mv /opt/nearzero/.env /root/nz1/legacy.env");
+    try {
+      const result = await inHost("cat /root/nz1/install.sh | bash", {
+        env: { NEARZERO_ADMIN_EMAIL: OWNER, NEARZERO_IMAGE: HOST_IMAGE },
+      });
+      await log("5-legacy-install-stops-without-env", result.out);
+      expect(result.code).toBe(1);
+      expect(result.out).toContain(
+        "This server runs Nearzero 0.1.x. Moving it to Nearzero 1.0 isn't available, so nothing was changed.",
+      );
+      expect(result.out).toContain("Nearzero 0.1.x has on this server:");
+      expect(result.out).toMatch(/^ {2}Containers: .*nearzero-traefik/m);
+      expect(result.out).toMatch(/^ {2}Swarm services: .*shop-web/m);
+      // The same as the uninstaller says, read by the same code.
+      const listed = await mustInHost("bash /root/nz1/uninstall.sh --list-0.1.x");
+      for (const line of listed.split("\n").filter((one) => one.startsWith("legacy_line="))) {
+        expect(result.out).toContain(`  ${line.slice("legacy_line=".length)}\n`);
+      }
+      expect(await names("docker ps -aq")).toEqual(before);
+      expect((await inHost("test -e /opt/nearzero/.env")).code).not.toBe(0);
+    } finally {
+      await mustInHost("mv /root/nz1/legacy.env /opt/nearzero/.env");
+    }
   }, 300_000);
 
   test("the uninstaller names what 0.1.x has and asks; no, or --yes alone, removes nothing", async () => {

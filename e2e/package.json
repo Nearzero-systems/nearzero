@@ -7,7 +7,7 @@
   "scripts": {
     "test": "bun test ./smoke/stack.e2e.ts --timeout=60000",
     "typecheck": "tsc --noEmit -p .",
-    "test:install": "bun test ./install/install.e2e.ts --timeout=1800000",
+    "test:install": "bun test ./install/templates.e2e.ts ./install/install.e2e.ts --timeout=1800000",
     "test:uninstall": "NZ1_E2E_HOST=${NZ1_E2E_HOST:-nz1-e2e-uninstall-host} bun test ./uninstall/uninstall.e2e.ts --timeout=3600000",
     "test:runner": "bun test ./runner/runner.e2e.ts --timeout=1800000",
     "test:domains": "bun test ./domains/domains.e2e.ts --timeout=1800000",

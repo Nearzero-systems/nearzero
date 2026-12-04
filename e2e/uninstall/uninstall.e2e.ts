@@ -40,6 +40,19 @@ import { eventually } from "../runner/dind.ts";
  * 4. On both: `docker ps -a`, `docker volume ls`, `docker network ls`, the images, the build cache
  *    and the folders show nothing of Nearzero's, and the person's things are all there.
  * 5. A fresh install on the host succeeds with no manual step.
+ * Then what spec 32.23b adds, each on these real machines:
+ * - the server has a firewall of its own (iptables, with its own rule for port 80) before setup:
+ *   setup writes down only the rules it adds (443/tcp and 443/udp) and the Docker CLI plugins
+ *   it installs, and the runner's teardown removes exactly those, Setup's SSH configuration
+ *   backup, Nearzero's Docker daemon log and /var/lib/nearzero; Docker and its group stay;
+ * - 0.1.x's leftovers include a volume no container uses and an /opt/nearzero without .env, and
+ *   both go, while the person's unused volume stays;
+ * - with the control plane and its database stopped, `uninstall.sh --yes` on the host reads the
+ *   servers from the database (starting it alone) and names each with the command to run there;
+ *   on the server, whose setup stopped early, that command removes /var/lib/nearzero;
+ * - the server joins a Swarm (a docker:29-dind manager) running 0.1.x's service: while a
+ *   service of the person's runs there it stays in the Swarm; then it leaves it, and only then
+ *   docker_gwbridge goes. The manager, its other server gone, leaves the Swarm in its turn.
  * Logs go to e2e/.work/uninstall-…/.
  */
 
@@ -56,6 +69,9 @@ const KEEP = process.env.NZ1_E2E_KEEP === "1";
 const LABEL = "dev.nearzero.edition=1";
 const LEGACY_CONTAINERS = ["nearzero-traefik", "nearzero-postgres", "nearzero-api"];
 const JAR = "/root/nz1/cookies";
+const MANAGER = "nz1-e2e-uninstall-manager";
+const MANAGER_IMAGE = "docker:29-dind";
+const COMMAND = "curl -fsSL https://cdn.nearzero.dev/uninstall.sh | sudo bash";
 
 let hostIp = "";
 let serverIp = "";
@@ -264,7 +280,7 @@ beforeAll(async () => {
   if (process.env.NZ1_E2E_PREBUILT !== "1") {
     await $`docker build --platform ${PLATFORM} -t ${IMAGE} ${ROOT}`.quiet();
   }
-  await $`docker rm --force --volumes ${SERVER}`.quiet().nothrow();
+  await $`docker rm --force --volumes ${SERVER} ${MANAGER}`.quiet().nothrow();
   await $`docker network rm ${NETWORK}`.quiet().nothrow();
   await $`docker network create --label nz1-e2e=true ${NETWORK}`.quiet();
 
@@ -303,12 +319,12 @@ beforeAll(async () => {
 afterAll(async () => {
   if (KEEP) {
     console.log(
-      `Kept ${HOST} and ${SERVER}; remove them with: docker rm -fv ${HOST} ${SERVER} && docker network rm ${NETWORK}`,
+      `Kept ${HOST}, ${SERVER} and ${MANAGER}; remove them with: docker rm -fv ${HOST} ${SERVER} ${MANAGER} && docker network rm ${NETWORK}`,
     );
     return;
   }
   await removeHost();
-  await $`docker rm --force --volumes ${SERVER}`.quiet().nothrow();
+  await $`docker rm --force --volumes ${SERVER} ${MANAGER}`.quiet().nothrow();
   await $`docker network rm ${NETWORK}`.quiet().nothrow();
   if (process.env.NZ1_E2E_PREBUILT !== "1") await $`docker image rm ${IMAGE}`.quiet().nothrow();
   await $`docker image rm ${SERVER_IMAGE}`.quiet().nothrow();
@@ -336,9 +352,25 @@ describe("installing, with a server that still has 0.1.x (spec 32.10)", () => {
           "--label com.docker.compose.project=nearzero --label com.docker.compose.project.working_dir=/opt/nearzero",
         ),
         `docker service create --detach --no-resolve-image --name nearzero_api --label com.docker.stack.namespace=nearzero ${PERSON_IMAGE} sleep 1d >/dev/null`,
-        // The person's own.
+        // 0.1.x's Redis data, which no container uses any more, and its folder without its
+        // settings file: only its containers' Compose labels say it worked there (32.23b).
+        "docker volume create --label com.docker.compose.project=nearzero nearzero_nearzero-redis >/dev/null",
+        "mkdir -p /opt/nearzero/traefik && echo '{}' > /opt/nearzero/traefik/acme.json",
+        // The person's own, a volume no container uses among them.
         run("nz1-mine", "-v nz1-mine-data:/data"),
+        "docker volume create --label com.docker.compose.project=mine nz1-mine-unused >/dev/null",
         "mkdir -p /srv/mine && echo mine > /srv/mine/notes.txt",
+      ].join(" && "),
+    );
+    // The person's firewall: everything in is dropped but SSH, replies and their own rule for
+    // port 80. Setup opens 443 and writes down only that (32.23b).
+    await mustOnServer(
+      [
+        "iptables -A INPUT -i lo -j ACCEPT",
+        "iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT",
+        "iptables -A INPUT -p tcp --dport 22 -j ACCEPT",
+        "iptables -A INPUT -p tcp --dport 80 -j ACCEPT",
+        "iptables -A INPUT -j DROP",
       ].join(" && "),
     );
     // The Swarm service's task is running here before anything is compared.
@@ -413,7 +445,48 @@ describe("installing, with a server that still has 0.1.x (spec 32.10)", () => {
     expect(lines(await mustOnServer("docker volume ls -q"))).not.toContain(
       "nearzero_nearzero-postgres",
     );
+    // 32.23b: the volume no container used and /opt/nearzero without .env went; the person's
+    // unused volume stayed.
+    expect(lines(await mustOnServer("docker volume ls -q"))).not.toContain(
+      "nearzero_nearzero-redis",
+    );
+    expect(lines(await mustOnServer("docker volume ls -q"))).toContain("nz1-mine-unused");
+    expect((await onServer("test -e /opt/nearzero")).code).not.toBe(0);
   }, 2_400_000);
+
+  test("setup wrote down what it added, and only that (32.23b)", async () => {
+    const record = lines(await mustOnServer("cat /var/lib/nearzero/setup-added"));
+    const rules = await mustOnServer("iptables -S INPUT");
+    const made = {
+      backup: (await onServer("test -e /etc/ssh/sshd_config.nearzero-backup")).code === 0,
+      log: (await onServer("test -e /var/log/nearzero-dockerd.log")).code === 0,
+      plugins: await mustOnServer("ls /usr/local/lib/docker/cli-plugins 2>/dev/null || true"),
+    };
+    await log("3b-setup-added", `${record.join("\n")}\n\n${rules}\nmade: ${JSON.stringify(made)}`);
+    expect(record).toContain("firewall iptables 443/tcp");
+    expect(record).toContain("firewall iptables 443/udp");
+    // The person's own rule for port 80 was there first.
+    expect(record).not.toContain("firewall iptables 80/tcp");
+    expect(rules).toMatch(/-p tcp -m tcp --dport 443 -j ACCEPT/);
+    expect(rules).toMatch(/-p udp -m udp --dport 443 -j ACCEPT/);
+    // The server had buildx (the person's, from Alpine's package) but no Compose plugin, so
+    // setup installed Compose, in folders it made, and wrote those down; buildx it left alone.
+    expect(record).toContain("cli-plugin docker-compose");
+    expect(record).not.toContain("cli-plugin docker-buildx");
+    expect(record).toContain("folder /usr/local/lib/docker/cli-plugins");
+    // Every plugin setup wrote down is on the server, and every one it installed is written down.
+    for (const line of record.filter((one) => one.startsWith("cli-plugin "))) {
+      expect(made.plugins).toContain(line.slice("cli-plugin ".length));
+    }
+    for (const plugin of lines(made.plugins)) expect(record).toContain(`cli-plugin ${plugin}`);
+    // Setup hardens SSH and starts Docker itself only on some systems; where it didn't here,
+    // what it leaves there is put in place as it leaves it, so its removal shows too.
+    if (!made.backup) {
+      await mustOnServer("cp -p /etc/ssh/sshd_config /etc/ssh/sshd_config.nearzero-backup");
+    }
+    if (!made.log)
+      await mustOnServer("echo 'dockerd started by setup' > /var/log/nearzero-dockerd.log");
+  }, 120_000);
 });
 
 describe("apps, databases and volumes on both", () => {
@@ -577,6 +650,32 @@ describe("one uninstall on the host (spec 32.10)", () => {
     expect(await mustOnServer("cat /srv/mine/notes.txt")).toBe("mine\n");
   }, 300_000);
 
+  test("the server: what setup added went with it, and only that (32.23b)", async () => {
+    for (const path of [
+      "/var/lib/nearzero",
+      "/etc/ssh/sshd_config.nearzero-backup",
+      "/var/log/nearzero-dockerd.log",
+      "/usr/local/lib/docker/cli-plugins/docker-compose",
+      "/usr/local/lib/docker/cli-plugins",
+    ]) {
+      expect({ path, there: (await onServer(`test -e ${path}`)).code === 0 }).toEqual({
+        path,
+        there: false,
+      });
+    }
+    const rules = await mustOnServer("iptables -S INPUT");
+    await log("7b-server-firewall-after", rules);
+    expect(rules).not.toContain("--dport 443");
+    // The person's own rules stay, their rule for port 80 included.
+    expect(rules).toMatch(/-p tcp -m tcp --dport 80 -j ACCEPT/);
+    expect(rules).toMatch(/-p tcp -m tcp --dport 22 -j ACCEPT/);
+    expect(rules).toContain("-A INPUT -j DROP");
+    // Docker, its group, the person's buildx plugin and the SSH settings stay.
+    expect((await onServer("docker info >/dev/null && getent group docker")).code).toBe(0);
+    expect((await onServer("docker buildx version")).code).toBe(0);
+    expect((await onServer("test -f /etc/ssh/sshd_config")).code).toBe(0);
+  }, 120_000);
+
   test("a fresh install then succeeds with no manual step", async () => {
     const again = await install("8-install-again");
     expect(again).not.toBe(password);
@@ -586,4 +685,203 @@ describe("one uninstall on the host (spec 32.10)", () => {
       "true\n",
     );
   }, 1_800_000);
+});
+
+describe("uninstalling with the control plane down (spec 32.23b)", () => {
+  test("a server whose setup stopped early is one Nearzero manages", async () => {
+    await must("POST", "/onboarding/workspace", { name: "Maya Lopez", workspaceName: "Acme" });
+    await must("POST", "/onboarding/skip-invitations", {});
+    // The person's own container holds port 80, so setup stops at step 3 (after its first step
+    // made /var/lib/nearzero); the person's own firewall is gone by now.
+    await mustOnServer(
+      `iptables -F INPUT && docker run -d --name nz1-port80 -p 80:80 ${PERSON_IMAGE} sleep 1d >/dev/null`,
+    );
+    const generated = await must<{ publicKey: string; privateKey: string }>(
+      "POST",
+      "/ssh-keys/generate",
+      { type: "ed25519", name: "deploy-2" },
+    );
+    const key = await must<{ key: { id: string } }>("POST", "/ssh-keys", {
+      name: "deploy-2",
+      publicKey: generated.publicKey,
+      privateKey: generated.privateKey,
+    });
+    await mustOnServer("cat >> /root/.ssh/authorized_keys", `${generated.publicKey.trim()}\n`);
+    const server = await must<{ server: { id: string } }>("POST", "/servers", {
+      name: "edge-2",
+      sshKeyId: key.key.id,
+      address: serverIp,
+      sshUser: "root",
+    });
+    serverId = server.server.id;
+    await must("POST", `/servers/${serverId}/setup`, {});
+    const run = await setupFinished();
+    await setupLog("9-setup-stops-early");
+    expect(run.state).toBe("failed");
+    expect(run.step).toBe(3);
+    expect((await onServer("test -d /var/lib/nearzero")).code).toBe(0);
+    expect((await onServer("test -e /usr/local/bin/nearzero-runner")).code).not.toBe(0);
+  }, 1_800_000);
+
+  test("on the host: the servers are read from the database, started alone, and named with the command", async () => {
+    await mustInHost("docker stop nearzero-control nearzero1-postgres >/dev/null");
+    const result = await inHost("cat /root/nz1/uninstall.sh | bash -s -- --yes");
+    await log("9-uninstall-control-plane-down", result.out);
+    expect(result.code).toBe(0);
+    expect(result.out).toContain(
+      [
+        "Nearzero's control plane isn't running, so it can't remove Nearzero from the servers it manages:",
+        `  edge-2 (${serverIp})`,
+        `To remove Nearzero from one, run this on that server: ${COMMAND}`,
+      ].join("\n"),
+    );
+    expect(result.out).toContain("✓ Removed Nearzero\n");
+    expect(result.out).toContain(`Nearzero is still on these servers:\n  edge-2 (${serverIp})\n`);
+    expect(lines(await mustInHost("docker ps -a --format '{{.Names}}'"))).toEqual(["nz1-registry"]);
+    expect(lines(await mustInHost(`docker volume ls -q --filter label=${LABEL}`))).toEqual([]);
+  }, 900_000);
+
+  test("on the server: that command removes /var/lib/nearzero, and nothing of the person's", async () => {
+    await $`docker cp ${join(ROOT, "installer", "uninstall.sh")} ${SERVER}:/root/uninstall.sh`.quiet();
+    const result = await onServer("bash /root/uninstall.sh --yes");
+    await log("9-uninstall-server-stopped-early", result.out);
+    expect(result.code).toBe(0);
+    expect(result.out).toContain("✓ Removed Nearzero\n");
+    expect((await onServer("test -e /var/lib/nearzero")).code).not.toBe(0);
+    const names = lines(await mustOnServer("docker ps -a --format '{{.Names}}'"));
+    expect(names).toEqual(["nz1-mine", "nz1-port80"]);
+    await mustOnServer("docker rm -fv nz1-port80 >/dev/null");
+  }, 600_000);
+});
+
+describe("a server in a Swarm for 0.1.x (spec 32.23b)", () => {
+  let managerIp = "";
+  const onManager = async (command: string): Promise<string> => {
+    const child = Bun.spawn(["docker", "exec", "-i", MANAGER, "sh", "-c", command], {
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [out, err] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+    ]);
+    if ((await child.exited) !== 0)
+      throw new Error(`"${command}" failed on ${MANAGER}:\n${out}${err}`);
+    return out;
+  };
+  const tasksHere = async (service: string) =>
+    (
+      await mustOnServer(`docker ps -q --filter label=com.docker.swarm.service.name=${service}`)
+    ).trim();
+
+  test("the server joins a manager's Swarm, which runs 0.1.x's service and the person's there", async () => {
+    await $`docker run -d --privileged --pull never --name ${MANAGER} --label nz1-e2e=true --network ${NETWORK} -e DOCKER_TLS_CERTDIR= ${MANAGER_IMAGE}`.quiet();
+    managerIp = (
+      await $`docker inspect --format ${`{{(index .NetworkSettings.Networks "${NETWORK}").IPAddress}}`} ${MANAGER}`.text()
+    ).trim();
+    await eventually(
+      "the manager's Docker",
+      async () => {
+        try {
+          await onManager("docker info >/dev/null 2>&1");
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      90_000,
+    );
+    const save = Bun.spawn(["docker", "save", PERSON_IMAGE], { stdout: "pipe" });
+    const load = Bun.spawn(["docker", "exec", "-i", MANAGER, "docker", "load", "-q"], {
+      stdin: save.stdout,
+      stdout: "ignore",
+    });
+    expect(await load.exited).toBe(0);
+    await onManager(`docker swarm init --advertise-addr ${managerIp} >/dev/null`);
+    const token = (await onManager("docker swarm join-token -q worker")).trim();
+    await mustOnServer(`docker swarm join --token ${token} ${managerIp}:2377 >/dev/null`);
+    await onManager(
+      [
+        "docker network create --driver overlay --attachable nearzero-network >/dev/null",
+        `docker service create --detach --no-resolve-image --name nearzero_api --label com.docker.stack.namespace=nearzero --constraint node.role==worker --network nearzero-network --mount type=volume,source=nearzero_api-data,target=/data ${PERSON_IMAGE} sleep 1d >/dev/null`,
+        `docker service create --detach --no-resolve-image --name nz1-mine-svc --constraint node.role==worker ${PERSON_IMAGE} sleep 1d >/dev/null`,
+      ].join(" && "),
+    );
+    await eventually(
+      "both services' tasks on the server",
+      async () =>
+        (await tasksHere("nearzero_api")) !== "" && (await tasksHere("nz1-mine-svc")) !== "",
+      180_000,
+      1000,
+    );
+    expect(lines(await mustOnServer("docker network ls --format '{{.Name}}'"))).toContain(
+      "docker_gwbridge",
+    );
+  }, 600_000);
+
+  test("while the person's service runs there, the server stays in the Swarm", async () => {
+    const result = await onServer("bash /root/uninstall.sh --remove-0.1.x");
+    await log("10-worker-stays", result.out);
+    expect(result.code).toBe(0);
+    expect(result.out).toContain(
+      "This server stays in its Swarm, which runs services here that aren't Nearzero 0.1.x's: 0.1.x's Swarm services are removed on the Swarm's manager.",
+    );
+    expect((await mustOnServer("docker info --format '{{.Swarm.LocalNodeState}}'")).trim()).toBe(
+      "active",
+    );
+    expect(lines(await mustOnServer("docker network ls --format '{{.Name}}'"))).toContain(
+      "docker_gwbridge",
+    );
+    expect(await tasksHere("nz1-mine-svc")).not.toBe("");
+  }, 600_000);
+
+  test("with only 0.1.x's there, it leaves the Swarm, and only then docker_gwbridge goes", async () => {
+    await onManager("docker service rm nz1-mine-svc >/dev/null");
+    await eventually(
+      "the person's task to go",
+      async () => (await tasksHere("nz1-mine-svc")) === "",
+      120_000,
+      1000,
+    );
+    const result = await onServer("bash /root/uninstall.sh --remove-0.1.x");
+    await log("10-worker-leaves", result.out);
+    expect(result.code).toBe(0);
+    expect(result.out).toContain(
+      "  Swarm: this server leaves the Swarm it joined for Nearzero 0.1.x, which runs nothing else here. Docker's docker_gwbridge network goes with it.\n",
+    );
+    expect(result.out).toContain("✓ Removed Nearzero 0.1.x");
+    expect((await mustOnServer("docker info --format '{{.Swarm.LocalNodeState}}'")).trim()).toBe(
+      "inactive",
+    );
+    const networks = lines(await mustOnServer("docker network ls --format '{{.Name}}'"));
+    expect(networks).not.toContain("docker_gwbridge");
+    expect(networks).not.toContain("nearzero-network");
+    const volumes = lines(await mustOnServer("docker volume ls -q"));
+    expect(volumes).not.toContain("nearzero_api-data");
+    expect(volumes).toContain("nz1-mine-data");
+    expect(lines(await mustOnServer("docker ps -a --format '{{.Names}}'"))).toEqual(["nz1-mine"]);
+  }, 600_000);
+
+  test("the manager, its other server gone, leaves the Swarm too", async () => {
+    // The uninstaller runs on the server against the manager's Docker (no bash there): only
+    // Docker's answers matter for this part.
+    const result = await onServer(
+      `DOCKER_HOST=tcp://${managerIp}:2375 bash /root/uninstall.sh --remove-0.1.x`,
+    );
+    await log("10-manager-leaves", result.out);
+    expect(result.code).toBe(0);
+    expect(result.out).toContain("  Swarm services: nearzero_api\n");
+    expect(result.out).toContain(
+      "  Swarm: this server leaves the Swarm, which holds nothing else. Docker's docker_gwbridge network goes with it.\n",
+    );
+    expect((await onManager("docker info --format '{{.Swarm.LocalNodeState}}'")).trim()).toBe(
+      "inactive",
+    );
+    expect(lines(await onManager("docker network ls --format '{{.Name}}'"))).toEqual([
+      "bridge",
+      "host",
+      "none",
+    ]);
+  }, 600_000);
 });
