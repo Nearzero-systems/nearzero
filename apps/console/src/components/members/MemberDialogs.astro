@@ -1,6 +1,6 @@
 ---
 import { CAPABILITIES_INTRO, PASSWORD_MAX, PASSWORD_MIN, POLICY_LIMITS } from "@nearzero/shared";
-import type { AccessPolicy, ProjectTree, ScopeOption } from "../../lib/data/index.ts";
+import type { AccessPolicy, ProjectTree, ScopeOption, ScopeThings } from "../../lib/data/index.ts";
 import Button from "../ui/Button.astro";
 import Dialog from "../ui/Dialog.astro";
 import Field from "../ui/Field.astro";
@@ -25,6 +25,7 @@ interface Props {
   projects: ProjectTree[];
   servers: ScopeOption[];
   gitAccounts: ScopeOption[];
+  things: ScopeThings;
   emailOn: boolean;
   canAddWithPassword: boolean;
   /** Whether "New policy" is offered: only to people who may manage access policies. */
@@ -38,6 +39,7 @@ const {
   projects,
   servers,
   gitAccounts,
+  things,
   emailOn,
   canAddWithPassword,
   canManagePolicies = false,
@@ -347,6 +349,7 @@ const POLICY_FORM = "nz-add-user-policy-form";
         projects={projects}
         servers={servers}
         gitAccounts={gitAccounts}
+        things={things}
         capabilitiesTitle="What they can do"
         holder="member"
       />

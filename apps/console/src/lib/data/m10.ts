@@ -137,8 +137,11 @@ export interface AnalyticsPageView {
     rangeText: string;
     sort: "time-desc" | "time-asc";
   };
-  source: { sizeBytes: number; limited: boolean; error: string | null };
+  /** The log's size is told only to instance administrators (spec 32.13). */
+  source: { sizeBytes: number | null; limited: boolean; error: string | null };
   note: string;
+  /** Recording, cleanup and "Delete all" are for instance administrators (spec 13, 32.13). */
+  can: { manage: boolean };
 }
 
 export interface ChannelView {

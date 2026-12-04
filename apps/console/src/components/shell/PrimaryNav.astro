@@ -3,7 +3,7 @@ import type { Viewer, WorkspaceSummary } from "../../lib/data/index.ts";
 import type { NavState } from "../../lib/nav-state.ts";
 import Icon from "../ui/Icon.astro";
 import NavList from "./NavList.astro";
-import type { NavKey } from "./nav-items.ts";
+import type { NavKey, NavShown } from "./nav-items.ts";
 import UserMenu from "./UserMenu.astro";
 
 /**
@@ -16,20 +16,20 @@ interface Props {
   viewer: Viewer;
   workspace: WorkspaceSummary;
   active?: NavKey;
-  /** Whether Tasks is for this person (R3-31). */
-  tasks?: boolean;
+  /** The items with something in them for this person (R3-31, spec 32.13). */
+  shown: NavShown;
   /** Present on rail pages: whether the sidebar is open, and the round toggle is shown. */
   railState?: NavState;
 }
 
-const { viewer, workspace, active, railState, tasks = true } = Astro.props;
+const { viewer, workspace, active, railState, shown } = Astro.props;
 const state = railState ?? "open";
 const toggleLabel = state === "open" ? "Collapse sidebar" : "Expand sidebar";
 ---
 
 <nav class="nz-nav" aria-label="Main" data-primary-nav data-state={state} data-pointer-rest>
   <div class="nz-nav-scroll">
-    <NavList workspace={workspace.slug} active={active} analytics={viewer.isInstanceAdmin} tasks={tasks} />
+    <NavList workspace={workspace.slug} active={active} shown={shown} />
   </div>
   <div class="nz-nav-foot">
     <UserMenu viewer={viewer} workspace={workspace} id="nz-user-menu" />

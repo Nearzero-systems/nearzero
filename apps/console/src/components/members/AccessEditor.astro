@@ -1,26 +1,37 @@
 ---
-import { CAPABILITIES_INTRO } from "@nearzero/shared";
-import type { ProjectTree, ScopeOption } from "../../lib/data/index.ts";
+import { CAPABILITIES_INTRO, FLAT_SCOPE_INFO, PROJECT_SCOPE_COVERS } from "@nearzero/shared";
+import type { ProjectTree, ScopeOption, ScopeThings } from "../../lib/data/index.ts";
 import CapabilityGroups from "./CapabilityGroups.astro";
 
 /**
  * What a policy or a member's direct grants allow (spec 04 4.7): capabilities by group, the
- * project → environment → service tree, servers and Git accounts. Shared by the policy dialog
- * and the member access dialog; client/access-editor.ts reads and fills it. Each item has a
- * [data-from] slot for the member dialog's "From <policy>" marks.
+ * project → environment → service tree, servers, Git accounts, backup destinations, notification
+ * channels, DNS zones and SSH keys, each kind with "All, including new ones" or items one by one
+ * and one sentence on what giving it covers (spec 32.13). Shared by the policy dialog and the
+ * member access dialog; client/access-editor.ts reads and fills it. Each item has a [data-from]
+ * slot for the member dialog's "From <policy>" marks.
  */
 interface Props {
   id: string;
   projects: ProjectTree[];
   servers: ScopeOption[];
   gitAccounts: ScopeOption[];
+  things: ScopeThings;
   /** "What it allows" for a policy, "What they can do" for a member. */
   capabilitiesTitle: string;
   /** Whose capabilities these are, for the intro above them (31a G1-05). */
   holder: "policy" | "member";
 }
 
-const { id, projects, servers, gitAccounts, capabilitiesTitle, holder } = Astro.props;
+const { id, projects, servers, gitAccounts, things, capabilitiesTitle, holder } = Astro.props;
+
+// The kinds given one by one beside projects, servers and Git accounts (spec 32.13).
+const flatKinds = [
+  { kind: "backup_destination", options: things.backupDestinations },
+  { kind: "notification_channel", options: things.notificationChannels },
+  { kind: "dns_zone", options: things.dnsZones },
+  { kind: "ssh_key", options: things.sshKeys },
+] as const;
 ---
 
 <div class="nz-access" data-access-editor id={id}>
@@ -88,19 +99,19 @@ const { id, projects, servers, gitAccounts, capabilitiesTitle, holder } = Astro.
         </ul>
       )
     }
-    <p class="nz-hint">A ticked project or environment with nothing ticked inside it covers everything in it, including what's added later.</p>
+    <p class="nz-hint" data-covers="project">{PROJECT_SCOPE_COVERS}</p>
   </fieldset>
 
   <fieldset class="nz-access-section">
     <legend class="nz-subtitle">Servers</legend>
     <label class="nz-check">
       <input type="checkbox" data-all="servers" />
-      <span>All servers, including new ones</span>
+      <span>{FLAT_SCOPE_INFO.server.allLabel}</span>
       <span class="nz-from" data-from="all:servers" hidden></span>
     </label>
     {
       servers.length === 0 ? (
-        <p class="nz-dim">No servers yet. Servers you add appear here.</p>
+        <p class="nz-dim">{FLAT_SCOPE_INFO.server.empty}</p>
       ) : (
         <div class="nz-option-list" data-servers>
           {servers.map((server) => (
@@ -114,18 +125,19 @@ const { id, projects, servers, gitAccounts, capabilitiesTitle, holder } = Astro.
         </div>
       )
     }
+    <p class="nz-hint" data-covers="server">{FLAT_SCOPE_INFO.server.covers}</p>
   </fieldset>
 
   <fieldset class="nz-access-section">
     <legend class="nz-subtitle">Git accounts</legend>
     <label class="nz-check">
       <input type="checkbox" data-all="git" />
-      <span>All Git accounts, including other people's private ones</span>
+      <span>{FLAT_SCOPE_INFO.git_account.allLabel}</span>
       <span class="nz-from" data-from="all:git" hidden></span>
     </label>
     {
       gitAccounts.length === 0 ? (
-        <p class="nz-dim">No Git accounts yet. Accounts connected later appear here; ones shared with everyone are always included.</p>
+        <p class="nz-dim">{FLAT_SCOPE_INFO.git_account.empty}</p>
       ) : (
         <div class="nz-option-list" data-git-accounts>
           {gitAccounts.map((account) =>
@@ -147,5 +159,34 @@ const { id, projects, servers, gitAccounts, capabilitiesTitle, holder } = Astro.
         </div>
       )
     }
+    <p class="nz-hint" data-covers="git_account">{FLAT_SCOPE_INFO.git_account.covers}</p>
   </fieldset>
+
+  {
+    flatKinds.map(({ kind, options }) => (
+      <fieldset class="nz-access-section" data-kind={kind}>
+        <legend class="nz-subtitle">{FLAT_SCOPE_INFO[kind].title}</legend>
+        <label class="nz-check">
+          <input type="checkbox" data-all={kind} />
+          <span>{FLAT_SCOPE_INFO[kind].allLabel}</span>
+          <span class="nz-from" data-from={`all:${kind}`} hidden></span>
+        </label>
+        {options.length === 0 ? (
+          <p class="nz-dim">{FLAT_SCOPE_INFO[kind].empty}</p>
+        ) : (
+          <div class="nz-option-list">
+            {options.map((option) => (
+              <label class="nz-check">
+                <input type="checkbox" data-thing={kind} value={option.id} />
+                <span>{option.name}</span>
+                {option.detail && <span class="nz-dim">{option.detail}</span>}
+                <span class="nz-from" data-from={`${kind}:${option.id}`} hidden></span>
+              </label>
+            ))}
+          </div>
+        )}
+        <p class="nz-hint" data-covers={kind}>{FLAT_SCOPE_INFO[kind].covers}</p>
+      </fieldset>
+    ))
+  }
 </div>

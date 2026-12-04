@@ -112,7 +112,7 @@ export function scopeFromTicked(
   return scope;
 }
 
-/** An empty scope: no projects, no servers, only Git accounts shared with everyone. */
+/** An empty scope: nothing given but the Git accounts shared with everyone (spec 32.13). */
 export function emptyScope(): AccessScope {
   return {
     allProjects: false,
@@ -123,13 +123,22 @@ export function emptyScope(): AccessScope {
     serverIds: [],
     allGitAccounts: false,
     gitAccountIds: [],
+    allBackupDestinations: false,
+    backupDestinationIds: [],
+    allNotificationChannels: false,
+    notificationChannelIds: [],
+    allDnsZones: false,
+    dnsZoneIds: [],
+    allSshKeys: false,
+    sshKeyIds: [],
   };
 }
 
 /**
  * What each attached policy already grants, for the member access dialog's "From <policy>"
  * marks: item keys ("capability:projects.create", "project:prj_1", "server:srv_1", "git:acc_1",
- * "all:projects", "all:servers", "all:git") → the names of the policies that grant them.
+ * "backup_destination:bkd_1", "all:projects", "all:servers", "all:git", "all:dns_zone"…) → the
+ * names of the policies that grant them.
  */
 export function grantSources(
   policies: readonly {
@@ -156,6 +165,16 @@ export function grantSources(
     for (const id of scope.serverIds) add(`server:${id}`, policy.name);
     if (scope.allGitAccounts) add("all:git", policy.name);
     for (const id of scope.gitAccountIds) add(`git:${id}`, policy.name);
+    const things = [
+      ["backup_destination", scope.allBackupDestinations, scope.backupDestinationIds],
+      ["notification_channel", scope.allNotificationChannels, scope.notificationChannelIds],
+      ["dns_zone", scope.allDnsZones, scope.dnsZoneIds],
+      ["ssh_key", scope.allSshKeys, scope.sshKeyIds],
+    ] as const;
+    for (const [kind, all, ids] of things) {
+      if (all) add(`all:${kind}`, policy.name);
+      for (const id of ids ?? []) add(`${kind}:${id}`, policy.name);
+    }
   }
   return sources;
 }

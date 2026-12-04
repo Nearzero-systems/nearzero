@@ -11,6 +11,7 @@ import {
   joinNames,
   projectScopeSummary,
   serverScopeSummary,
+  thingsScopeSummary,
 } from "../src/lib/access-text.ts";
 import {
   emptyScope,
@@ -80,6 +81,22 @@ describe("policy cards and access notes (spec 04 4.7)", () => {
     expect(serverScopeSummary({ ...scope, serverIds: ["s1", "s2"] })).toBe("2 servers");
     expect(gitScopeSummary({ ...scope, allGitAccounts: true })).toBe("All Git accounts");
     expect(gitScopeSummary({ ...scope, gitAccountIds: ["g1"] })).toBe("1 Git account");
+  });
+
+  test("Also reads destinations, channels, DNS zones and SSH keys (spec 32.13)", () => {
+    const scope = emptyScope();
+    expect(thingsScopeSummary(scope)).toBe("None");
+    expect(thingsScopeSummary({ ...scope, allDnsZones: true, sshKeyIds: ["k1", "k2"] })).toBe(
+      "All DNS zones, 2 SSH keys",
+    );
+    expect(
+      thingsScopeSummary({
+        ...scope,
+        backupDestinationIds: ["b1"],
+        allNotificationChannels: true,
+        notificationChannelIds: ["c1"],
+      }),
+    ).toBe("1 backup destination, All notification channels");
   });
 
   test("holders and From marks name up to three, then count", () => {
@@ -213,6 +230,20 @@ describe("the projects tree (spec 04 4.7)", () => {
     expect(both.get("project:p1")).toEqual(["Developers"]);
     expect(both.get("server:srv")).toEqual(["Ops"]);
     expect(both.get("git:g")).toEqual(["Ops"]);
+    const kinds = grantSources(
+      [
+        {
+          id: "c",
+          name: "Backups",
+          capabilities: [],
+          scope: { ...emptyScope(), allDnsZones: true, backupDestinationIds: ["bkd"] },
+        },
+      ],
+      new Set(["c"]),
+    );
+    expect(kinds.get("all:dns_zone")).toEqual(["Backups"]);
+    expect(kinds.get("backup_destination:bkd")).toEqual(["Backups"]);
+    expect(kinds.has("all:ssh_key")).toBe(false);
     const one = grantSources(policies, new Set(["b"]));
     expect(one.get("capability:projects.create")).toEqual(["Ops"]);
     expect(one.has("all:servers")).toBe(false);

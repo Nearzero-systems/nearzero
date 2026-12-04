@@ -18,6 +18,7 @@ import type {
   OnboardingView,
   PendingInvitation,
   ProjectTree,
+  ScopeThings,
   SessionInfo,
   SignInOutcome,
   Viewer,
@@ -290,6 +291,15 @@ export function identityData(ctx: DataContext): IdentityData {
       } catch (error) {
         if (error instanceof ApiError && error.code === "control_unreachable") throw error;
         return [];
+      }
+    },
+    // Backup destinations, notification channels, DNS zones and SSH keys (spec 32.13).
+    async scopeThings() {
+      try {
+        return await api.get<ScopeThings>("/workspace/access/things");
+      } catch (error) {
+        if (error instanceof ApiError && error.code === "control_unreachable") throw error;
+        return { backupDestinations: [], notificationChannels: [], dnsZones: [], sshKeys: [] };
       }
     },
     // Git accounts (M8): shared ones show ticked and locked in the policy dialog (spec 4.7).

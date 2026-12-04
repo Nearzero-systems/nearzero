@@ -44,6 +44,16 @@ const {
 const { data, viewer, workspace } = ctx;
 const deployments = await data.recent();
 const railState = rail ? resolveNavState(Astro.cookies.get(NAV_COOKIE)?.value, rail) : undefined;
+// Sidebar items with nothing in them for this person are left out (R3-31, spec 32.13).
+const can = ctx.access.can;
+const shown = {
+  analytics: can.analytics,
+  tasks: can.tasks,
+  projects: can.projects,
+  deployments: can.deployments,
+  servers: can.servers,
+  domains: can.domains,
+};
 ---
 
 <Document
@@ -59,7 +69,7 @@ const railState = rail ? resolveNavState(Astro.cookies.get(NAV_COOKIE)?.value, r
         workspace={workspace}
         active={active}
         railState={railState}
-        tasks={ctx.access.can.tasks}
+        shown={shown}
       />
       <slot name="secondary" />
       <main id="main" class:list={["nz-main", rail === "agent" && "nz-main--agent"]}>
@@ -78,7 +88,7 @@ const railState = rail ? resolveNavState(Astro.cookies.get(NAV_COOKIE)?.value, r
       </main>
     </div>
   </div>
-  <NavSheet viewer={viewer} workspace={workspace} active={active} tasks={ctx.access.can.tasks} />
+  <NavSheet viewer={viewer} workspace={workspace} active={active} shown={shown} />
   <WorkspaceDialogs ctx={ctx} />
   <slot name="dialogs" />
 </Document>

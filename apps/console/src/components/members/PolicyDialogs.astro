@@ -1,6 +1,6 @@
 ---
 import { POLICY_LIMITS } from "@nearzero/shared";
-import type { ProjectTree, ScopeOption } from "../../lib/data/index.ts";
+import type { ProjectTree, ScopeOption, ScopeThings } from "../../lib/data/index.ts";
 import Button from "../ui/Button.astro";
 import Dialog from "../ui/Dialog.astro";
 import Field from "../ui/Field.astro";
@@ -12,9 +12,10 @@ interface Props {
   projects: ProjectTree[];
   servers: ScopeOption[];
   gitAccounts: ScopeOption[];
+  things: ScopeThings;
 }
 
-const { projects, servers, gitAccounts } = Astro.props;
+const { projects, servers, gitAccounts, things } = Astro.props;
 ---
 
 <Dialog id="nz-policy" title="New policy" wide>
@@ -46,6 +47,7 @@ const { projects, servers, gitAccounts } = Astro.props;
       projects={projects}
       servers={servers}
       gitAccounts={gitAccounts}
+        things={things}
       capabilitiesTitle="What it allows"
       holder="policy"
     />

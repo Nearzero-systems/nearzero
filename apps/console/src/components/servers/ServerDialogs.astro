@@ -16,11 +16,16 @@ import ControlAddress from "./ControlAddress.astro";
  */
 interface Props {
   keys: SshKeyRecord[];
+  /**
+   * Keys their servers already sign in with that they weren't given (spec 32.13): Edit server
+   * keeps them, as "Another SSH key"; Add server never offers them.
+   */
+  keptKeys?: { id: string; name: string }[];
   /** Where servers reach Nearzero (spec 32.14), for people who may add servers. */
   controlAddress?: ControlAddressView | null;
 }
 
-const { keys, controlAddress = null } = Astro.props;
+const { keys, keptKeys = [], controlAddress = null } = Astro.props;
 const keyOptions = [
   { value: "", label: keys.length > 0 ? "Choose a key" : "No SSH keys yet" },
   ...keys.map((key) => ({ value: key.id, label: key.name })),
@@ -60,7 +65,7 @@ const keyOptions = [
     <input type="hidden" name="serverId" value="" />
     <Field id="nz-server-edit-name" name="name" label="Name" placeholder="Production server" class="nz-input--filled" data-required="Enter a name for the server." autocomplete="off" maxlength={100} />
     <Field id="nz-server-edit-description" name="description" label="Description" placeholder="This server is for databases..." as="textarea" rows={4} class="nz-textarea--plain" maxlength={1000} />
-    <Field id="nz-server-edit-key" name="sshKeyId" label="SSH key" as="select" options={keyOptions} />
+    <Field id="nz-server-edit-key" name="sshKeyId" label="SSH key" as="select" options={[...keyOptions, ...keptKeys.map((key) => ({ value: key.id, label: key.name }))]} />
     <div class="nz-server-address-row">
       <Field id="nz-server-edit-address" name="address" label="IP address" placeholder="192.168.1.100" class="nz-input--filled" autocomplete="off" spellcheck="false" />
       <Field id="nz-server-edit-port" name="port" label="Port" class="nz-input--filled" inputmode="numeric" data-json="number" />

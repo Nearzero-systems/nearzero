@@ -20,8 +20,8 @@ const allowed = access.can.manageMembers;
 if (!allowed) Astro.response.status = 403;
 
 async function load() {
-  const [members, invitations, policies, email, projects, servers, gitAccounts] = await Promise.all(
-    [
+  const [members, invitations, policies, email, projects, servers, gitAccounts, things] =
+    await Promise.all([
       data.members(),
       data.workspaceInvitations(),
       data.policies(),
@@ -29,9 +29,9 @@ async function load() {
       data.scopeProjects(),
       data.scopeServers(),
       data.scopeGitAccounts(),
-    ],
-  );
-  return { members, invitations, policies, email, projects, servers, gitAccounts };
+      data.scopeThings(),
+    ]);
+  return { members, invitations, policies, email, projects, servers, gitAccounts, things };
 }
 
 let loaded: Awaited<ReturnType<typeof load>> | null = null;
@@ -101,12 +101,18 @@ const policyData = loaded
             projects={loaded.projects}
             servers={loaded.servers}
             gitAccounts={loaded.gitAccounts}
+            things={loaded.things}
             emailOn={loaded.email.on}
             canAddWithPassword={access.can.addWithPassword && loaded.email.canAddWithPassword}
             canManagePolicies={access.can.managePolicies}
             canSetEmail={loaded.members.canSetEmail}
           />
-          <PolicyDialogs projects={loaded.projects} servers={loaded.servers} gitAccounts={loaded.gitAccounts} />
+          <PolicyDialogs
+            projects={loaded.projects}
+            servers={loaded.servers}
+            gitAccounts={loaded.gitAccounts}
+            things={loaded.things}
+          />
         </>
       )
     }

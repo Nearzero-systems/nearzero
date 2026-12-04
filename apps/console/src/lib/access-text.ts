@@ -58,6 +58,25 @@ export function gitScopeSummary(scope: AccessScope): string {
   return plural(scope.gitAccountIds.length, "Git account");
 }
 
+/**
+ * Backup destinations, notification channels, DNS zones and SSH keys in one line (spec 32.13):
+ * "All DNS zones, 2 SSH keys" or "None".
+ */
+export function thingsScopeSummary(scope: AccessScope): string {
+  const parts: string[] = [];
+  const kinds = [
+    [scope.allBackupDestinations, scope.backupDestinationIds, "backup destination"],
+    [scope.allNotificationChannels, scope.notificationChannelIds, "notification channel"],
+    [scope.allDnsZones, scope.dnsZoneIds, "DNS zone"],
+    [scope.allSshKeys, scope.sshKeyIds, "SSH key"],
+  ] as const;
+  for (const [all, ids, word] of kinds) {
+    if (all) parts.push(`All ${word}s`);
+    else if (ids.length > 0) parts.push(plural(ids.length, word));
+  }
+  return parts.length === 0 ? "None" : parts.join(", ");
+}
+
 /** "Given to A, B, C and N more" or "Not given to anyone yet." */
 export function holdersSummary(holders: readonly { name: string }[]): string {
   const names = holders.map((holder) => holder.name);

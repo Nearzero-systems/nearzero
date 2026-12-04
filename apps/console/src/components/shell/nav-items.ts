@@ -20,20 +20,43 @@ export interface NavLink {
 }
 
 /**
- * The sidebar's order (spec 21.6, 21.10): no Documentation or Support links here; they are in
- * the user menu. Items the person can't use are left out.
+ * Which items have something in them for the person (GET /workspace's `can`); an item left out
+ * is shown, except Analytics, which needs saying.
  */
-export function navGroups(workspace: string, options: { analytics: boolean; tasks?: boolean }) {
+export interface NavShown {
+  analytics: boolean;
+  tasks?: boolean;
+  projects?: boolean;
+  deployments?: boolean;
+  servers?: boolean;
+  domains?: boolean;
+}
+
+/**
+ * The sidebar's order (spec 21.6, 21.10): no Documentation or Support links here; they are in
+ * the user menu. Items the person can't use, or with nothing in them for them, are left out
+ * (spec 32.13); their pages answer the standard no-access page.
+ */
+export function navGroups(workspace: string, options: NavShown) {
   const main: NavLink[] = [
     { key: "agent", label: "Agent", icon: "agent", href: agentPath(workspace) },
-    { key: "projects", label: "Projects", icon: "projects", href: projectsPath(workspace) },
-    {
+  ];
+  if (options.projects !== false) {
+    main.push({
+      key: "projects",
+      label: "Projects",
+      icon: "projects",
+      href: projectsPath(workspace),
+    });
+  }
+  if (options.deployments !== false) {
+    main.push({
       key: "deployments",
       label: "Deployments",
       icon: "deployments",
       href: dashboardPath(workspace, "deployments"),
-    },
-  ];
+    });
+  }
   // Only for people with somewhere to run a task (spec 12.1, 24 G8, R3-31).
   if (options.tasks !== false) {
     main.push({
@@ -51,19 +74,22 @@ export function navGroups(workspace: string, options: { analytics: boolean; task
       href: dashboardPath(workspace, "analytics"),
     });
   }
-  const infrastructure: NavLink[] = [
-    {
+  const infrastructure: NavLink[] = [];
+  if (options.servers !== false) {
+    infrastructure.push({
       key: "servers",
       label: "Servers",
       icon: "servers",
       href: dashboardPath(workspace, "servers"),
-    },
-    {
+    });
+  }
+  if (options.domains !== false) {
+    infrastructure.push({
       key: "domains",
       label: "Domains",
       icon: "domains",
       href: dashboardPath(workspace, "domains"),
-    },
-  ];
+    });
+  }
   return { main, infrastructure };
 }

@@ -1,0 +1,26 @@
+---
+import AppShell from "../../layouts/AppShell.astro";
+import type { DashboardContext } from "../../lib/page.ts";
+import type { NavKey } from "../shell/nav-items.ts";
+import PageHead from "../ui/PageHead.astro";
+import NoAccess from "./NoAccess.astro";
+
+/**
+ * A dashboard page opened by address by someone whose sidebar doesn't show it, because nothing
+ * in it is theirs (spec 32.13): the standard no-access page, inside the shell.
+ */
+interface Props {
+  ctx: DashboardContext;
+  title: string;
+  active?: NavKey;
+  reason?: string;
+}
+
+// The page sets the 403 itself, in its own frontmatter, before anything is sent.
+const { ctx, title, active, reason } = Astro.props;
+---
+
+<AppShell ctx={ctx} title={title} active={active}>
+  <PageHead title={title} />
+  <div class="nz-body"><NoAccess workspace={ctx.workspace.slug} reason={reason} /></div>
+</AppShell>

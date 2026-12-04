@@ -1,6 +1,6 @@
 ---
 import Icon from "../ui/Icon.astro";
-import { type NavKey, navGroups } from "./nav-items.ts";
+import { type NavKey, type NavShown, navGroups } from "./nav-items.ts";
 
 /**
  * The primary navigation links, shared by the sidebar, the rail and the phone sheet: the main
@@ -11,13 +11,12 @@ import { type NavKey, navGroups } from "./nav-items.ts";
 interface Props {
   workspace: string;
   active?: NavKey;
-  analytics: boolean;
-  /** Whether Tasks is for this person (R3-31). */
-  tasks?: boolean;
+  /** The items with something in them for this person (R3-31, spec 32.13). */
+  shown: NavShown;
 }
 
-const { workspace, active, analytics, tasks = true } = Astro.props;
-const { main, infrastructure } = navGroups(workspace, { analytics, tasks });
+const { workspace, active, shown } = Astro.props;
+const { main, infrastructure } = navGroups(workspace, shown);
 ---
 
 <div class="nz-nav-list">
@@ -35,7 +34,7 @@ const { main, infrastructure } = navGroups(workspace, { analytics, tasks });
     ))
   }
 </div>
-<p class="nz-nav-group"><span class="nz-nav-label">Infrastructure</span></p>
+{infrastructure.length > 0 && <p class="nz-nav-group"><span class="nz-nav-label">Infrastructure</span></p>}
 <div class="nz-nav-list">
   {
     infrastructure.map((item) => (

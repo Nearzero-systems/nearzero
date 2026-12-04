@@ -5,6 +5,7 @@ import {
   holdersSummary,
   projectScopeSummary,
   serverScopeSummary,
+  thingsScopeSummary,
 } from "../../lib/access-text.ts";
 import type { AccessPolicy } from "../../lib/data/index.ts";
 import Button from "../ui/Button.astro";
@@ -89,6 +90,8 @@ const deleteText = (policy: AccessPolicy) => {
               <dd>{serverScopeSummary(policy.scope)}</dd>
               <dt>Git</dt>
               <dd>{gitScopeSummary(policy.scope)}</dd>
+              <dt>Also</dt>
+              <dd>{thingsScopeSummary(policy.scope)}</dd>
             </dl>
             <p class="nz-dim nz-policy-holders">{holdersSummary(policy.holders)}</p>
           </article>

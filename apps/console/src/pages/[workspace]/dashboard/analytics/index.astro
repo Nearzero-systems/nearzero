@@ -30,13 +30,15 @@ import { localTime, statusPill, utcOfLocalInput } from "../../../../lib/m10.ts";
 import { dashboardContext } from "../../../../lib/page.ts";
 import { dashboardPath } from "../../../../lib/routes.ts";
 
-// Analytics (spec 13): the requests the Nearzero host's router handled, for every workspace, so
-// for instance administrators only; the sidebar item is hidden for everyone else (G8). One page
-// scroll: the table is never trapped in an inner scroll area. client/analytics.ts runs the
-// drawer and the settings; client/charts.ts the crosshair.
+// Analytics (spec 13): the requests the Nearzero host's router handled. Instance administrators
+// see every workspace's; anyone else with "See Analytics" sees only the requests to their own
+// services, and every number counts only those (spec 32.13). The sidebar item is hidden for
+// everyone else, and so are the install's settings (recording, cleanup, Delete all) for anyone
+// but instance administrators. One page scroll: the table is never trapped in an inner scroll
+// area. client/analytics.ts runs the drawer and the settings; client/charts.ts the crosshair.
 const ctx = await dashboardContext(Astro);
 if (ctx instanceof Response) return ctx;
-const admin = ctx.viewer.isInstanceAdmin;
+const admin = ctx.access.can.analytics;
 const params = new URLSearchParams(Astro.url.searchParams);
 const statuses = params
   .getAll("status")
@@ -138,7 +140,7 @@ const dayOf = (iso: string | undefined) => (iso ? iso.slice(0, 10) : "");
     !admin ? (
       <>
         <PageHead title="Analytics" />
-        <div class="nz-body"><NoAccess workspace={ctx.workspace.slug} reason={ANALYTICS_MESSAGES.adminsOnly} /></div>
+        <div class="nz-body"><NoAccess workspace={ctx.workspace.slug} /></div>
       </>
     ) : !page ? (
       <>
@@ -155,6 +157,8 @@ const dayOf = (iso: string | undefined) => (iso ? iso.slice(0, 10) : "");
               {page.recording.enabled ? ANALYTICS_MESSAGES.recording : ANALYTICS_MESSAGES.off}
             </span>
           </div>
+          {page.can.manage && (
+          <>
           <Button variant="outline" popovertarget="nz-analytics-settings">Settings</Button>
           <Menu id="nz-analytics-settings" label="Analytics settings" role="dialog" placement="bottom-end" wide moonlit>
             <form class="nz-form nz-analytics-settings" data-api="PATCH /analytics/settings" novalidate>
@@ -174,6 +178,8 @@ const dayOf = (iso: string | undefined) => (iso ? iso.slice(0, 10) : "");
               <Button variant="ghost" class="nz-danger-text" data-dialog-open="nz-analytics-delete">Delete all request logs</Button>
             </div>
           </Menu>
+          </>
+          )}
         </div>
         <form class="nz-analytics-filters" method="get" action={base} data-analytics-filters>
           <div class="nz-segmented nz-range-group" role="group" aria-label="Range">
@@ -223,11 +229,11 @@ const dayOf = (iso: string | undefined) => (iso ? iso.slice(0, 10) : "");
         {!page.recording.enabled && (
           <div class="nz-analytics-notice">
             <p>{ANALYTICS_MESSAGES.off}, so new requests are not recorded.</p>
-            <Button variant="outline" data-dialog-open="nz-analytics-logging">{ANALYTICS_MESSAGES.turnOn}</Button>
+            {page.can.manage && <Button variant="outline" data-dialog-open="nz-analytics-logging">{ANALYTICS_MESSAGES.turnOn}</Button>}
           </div>
         )}
         {page.source.error && <p class="nz-inline-note nz-warn-note">{page.source.error}</p>}
-        {page.settings.applyError && <p class="nz-inline-note nz-warn-note">The router hasn't taken the setting yet: {page.settings.applyError}</p>}
+        {page.can.manage && page.settings.applyError && <p class="nz-inline-note nz-warn-note">The router hasn't taken the setting yet: {page.settings.applyError}</p>}
 
         <div class="nz-stat-strip">
           <section class="nz-stat" aria-label="Requests">
@@ -346,6 +352,6 @@ const dayOf = (iso: string | undefined) => (iso ? iso.slice(0, 10) : "");
     )
   }
   <Fragment slot="dialogs">
-    {admin && page && <AnalyticsDialogs enabled={page.recording.enabled} />}
+    {admin && page?.can.manage && <AnalyticsDialogs enabled={page.recording.enabled} />}
   </Fragment>
 </AppShell>

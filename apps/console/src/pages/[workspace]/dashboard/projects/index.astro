@@ -2,6 +2,7 @@
 import { DESCRIPTION_MAX, PROJECT_NAME_MAX } from "@nearzero/shared/browser";
 import ProjectCard from "../../../../components/projects/ProjectCard.astro";
 import TeardownDialog from "../../../../components/projects/TeardownDialog.astro";
+import NoAccessShell from "../../../../components/settings/NoAccessShell.astro";
 import Button from "../../../../components/ui/Button.astro";
 import Dialog from "../../../../components/ui/Dialog.astro";
 import EmptyState from "../../../../components/ui/EmptyState.astro";
@@ -27,6 +28,9 @@ import { projectPath, projectsPath } from "../../../../lib/routes.ts";
 // place (client/projects.ts) so search stays instant.
 const ctx = await dashboardContext(Astro);
 if (ctx instanceof Response) return ctx;
+// Hidden from the sidebar when nothing in it is theirs (spec 32.13).
+const allowed = ctx.access.can.projects;
+if (!allowed) Astro.response.status = 403;
 const { data, workspace } = ctx;
 
 let createError: { name?: string; general?: string } | null = null;
@@ -78,6 +82,9 @@ const now = new Date();
 const servers = Object.fromEntries(targets.map((target) => [target.id, target.name]));
 ---
 
+{!allowed ? (
+  <NoAccessShell ctx={ctx} title="Projects" />
+) : (
 <AppShell ctx={ctx} title="Projects" active="projects">
   <div class="nz-fill" data-projects>
     <PageHead title="Projects">
@@ -227,3 +234,4 @@ const servers = Object.fromEntries(targets.map((target) => [target.id, target.na
     <TeardownDialog servers={servers} />
   </Fragment>
 </AppShell>
+)}

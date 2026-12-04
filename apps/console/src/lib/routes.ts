@@ -112,7 +112,14 @@ export interface SettingsAudience {
   role: "owner" | "admin" | "member";
   isInstanceAdmin: boolean;
   capabilities: readonly Capability[];
-  can: { manageMembers: boolean; manageAgentPolicies: boolean; manageApiKeys: boolean };
+  can: {
+    manageMembers: boolean;
+    manageAgentPolicies: boolean;
+    manageApiKeys: boolean;
+    /** Settings → Backups and Channels with something in them for the person (spec 32.13). */
+    backups?: boolean;
+    channels?: boolean;
+  };
   /** The person may use at least one Git account (shared, granted, or their own). */
   usesGitAccounts?: boolean;
 }
@@ -136,7 +143,11 @@ export function settingsVisibility(audience: SettingsAudience): Record<SettingsK
     "git-providers": holds("git.connect-own") || audience.usesGitAccounts === true,
     // Owners and admins hold "See router files" for their workspace's servers (spec 22.3).
     "router-files": audience.isInstanceAdmin || holds("router-files.read"),
-    backups: holds("backups.manage-destinations") || holds("backups.use-destinations"),
-    channels: holds("notifications.manage"),
+    // Only with something in them for the person: a destination they were given, or the right
+    // to add one (spec 32.13).
+    backups:
+      audience.can.backups ??
+      (holds("backups.manage-destinations") || holds("backups.use-destinations")),
+    channels: audience.can.channels ?? holds("notifications.manage"),
   };
 }

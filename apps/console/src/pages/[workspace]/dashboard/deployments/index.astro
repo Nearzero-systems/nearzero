@@ -1,6 +1,7 @@
 ---
 import { DEPLOYMENT_STATUS_LABELS, DEPLOYMENT_STATUSES } from "@nearzero/shared/browser";
 import DeployDescription from "../../../../components/deploys/DeployDescription.astro";
+import NoAccessShell from "../../../../components/settings/NoAccessShell.astro";
 import Button from "../../../../components/ui/Button.astro";
 import EmptyState from "../../../../components/ui/EmptyState.astro";
 import Icon from "../../../../components/ui/Icon.astro";
@@ -30,6 +31,9 @@ import { dashboardPath } from "../../../../lib/routes.ts";
 // paged on the server, with running and queued rows updating live (client/deployments.ts).
 const ctx = await dashboardContext(Astro);
 if (ctx instanceof Response) return ctx;
+// Hidden from the sidebar when nothing in it is theirs (spec 32.13).
+const allowed = ctx.access.can.deployments;
+if (!allowed) Astro.response.status = 403;
 const query = deploymentsQuery(Astro.url.searchParams);
 let page: DeploymentPage | null = null;
 let failure: string | null = null;
@@ -49,6 +53,9 @@ const statusOptions = [
 ];
 ---
 
+{!allowed ? (
+  <NoAccessShell ctx={ctx} title="Deployments" />
+) : (
 <AppShell ctx={ctx} title="Deployments" active="deployments">
   <div class="nz-fill" data-deployments-page data-base={base}>
     <PageHead title="Deployments" />
@@ -149,3 +156,4 @@ const statusOptions = [
     }
   </div>
 </AppShell>
+)}

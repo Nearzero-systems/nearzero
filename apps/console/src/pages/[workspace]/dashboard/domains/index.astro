@@ -5,6 +5,7 @@ import DefaultsTab from "../../../../components/domains/DefaultsTab.astro";
 import DomainDialogs from "../../../../components/domains/DomainDialogs.astro";
 import HostnamesTab from "../../../../components/domains/HostnamesTab.astro";
 import ZonesTab from "../../../../components/domains/ZonesTab.astro";
+import NoAccess from "../../../../components/settings/NoAccess.astro";
 import Button from "../../../../components/ui/Button.astro";
 import EmptyState from "../../../../components/ui/EmptyState.astro";
 import LinkTabs from "../../../../components/ui/LinkTabs.astro";
@@ -24,14 +25,17 @@ const ctx = await dashboardContext(Astro);
 if (ctx instanceof Response) return ctx;
 const slug = ctx.workspace.slug;
 const base = dashboardPath(slug, "domains");
-const overview = await ctx.data.domains();
+// Hidden from the sidebar when nothing in it is theirs (spec 32.13): the standard no-access page.
+const allowed = ctx.access.can.domains;
+const overview = allowed ? await ctx.data.domains() : { refused: "" };
 const params = Astro.url.searchParams;
 const tab = chooseDomainsTab(params.get("tab"));
 const q = (params.get("q") ?? "").slice(0, 200);
 const show = parseHostnameFilter(params.get("show"));
 const refused = "refused" in overview ? overview.refused : null;
+const noAccess = !allowed;
 const page = "refused" in overview ? null : overview;
-if (refused) Astro.response.status = 403;
+if (refused !== null) Astro.response.status = 403;
 
 const [card, hostnames, zones, defaults, certificates, targets] = page
   ? await Promise.all([
@@ -65,7 +69,12 @@ const servers = targets.map((target) => ({
 
 <AppShell ctx={ctx} title="Domains" active="domains">
   {
-    refused || !page ? (
+    noAccess ? (
+      <>
+        <PageHead title="Domains" />
+        <div class="nz-body"><NoAccess workspace={slug} /></div>
+      </>
+    ) : refused || !page ? (
       <>
         <PageHead title="Domains" />
         <div class="nz-body"><EmptyState title="You can't see Domains" text={refused ?? ""} /></div>

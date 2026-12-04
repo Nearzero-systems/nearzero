@@ -85,6 +85,15 @@ export interface WorkspaceRights {
   addWithPassword: boolean;
   /** Whether Tasks is for this person: the sidebar hides it otherwise (spec 12.1, R3-31). */
   tasks: boolean;
+  // Sidebar items and settings entries with something in them for this person (spec 32.13):
+  // hidden otherwise, and their pages answer the standard no-access page.
+  projects: boolean;
+  deployments: boolean;
+  analytics: boolean;
+  servers: boolean;
+  domains: boolean;
+  backups: boolean;
+  channels: boolean;
 }
 
 export interface WorkspaceAccess {
@@ -198,6 +207,14 @@ export interface AccessScope {
   serverIds: string[];
   allGitAccounts: boolean;
   gitAccountIds: string[];
+  allBackupDestinations: boolean;
+  backupDestinationIds: string[];
+  allNotificationChannels: boolean;
+  notificationChannelIds: string[];
+  allDnsZones: boolean;
+  dnsZoneIds: string[];
+  allSshKeys: boolean;
+  sshKeyIds: string[];
 }
 
 export interface AccessPolicy {
@@ -221,6 +238,10 @@ export interface MemberAccess {
     allProjects: boolean;
     allServers: boolean;
     allGitAccounts: boolean;
+    allBackupDestinations: boolean;
+    allNotificationChannels: boolean;
+    allDnsZones: boolean;
+    allSshKeys: boolean;
   };
 }
 
@@ -544,6 +565,16 @@ export interface IdentityData {
   /** Servers and Git accounts a policy can name; empty until those areas exist. */
   scopeServers(): Promise<ScopeOption[]>;
   scopeGitAccounts(): Promise<ScopeOption[]>;
+  /** Backup destinations, notification channels, DNS zones and SSH keys (spec 32.13). */
+  scopeThings(): Promise<ScopeThings>;
+}
+
+/** The other kinds the access dialogs give one by one (spec 32.13). */
+export interface ScopeThings {
+  backupDestinations: ScopeOption[];
+  notificationChannels: ScopeOption[];
+  dnsZones: ScopeOption[];
+  sshKeys: ScopeOption[];
 }
 
 export interface ProjectData {

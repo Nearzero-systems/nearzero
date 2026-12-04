@@ -35,6 +35,10 @@ const keyOptions = [
     label: key.name,
     selected: key.id === git?.sshKeyId,
   })),
+  // A key the source already uses but this person wasn't given keeps working, unnamed (32.13).
+  ...(git?.sshKeyId && sshKeys && !sshKeys.some((key) => key.id === git.sshKeyId)
+    ? [{ value: git.sshKeyId, label: "Another SSH key", selected: true }]
+    : []),
 ];
 ---
 

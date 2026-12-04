@@ -369,7 +369,7 @@ async function saveInlinePolicy(root: HTMLElement, form: HTMLFormElement): Promi
   }
   clearInlineErrors(box);
   // The Access policies tab's own route and rules: a name and capabilities, reaching nothing
-  // until projects, servers and Git accounts are chosen there.
+  // until projects, servers, Git accounts and the other kinds are chosen there (spec 32.13).
   const capabilities = Array.from(box.querySelectorAll<HTMLInputElement>("[data-capability]"))
     .filter((input) => input.checked)
     .map((input) => input.value);
@@ -572,7 +572,7 @@ const DEVELOPERS_EXAMPLE: Omit<PolicyData, "id"> = {
     "git.connect-own",
     "ssh-keys.use",
   ],
-  scope: { ...emptyScope(), allServers: true },
+  scope: { ...emptyScope(), allServers: true, allSshKeys: true },
 };
 
 function openPolicy(trigger: HTMLElement, policy: Omit<PolicyData, "id"> & { id?: string }): void {

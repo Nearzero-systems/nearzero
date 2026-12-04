@@ -4,6 +4,7 @@ import ServerCard from "../../../../components/servers/ServerCard.astro";
 import ServerDialog from "../../../../components/servers/ServerDialog.astro";
 import ServerDialogs from "../../../../components/servers/ServerDialogs.astro";
 import SshKeys from "../../../../components/servers/SshKeys.astro";
+import NoAccessShell from "../../../../components/settings/NoAccessShell.astro";
 import Button from "../../../../components/ui/Button.astro";
 import EmptyState from "../../../../components/ui/EmptyState.astro";
 import Icon from "../../../../components/ui/Icon.astro";
@@ -23,6 +24,9 @@ import { SERVER_STATUS_FILTERS } from "../../../../lib/servers.ts";
 // its server's live state (client/server-state.ts).
 const ctx = await dashboardContext(Astro);
 if (ctx instanceof Response) return ctx;
+// Hidden from the sidebar when nothing in it is theirs (spec 32.13).
+const allowed = ctx.access.can.servers;
+if (!allowed) Astro.response.status = 403;
 const slug = ctx.workspace.slug;
 const base = dashboardPath(slug, "servers");
 const manager = isManager(ctx.access.role);
@@ -59,6 +63,15 @@ else if (isApiError(listed) && listed.code !== "control_unreachable")
   problem = "Could not load servers. Try refreshing the page.";
 else throw listed;
 const keys = keysListed ?? [];
+// Keys their servers sign in with that they weren't given: kept in Edit server, unnamed (32.13).
+const keptKeys = [
+  ...new Map(
+    servers
+      .flatMap((server) => (server.sshKey ? [server.sshKey] : []))
+      .filter((key) => !keys.some((item) => item.id === key.id))
+      .map((key) => [key.id, key] as const),
+  ).values(),
+];
 const filtered = q !== "" || status !== "all";
 const tabs = [
   { label: "Servers", href: base, current: tab === "servers" },
@@ -74,6 +87,9 @@ const tabs = [
 ];
 ---
 
+{!allowed ? (
+  <NoAccessShell ctx={ctx} title="Servers" />
+) : (
 <AppShell ctx={ctx} title="Servers" active="servers">
   <div class="nz-fill" data-servers-page>
     <PageHead title="Servers">
@@ -137,7 +153,8 @@ const tabs = [
   </div>
 
   <Fragment slot="dialogs">
-    <ServerDialogs keys={keys} controlAddress={controlAddress} />
+    <ServerDialogs keys={keys} keptKeys={keptKeys} controlAddress={controlAddress} />
     <TerminalDialog />
   </Fragment>
 </AppShell>
+)}
