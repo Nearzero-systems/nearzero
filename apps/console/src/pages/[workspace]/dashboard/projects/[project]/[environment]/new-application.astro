@@ -3,6 +3,7 @@ import {
   APP_NAME_BASE_MAX,
   DESCRIPTION_MAX,
   GIT_PROVIDER_LABELS,
+  NEW_APP_HOSTNAME_NO_SERVER,
   noAccountsMessage,
   SERVICE_NAME_MAX,
 } from "@nearzero/shared/browser";
@@ -260,7 +261,7 @@ const serverPicker = serverOptions(servers);
         <Field id="nz-app-description" name="description" label="Description" as="textarea" rows={2} maxlength={DESCRIPTION_MAX} />
         <fieldset class="nz-choice-list" data-app-domain>
           <legend class="nz-label">Domain</legend>
-          <p class="nz-dim nz-wrap-any" data-app-hostname-preview aria-live="polite">Checking which hostname the first deploy gives it…</p>
+          <p class="nz-dim nz-wrap-any" data-app-hostname-preview aria-live="polite">{servers.length > 0 ? "Checking which hostname the first deploy gives it…" : NEW_APP_HOSTNAME_NO_SERVER}</p>
           <p class="nz-small nz-dim nz-wrap-any" data-app-hostname-record hidden></p>
           <label class="nz-check-row" data-app-zone-option hidden>
             <input type="checkbox" name="alsoZone" value="1" data-app-zone-check />

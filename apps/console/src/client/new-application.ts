@@ -1,4 +1,9 @@
-import { mergePaste, publicSecretWarnings, suggestAppNameBase } from "@nearzero/shared/browser";
+import {
+  mergePaste,
+  NEW_APP_HOSTNAME_NO_SERVER,
+  publicSecretWarnings,
+  suggestAppNameBase,
+} from "@nearzero/shared/browser";
 import { iconSvg } from "../lib/icons.ts";
 import { isPublicGitUrl, portProblem, repositoryName } from "../lib/new-application.ts";
 import { asApiError, callApi } from "./api.ts";
@@ -28,6 +33,7 @@ let domainTicket = 0;
  * chosen server (GET /environments/:id/hostname-preview), the server's wildcard record when it
  * needs one, and "Also assign a hostname from the workspace's DNS zone" when a zone exists that
  * the automatic hostname doesn't come from. The zone name chosen is kept on the form for create.
+ * With no server to choose, no hostname is previewed (spec 32.21): never the Nearzero host's.
  */
 export async function refreshDomainPreview(page: HTMLElement): Promise<void> {
   const configure = page.querySelector<HTMLFormElement>("[data-app-configure]");
@@ -39,6 +45,13 @@ export async function refreshDomainPreview(page: HTMLElement): Promise<void> {
   const record = configure.querySelector<HTMLElement>("[data-app-hostname-record]");
   const option = configure.querySelector<HTMLElement>("[data-app-zone-option]");
   const zoneName = configure.querySelector<HTMLElement>("[data-app-zone-hostname]");
+  if (!server) {
+    text.textContent = NEW_APP_HOSTNAME_NO_SERVER;
+    if (record) record.hidden = true;
+    if (option) option.hidden = true;
+    delete configure.dataset.zoneHostname;
+    return;
+  }
   try {
     const answer = await callApi<DomainPreview>(
       "GET",

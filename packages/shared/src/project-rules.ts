@@ -27,6 +27,13 @@ export const HOST_SERVER_ID = "host";
 export const HOST_NOT_A_DEPLOY_TARGET =
   "Nearzero's own machine isn't a place to deploy. Choose one of your servers.";
 
+/**
+ * The new-application page's Domain with no server chosen (spec 32.21): the hostname depends on
+ * the server, so none is previewed, and never the Nearzero host's.
+ */
+export const NEW_APP_HOSTNAME_NO_SERVER =
+  "The first deploy gives it a hostname once there's a server to deploy it to.";
+
 export const SERVICE_KINDS = [
   "application",
   "compose",

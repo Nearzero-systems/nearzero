@@ -10,6 +10,7 @@ import {
   type HostnameSource,
   HTTPS_STATE_LABELS,
   isWithin,
+  NEW_APP_HOSTNAME_NO_SERVER,
   nameLabel,
   type RouteSpecInput,
   reservedHostnameMessage,
@@ -1822,7 +1823,18 @@ export async function newAppHostnamePreview(
       "This environment doesn't exist in this workspace, or you don't have access to it.",
     );
   }
-  const targetId = input.serverId || HOST_TARGET;
+  // No server chosen yet: the hostname depends on the server, so none is previewed, and never
+  // the Nearzero host's (spec 32.21).
+  if (!input.serverId) {
+    return {
+      hostname: null,
+      source: "none" as const,
+      message: NEW_APP_HOSTNAME_NO_SERVER,
+      record: null,
+      zoneOption: null,
+    };
+  }
+  const targetId = input.serverId;
   const found = canManageTarget(actor, targetId) ? await describeTarget(services, targetId) : null;
   // Another workspace's server is not found (B1-44).
   if (!ownTarget(actor, found)) throw new AppError("not_found", SERVER_NOT_FOUND);

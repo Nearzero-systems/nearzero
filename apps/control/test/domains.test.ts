@@ -14,6 +14,7 @@ import {
   ACCESS_MESSAGES,
   type CertificateStatus,
   type ControlMessage,
+  NEW_APP_HOSTNAME_NO_SERVER,
   VERSION,
 } from "@nearzero/shared";
 import { sql } from "kysely";
@@ -852,6 +853,34 @@ describe("the new-application page's Domain preview (spec 6.1, punch list 28)", 
       (await owner.get(`/environments/${crypto.randomUUID()}/hostname-preview?serverId=host`))
         .status,
     ).toBe(404);
+  });
+});
+
+describe("the Domain preview with no server chosen (spec 32.21)", () => {
+  test("no hostname is previewed, never the Nearzero host's, with or without a zone", async () => {
+    const project = await makeProject(owner, `Preview ${++projectCount}`);
+    const environmentId = project.environments.development as string;
+    const none = {
+      hostname: null,
+      source: "none",
+      message: NEW_APP_HOSTNAME_NO_SERVER,
+      record: null,
+      zoneOption: null,
+    };
+    for (const query of ["?serverId=&name=Shop%20Web", "?name=Shop%20Web", ""]) {
+      const answer = await owner.get(`/environments/${environmentId}/hostname-preview${query}`);
+      expect(answer.status).toBe(200);
+      expect(answer.body).toEqual(none);
+    }
+    // A zone as the environment's default changes nothing: the server isn't chosen yet.
+    await owner.post("/domains/zones", { domain: "example.org", adminEmail: "dns@example.org" });
+    const withZone = await owner.get(`/environments/${environmentId}/hostname-preview?serverId=`);
+    expect(withZone.body).toEqual(none);
+    // A server chosen still gets its preview.
+    const onServer = await owner.get(
+      `/environments/${environmentId}/hostname-preview?serverId=${serverId}&name=Shop%20Web`,
+    );
+    expect(onServer.body.hostname).not.toBeNull();
   });
 });
 
