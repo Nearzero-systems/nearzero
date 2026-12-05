@@ -483,15 +483,17 @@ export async function deleteEnvironment(
       .where("id", "=", row.project_id)
       .forUpdate()
       .executeTakeFirstOrThrow();
-    const count = Number(
-      (
-        await trx
-          .selectFrom("service")
-          .select((eb) => eb.fn.countAll<number>().as("count"))
-          .where("environment_id", "=", row.id)
-          .executeTakeFirstOrThrow()
-      ).count,
-    );
+    const held = await trx
+      .selectFrom("service")
+      .select(["id", "project_id", "environment_id"])
+      .where("environment_id", "=", row.id)
+      .execute();
+    // Only what the person sees is counted; anything else in it isn't theirs to remove, so the
+    // refusal says only that, never what or how many (spec 32.23a).
+    const count = held.filter((service) =>
+      actor.access.can("service.see", serviceTarget(service)),
+    ).length;
+    if (count < held.length) throw new AppError("forbidden", ACCESS_MESSAGES.environmentHasUngiven);
     if (count > 0) {
       throw new AppError(
         "conflict",
