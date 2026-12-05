@@ -264,6 +264,35 @@ export async function updateDefault(
 }
 
 /**
+ * Whether a first zone connected now would move the automatic hostname of a service the person
+ * can't see: those in environments without a saved choice follow it (spec 32.23a).
+ */
+export async function firstZoneMovesUngiven(
+  services: ControlServices,
+  workspaceId: string,
+  access: WorkspaceAccess,
+): Promise<boolean> {
+  const rows = await services.db
+    .selectFrom("hostname as h")
+    .innerJoin("service as s", "s.id", "h.service_id")
+    .select(["s.id", "s.project_id", "s.environment_id"])
+    .where("h.workspace_id", "=", workspaceId)
+    .where("h.automatic", "=", true)
+    .where((eb) =>
+      eb.not(
+        eb.exists(
+          eb
+            .selectFrom("environment_hostname_default as d")
+            .select("d.environment_id")
+            .whereRef("d.environment_id", "=", "s.environment_id"),
+        ),
+      ),
+    )
+    .execute();
+  return rows.some((row) => !access.can("service.see", serviceTarget(row)));
+}
+
+/**
  * A workspace's first zone becomes the default of every environment without a saved choice
  * (spec 10.8; spec 30 "Decisions, part 2", R3-13), so the automatic hostnames those environments
  * follow move into it at once, as <service>.<zone>, with their records published. Own hostnames

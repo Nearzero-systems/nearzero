@@ -28,7 +28,7 @@ import { HOST_TARGET } from "../runners/hub.ts";
 import type { ControlServices } from "../services.ts";
 import { firstWorkspaceId } from "../workspaces/workspaces.ts";
 import { consoleHostname, hostAddress } from "./addresses.ts";
-import { followFirstZone, workspaceZones } from "./defaults.ts";
+import { firstZoneMovesUngiven, followFirstZone, workspaceZones } from "./defaults.ts";
 import { LookupError } from "./settings.ts";
 
 /**
@@ -884,6 +884,16 @@ export async function connectZone(
   const covered = nearzeroNamesIn(services, name);
   if (covered && !actor.isInstanceAdmin) {
     const message = `This DNS zone covers Nearzero's own address ${covered}, so only an instance administrator can connect it.`;
+    throw new AppError("forbidden", message, { fields: { domain: message } });
+  }
+  // The first zone moves the automatic hostnames of every environment that follows it, so only
+  // someone who sees every service they belong to may connect it; the count is then theirs. The
+  // refusal names and counts nothing (spec 32.23a).
+  if (
+    (await workspaceZones(services.db, actor.workspace.id)).length === 0 &&
+    (await firstZoneMovesUngiven(services, actor.workspace.id, actor.access))
+  ) {
+    const message = ACCESS_MESSAGES.firstZoneHasUngiven;
     throw new AppError("forbidden", message, { fields: { domain: message } });
   }
   const nameservers = checkNameservers(input.nameservers) ?? defaultNameservers(services, name);

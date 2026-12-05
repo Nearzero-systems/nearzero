@@ -243,6 +243,8 @@ export const ACCESS_MESSAGES = {
     "This environment has services you weren't given, so you can't change its default domain.",
   gitProviderUsedByUngiven:
     "This Git provider is used by services you weren't given, so you can't delete it.",
+  firstZoneHasUngiven:
+    "This workspace has services you weren't given, so you can't connect its first DNS zone.",
   zoneHasUngiven:
     "This DNS zone has hostnames of services you weren't given, so you can't remove it.",
   sshKeyUsedByUngiven: "This SSH key is used by things you weren't given, so you can't delete it.",
