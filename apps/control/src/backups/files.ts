@@ -19,7 +19,8 @@ import { targetOf } from "../runners/hub.ts";
 import type { ServiceRow } from "../services/records.ts";
 import type { ControlServices } from "../services.ts";
 import { destinationTarget, loadDestination } from "./destinations.ts";
-import { type RunView, requestRestoreRun, runView } from "./runs.ts";
+import { RunReaders } from "./readers.ts";
+import { type RunView, requestRestoreRun } from "./runs.ts";
 import { backupKindOf, checkDatabaseChoice, ownDatabase, serviceFor } from "./schedules.ts";
 import {
   checkSharerRights,
@@ -243,8 +244,12 @@ export async function startRestore(
       .where("schedule_id", "is", null)
       .where("request_key", "=", requestKey)
       .executeTakeFirst();
-    if (earlier)
-      return { run: runView(earlier, actor.access), message: BACKUP_MESSAGES.restoreStarted };
+    if (earlier) {
+      return {
+        run: await new RunReaders(services.db, actor.access).view(earlier),
+        message: BACKUP_MESSAGES.restoreStarted,
+      };
+    }
   }
   checkRestoreKey(row, input.key);
   // A volume shared with an app the person wasn't given, or a backup of one, isn't theirs to
@@ -324,5 +329,8 @@ export async function startRestore(
     target: { kind: "service", id: row.id },
     details: { runId: run.id, destination: destination.name, key: input.key, volume, database },
   });
-  return { run: runView(run, actor.access), message: BACKUP_MESSAGES.restoreStarted };
+  return {
+    run: await new RunReaders(services.db, actor.access).view(run),
+    message: BACKUP_MESSAGES.restoreStarted,
+  };
 }

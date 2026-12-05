@@ -112,6 +112,9 @@ export async function runView(db: Db, actor: WorkspaceActor, run: RunRow): Promi
         }),
       ),
   );
+  // A reason was written once, for every reader: one naming the server it runs on, which this
+  // reader may not see, names nothing they weren't given (32.23a).
+  const redact = await actor.access.textRedactor();
   const counts = {
     waiting: shown.filter((row) => row.state === "waiting").length,
     removing: shown.filter((row) => row.state === "removing").length,
@@ -135,7 +138,7 @@ export async function runView(db: Db, actor: WorkspaceActor, run: RunRow): Promi
       environmentName: row.environment_name,
       production: row.production,
       state: row.state,
-      reason: row.reason,
+      reason: row.reason === null ? null : redact(row.reason),
     })),
     counts,
     message: runMessage(run, tracked, counts),

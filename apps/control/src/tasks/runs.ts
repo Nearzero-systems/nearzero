@@ -11,6 +11,7 @@ import {
 } from "@nearzero/shared";
 import { sql } from "kysely";
 import { z } from "zod";
+import type { Redactor } from "../access/redact.ts";
 import type { Db } from "../db/database.ts";
 import { defineJob } from "../jobs/definition.ts";
 import { JobQueue } from "../jobs/queue.ts";
@@ -56,7 +57,11 @@ export interface TaskRunView {
   log?: string;
 }
 
-export function runView(row: TaskRunRow, withLog = false): TaskRunView {
+/**
+ * A run as its reader may read it: its error and log were written once, for every reader, so
+ * `redact` takes out what they weren't given, such as the server the runner is on (32.23a).
+ */
+export function runView(row: TaskRunRow, redact: Redactor, withLog = false): TaskRunView {
   const started = new Date(row.started_at);
   const finished = row.finished_at ? new Date(row.finished_at) : null;
   return {
@@ -74,11 +79,11 @@ export function runView(row: TaskRunRow, withLog = false): TaskRunView {
         ? null
         : (finished ?? new Date()).getTime() - started.getTime(),
     exitCode: row.exit_code,
-    error: row.error,
+    error: row.error === null ? null : redact(row.error),
     open: isOpenTaskRun(row.status),
     logLines: row.log_lines,
     logTruncated: row.log_truncated,
-    ...(withLog ? { log: row.log } : {}),
+    ...(withLog ? { log: redact(row.log) } : {}),
   };
 }
 

@@ -404,3 +404,184 @@ describe("3. a volume shared with an app Mia wasn't given names neither the app 
     expect(own.body.run.items[0].reason).toBe(NOTE);
   });
 });
+
+/** The workspace and alphaproj, from a service of theirs. */
+async function homeOf(name: string) {
+  return h.test.db
+    .selectFrom("service")
+    .select(["workspace_id", "project_id", "environment_id", "app_name"])
+    .where("id", "=", ids[name] as string)
+    .executeTakeFirstOrThrow();
+}
+
+/** A deployment row for a service, as a finished deploy leaves it. */
+async function deployed(name: string, serverId: string, serverName: string): Promise<void> {
+  const home = await homeOf(name);
+  await h.test.db
+    .insertInto("deployment")
+    .values({
+      workspace_id: home.workspace_id,
+      service_id: ids[name] as string,
+      project_id: home.project_id,
+      environment_id: home.environment_id,
+      service_kind: "redis",
+      service_name: name,
+      app_name: home.app_name,
+      project_name: "alphaproj",
+      environment_name: "development",
+      server_id: serverId,
+      server_name: serverName,
+      trigger: "manual",
+      status: "active",
+    })
+    .execute();
+}
+
+/** A destination, by name; its endpoint and bucket carry the name too. */
+async function destination(name: string): Promise<string> {
+  const home = await homeOf("alphafar");
+  const lower = name.toLowerCase();
+  const row = await h.test.db
+    .insertInto("backup_destination")
+    .values({
+      workspace_id: home.workspace_id,
+      name,
+      provider: "minio",
+      endpoint: `https://s3.${lower}-store.example:9000`,
+      bucket: `${lower}bucket`,
+      keys_sealed: "sealed",
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  return row.id;
+}
+
+/** A failed backup run of alphafar's volume, with its log, as the run job writes them. */
+async function failedBackup(
+  destinationId: string,
+  destinationName: string,
+  error: string,
+  log: string[],
+): Promise<string> {
+  const home = await homeOf("alphafar");
+  const row = await h.test.db
+    .insertInto("backup_run")
+    .values({
+      workspace_id: home.workspace_id,
+      schedule_id: null,
+      service_id: ids.alphafar as string,
+      operation: "backup",
+      kind: "volume",
+      service_kind: "redis",
+      service_name: "alphafar",
+      app_name: home.app_name,
+      project_name: "alphaproj",
+      environment_name: "development",
+      server_id: zulusrv,
+      destination_id: destinationId,
+      destination_name: destinationName,
+      database_name: null,
+      volume_name: "data",
+      file_key: null,
+      size_bytes: null,
+      status: "failed",
+      trigger: "manual",
+      error,
+      requested_by: null,
+      job_id: null,
+      started_at: new Date(),
+      finished_at: new Date(),
+      log_lines: log.length,
+      log_bytes: log.join("\n").length + 1,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await h.test.db
+    .insertInto("backup_run_log")
+    .values({ run_id: row.id, seq: 1, text: `${log.join("\n")}\n` })
+    .execute();
+  return row.id;
+}
+
+describe("4. a run's error and log name no server Mia wasn't given", () => {
+  const OFFLINE = `The runner on "Zulusrv" isn't connected, so Nearzero can't reach that server right now.`;
+  const TOLD = `The runner on "another server" isn't connected, so Nearzero can't reach that server right now.`;
+
+  test("deleting alphafar, on Zulusrv: the item's reason", async () => {
+    await deployed("alphafar", zulusrv, "Zulusrv");
+    const started = await mia.post(`/services/${ids.alphafar}/delete`, { confirm: "alphafar" });
+    expect(started.status).toBe(202);
+    await runJobs();
+    const run = (await mia.get(`/delete-runs/${started.body.run.id}`)).body.run;
+    expect(run.items).toMatchObject([{ name: "alphafar", state: "not_removed" }]);
+    expect(run.items[0].reason).toContain(TOLD);
+    expect(JSON.stringify(run)).not.toMatch(HIDDEN);
+    // The owner reads the server's name; alphafar is still there.
+    const own = (await owner.get(`/delete-runs/${started.body.run.id}`)).body.run;
+    expect(own.items[0].reason).toContain(OFFLINE);
+    expect((await mia.get(`/services/${ids.alphafar}`)).status).toBe(200);
+  });
+
+  test("a backup of alphafar to her destination: its error, its log and the lists", async () => {
+    const alphadest = await destination("Alphadest");
+    await widen({ backupDestinationIds: [alphadest] });
+    const runId = await failedBackup(alphadest, "Alphadest", OFFLINE, [
+      "Destination: Alphadest (bucket alphadestbucket), file alphafar/manual/data.tar.gz",
+      `Backup failed: ${OFFLINE}`,
+    ]);
+    const one = (await mia.get(`/backup-runs/${runId}`)).body.run;
+    expect(one.error).toBe(TOLD);
+    const listed = (await mia.get(`/services/${ids.alphafar}/backup-runs`)).body.runs;
+    expect(listed.find((run: { id: string }) => run.id === runId).error).toBe(TOLD);
+    const log = (await mia.get(`/backup-runs/${runId}/log`)).body.text as string;
+    expect(log).toContain(`Backup failed: ${TOLD}`);
+    // Her own destination is named, as it always was.
+    expect(log).toContain("Destination: Alphadest (bucket alphadestbucket)");
+    for (const body of [one, listed, log]) expect(JSON.stringify(body)).not.toMatch(HIDDEN);
+    expect((await owner.get(`/backup-runs/${runId}`)).body.run.error).toBe(OFFLINE);
+    expect((await owner.get(`/backup-runs/${runId}/log`)).body.text).toContain(OFFLINE);
+  });
+
+  test("a task in alphafarapp, on Zulusrv: its run's error, the run list and the Agent's review", async () => {
+    await service(dev, "alphafarapp", "application", zulusrv);
+    await widen({ serviceIds: [ids.alphafarapp as string] });
+    const home = await homeOf("alphafarapp");
+    const task = await h.test.db
+      .insertInto("task")
+      .values({
+        workspace_id: home.workspace_id,
+        name: "nightly",
+        place: "container",
+        service_id: ids.alphafarapp as string,
+        shell: "sh",
+        cron: "0 3 * * *",
+        time_zone: "UTC",
+        script: "echo hi",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const ran = await h.test.db
+      .insertInto("task_run")
+      .values({
+        task_id: task.id,
+        trigger: "manual",
+        status: "failed",
+        error: OFFLINE,
+        log: `Starting\n${OFFLINE}\n`,
+        log_lines: 2,
+        finished_at: new Date(),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const runs = await mia.get(`/tasks/${task.id}/runs`);
+    expect(runs.status).toBe(200);
+    expect(runs.body.runs[0].error).toBe(TOLD);
+    const one = (await mia.get(`/task-runs/${ran.id}`)).body.run;
+    expect(one.error).toBe(TOLD);
+    expect(one.log).toContain(TOLD);
+    const review = (await mia.get(`/tasks/${task.id}/review`)).body;
+    expect(review.runs[0].error).toBe(TOLD);
+    for (const body of [runs.body, one, review]) expect(JSON.stringify(body)).not.toMatch(HIDDEN);
+    expect((await owner.get(`/task-runs/${ran.id}`)).body.run.error).toBe(OFFLINE);
+  });
+});

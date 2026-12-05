@@ -123,6 +123,8 @@ export async function removalView(
         }),
       ),
   );
+  // Reasons were written once, for every reader: nothing they weren't given is named (32.23a).
+  const redact = await actor.access.textRedactor();
   const counts = {
     waiting: items.filter((item) => item.state === "waiting").length,
     removing: items.filter((item) => item.state === "removing").length,
@@ -146,7 +148,7 @@ export async function removalView(
       projectName: item.project_name,
       environmentName: item.environment_name,
       state: item.state,
-      reason: item.reason,
+      reason: item.reason === null ? null : redact(item.reason),
     })),
     counts,
     createdAt: row.created_at.toISOString(),

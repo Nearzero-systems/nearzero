@@ -31,6 +31,7 @@ import {
   destinationRights,
   destinationTarget,
 } from "./destinations.ts";
+import { RunReaders } from "./readers.ts";
 import {
   cancelWaitingRuns,
   latestRuns,
@@ -157,11 +158,10 @@ export function scheduleView(
   row: ScheduleRow,
   appName: string,
   destinationName: string | null,
-  runs: { last: RunRow | null; open: RunRow | null } | undefined,
+  runs: { last: RunView | null; open: RunView | null },
   viewer?: WorkspaceAccess,
 ): ScheduleView {
-  const last = runs?.last ? runView(runs.last, viewer) : null;
-  const open = runs?.open ? runView(runs.open, viewer) : null;
+  const { last, open } = runs;
   const preset = SCHEDULE_PRESETS.find((item) => item.cron === row.cron)?.key ?? null;
   return {
     id: row.id,
@@ -214,8 +214,24 @@ export async function scheduleViews(
     db,
     schedules.map((schedule) => schedule.id),
   );
-  return schedules.map((schedule) =>
-    scheduleView(schedule, row.app_name, schedule.destination_name, runs.get(schedule.id), viewer),
+  // Each run's error as this person may read it (32.13, 32.23a); as stored without one.
+  const readers = viewer ? new RunReaders(db, viewer) : null;
+  const read = async (run: RunRow | null | undefined) =>
+    !run ? null : readers ? readers.view(run) : runView(run);
+  return Promise.all(
+    schedules.map(async (schedule) => {
+      const found = runs.get(schedule.id);
+      return scheduleView(
+        schedule,
+        row.app_name,
+        schedule.destination_name,
+        {
+          last: await read(found?.last),
+          open: await read(found?.open),
+        },
+        viewer,
+      );
+    }),
   );
 }
 
@@ -288,9 +304,9 @@ export async function backupsPanel(
     timeZoneHint: timeZoneHint(timeZone),
     defaultDatabase: kind === "database" ? ownDatabase(row) : null,
     volumes,
-    recentRestores: restores
-      .filter((run) => !run.volume_name || !hidden.has(run.volume_name))
-      .map((run) => runView(run, actor.access)),
+    recentRestores: await new RunReaders(services.db, actor.access).views(
+      restores.filter((run) => !run.volume_name || !hidden.has(run.volume_name)),
+    ),
     can: {
       manage: rights.use,
       restore: actor.access.can("service.restore", serviceTarget(row)),
@@ -720,7 +736,7 @@ export async function runScheduleNow(
       .executeTakeFirst();
     return row
       ? {
-          run: runView(row, actor.access),
+          run: await new RunReaders(services.db, actor.access).view(row),
           message: BACKUP_MESSAGES.runStarted,
           replaced: false,
           waiting: false,
@@ -748,7 +764,7 @@ export async function runScheduleNow(
     details: { scheduleId: schedule.id, serviceId: service.row.id },
   });
   return {
-    run: runView(requested.run, actor.access),
+    run: await new RunReaders(services.db, actor.access).view(requested.run),
     message: requested.waiting
       ? BACKUP_MESSAGES.runQueued
       : requested.replaced

@@ -6,6 +6,7 @@ import {
 } from "@nearzero/shared";
 import { type Selectable, sql, type Transaction } from "kysely";
 import type { WorkspaceAccess } from "../access/grants.ts";
+import type { Redactor } from "../access/redact.ts";
 import type { Db } from "../db/database.ts";
 import type { Database } from "../db/schema.ts";
 import { JobQueue } from "../jobs/queue.ts";
@@ -49,8 +50,18 @@ export interface RunView {
   open: boolean;
 }
 
-/** A run as `viewer` may read it: a destination they weren't given isn't named (32.13). */
-export function runView(row: RunRow, viewer?: WorkspaceAccess): RunView {
+/** Who reads a run (see RunReaders), and what of its error they may read. */
+export interface RunReader {
+  access: WorkspaceAccess;
+  redact: Redactor;
+}
+
+/**
+ * A run as its reader may read it: a destination they weren't given isn't named (32.13), and
+ * its error names nothing else they weren't given either (32.23a). Without a reader, as stored.
+ */
+export function runView(row: RunRow, reader?: RunReader): RunView {
+  const viewer = reader?.access;
   const labels = row.operation === "restore" ? RESTORE_RUN_LABELS : BACKUP_RUN_LABELS;
   const started = row.started_at ? new Date(row.started_at) : null;
   const finished = row.finished_at ? new Date(row.finished_at) : null;
@@ -82,7 +93,7 @@ export function runView(row: RunRow, viewer?: WorkspaceAccess): RunView {
           sizeBytes: row.size_bytes,
         }
       : null,
-    error: row.error,
+    error: reader && row.error !== null ? reader.redact(row.error) : row.error,
     createdAt: new Date(row.created_at).toISOString(),
     startedAt: started?.toISOString() ?? null,
     finishedAt: finished?.toISOString() ?? null,

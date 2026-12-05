@@ -333,10 +333,11 @@ export async function reviewTask(services: ControlServices, actor: WorkspaceActo
     .orderBy("started_at", "desc")
     .limit(TASK_REVIEW_RUNS)
     .execute();
+  const redact = await actor.access.textRedactor();
   return {
     task: { ...task, script: script.slice(0, TASK_REVIEW_SCRIPT_CHARS) },
     scriptTruncated: script.length > TASK_REVIEW_SCRIPT_CHARS,
-    runs: runs.map((row) => runView(row)),
+    runs: runs.map((row) => runView(row, redact)),
   };
 }
 
@@ -568,7 +569,7 @@ export async function runTaskNow(
     target: { kind: "task", id: row.id },
     details: { name: row.name, runId: run.id, trigger: run.trigger },
   });
-  return runView(run);
+  return runView(run, await actor.access.textRedactor());
 }
 
 async function runFor(
@@ -643,7 +644,7 @@ export async function stopTaskRun(
     .selectAll()
     .where("id", "=", run.id)
     .executeTakeFirstOrThrow();
-  return runView(after);
+  return runView(after, await actor.access.textRedactor());
 }
 
 /** A task's run history, newest first (spec 12.3), without logs. */
@@ -661,7 +662,8 @@ export async function taskRuns(
     .orderBy("id", "desc")
     .limit(TASK_RUNS_KEPT)
     .execute();
-  return rows.map((row) => runView(row));
+  const redact = await actor.access.textRedactor();
+  return rows.map((row) => runView(row, redact));
 }
 
 /** One run with its log (the last 1,000 lines). */
@@ -671,5 +673,5 @@ export async function taskRun(
   runId: string,
 ): Promise<TaskRunView> {
   const run = await runFor(services, actor, runId);
-  return runView(run, true);
+  return runView(run, await actor.access.textRedactor(), true);
 }

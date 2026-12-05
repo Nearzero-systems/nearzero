@@ -11,7 +11,7 @@ import {
 } from "@nearzero/shared";
 import { Hono } from "hono";
 import { isWorkspaceAdmin } from "../access/evaluate.ts";
-import { nameRedactor, type Redactor, redactDeep } from "../access/redact.ts";
+import { redactDeep } from "../access/redact.ts";
 import { EventQueue, lastEventId, sseResponse } from "../deploys/streaming.ts";
 import { type WorkspaceActor, workspaceActorFor } from "../http/actor.ts";
 import type { AppEnv } from "../http/context.ts";
@@ -30,6 +30,7 @@ import {
   updateDestination,
 } from "./destinations.ts";
 import { listServiceFiles, startRestore } from "./files.ts";
+import { RunReaders } from "./readers.ts";
 import { type RunEvent, type RunRow, type RunView, readRunLog, runBus, runView } from "./runs.ts";
 import {
   backupsPanel,
@@ -83,27 +84,6 @@ async function runFor(
     }
   }
   return row;
-}
-
-/**
- * Takes the name and bucket of a run's destination out of what its reader is sent when they
- * weren't given it (32.13): the run's log ("Destination: Offsite (bucket …)") was written once
- * for every reader. Their own service's backup keeps working; the destination is never named.
- */
-async function runRedactor(
-  services: ControlServices,
-  actor: WorkspaceActor,
-  run: Pick<RunRow, "destination_id" | "destination_name">,
-): Promise<Redactor> {
-  if (!run.destination_id || actor.access.sees(destinationTarget(run.destination_id))) {
-    return nameRedactor([]);
-  }
-  const now = await services.db
-    .selectFrom("backup_destination")
-    .select(["name", "bucket"])
-    .where("id", "=", run.destination_id)
-    .executeTakeFirst();
-  return nameRedactor([run.destination_name, now?.name, now?.bucket], "another destination");
 }
 
 /** The Idempotency-Key a client sent with a request that starts a run (spec 23.1). */
@@ -217,7 +197,7 @@ export function backupRoutes(services: ControlServices): Hono<AppEnv> {
       );
     }
     const runs = await query.execute();
-    return c.json({ runs: runs.map((run) => runView(run, actor.access)) });
+    return c.json({ runs: await new RunReaders(services.db, actor.access).views(runs) });
   });
 
   // The rows of the Backups tab follow their runs without a reload (spec 08 8.3).
@@ -229,20 +209,25 @@ export function backupRoutes(services: ControlServices): Hono<AppEnv> {
     return sseResponse(c, async (writer, aborted) => {
       const queue = new EventQueue<RunView>();
       const unsubscribe = runBus.subscribeService(row.id, (run) => queue.push(run));
-      // A destination the person wasn't given is never named (32.13).
-      const named = (run: RunView): RunView =>
-        run.destination.id
-          ? {
-              ...run,
-              destination: {
-                id: run.destination.id,
-                name: actor.access.nameFor(
-                  destinationTarget(run.destination.id),
-                  run.destination.name,
-                ),
-              },
-            }
-          : run;
+      const readers = new RunReaders(services.db, actor.access);
+      // A destination the person wasn't given is never named (32.13), nor is anything else they
+      // weren't given in the run's error (32.23a).
+      const named = async (run: RunView): Promise<RunView> => {
+        const redact = await readers.redactor({
+          destination_id: run.destination.id,
+          destination_name: run.destination.name,
+        });
+        return {
+          ...run,
+          destination: {
+            id: run.destination.id,
+            name: run.destination.id
+              ? actor.access.nameFor(destinationTarget(run.destination.id), run.destination.name)
+              : run.destination.name,
+          },
+          error: run.error === null ? null : redact(run.error),
+        };
+      };
       try {
         await writer.send("open", { serviceId: row.id });
         for (;;) {
@@ -250,7 +235,7 @@ export function backupRoutes(services: ControlServices): Hono<AppEnv> {
           if (next === "aborted") return;
           if (next === "timeout") continue;
           if (next.volume && hidden.has(next.volume)) continue;
-          await writer.send("run", { run: named(next) });
+          await writer.send("run", { run: await named(next) });
         }
       } finally {
         unsubscribe();
@@ -280,7 +265,8 @@ export function backupRoutes(services: ControlServices): Hono<AppEnv> {
 
   app.get("/backup-runs/:id", async (c) => {
     const actor = await workspaceActorFor(c, services);
-    return c.json({ run: runView(await runFor(services, actor, c.req.param("id")), actor.access) });
+    const run = await runFor(services, actor, c.req.param("id"));
+    return c.json({ run: await new RunReaders(services.db, actor.access).view(run) });
   });
 
   app.get("/backup-runs/:id/log", async (c) => {
@@ -288,7 +274,7 @@ export function backupRoutes(services: ControlServices): Hono<AppEnv> {
     const run = await runFor(services, actor, c.req.param("id"));
     const pieces = await readRunLog(services.db, run.id);
     const last = pieces.at(-1)?.seq ?? 0;
-    const redact = await runRedactor(services, actor, run);
+    const redact = await new RunReaders(services.db, actor.access).redactor(run);
     return c.json({
       text: redact(pieces.map((piece) => piece.text).join("")),
       complete: run.status !== "queued" && run.status !== "running",
@@ -301,7 +287,7 @@ export function backupRoutes(services: ControlServices): Hono<AppEnv> {
     const run = await runFor(services, actor, c.req.param("id"));
     const resume = lastEventId(c);
     const after = resume && resume.id === run.id ? resume.position : 0;
-    const redact = await runRedactor(services, actor, run);
+    const redact = await new RunReaders(services.db, actor.access).redactor(run);
     const writer0 = (writer: {
       send: (event: string, data: unknown, id?: string) => Promise<void>;
     }) => ({
