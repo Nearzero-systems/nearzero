@@ -668,6 +668,22 @@ describe("the Agent chat", () => {
     const after = await reachChat(phone.page, ".nz-chat-bar button");
     expect(after).toEqual(before);
 
+    // The header's menu sheet opened over the list takes Escape first; the list waits its turn.
+    await history.click();
+    await phone.page.waitForFunction(
+      () => document.querySelector(".nz-sheet-layer")?.getAttribute("data-open") === "true",
+    );
+    await phone.page.getByRole("button", { name: "Open menu" }).click();
+    await phone.page.locator("#nz-nav-sheet[open]").waitFor();
+    await phone.page.waitForTimeout(260);
+    await phone.page.keyboard.press("Escape");
+    await phone.page.waitForFunction(
+      () => !(document.querySelector("#nz-nav-sheet") as HTMLDialogElement | null)?.open,
+    );
+    expect(await layer.getAttribute("data-open")).toBe("true");
+    await phone.page.keyboard.press("Escape");
+    expect(await layer.getAttribute("data-open")).toBe("false");
+
     // Widened past 720px with the list open, the list closes and leaves nothing out of reach.
     await history.click();
     await phone.page.waitForFunction(

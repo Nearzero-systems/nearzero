@@ -67,10 +67,11 @@ function SessionsSheet() {
     const opener = document.activeElement;
     panel.current?.querySelector<HTMLElement>("a, button")?.focus();
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        store.setSheet(false);
-      }
+      // A dialog opened over the list (the phone menu sheet, from the header) closes first:
+      // taking its Escape here would close the list behind it and leave the dialog open.
+      if (event.key !== "Escape" || document.querySelector("dialog[open]")) return;
+      event.preventDefault();
+      store.setSheet(false);
     };
     document.addEventListener("keydown", onKey);
     return () => {
