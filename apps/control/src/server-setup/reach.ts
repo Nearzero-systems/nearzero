@@ -109,7 +109,9 @@ nz_try() {
     nz_rc=$?
   fi
   echo "reach_$1_rc=$nz_rc"
-  printf 'reach_%s_said=%s\\n' "$1" "$(printf '%s\\n' "$nz_said" | tr -d '\\r' | sed '/^[[:space:]]*$/d' | tail -n 1)"
+  # Every line the tool said (its last five), tab-separated on one line: bash says why a name
+  # couldn't be looked up before it says the connection failed.
+  printf 'reach_%s_said=%s\\n' "$1" "$(printf '%s\\n' "$nz_said" | tr -d '\\r' | sed '/^[[:space:]]*$/d' | tail -n 5 | awk '{ printf "%s%s", s, $0; s = "\\t" }')"
   if [ "$4" = lookup ] && command -v getent >/dev/null 2>&1; then
     printf 'reach_%s_ip=%s\\n' "$1" "$(getent hosts "$2" 2>/dev/null | awk 'NR == 1 { print $1 }')"
   fi
@@ -125,7 +127,7 @@ export type ReachCause = "timeout" | "refused" | "no_route" | "lookup" | "other"
 export interface ReachAttempt {
   ok: boolean;
   cause: ReachCause | null;
-  /** The last thing the tool said, for causes it doesn't name. */
+  /** What the tool said, line by line (its last five lines). */
   said: string;
   /** What the server resolved a host name to, when it could. */
   ip: string | null;
@@ -140,18 +142,25 @@ export interface ReachReport {
   attempts: ReachAttempt[];
 }
 
+/**
+ * What a tool says when the name can't be looked up: glibc ("Name or service not known",
+ * "Temporary failure in name resolution"), musl ("Name does not resolve"), BusyBox nc ("bad
+ * address"), netcat-traditional ("Unknown host"), Nmap's ncat ("Could not resolve hostname").
+ */
+const LOOKUP_FAILED =
+  /not known|does not resolve|bad address|name resolution|unknown host|no address associated|could not resolve|nodename nor servname/i;
+
+/**
+ * The cause, from everything the tool said (spec 32.14): a name that couldn't be looked up comes
+ * first, whichever line says so, as what follows it (bash's "/dev/tcp/…: Invalid argument") only
+ * follows from it.
+ */
 function causeOf(code: number, said: string): ReachCause {
   // 124: timeout ran out; 137 and 143: killed by timeout or the watchdog.
   if (code === 124 || code === 137 || code === 143) return "timeout";
+  if (LOOKUP_FAILED.test(said)) return "lookup";
   if (/refused/i.test(said)) return "refused";
   if (/no route|network is unreachable|host is unreachable/i.test(said)) return "no_route";
-  if (
-    /not known|bad address|name resolution|unknown host|no address associated|could not resolve|nodename nor servname/i.test(
-      said,
-    )
-  ) {
-    return "lookup";
-  }
   if (/timed out|punt/i.test(said)) return "timeout";
   return "other";
 }
@@ -175,7 +184,12 @@ export function parseReach(out: string, targets: number): ReachReport {
     const rc = values.get(`reach_${index}_rc`);
     if (rc === undefined) break;
     const code = Number(rc);
-    const said = (values.get(`reach_${index}_said`) ?? "").trim();
+    // The tool's lines come tab-separated on one line.
+    const said = (values.get(`reach_${index}_said`) ?? "")
+      .split("\t")
+      .map((line) => line.trim())
+      .filter((line) => line !== "")
+      .join("\n");
     const ip = (values.get(`reach_${index}_ip`) ?? "").trim();
     const ok = code === 0;
     attempts.push({
@@ -201,7 +215,9 @@ export function causeWords(attempt: ReachAttempt): string {
     case "lookup":
       return "its name couldn't be looked up";
     default: {
-      const said = attempt.said.replace(/\s+/g, " ").trim().slice(0, 160);
+      // Its last line says how the connection failed.
+      const last = attempt.said.split("\n").at(-1) ?? "";
+      const said = last.replace(/\s+/g, " ").trim().slice(0, 160);
       return said ? `the connection failed: ${said}` : "the connection failed";
     }
   }

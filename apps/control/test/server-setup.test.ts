@@ -7,6 +7,9 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   legacyFoundMessage,
   passwordlessSudoMessage,
@@ -118,17 +121,46 @@ function scriptName(command: string, input: string): string {
   return input ? "step" : command;
 }
 
-/** Answers the reach check as the script would print it, from `server.reach`. */
-function reachAnswer(input: string): string {
-  const lines = ["reach_tool=bash"];
-  const tries = [...input.matchAll(/^nz_try (\d+) '([^']*)' (\d+)/gm)];
-  for (const [, index, host = "", port] of tries) {
+/** A value in single quotes for sh, newlines and all. */
+function quoted(value: string): string {
+  return `'${value.replaceAll("'", `'"'"'`)}'`;
+}
+
+/**
+ * Runs the reach check setup sent as the server would, under this machine's sh, so its answer is
+ * the script's own: stand-ins for bash (with /dev/tcp), timeout and getent say what `server.reach`
+ * gives for each address, as the real tools say it.
+ */
+async function reachAnswer(input: string): Promise<string> {
+  const cases: string[] = [];
+  const names: string[] = [];
+  for (const [, , host = "", port] of input.matchAll(/^nz_try (\d+) '([^']*)' (\d+)/gm)) {
     const answer = server.reach?.(host, Number(port)) ?? { rc: 0 };
-    lines.push(`reach_${index}_rc=${answer.rc}`, `reach_${index}_said=${answer.said ?? ""}`);
-    if (answer.ip) lines.push(`reach_${index}_ip=${answer.ip}`);
-    if (answer.rc === 0) break;
+    cases.push(
+      `${quoted(`${host}:${port}`)}) printf '%s' ${quoted(answer.said ?? "")} >&2; return ${answer.rc} ;;`,
+    );
+    if (answer.ip) names.push(`${quoted(host)}) echo ${quoted(`${answer.ip} ${host}`)} ;;`);
   }
-  return `${lines.join("\n")}\n`;
+  const standIns = [
+    'timeout() { shift; "$@"; }',
+    `bash() { case "$4:$5" in\n${cases.join("\n")}\nesac; return 0; }`,
+    `getent() { case "$2" in\n${names.join("\n")}\n*) return 2 ;;\nesac; }`,
+  ].join("\n");
+  const dir = await mkdtemp(join(tmpdir(), "nz-setup-reach-"));
+  try {
+    await Bun.write(join(dir, "step"), input);
+    const child = Bun.spawn(["sh", "-c", `${standIns}\n. "$NZ_DIR/step"`], {
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+      env: { PATH: process.env.PATH ?? "/usr/bin:/bin", NZ_DIR: dir },
+    });
+    const out = await new Response(child.stdout).text();
+    await child.exited;
+    return out;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 }
 
 /** A login shell that echoes each line as "$ <line>" and ends on "exit". */
@@ -238,7 +270,7 @@ function connector() {
           if (input.includes('echo "reach_tool=$nz_tool"')) {
             await server.duringReach?.();
             if (server.reachRaw) return result(server.reachRaw.stdout, server.reachRaw.code);
-            return result(reachAnswer(input));
+            return result(await reachAnswer(input));
           }
           // The uninstaller, which setup runs to find and remove Nearzero 0.1.x (spec 32.10).
           if (input.startsWith("set -- --list-0.1.x\n")) {
@@ -790,16 +822,26 @@ describe("the server must reach Nearzero, checked first (spec 32.14)", () => {
     server.users.root = STOP_AT_STEP_2;
     const id = await addServer("root");
     linkAt("https://nearzero.example.com", null);
-    server.reach = () => ({ rc: 1, said: "bash: connect: Connection refused", ip: "192.168.5.5" });
+    // What bash on Ubuntu 24.04 says, word for word (server-reach.test.ts has every tool's).
+    server.reach = () => ({
+      rc: 1,
+      said: "nz-reach: connect: Connection refused\nnz-reach: line 1: /dev/tcp/nearzero.example.com/443: Connection refused\n",
+      ip: "192.168.5.5",
+    });
     const privateName = await runSetup(id);
     expect(privateName.setup.run.failure.message).toContain(
       "nearzero.example.com is a private address",
     );
-    server.reach = () => ({ rc: 1, said: "bash: nearzero.example.com: Name or service not known" });
+    // A name this server can't look up: bash says so, then that the redirection failed.
+    server.reach = () => ({
+      rc: 1,
+      said: "nz-reach: line 1: nearzero.example.com: Name or service not known\nnz-reach: line 1: /dev/tcp/nearzero.example.com/443: Invalid argument\n",
+    });
     const unknown = await runSetup(id);
     expect(unknown.setup.run.failure.message).toContain(
       "(TCP 443: its name couldn't be looked up). This server couldn't look up nearzero.example.com.",
     );
+    expect(unknown.setup.run.failure.message).not.toContain("firewall");
   });
 
   test("32.23c: when the check itself can't run there, setup stops and says why; it never goes on", async () => {

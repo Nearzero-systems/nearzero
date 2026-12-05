@@ -10,6 +10,7 @@ import {
   nameKind,
   parseReach,
   REACH_SECONDS,
+  type ReachAttempt,
   reachScript,
   reachTarget,
 } from "../src/server-setup/reach.ts";
@@ -186,6 +187,99 @@ describe("the script, under a real sh", () => {
   });
 });
 
+/**
+ * What each tool says when the server can't look the name up, word for word: captured from the
+ * real tools in throwaway containers (Docker's resolver answers NXDOMAIN for `.invalid`), each run
+ * as the check runs it, for nearzero-reach-test.invalid port 443:
+ * - bash on Ubuntu 24.04 (glibc) and on Alpine 3.22 (musl; setup installs bash there, so the
+ *   check uses it when setup runs again): `bash -c 'exec 3<>"/dev/tcp/$1/$2"' nz-reach <host> 443`;
+ *   bash says what the lookup said, then that the redirection failed;
+ * - `nc -z -w 5 -- <host> 443` with BusyBox nc (Alpine 3.22, BusyBox 1.37.0), OpenBSD netcat
+ *   (Ubuntu's nc, netcat-openbsd 1.226), netcat-traditional 1.10 (Ubuntu) and Nmap's ncat 7.92
+ *   (Rocky Linux 9's nc). GNU netcat isn't packaged for Ubuntu 24.04 or Alpine 3.22.
+ */
+const LOOKUP_FAILURES: { tool: string; via: "bash" | "nc"; rc: number; output: string }[] = [
+  {
+    tool: "bash, Ubuntu 24.04",
+    via: "bash",
+    rc: 1,
+    output:
+      "nz-reach: line 1: nearzero-reach-test.invalid: Name or service not known\nnz-reach: line 1: /dev/tcp/nearzero-reach-test.invalid/443: Invalid argument\n",
+  },
+  {
+    tool: "bash, Alpine 3.22 (musl)",
+    via: "bash",
+    rc: 1,
+    output:
+      "nz-reach: line 1: nearzero-reach-test.invalid: Name does not resolve\nnz-reach: line 1: /dev/tcp/nearzero-reach-test.invalid/443: Invalid argument\n",
+  },
+  {
+    tool: "BusyBox nc, Alpine 3.22",
+    via: "nc",
+    rc: 1,
+    output: "nc: bad address 'nearzero-reach-test.invalid'\n",
+  },
+  {
+    tool: "OpenBSD nc, Ubuntu 24.04",
+    via: "nc",
+    rc: 1,
+    output:
+      'nc: getaddrinfo for host "nearzero-reach-test.invalid" port 443: Name or service not known\n',
+  },
+  {
+    tool: "netcat-traditional, Ubuntu 24.04",
+    via: "nc",
+    rc: 1,
+    output: "nearzero-reach-test.invalid: forward host lookup failed: Unknown host\n",
+  },
+  {
+    tool: "Nmap ncat, Rocky Linux 9",
+    via: "nc",
+    rc: 2,
+    output:
+      'Ncat: Could not resolve hostname "nearzero-reach-test.invalid": Name or service not known. QUITTING.\n',
+  },
+];
+
+describe("a name the server can't look up (spec 32.14), from what each real tool says", () => {
+  const unknown = [
+    {
+      url: "https://nearzero-reach-test.invalid",
+      host: "nearzero-reach-test.invalid",
+      port: 443,
+    },
+  ];
+  /** A stand-in that says exactly what the real tool said, on stderr, and exits as it did. */
+  const saying = (output: string, rc: number) =>
+    `printf '%s' '${output.replaceAll("'", `'"'"'`)}' >&2; return ${rc}`;
+
+  for (const failure of LOOKUP_FAILURES) {
+    test(`${failure.tool}: read as a name that couldn't be looked up, not a firewall`, async () => {
+      const { out } = await runWithTools(
+        // A server with only nc: the check uses it (Alpine before setup installs bash).
+        failure.via === "nc"
+          ? reachScript(unknown).replaceAll("command -v bash", "command -v nz-no-such-bash")
+          : reachScript(unknown),
+        failure.via === "bash"
+          ? { bash: saying(failure.output, failure.rc) }
+          : { nc: saying(failure.output, failure.rc) },
+      );
+      const report = parseReach(out, 1);
+      expect(report.tool).toBe(failure.via);
+      expect(report.attempts).toEqual([
+        {
+          ok: false,
+          cause: "lookup",
+          // Every line the tool said, in order.
+          said: failure.output.trimEnd(),
+          ip: null,
+        },
+      ]);
+      expect(causeWords(report.attempts[0] as ReachAttempt)).toBe("its name couldn't be looked up");
+    });
+  }
+});
+
 describe("a bash without /dev/tcp, and no tool at all (spec 32.23c)", () => {
   // What a bash built without /dev/tcp says: the redirection names a file that doesn't exist.
   const noDevTcp =
@@ -250,8 +344,14 @@ describe("reading the answer", () => {
     expect(read(1, "bash: line 1: /dev/tcp/10.0.0.5/3443: No route to host")?.cause).toBe(
       "no_route",
     );
-    expect(read(1, "bash: nz.example.com: Name or service not known")?.cause).toBe("lookup");
-    expect(read(1, "nc: bad address 'nz.example.com'")?.cause).toBe("lookup");
+    // A name the server can't look up, as each tool says it (real outputs: see LOOKUP_FAILURES).
+    for (const failure of LOOKUP_FAILURES) {
+      const said = failure.output.trimEnd().split("\n").join("\t");
+      expect({ tool: failure.tool, cause: read(failure.rc, said)?.cause }).toEqual({
+        tool: failure.tool,
+        cause: "lookup",
+      });
+    }
     expect(read(1, "")?.cause).toBe("other");
     expect(causeWords({ ok: false, cause: "timeout", said: "", ip: null })).toBe(
       `no answer within ${REACH_SECONDS} seconds`,

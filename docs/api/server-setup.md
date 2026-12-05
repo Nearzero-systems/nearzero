@@ -22,6 +22,7 @@ Right after signing in and reading the system, before anything is installed or u
 - **BusyBox `nc -z -w 5 -- <host> <port>`** where there is no bash (Alpine's base system), and where bash was built without `/dev/tcp` (its redirection then names a file `/dev/tcp/…` that doesn't exist): the check falls back to `nc` (spec 32.23c).
 - **`timeout 5`** around either (GNU coreutils, or BusyBox on Alpine), with a plain-sh sleep-and-kill watchdog if it is missing.
 - The server's own `getent hosts` reads what a name resolves to there, for the message.
+- The cause is read from everything the tool said (its last five lines), not only its last line: bash says why a name couldn't be looked up ("Name or service not known" with glibc, "Name does not resolve" with musl) before it says `/dev/tcp/…: Invalid argument`, and a lookup failure on any line is the cause. BusyBox `nc` ("bad address"), OpenBSD netcat, netcat-traditional ("Unknown host") and Nmap's ncat ("Could not resolve hostname") are read the same way.
 
 Checked against minimal images of Debian 12 and 13, Ubuntu 22.04 and 24.04, Fedora 42, Rocky, Alma, Oracle Linux and CentOS Stream 9, Amazon Linux 2023, openSUSE Leap 15.6, Arch and Alpine 3.22: all have bash and `timeout` except Alpine, which has BusyBox `nc` and `timeout`.
 
