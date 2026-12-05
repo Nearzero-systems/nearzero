@@ -1030,7 +1030,7 @@ describe("a volume shared by two apps (spec 32.15, 31b G2-08)", () => {
     const sent = runner.commandsOf("backup.volume").at(-1)?.params as { stop: string[] };
     expect([...sent.stop].sort()).toEqual([pair.webContainer, pair.workerContainer].sort());
     expect(await logOf(started.run.id)).toContain(
-      "Stopping 1 container of web and 1 container of the other apps sharing the volume while copying.",
+      "Stopping 1 container of web, and those of the other apps sharing the volume, while copying.",
     );
     const fromWorker = await schedule(pair.worker.id, {
       destinationId: pair.destination.id,
@@ -1068,7 +1068,7 @@ describe("a volume shared by two apps (spec 32.15, 31b G2-08)", () => {
     );
     const text = await logOf(restored.body.run.id);
     expect(text).toContain(
-      "1 container of the other apps sharing the volume is stopped while it is restored, and started again afterwards.",
+      "The other apps sharing the volume are stopped while it is restored, and started again afterwards.",
     );
     expect(text).not.toContain("worker");
   });

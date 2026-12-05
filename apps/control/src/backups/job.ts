@@ -282,10 +282,12 @@ async function backup(
       ? check.users.filter(running).map((container) => container.id)
       : [];
     if (schedule.stop_service) {
+      // The log outlives the sharing: a reader may later see this run without being given the
+      // other apps, so their containers are never counted (32.23a).
       const others = check.sharerContainers.filter(running).length;
       log.line(
         stop.length > 0
-          ? `Stopping ${count(stop.length - others, "container")} of ${row.name}${others > 0 ? ` and ${count(others, "container")} of the other apps sharing the volume` : ""} while copying.`
+          ? `Stopping ${count(stop.length - others, "container")} of ${row.name}${others > 0 ? ", and those of the other apps sharing the volume," : ""} while copying.`
           : `None of the containers using ${volume} is running, so nothing is stopped.`,
       );
     }
@@ -371,10 +373,10 @@ async function restore(
     const check = await checkVolume(services, row, volume, { allowMissing: true });
     if (check.others.length > 0) throw new RunFailure(BACKUP_MESSAGES.sharedVolume);
     await requireRunRights(services, run, check, null);
-    const sharing = check.sharerContainers.length;
-    if (sharing > 0) {
+    // Never how many: a later reader may not be given the other apps (32.23a).
+    if (check.sharerContainers.length > 0) {
       log.line(
-        `${count(sharing, "container")} of the other apps sharing the volume ${sharing === 1 ? "is" : "are"} stopped while it is restored, and started again afterwards.`,
+        "The other apps sharing the volume are stopped while it is restored, and started again afterwards.",
       );
     }
     if (check.missing) {
