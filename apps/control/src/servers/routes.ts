@@ -21,7 +21,7 @@ import { recordAudit } from "../audit/audit.ts";
 import { auditActor, type WorkspaceActor, workspaceActorFor } from "../http/actor.ts";
 import type { AppEnv } from "../http/context.ts";
 import { readBody } from "../http/validate.ts";
-import { isOurId } from "../projects/objects.ts";
+import { isOurId, serviceTarget } from "../projects/objects.ts";
 import { checkRouterFile, describeRouterFileProblem } from "../routing/router-file-check.ts";
 import { listRoutes, removeRoute, upsertRoute } from "../routing/routes.ts";
 import { createJoinToken, revokeRunner } from "../runners/credentials.ts";
@@ -102,6 +102,41 @@ const routerFileRequestSchema = z.object({ contents: z.string().max(ROUTER_FILE_
 function canEditRouterFiles(actor: WorkspaceActor, target: Target): boolean {
   if (!target.serverId) return true;
   return actor.access.can("server.manage", { kind: "server", id: target.serverId });
+}
+
+/** A service's route file, as the runner names it (deploys/pipeline.ts routeKey). */
+const SERVICE_ROUTE_FILE =
+  /^route-s-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})-/;
+
+/**
+ * The router files someone who doesn't manage the server may read (spec 32.23a): the route files
+ * of services they may see, and the server's own files (its shared middlewares and certificates,
+ * and files people wrote). A route file names its service's hostnames and container, so one of a
+ * service they weren't given, or of no service in the workspace, isn't shown.
+ */
+async function routerFilesFor<T extends { name: string }>(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  files: readonly T[],
+): Promise<T[]> {
+  const ids = files.flatMap((file) => SERVICE_ROUTE_FILE.exec(file.name)?.[1] ?? []);
+  const rows =
+    ids.length > 0
+      ? await services.db
+          .selectFrom("service")
+          .select(["id", "project_id", "environment_id"])
+          .where("workspace_id", "=", actor.workspace.id)
+          .where("id", "in", [...new Set(ids)])
+          .execute()
+      : [];
+  const seen = new Set(
+    rows.filter((row) => actor.access.can("service.see", serviceTarget(row))).map((row) => row.id),
+  );
+  return files.filter((file) => {
+    if (!file.name.startsWith("route-")) return true;
+    const id = SERVICE_ROUTE_FILE.exec(file.name)?.[1];
+    return id !== undefined && seen.has(id);
+  });
 }
 
 export function serverRoutes(services: ControlServices): Hono<AppEnv> {
@@ -415,10 +450,13 @@ export function serverRoutes(services: ControlServices): Hono<AppEnv> {
       /** R3-23: the router's main settings as text; absent from older runners. */
       mainSettings?: string | null;
     };
+    // Managing the server reaches everything on it (its terminal), so its managers see every
+    // file; anyone else only what they may see (32.23a).
     const canEdit = canEditRouterFiles(actor, target);
+    const files = canEdit ? result.files : await routerFilesFor(services, actor, result.files);
     return c.json({
       canEdit,
-      files: result.files.map((file) => {
+      files: files.map((file) => {
         const managed = isManagedRouterFile(file.name);
         return {
           ...file,
