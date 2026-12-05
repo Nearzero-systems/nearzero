@@ -1,0 +1,106 @@
+---
+import type { HostnameEntry } from "../../lib/data/index.ts";
+import { dnsPill, httpsPill, serviceLine } from "../../lib/domains.ts";
+import { servicePath } from "../../lib/routes.ts";
+import Button from "../ui/Button.astro";
+import CopyButton from "../ui/CopyButton.astro";
+import Menu from "../ui/Menu.astro";
+import MenuItem from "../ui/MenuItem.astro";
+import StatusPill from "../ui/StatusPill.astro";
+import TableWrap from "../ui/TableWrap.astro";
+import VisitButton from "../ui/VisitButton.astro";
+
+/**
+ * The Hostnames table (spec 10.4): Hostname (with its DNS source), Service, DNS and HTTPS, with
+ * Details and a row menu. The Hostnames tab draws one, or one per part (spec 32.26).
+ */
+interface Props {
+  rows: HostnameEntry[];
+  workspace: string;
+}
+
+const { rows, workspace } = Astro.props;
+---
+
+<TableWrap label="Hostnames" class="nz-hostnames-table">
+  <thead>
+    <tr>
+      <th>Hostname</th>
+      <th>Service</th>
+      <th>DNS</th>
+      <th>HTTPS</th>
+      <th class="nz-col-actions">Actions</th>
+    </tr>
+  </thead>
+  <tbody>
+    {rows.map((item) => {
+      const menu = `nz-host-menu-${item.id}`;
+      const serviceHref = item.service
+        ? servicePath(workspace, item.service.projectId, item.service.environmentId, item.service.id)
+        : null;
+      const fill = JSON.stringify({ hostnameId: item.id, hostname: item.hostname, service: item.service?.name ?? "" });
+      return (
+        <tr data-hostname-row={item.id}>
+          <td>
+            <span class="nz-host-cell">
+              <a class="nz-text-link nz-truncate font-medium" href={item.url} target="_blank" rel="noopener noreferrer">{item.hostname}</a>
+              <CopyButton text={item.url} what="URL" />
+              <VisitButton href={item.url} />
+            </span>
+            <span class="nz-small nz-dim nz-block">{item.sourceLabel}</span>
+          </td>
+          <td>
+            {item.service ? (
+              <span class="nz-stack-sm">
+                {serviceHref ? <a class="nz-text-link font-medium" href={serviceHref}>{item.service.name}{item.service.composeService ? ` · ${item.service.composeService}` : ""}</a> : <span>{item.service.name}</span>}
+                <span class="nz-small nz-dim">{serviceLine(item)}</span>
+              </span>
+            ) : (
+              <span class="nz-stack-sm">
+                <span class="nz-dim">Not connected</span>
+                {item.can.manage && (
+                  <span><Button variant="ghost" data-dialog-open="nz-connect-service" data-dialog-fill={fill} data-connect-service={item.id}>Connect a service</Button></span>
+                )}
+              </span>
+            )}
+          </td>
+          <td>
+            <span class="nz-stack-sm">
+              <StatusPill status={dnsPill(item.dns.status)} label={item.dns.label} />
+              <span class="nz-small nz-dim nz-clamp-2" title={item.dns.note}>{item.dns.note}</span>
+            </span>
+          </td>
+          <td>
+            <span class="nz-stack-sm">
+              <StatusPill status={httpsPill(item.https.state)} label={item.https.label} />
+              <span class="nz-small nz-dim nz-clamp-2" title={item.https.note}>{item.https.note}</span>
+            </span>
+          </td>
+          <td class="nz-col-actions">
+            <span class="flex gap-1">
+              <Button variant="ghost" data-hostname-details={item.id}>Details</Button>
+              <Button variant="icon" icon="more" label={`Actions for ${item.hostname}`} popovertarget={menu} aria-haspopup="menu" aria-expanded="false" />
+            </span>
+            <Menu id={menu} label={`Actions for ${item.hostname}`} placement="bottom-end">
+              <MenuItem icon="refresh" data-hostname-action="check-dns" data-hostname-id={item.id}>Check DNS</MenuItem>
+              {item.can.retry && <MenuItem icon="lock" data-hostname-action="retry" data-hostname-id={item.id}>Retry certificate</MenuItem>}
+              {serviceHref && <MenuItem icon="app" href={serviceHref}>Open service</MenuItem>}
+              {item.can.manage && !item.automatic && (
+                <MenuItem icon="link" data-dialog-open="nz-connect-service" data-dialog-fill={fill} data-connect-service={item.id}>
+                  {item.service ? "Move to another service" : "Connect a service"}
+                </MenuItem>
+              )}
+              {item.can.manage && item.service && (
+                <MenuItem icon="close" data-dialog-open="nz-disconnect-hostname" data-dialog-fill={fill}>Disconnect service</MenuItem>
+              )}
+              <MenuItem icon="external" href={item.url} target="_blank">Open site</MenuItem>
+              {item.can.manage && (
+                <MenuItem icon="trash" danger data-dialog-open="nz-remove-hostname" data-dialog-fill={fill}>Remove hostname</MenuItem>
+              )}
+            </Menu>
+          </td>
+        </tr>
+      );
+    })}
+  </tbody>
+</TableWrap>

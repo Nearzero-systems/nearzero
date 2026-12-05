@@ -52,6 +52,17 @@ describe("the motion stylesheet (spec 21.7)", () => {
     expect(motion).toMatch(/\.nz-tab-glider \{[^}]*transform 180ms/);
   });
 
+  test("a switcher's panels fade: the new one rises in over 180ms, the old one fades out over 120ms (spec 32.26)", () => {
+    expect(motion).toMatch(
+      /\.nz-tab-panels > \[data-panel-entering\] \{\s+animation: nz-rise-in 180ms ease-out;/,
+    );
+    expect(motion).toMatch(
+      /\.nz-tab-panels > \[data-panel-leaving\] \{[^}]*position: absolute;[^}]*opacity: 0;[^}]*transition: opacity 120ms ease-out;/,
+    );
+    const reduced = motion.slice(motion.indexOf("@media (prefers-reduced-motion: reduce)"));
+    expect(reduced).toMatch(/\.nz-tab-panels > \[data-panel-entering\],[^{]*\{\s+animation: none;/);
+  });
+
   test("nothing animates a shadow, and only the sidebar, columns and expandable parts animate size", () => {
     const allowed = new Set([
       "opacity",

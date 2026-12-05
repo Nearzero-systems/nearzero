@@ -184,6 +184,9 @@ export function operationsRoutes(ids: Seeded, seed: OperationsSeed): OperationsR
     { path: `${W}/deployments/${seed.buildingDeployment}`, as: "owner", live: true },
     { path: `${W}/deployments/not-a-deployment`, as: "owner", status: 404 },
     { path: `${W}/domains`, as: "owner", shot: "m2d/domains" },
+    // Hostnames' two parts (spec 32.26): the shop's zone makes Custom domains open first.
+    { path: `${W}/domains?view=automatic`, as: "owner", shot: "m2d/domains-automatic" },
+    { path: `${W}/domains?view=custom&show=attention&q=shop`, as: "owner" },
     { path: `${W}/domains?show=attention&q=shop`, as: "owner" },
     { path: `${W}/domains?tab=dns-zones`, as: "owner" },
     { path: `${W}/domains?tab=environment-defaults`, as: "owner" },
@@ -197,6 +200,7 @@ export function operationsRoutes(ids: Seeded, seed: OperationsSeed): OperationsR
     { path: `${W}/deployments`, as: "member", live: true },
     { path: `${W}/deployments/${seed.deployment}`, as: "member" },
     { path: `${W}/domains`, as: "member" },
+    { path: `${W}/domains?view=automatic`, as: "member" },
     { path: `${W}/servers`, as: "member" },
     { path: `${W}/settings`, as: "member" },
   ];

@@ -1,5 +1,4 @@
 ---
-import AutomaticCard from "../../../../components/domains/AutomaticCard.astro";
 import CertificatesTab from "../../../../components/domains/CertificatesTab.astro";
 import DefaultsTab from "../../../../components/domains/DefaultsTab.astro";
 import DomainDialogs from "../../../../components/domains/DomainDialogs.astro";
@@ -13,14 +12,23 @@ import Menu from "../../../../components/ui/Menu.astro";
 import MenuItem from "../../../../components/ui/MenuItem.astro";
 import PageHead from "../../../../components/ui/PageHead.astro";
 import AppShell from "../../../../layouts/AppShell.astro";
-import { chooseDomainsTab, parseHostnameFilter, visibleTabs } from "../../../../lib/domains.ts";
+import {
+  chooseDomainsTab,
+  chooseHostnameView,
+  hostnameViewCounts,
+  parseHostnameFilter,
+  parseHostnameView,
+  visibleTabs,
+} from "../../../../lib/domains.ts";
 import { dashboardContext } from "../../../../lib/page.ts";
 import { dashboardPath, settingsPath, settingsVisibility } from "../../../../lib/routes.ts";
 
-// Domains (spec 10.3–10.8): the header with Add domain and More, the Automatic hostnames card
-// (with a platform domain) or the "No domain yet" card, and the tabs, each with its count:
-// Hostnames always; DNS zones and Environment defaults once a zone exists; Uploaded certificates
-// once one exists. Hidden tabs stay reachable by address (?tab=…).
+// Domains (spec 10.3–10.8): the header with Add domain and More, the "No domain yet" card when
+// there is no domain at all, and the tabs, each with its count: Hostnames always; DNS zones and
+// Environment defaults once a zone exists; Uploaded certificates once one exists. Hidden tabs stay
+// reachable by address (?tab=…). With a platform domain the Hostnames tab is split in two parts,
+// Custom domains and Automatic hostnames, and the Automatic hostnames card lives in the second
+// (spec 32.26); the part is in the address too (?view=custom or ?view=automatic).
 const ctx = await dashboardContext(Astro);
 if (ctx instanceof Response) return ctx;
 const slug = ctx.workspace.slug;
@@ -37,16 +45,24 @@ const noAccess = !allowed;
 const page = "refused" in overview ? null : overview;
 if (refused !== null) Astro.response.status = 403;
 
-const [card, hostnames, zones, defaults, certificates, targets] = page
+// The switcher shows with a platform domain; each part's count is its total, so with Search or
+// Show narrowing the rows the whole list is read too.
+const split = tab === "hostnames" && Boolean(page?.platformDomain);
+const narrowed = q !== "" || show !== "all";
+const [card, hostnames, everything, zones, defaults, certificates, targets] = page
   ? await Promise.all([
-      page.platformDomain ? ctx.data.automaticCard().catch(() => null) : Promise.resolve(null),
+      split ? ctx.data.automaticCard().catch(() => null) : Promise.resolve(null),
       tab === "hostnames" ? ctx.data.hostnames({ q: q || undefined, show }) : Promise.resolve(null),
+      split && narrowed ? ctx.data.hostnames({}) : Promise.resolve(null),
       tab === "dns-zones" ? ctx.data.zones() : Promise.resolve(null),
       tab === "environment-defaults" ? ctx.data.environmentDefaults() : Promise.resolve(null),
       tab === "uploaded-certificates" ? ctx.data.certificates() : Promise.resolve(null),
       ctx.data.targets(),
     ])
-  : [null, null, null, null, null, []];
+  : [null, null, null, null, null, null, []];
+const counts = split && hostnames ? hostnameViewCounts((everything ?? hostnames).hostnames) : null;
+const keptView = split ? parseHostnameView(params.get("view")) : null;
+const view = counts ? chooseHostnameView(keptView, counts) : null;
 // The Change dialog's choices come with the Environment defaults tab, the one place it opens.
 const defaultOptions = defaults;
 const canZones = page?.can.connectZone ?? false;
@@ -117,7 +133,6 @@ const servers = targets.map((target) => ({
         </PageHead>
 
         <div class="nz-body nz-domains-body">
-        {card && <AutomaticCard card={card} />}
         {page.noDomain && (
           <section class="nz-callout" aria-labelledby="nz-no-domain-title">
             <h2 class="nz-eyebrow" id="nz-no-domain-title">No domain yet</h2>
@@ -134,7 +149,19 @@ const servers = targets.map((target) => ({
 
         <div>
           {tabs.length > 1 && <LinkTabs label="Domains sections" items={tabs} lined class="mb-3" />}
-          {tab === "hostnames" && hostnames && <HostnamesTab list={hostnames} q={q} show={show} base={base} workspace={slug} />}
+          {tab === "hostnames" && hostnames && (
+            <HostnamesTab
+              list={hostnames}
+              q={q}
+              show={show}
+              base={base}
+              workspace={slug}
+              view={view}
+              counts={counts}
+              keptView={keptView}
+              card={card}
+            />
+          )}
           {tab === "dns-zones" && zones && <ZonesTab zones={zones} canManage={canZones} />}
           {tab === "environment-defaults" && defaults && <DefaultsTab defaults={defaults} canManage={canZones} />}
           {tab === "uploaded-certificates" && certificates && <CertificatesTab certificates={certificates} canManage={canCertificates} />}

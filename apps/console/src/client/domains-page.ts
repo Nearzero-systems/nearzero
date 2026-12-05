@@ -1,6 +1,7 @@
 import type { HostnameEntry } from "../lib/data/operations-types.ts";
 import {
   dnsPill,
+  hostnameViewOf,
   httpsPill,
   httpsStepMessage,
   WIZARD_CHECK_MS,
@@ -23,7 +24,8 @@ import { showToast } from "./toasts.ts";
 
 /**
  * The Domains page in the browser (spec 10.3–10.8): the Automatic hostnames panel's Give N a
- * hostname (its Check again is client/app-address.ts), the Hostnames tab's Refresh, row actions and Details, Connect a service,
+ * hostname (its Check again is client/app-address.ts), the Hostnames tab's parts kept in the
+ * address (spec 32.26), its Refresh, row actions and Details, Connect a service,
  * the Add domain wizard (Hostname → Service → DNS → HTTPS, checking every 8 seconds), and the DNS
  * zones' Apply, Records and Connect a DNS zone. Every refusal shows the API's words.
  */
@@ -674,6 +676,35 @@ async function addRecord(form: HTMLFormElement): Promise<void> {
   }
 }
 
+// ---------- The Hostnames tab's two parts (spec 32.26)
+
+function viewSwitcher(): HTMLElement | null {
+  return document.querySelector<HTMLElement>("[data-hostname-views]");
+}
+
+/**
+ * Keeps a part in the address (replacing the entry: Back leaves the page, as it does after a
+ * filter, and coming back opens the same part) and in the filter form, so a search keeps it too.
+ */
+function keepView(view: string): void {
+  if (!viewSwitcher()) return;
+  const url = new URL(location.href);
+  if (url.searchParams.get("view") !== view) {
+    url.searchParams.set("view", view);
+    history.replaceState(history.state, "", url);
+  }
+  const field = document.querySelector<HTMLInputElement>("[data-hostname-view-field]");
+  if (field) field.value = view;
+}
+
+/** The part shown now. */
+function shownView(): string | null {
+  return (
+    viewSwitcher()?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.dataset
+      .segment ?? null
+  );
+}
+
 // ---------- Wiring
 
 /** "Checked at HH:MM" in the viewer's own clock (the page renders it in UTC). */
@@ -687,6 +718,19 @@ function localCheckedAt(): void {
 
 export function initDomainsPage(): void {
   document.addEventListener("astro:page-load", localCheckedAt);
+  // Switching parts happens in place (client/misc.ts fades the panels); the address follows.
+  document.addEventListener("nz:tab-change", (event) => {
+    const list = event.target as Element | null;
+    const view = (event as CustomEvent<HTMLElement>).detail?.dataset.segment;
+    if (list?.matches?.("[data-hostname-views]") && view) keepView(view);
+  });
+  // Any change reloads the page's data in place: the part shown is written into the address
+  // first, so the page comes back on it even when the change empties it (the last custom domain
+  // removed) rather than opening the other part by default.
+  document.addEventListener("nz:changed", () => {
+    const view = shownView();
+    if (view) keepView(view);
+  });
   document.addEventListener("click", (event) => {
     const target = event.target as Element | null;
     const wizardOpener = target?.closest<HTMLElement>("[data-wizard-open]");
@@ -897,6 +941,8 @@ export function initDomainsPage(): void {
       const dialog = event.target as Element | null;
       if (!dialog?.matches?.("[data-domain-wizard]")) return;
       stopTimer();
+      // The page comes back on the part where the new hostname is (spec 32.26).
+      if (wizard.added) keepView(hostnameViewOf(wizard.added));
       if (wizard.changed) void refreshPage();
     },
     true,

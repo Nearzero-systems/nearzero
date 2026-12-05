@@ -820,6 +820,37 @@
     flex-wrap: nowrap;
   }
 
+  /* A part of the Hostnames tab (spec 32.26): the Automatic hostnames card above its rows, or the
+     rows above "N services have no domain". */
+  .nz-hostnames-part {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .nz-hostnames-part > .nz-auto-card {
+    margin-bottom: 4px;
+  }
+
+  /* No panel ring when it is focused with a click on a row's blank space; Tab still shows one. */
+  .nz-hostnames-part:focus:not(:focus-visible) {
+    outline: none;
+  }
+
+  /* An empty part says so in one line, with Add domain where it fits. */
+  .nz-part-empty {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 1px dashed var(--nz-line-strong);
+    border-radius: 6px;
+    color: var(--nz-text-dim);
+  }
+
   .nz-hostnames-empty {
     border: 1px dashed var(--nz-line);
     border-radius: 6px;
@@ -1679,7 +1710,14 @@
     }
 
     .nz-checked-at {
-      flex: 1 1 auto;
+      flex: 0 0 auto;
+      white-space: nowrap;
+    }
+
+    /* Hostnames: the search on its own row, then Show (taking what is left), "Checked at" and
+       Refresh (spec 21.8). */
+    .nz-hostnames-tools {
+      flex-wrap: wrap;
     }
   }
 }

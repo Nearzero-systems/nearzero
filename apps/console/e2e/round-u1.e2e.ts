@@ -21,9 +21,11 @@ import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
  *   when the dialog was closed before setup began (spec 32.23c);
  * - the Domains page's automatic hostnames panel shows Ready, Waiting for DNS, Points elsewhere
  *   and Not set up in plain words, and Check again repaints a line in place;
+ * - with a platform domain the Hostnames tab has two parts (spec 32.26): which one opens, their
+ *   counts, which rows go where, the card inside Automatic hostnames and each part's empty line;
  * - at 375px in Light, Dark and Dusk: the Servers page's cards, the dialog as a full-height sheet
- *   (every tab), Add server, the SSH keys tab and the Domains panel never scroll sideways and
- *   clip nothing, measured element by element.
+ *   (every tab), Add server, the SSH keys tab, the Domains panel and its switcher never scroll
+ *   sideways and clip nothing, measured element by element.
  * Screenshots of the dialog and the panel, desktop and phone, go to U1_SHOTS (default
  * test-artifacts/u1/).
  *
@@ -748,6 +750,101 @@ describe("spec 32.3: automatic hostnames in plain words", () => {
   }, 120_000);
 });
 
+describe("spec 32.26: Domains → Hostnames in two parts", () => {
+  /** The parts' tabs as they read, label and count. */
+  const parts = () =>
+    page
+      .locator('[data-hostname-views] [role="tab"]')
+      .allTextContents()
+      .then((texts) => texts.map((text) => text.replace(/\s+/g, " ").trim()));
+  const part = (id: "custom" | "automatic") => page.locator(`[data-hostname-part="${id}"]`);
+
+  test("empty parts say so; Custom domains opens once there is one; each row is in its part", async () => {
+    // No hostname at all: Automatic hostnames opens, the card first, then its line.
+    await page.goto(`${base}/domains`);
+    await page.locator("[data-hostname-views]").waitFor();
+    expect(await parts()).toEqual(["Custom domains 0", "Automatic hostnames 0"]);
+    expect(
+      await page.locator('[data-hostname-views] [aria-selected="true"]').getAttribute("id"),
+    ).toBe("nz-hostname-views-tab-automatic");
+    expect(await part("automatic").isVisible()).toBe(true);
+    expect(
+      await part("automatic").evaluate((panel) =>
+        Array.from(panel.children, (child) =>
+          child.matches("[data-automatic-card]") ? "card" : (child.textContent ?? "").trim(),
+        ),
+      ),
+    ).toEqual(["card", "No app has an automatic hostname yet."]);
+    // Nothing to search yet: no toolbar.
+    expect(await page.locator("[data-filter-form]").isHidden()).toBe(true);
+    await page.getByRole("tab", { name: /Custom domains/ }).click();
+    await part("custom").locator("[data-part-empty]").waitFor();
+    expect((await part("custom").locator("[data-part-empty] p").textContent())?.trim()).toBe(
+      "No custom domains yet. Use Add domain to connect one you own.",
+    );
+    // Its Add domain opens the wizard.
+    await part("custom").getByRole("button", { name: "Add domain" }).click();
+    await page.locator("#nz-domain-wizard").waitFor({ state: "visible" });
+    await page.keyboard.press("Escape");
+    await page.locator("#nz-domain-wizard").waitFor({ state: "hidden" });
+
+    // A hostname on the workspace's own domain, and one Nearzero gave under Edge's wildcard.
+    const workspace = (await db`select workspace_id from server where id = ${ids.edge}`)[0]
+      .workspace_id as string;
+    await db`insert into hostname (workspace_id, host, source, automatic, target)
+      values (${workspace}, 'shop.example.org', 'own', false, ${ids.edge}),
+             (${workspace}, ${`a3f9c2b1.edge.${DOMAIN}`}, 'server', true, ${ids.edge})`;
+    try {
+      await page.goto(`${base}/domains`);
+      await page.locator("[data-hostname-views]").waitFor();
+      expect(await parts()).toEqual(["Custom domains 1", "Automatic hostnames 1"]);
+      expect(await part("custom").isVisible()).toBe(true);
+      expect(await part("automatic").isHidden()).toBe(true);
+      const hosts = (id: "custom" | "automatic") =>
+        part(id).locator("[data-hostname-row] .nz-host-cell .nz-text-link").allTextContents();
+      const sources = (id: "custom" | "automatic") =>
+        part(id).locator("[data-hostname-row] td:first-child .nz-block").allTextContents();
+      expect(await hosts("custom")).toEqual(["shop.example.org"]);
+      expect(await sources("custom")).toEqual(["Your DNS provider"]);
+      expect(await hosts("automatic")).toEqual([`a3f9c2b1.edge.${DOMAIN}`]);
+      expect(await sources("automatic")).toEqual(["Platform domain"]);
+
+      // The address names the part: the card, then the hostnames Nearzero gave.
+      await page.goto(`${base}/domains?view=automatic`);
+      await part("automatic").waitFor();
+      expect(await part("custom").isHidden()).toBe(true);
+      expect(
+        await part("automatic").evaluate((panel) =>
+          Array.from(panel.children, (child) =>
+            child.matches("[data-automatic-card]")
+              ? "card"
+              : child.querySelector("[data-hostname-row]")
+                ? "rows"
+                : child.className,
+          ),
+        ),
+      ).toEqual(["card", "rows"]);
+
+      // Search narrows the part shown; the counts stay the parts' totals.
+      await page.goto(`${base}/domains?view=automatic&q=shop`);
+      await part("automatic").locator("text=No hostnames match").waitFor();
+      expect(await parts()).toEqual(["Custom domains 1", "Automatic hostnames 1"]);
+      expect(await page.locator('[data-filter-form] input[name="view"]').inputValue()).toBe(
+        "automatic",
+      );
+      await page.getByRole("tab", { name: /Custom domains/ }).click();
+      await part("custom").waitFor();
+      expect(await hosts("custom")).toEqual(["shop.example.org"]);
+      expect(new URL(page.url()).searchParams.get("view")).toBe("custom");
+      expect(await page.locator('[data-filter-form] input[name="view"]').inputValue()).toBe(
+        "custom",
+      );
+    } finally {
+      await db`delete from hostname where host in ('shop.example.org', ${`a3f9c2b1.edge.${DOMAIN}`})`;
+    }
+  }, 120_000);
+});
+
 /**
  * Everything visible inside `root` (and the page) at a phone's width: the page never scrolls
  * sideways, no element sticks out past the screen's edges, and no text is cut off by its box
@@ -911,6 +1008,33 @@ describe("spec 32.1, 32.2, 32.3 and 32.9 at 375px in Light, Dark and Dusk", () =
           .locator(`[data-auto-row="${ids.edge}"] summary`, { hasText: "Show DNS record" })
           .click();
         found.push(...(await phoneProblems(target, `${theme} Domains`, "[data-automatic-card]")));
+        // The switcher above it (spec 32.26): two parts sharing the width evenly, each label and
+        // count on one line, nothing cut off.
+        found.push(
+          ...(await phoneProblems(target, `${theme} Domains switcher`, "[data-hostname-views]")),
+        );
+        const segments = await target
+          .locator('[data-hostname-views] [role="tab"]')
+          .evaluateAll((tabs) =>
+            tabs.map((tab) => {
+              const box = tab.getBoundingClientRect();
+              return {
+                width: Math.round(box.width * 10) / 10,
+                height: Math.round(box.height),
+                fits: tab.scrollWidth <= tab.clientWidth,
+              };
+            }),
+          );
+        const [first, second] = segments;
+        if (
+          segments.length !== 2 ||
+          !first ||
+          !second ||
+          Math.abs(first.width - second.width) > 1 ||
+          first.width + second.width < 330 ||
+          segments.some((segment) => segment.height !== 26 || !segment.fits)
+        )
+          found.push(`${theme} Domains: the switcher's parts are ${JSON.stringify(segments)}`);
         const fields = await target
           .locator(`[data-auto-row="${ids.mirror}"] .nz-address-fields`)
           .evaluate((grid) => getComputedStyle(grid).gridTemplateColumns.split(" ").length);

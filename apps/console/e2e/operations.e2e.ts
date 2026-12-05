@@ -17,7 +17,9 @@ import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
  *   from a container image is created on it with Create & deploy; the build panel follows it to
  *   "Deployment complete. It's live at: …", the service page shows the "Live at" banner once, and
  *   the Deployments list's log dialog has the whole log;
- * - a hostname is added through the Domains page's wizard, inside a managed DNS zone;
+ * - the Domains page's Hostnames tab switches between Custom domains and Automatic hostnames in
+ *   place, with the choice in the address (spec 32.26), and a hostname added through its wizard,
+ *   inside a managed DNS zone, lands under Custom domains;
  * - the Deployments page lists the deploy and its detail shows the build log.
  *
  *   bun test e2e/operations.e2e.ts --timeout=300000      (builds the console first)
@@ -372,8 +374,130 @@ describe("deploys, domains, servers and deployments, end to end", () => {
     await terminal.waitFor({ state: "hidden", timeout: 2_000 });
   }, 60_000);
 
-  test("a hostname is added through the Add domain wizard", async () => {
+  test("Domains → Hostnames switches between custom domains and automatic hostnames in place (spec 32.26)", async () => {
+    // web.e2e-zone.test is in the workspace's own zone; no app has an automatic hostname, since
+    // the zone was every environment's default before web was deployed.
     await page.goto(`${base}/domains`);
+    const switcher = page.locator("[data-hostname-views]");
+    await switcher.waitFor();
+    const tab = (name: RegExp) => switcher.getByRole("tab", { name });
+    const custom = page.locator('[data-hostname-part="custom"]');
+    const automatic = page.locator('[data-hostname-part="automatic"]');
+    // With a custom domain and nothing in the address, Custom domains opens; each part shows its
+    // total.
+    expect(new URL(page.url()).searchParams.get("view")).toBeNull();
+    expect(
+      (await switcher.locator('[role="tab"]').allTextContents()).map((text) =>
+        text.replace(/\s+/g, " ").trim(),
+      ),
+    ).toEqual(["Custom domains 1", "Automatic hostnames 0"]);
+    expect(await tab(/Custom domains/).getAttribute("aria-selected")).toBe("true");
+    expect(await tab(/Custom domains/).getAttribute("aria-controls")).toBe(
+      await custom.getAttribute("id"),
+    );
+    expect(await custom.isVisible()).toBe(true);
+    expect(await automatic.isHidden()).toBe(true);
+    expect(
+      await custom.locator("[data-hostname-row]").first().locator("td").first().textContent(),
+    ).toContain("Nearzero DNS · e2e-zone.test");
+    // The card isn't above the tabs any more: it is the Automatic part's.
+    expect(await page.locator("[data-automatic-card]").count()).toBe(1);
+    expect(await automatic.locator("[data-automatic-card]").count()).toBe(1);
+
+    // Switching happens in place: no load, the address keeps the choice, the highlight slides.
+    await page.evaluate(() => {
+      (window as unknown as { __domains: number }).__domains = 1;
+    });
+    // Clicked from inside the page, so the motion is read while it runs: the highlight slides
+    // over 180ms, the new part rises in over 180ms and the old one fades out over 120ms.
+    expect(
+      await switcher.evaluate(async (list) => {
+        (list.querySelector('[data-segment="automatic"]') as HTMLElement).click();
+        await Promise.resolve();
+        const glider = list.querySelector(".nz-tab-glider");
+        const entering = document.querySelector('[data-hostname-part="automatic"]');
+        const leaving = document.querySelector('[data-hostname-part="custom"]');
+        return [
+          glider ? getComputedStyle(glider).transitionDuration : "no glider",
+          entering ? getComputedStyle(entering).animationDuration : "missing",
+          leaving ? getComputedStyle(leaving).transitionDuration : "missing",
+        ];
+      }),
+    ).toEqual(["0.18s", "0.18s", "0.12s"]);
+    await page.waitForURL(/[?&]view=automatic/);
+    await custom.waitFor({ state: "hidden" });
+    expect(await automatic.isVisible()).toBe(true);
+    expect(await automatic.locator("[data-automatic-card]").isVisible()).toBe(true);
+    expect((await automatic.locator("[data-part-empty]").textContent())?.trim()).toBe(
+      "No app has an automatic hostname yet.",
+    );
+    expect(await page.evaluate(() => (window as unknown as { __domains?: number }).__domains)).toBe(
+      1,
+    );
+    // The card's own buttons still work here: Show DNS record opens the host's record.
+    const host = automatic.locator("[data-auto-row]").first();
+    if (await host.locator("summary", { hasText: "Show DNS record" }).isVisible()) {
+      await host.locator("summary", { hasText: "Show DNS record" }).click();
+      await host.locator(".nz-address-record").waitFor();
+    }
+
+    // Arrow keys move and choose.
+    await tab(/Automatic hostnames/).focus();
+    await page.keyboard.press("ArrowLeft");
+    expect(await tab(/Custom domains/).getAttribute("aria-selected")).toBe("true");
+    expect(await page.evaluate(() => document.activeElement?.textContent?.trim())).toMatch(
+      /^Custom domains/,
+    );
+    await page.waitForURL(/[?&]view=custom/);
+    await automatic.waitFor({ state: "hidden" });
+    await page.keyboard.press("End");
+    await page.waitForURL(/[?&]view=automatic/);
+
+    // Search narrows the part shown and keeps it; the counts stay the parts' totals.
+    await page.locator('[data-filter-form] input[name="q"]').fill("nothing-matches");
+    await page.waitForURL(/q=nothing-matches/);
+    await switcher.waitFor();
+    expect(new URL(page.url()).searchParams.get("view")).toBe("automatic");
+    expect(await tab(/Automatic hostnames/).getAttribute("aria-selected")).toBe("true");
+    await tab(/Custom domains/).click();
+    await custom.locator("text=No hostnames match").waitFor();
+    expect(await custom.locator("[data-hostname-row]").count()).toBe(0);
+    expect(await tab(/Custom domains/).textContent()).toContain("1");
+
+    // A reload, or the address shared, opens the part it names.
+    await page.goto(`${base}/domains?view=automatic`);
+    await switcher.waitFor();
+    expect(await tab(/Automatic hostnames/).getAttribute("aria-selected")).toBe("true");
+    expect(await automatic.isVisible()).toBe(true);
+    expect(await custom.isHidden()).toBe(true);
+
+    // Under reduced motion nothing moves: the parts just swap.
+    const still = await context.newPage();
+    watch(still);
+    await still.emulateMedia({ reducedMotion: "reduce" });
+    await still.goto(`${base}/domains`);
+    await still.locator("[data-hostname-views]").waitFor();
+    await still.getByRole("tab", { name: /Automatic hostnames/ }).click();
+    expect(
+      await still.evaluate(() =>
+        document
+          .getAnimations()
+          .filter(
+            (animation) =>
+              animation.playState === "running" &&
+              animation.effect?.getComputedTiming().iterations !== Number.POSITIVE_INFINITY,
+          )
+          .map((animation) => (animation as CSSAnimation).animationName ?? "transition"),
+      ),
+    ).toEqual([]);
+    expect(await still.locator('[data-hostname-part="automatic"]').isVisible()).toBe(true);
+    expect(await still.locator('[data-hostname-part="custom"]').isHidden()).toBe(true);
+    await still.close();
+  }, 120_000);
+
+  test("a hostname is added through the Add domain wizard", async () => {
+    // From the Automatic part: the new custom domain brings the page back on Custom domains.
+    await page.goto(`${base}/domains?view=automatic`);
     await page.locator("[data-automatic-card]").waitFor();
     await page.getByRole("button", { name: "Add domain" }).first().click();
     const wizard = page.locator("#nz-domain-wizard");
@@ -396,9 +520,18 @@ describe("deploys, domains, servers and deployments, end to end", () => {
     expect(await toast("Added shop.e2e-zone.test")).toContain("Added shop.e2e-zone.test");
     await wizard.locator("[data-wizard-done]").click();
     await page
-      .locator("[data-hostname-row] a", { hasText: "shop.e2e-zone.test" })
+      .locator('[data-hostname-part="custom"] [data-hostname-row] a', {
+        hasText: "shop.e2e-zone.test",
+      })
       .first()
       .waitFor();
+    expect(new URL(page.url()).searchParams.get("view")).toBe("custom");
+    expect(
+      await page
+        .locator('[data-hostname-views] [role="tab"][aria-selected="true"]')
+        .textContent()
+        .then((text) => text?.replace(/\s+/g, " ").trim()),
+    ).toBe("Custom domains 2");
   }, 120_000);
 
   test("App Settings → Domains: the Hostnames block runs the card's width, left-aligned (B3-05)", async () => {

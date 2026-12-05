@@ -759,6 +759,63 @@
     line-height: 16px;
   }
 
+  /* A segmented switcher (spec 32.26): one bordered control 32px tall with 6px corners, its parts
+     26px tall (a button's padding and line) and as wide as the widest, never narrower than their
+     label and count, so nothing wraps or is cut off. The chosen part gets the tabs' highlight, a
+     pill 2px inside the border. On phones the parts share the full width evenly. */
+  .nz-tabs.nz-segmented {
+    display: inline-grid;
+    grid-auto-columns: minmax(max-content, 1fr);
+    grid-auto-flow: column;
+    gap: 2px;
+    align-self: flex-start;
+    max-width: 100%;
+    padding: 2px;
+    border: 1px solid var(--nz-line-strong);
+    border-radius: 6px;
+    overflow: visible;
+  }
+
+  .nz-segmented > .nz-segment {
+    justify-content: center;
+    gap: 6px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+  }
+
+  .nz-segmented > .nz-segment:hover {
+    background: transparent;
+    color: var(--nz-text);
+  }
+
+  .nz-segmented > .nz-segment[aria-selected="true"] {
+    background: var(--nz-active-fill);
+    color: var(--nz-active-text);
+  }
+
+  /* The ring sits on the part's own edge, inside the control's border. */
+  .nz-segmented > .nz-segment:focus-visible:not([data-quiet-focus]) {
+    outline-offset: 0;
+  }
+
+  .nz-segmented .nz-count {
+    padding: 0 4px;
+    border-radius: 4px;
+    background: var(--nz-muted);
+    color: var(--nz-text-dim);
+    font-size: 11px;
+    line-height: 16px;
+    font-weight: 500;
+  }
+
+  @media (max-width: 639.98px) {
+    .nz-tabs.nz-segmented {
+      display: grid;
+      align-self: stretch;
+      width: 100%;
+    }
+  }
+
   /* ---------- Status pills and badges (spec 21.10) ---------- */
   /* Labels: 18px, 6px corners, 0 6px, 12px weight 500, a 1px outline and no dot. */
   .nz-pill {

@@ -15,11 +15,17 @@ import {
   canvasHostname,
   checkedAtLabel,
   chooseDomainsTab,
+  chooseHostnameView,
   dnsPill,
+  HOSTNAME_VIEWS,
+  hostnameViewCounts,
+  hostnameViewOf,
   httpsPill,
   httpsStepMessage,
   parseHostnameFilter,
+  parseHostnameView,
   serviceLine,
+  splitHostnames,
   visibleTabs,
   WIZARD_HTTPS_TRIES,
   wizardDnsLabel,
@@ -373,6 +379,58 @@ describe("domains (spec 10)", () => {
     expect(visibleTabs(tabs, "dns-zones").map((tab) => tab.id)).toEqual(["hostnames", "dns-zones"]);
     expect(parseHostnameFilter("attention")).toBe("attention");
     expect(parseHostnameFilter("x")).toBe("all");
+  });
+
+  test("the Hostnames tab's two parts: which rows go where, by DNS source (spec 32.26)", () => {
+    const zone = { id: "z", name: "shop.test" };
+    const list = [
+      entry({ id: "own", source: "own", sourceLabel: "Your DNS provider" }),
+      entry({ id: "host", source: "platform", sourceLabel: "Platform domain", automatic: true }),
+      entry({ id: "zone", source: "zone", sourceLabel: "Nearzero DNS · shop.test", zone }),
+      entry({ id: "server", source: "server", sourceLabel: "Platform domain", automatic: true }),
+      // Named by a zone's environment default, so automatic, but on a domain the workspace owns.
+      entry({ id: "zone-auto", source: "zone", zone, automatic: true }),
+    ];
+    expect(list.map((item) => hostnameViewOf(item))).toEqual([
+      "custom",
+      "automatic",
+      "custom",
+      "automatic",
+      "custom",
+    ]);
+    const parts = splitHostnames(list);
+    expect(parts.custom.map((item) => item.id)).toEqual(["own", "zone", "zone-auto"]);
+    expect(parts.automatic.map((item) => item.id)).toEqual(["host", "server"]);
+    expect(hostnameViewCounts(list)).toEqual({ custom: 3, automatic: 2 });
+    expect(hostnameViewCounts([])).toEqual({ custom: 0, automatic: 0 });
+    expect(HOSTNAME_VIEWS.map((part) => part.label)).toEqual([
+      "Custom domains",
+      "Automatic hostnames",
+    ]);
+  });
+
+  test("the part that opens: the address's, else Custom domains when there is one (spec 32.26)", () => {
+    expect(parseHostnameView("custom")).toBe("custom");
+    expect(parseHostnameView("automatic")).toBe("automatic");
+    expect(parseHostnameView("Automatic")).toBeNull();
+    expect(parseHostnameView("")).toBeNull();
+    expect(parseHostnameView(null)).toBeNull();
+    // No choice in the address.
+    expect(chooseHostnameView(null, { custom: 1, automatic: 4 })).toBe("custom");
+    expect(chooseHostnameView(null, { custom: 0, automatic: 4 })).toBe("automatic");
+    expect(chooseHostnameView(null, { custom: 0, automatic: 0 })).toBe("automatic");
+    expect(chooseHostnameView("nonsense", { custom: 2, automatic: 0 })).toBe("custom");
+    // The address wins, even for an empty part.
+    expect(chooseHostnameView("automatic", { custom: 3, automatic: 0 })).toBe("automatic");
+    expect(chooseHostnameView("custom", { custom: 0, automatic: 3 })).toBe("custom");
+  });
+
+  test("an empty part says so in one line (spec 32.26)", () => {
+    const empty = Object.fromEntries(HOSTNAME_VIEWS.map((part) => [part.id, part.empty]));
+    expect(empty).toEqual({
+      custom: "No custom domains yet. Use Add domain to connect one you own.",
+      automatic: "No app has an automatic hostname yet.",
+    });
   });
 
   test("pills and the Service column", () => {

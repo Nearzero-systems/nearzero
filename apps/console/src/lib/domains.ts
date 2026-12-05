@@ -112,6 +112,66 @@ export function visibleTabs(tabs: DomainsTab[], current: DomainsTabId): DomainsT
   return tabs.filter((tab) => tab.shown || tab.id === current);
 }
 
+/**
+ * The Hostnames tab's two parts (spec 32.26), with a platform domain: hostnames on domains the
+ * workspace owns, and the ones Nearzero gave apps under the platform domain. Each part's count is
+ * its total, whatever Search and Show narrow the rows to, as the Hostnames tab's own count is.
+ */
+export const HOSTNAME_VIEWS = [
+  {
+    id: "custom",
+    label: "Custom domains",
+    empty: "No custom domains yet. Use Add domain to connect one you own.",
+  },
+  {
+    id: "automatic",
+    label: "Automatic hostnames",
+    empty: "No app has an automatic hostname yet.",
+  },
+] as const;
+export type HostnameViewId = (typeof HOSTNAME_VIEWS)[number]["id"];
+
+/**
+ * The part a hostname belongs in, by its DNS source: Platform domain (the Nearzero host's and
+ * each server's wildcard) is automatic; Nearzero DNS · zone and Your DNS provider are custom.
+ */
+export function hostnameViewOf(entry: Pick<HostnameEntry, "source">): HostnameViewId {
+  return entry.source === "platform" || entry.source === "server" ? "automatic" : "custom";
+}
+
+/** The part named in the address (`?view=`), or null when it names none. */
+export function parseHostnameView(value: string | null): HostnameViewId | null {
+  return HOSTNAME_VIEWS.some((view) => view.id === value) ? (value as HostnameViewId) : null;
+}
+
+/** The rows of each part, in the list's order. */
+export function splitHostnames<T extends Pick<HostnameEntry, "source">>(
+  list: readonly T[],
+): Record<HostnameViewId, T[]> {
+  const parts: Record<HostnameViewId, T[]> = { custom: [], automatic: [] };
+  for (const entry of list) parts[hostnameViewOf(entry)].push(entry);
+  return parts;
+}
+
+/** How many hostnames each part holds. */
+export function hostnameViewCounts(
+  list: readonly Pick<HostnameEntry, "source">[],
+): Record<HostnameViewId, number> {
+  const parts = splitHostnames(list);
+  return { custom: parts.custom.length, automatic: parts.automatic.length };
+}
+
+/**
+ * The part that opens: the one in the address, else Custom domains when there is at least one,
+ * else Automatic hostnames.
+ */
+export function chooseHostnameView(
+  requested: string | null,
+  counts: Record<HostnameViewId, number>,
+): HostnameViewId {
+  return parseHostnameView(requested) ?? (counts.custom > 0 ? "custom" : "automatic");
+}
+
 /** "Checked at HH:MM" in the viewer's clock (the page renders UTC; the browser corrects it). */
 export function checkedAtLabel(iso: string | null): string {
   if (!iso) return "Not checked yet";

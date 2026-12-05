@@ -555,6 +555,39 @@ html[data-navigating] [data-shell] {
     background: transparent;
     border-bottom-color: transparent;
   }
+
+  /* The glider carries the highlight: the old tab's own fill doesn't fade out under it, nor the
+     new tab's fade in once it is gone, so the highlight never shows twice or dips at the end. */
+  .nz-tabs[data-gliding] > .nz-tab,
+  .nz-tabs > .nz-tab:is([aria-selected="true"], [aria-current="page"]) {
+    transition-property: color;
+  }
+
+  /* The segmented switcher's highlight is its 4px-cornered pill (spec 32.26). */
+  .nz-segmented > .nz-tab-glider {
+    border-radius: 4px;
+  }
+
+  /* Panels that fade as their tab changes (client/panel-fade.ts, spec 32.26): the new one fades in
+     with a 4px rise over 180ms, as new page content does; the old one fades out over 120ms, as
+     closing dialogs do, laid over it, so the page takes the new one's height at once. */
+  .nz-tab-panels {
+    position: relative;
+  }
+
+  .nz-tab-panels > [data-panel-entering] {
+    animation: nz-rise-in 180ms ease-out;
+  }
+
+  .nz-tab-panels > [data-panel-leaving] {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 120ms ease-out;
+  }
 }
 
 /* ---------- Sidebar icons: a short play of their own shape (spec 32.4) ----------
@@ -837,6 +870,7 @@ html[data-navigating] [data-shell] {
   }
 
   [data-page-content],
+  .nz-tab-panels > [data-panel-entering],
   .nz-dialog[open],
   .nz-sheet[open],
   .nz-pop:popover-open,

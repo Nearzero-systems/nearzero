@@ -1,0 +1,37 @@
+---
+import type { HostnameList } from "../../lib/data/index.ts";
+import Button from "../ui/Button.astro";
+
+/** "N services have no domain" under the hostnames (spec 10.4), each with Add domain. */
+interface Props {
+  without: HostnameList["withoutDomain"];
+}
+
+const { without } = Astro.props;
+---
+
+{
+  without.count > 0 && (
+    <details class="nz-without-domain" aria-labelledby="nz-without-domain">
+      <summary id="nz-without-domain">
+        <span class="nz-disclosure-mark" aria-hidden="true"></span>
+        {without.message ?? `${without.count} services have no domain`}
+      </summary>
+      <ul class="nz-without-domain-list">
+        {without.services.map((service) => (
+          <li>
+            <span class="min-w-0">
+              <span class="font-medium">{service.name}</span>
+              <span class="nz-dim"> · {service.projectName} / {service.environmentName}</span>
+            </span>
+            {service.canAdd && (
+              <Button variant="outline" data-wizard-open data-wizard-service={service.id} data-wizard-service-name={service.name}>
+                Add domain
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </details>
+  )
+}

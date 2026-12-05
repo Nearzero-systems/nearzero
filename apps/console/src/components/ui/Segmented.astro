@@ -1,0 +1,56 @@
+---
+/**
+ * A segmented switcher (spec 32.26): a tab list whose parts share its width evenly, each with
+ * its label and count, in one bordered control. The chosen part carries the highlight, so it sits
+ * right on the first paint and at every width with nothing measured. Choosing another part slides
+ * the highlight there (client/tab-glider.ts) and fades its panel in while the old one fades out
+ * (client/misc.ts and data-panels-fade); arrow keys, Home and End move and choose, as in-place
+ * tabs do.
+ *
+ * The panels are the caller's: each part's is the element `${id}-panel-${part id}` with role
+ * tabpanel, labelled by `${id}-tab-${part id}`, and the panels share one parent (`.nz-tab-panels`)
+ * so the old one can fade out over the new.
+ */
+interface Props {
+  id: string;
+  label: string;
+  tabs: readonly { id: string; label: string; count?: number }[];
+  selected: string;
+  class?: string;
+  [key: `data-${string}`]: unknown;
+}
+
+const { id, label, tabs, selected, class: className, ...rest } = Astro.props;
+---
+
+<div
+  class:list={["nz-tabs", "nz-segmented", className]}
+  role="tablist"
+  aria-label={label}
+  id={id}
+  data-panels-fade
+  {...rest}
+>
+  {
+    tabs.map((tab) => (
+      <button
+        type="button"
+        role="tab"
+        class="nz-tab nz-segment"
+        id={`${id}-tab-${tab.id}`}
+        aria-controls={`${id}-panel-${tab.id}`}
+        aria-selected={tab.id === selected ? "true" : "false"}
+        tabindex={tab.id === selected ? 0 : -1}
+        data-segment={tab.id}
+      >
+        <span class="nz-segment-label">{tab.label}</span>
+        {tab.count !== undefined && (
+          <>
+            {" "}
+            <span class="nz-count">{tab.count}</span>
+          </>
+        )}
+      </button>
+    ))
+  }
+</div>
