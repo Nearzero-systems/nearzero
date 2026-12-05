@@ -585,3 +585,34 @@ describe("4. a run's error and log name no server Mia wasn't given", () => {
     expect((await owner.get(`/task-runs/${ran.id}`)).body.run.error).toBe(OFFLINE);
   });
 });
+
+describe("10. a backup run to a destination Mia wasn't given names none of it", () => {
+  test("its name, bucket and endpoint stay out of the run's error and log, path-style or virtual-hosted", async () => {
+    const zuludest = await destination("Zuludest");
+    const put = "PUT /alphafar/manual/data.tar.gz";
+    const runId = await failedBackup(
+      zuludest,
+      "Zuludest",
+      "Uploading alphafar/manual/data.tar.gz failed: dial tcp: lookup s3.zuludest-store.example: no such host",
+      [
+        "Destination: Zuludest (bucket zuludestbucket), file alphafar/manual/data.tar.gz",
+        `ERROR : Attempt 1/3 failed with 1 errors and: RequestError: send request failed caused by: ${put} "https://s3.zuludest-store.example:9000/zuludestbucket/alphafar/manual/data.tar.gz": dial tcp: lookup s3.zuludest-store.example: no such host`,
+        `ERROR : Attempt 2/3 failed: ${put} "https://zuludestbucket.s3.zuludest-store.example:9000/alphafar/manual/data.tar.gz": EOF`,
+        "Backup failed: Uploading alphafar/manual/data.tar.gz failed (exit code 1).",
+      ],
+    );
+    const one = (await mia.get(`/backup-runs/${runId}`)).body.run;
+    expect(one.destination.name).toBe("Another destination");
+    expect(one.error).toBe(
+      "Uploading alphafar/manual/data.tar.gz failed: dial tcp: lookup another destination: no such host",
+    );
+    const listed = (await mia.get(`/services/${ids.alphafar}/backup-runs`)).body.runs;
+    const log = (await mia.get(`/backup-runs/${runId}/log`)).body.text as string;
+    expect(log).toContain("Destination: another destination (bucket another destination)");
+    expect(log).toContain(`${put} "another destination/alphafar/manual/data.tar.gz": EOF`);
+    for (const body of [one, listed, log]) expect(JSON.stringify(body)).not.toMatch(HIDDEN);
+    // The owner reads all of it.
+    const told = (await owner.get(`/backup-runs/${runId}/log`)).body.text as string;
+    expect(told).toContain("https://zuludestbucket.s3.zuludest-store.example:9000/");
+  });
+});
