@@ -13,8 +13,9 @@ import { dashboardContext } from "../../../../lib/page.ts";
 import { settingsVisibility } from "../../../../lib/routes.ts";
 
 // Settings → Channels, titled "Notifications" (spec 15.1): the workspace's notification
-// channels, for owners and admins or people with "Manage notification channels". Secrets are
-// never shown; client/channels.ts runs the dialogs and Test notification.
+// channels, for owners and admins or people with "Manage notification channels". Add
+// Notification sits in the title strip (spec 32.26). Secrets are never shown; client/channels.ts
+// runs the dialogs and Test notification.
 const ctx = await dashboardContext(Astro);
 if (ctx instanceof Response) return ctx;
 const visible = settingsVisibility(ctx.access).channels;
@@ -35,6 +36,15 @@ const can = list?.can ?? { create: false, update: false, delete: false };
 ---
 
 <SettingsLayout ctx={ctx} current="channels" title={NOTIFICATION_MESSAGES.pageTitle}>
+  <Fragment slot="actions">
+    {
+      can.create && (
+        <Button variant="primary" data-channel-open="add">
+          Add Notification
+        </Button>
+      )
+    }
+  </Fragment>
   {
     !allowed ? (
       <NoAccess workspace={ctx.workspace.slug} />
@@ -42,13 +52,6 @@ const can = list?.can ?? { create: false, update: false, delete: false };
       <LoadFailed detail={failure} />
     ) : (
       <div class="nz-channels-page" data-channels>
-        <div class="nz-settings-intro nz-settings-intro--end">
-          {can.create && (
-            <Button variant="primary" data-channel-open="add">
-              Add Notification
-            </Button>
-          )}
-        </div>
         {list.channels.length === 0 ? (
           <EmptyState title="No channels yet" text={NOTIFICATION_MESSAGES.empty} />
         ) : (
@@ -65,8 +68,8 @@ const can = list?.can ?? { create: false, update: false, delete: false };
               <tbody>
                 {list.channels.map((channel) => (
                   <tr data-channel-row={channel.id}>
-                    <td>
-                      <p class="font-medium nz-truncate">{channel.name}</p>
+                    <td class="nz-channel-name-cell">
+                      <p class="font-medium">{channel.name}</p>
                       {channel.lastFailure && <p class="nz-small nz-inline-error" title={channel.lastFailureAt ?? undefined}>{channel.lastFailure}</p>}
                       {!channel.readable && <p class="nz-small nz-inline-error">{NOTIFICATION_MESSAGES.keysUnreadable}</p>}
                     </td>

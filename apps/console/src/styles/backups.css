@@ -4,19 +4,15 @@
  */
 
 @layer components {
-  /* Settings pages with a table (Backups, Channels; spec 21.10): an intro with the main button
-     on the same row, a 32px grey header with Actions at the right, 48px rows, grey text
-     buttons, and "N total" under the table. */
+  /* Settings pages with a table (Backups, Channels; spec 21.10): Backups' intro with the main
+     button on the same row (Channels' is in the title strip, 32.26), a 32px grey header with
+     Actions at the right, 48px rows, grey text buttons, and "N total" under the table. */
   .nz-settings-intro {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
     margin-bottom: 14px;
-  }
-
-  .nz-settings-intro--end {
-    justify-content: flex-end;
   }
 
   .nz-settings-table tbody td {
@@ -34,6 +30,14 @@
     font-size: 12px;
   }
 
+  /* A channel's name (with its delivery problem) and events wrap, so Edit and Delete stay in
+     view (spec 32.26); table cells otherwise keep to one line. */
+  .nz-table .nz-channel-name-cell,
+  .nz-table .nz-channel-events-cell {
+    white-space: normal;
+    overflow-wrap: break-word;
+  }
+
   .nz-channel-events-cell {
     color: var(--nz-text-dim);
   }
@@ -43,10 +47,6 @@
       flex-direction: column;
       align-items: flex-start;
       gap: 8px;
-    }
-
-    .nz-settings-intro--end {
-      align-items: flex-end;
     }
 
     .nz-settings-table td,

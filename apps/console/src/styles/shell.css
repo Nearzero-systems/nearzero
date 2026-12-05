@@ -916,6 +916,12 @@
     padding: 20px 32px;
   }
 
+  /* A button in the title strip (Add Notification) is 26px against the title's 24px line: it
+     keeps the strip at 65px (48px on phones), level with the Settings strip beside it. */
+  .nz-settings-main > .nz-strip--settings > .nz-btn {
+    margin-block: -1px;
+  }
+
   .nz-section {
     padding: 14px;
   }
