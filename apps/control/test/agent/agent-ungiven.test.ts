@@ -2,7 +2,13 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { ACCESS_MESSAGES } from "@nearzero/shared";
 import type { Browser } from "../support/harness.ts";
 import { setUpNamedOwner } from "../support/harness.ts";
-import { addMember, makeProject, makeService, workspaceIdOf } from "../support/projects.ts";
+import {
+  addMember,
+  giveAccess,
+  makeProject,
+  makeService,
+  workspaceIdOf,
+} from "../support/projects.ts";
 import {
   type AgentHarness,
   call,
@@ -31,6 +37,16 @@ type Saved = { seq: number; type: string; data: any };
 let a: AgentHarness;
 let owner: Browser;
 let mia: Browser;
+let workspaceId = "";
+let keyId = "";
+let nolimit = "";
+let alphawebId = "";
+const MIA_CAPABILITIES = [
+  "ssh-keys.use",
+  "servers.manage",
+  "projects.delete",
+  "services.delete",
+] as const;
 
 async function server(workspaceId: string, name: string, address: string, keyId: string) {
   return (
@@ -62,8 +78,8 @@ beforeAll(async () => {
     },
   });
   expect(saved.status).toBe(200);
-  const workspaceId = await workspaceIdOf(owner);
-  const keyId = (
+  workspaceId = await workspaceIdOf(owner);
+  keyId = (
     await a.db
       .insertInto("ssh_key")
       .values({
@@ -77,7 +93,7 @@ beforeAll(async () => {
       .returning("id")
       .executeTakeFirstOrThrow()
   ).id;
-  const nolimit = await server(workspaceId, "Nolimit", "198.51.100.61", keyId);
+  nolimit = await server(workspaceId, "Nolimit", "198.51.100.61", keyId);
   await server(workspaceId, "Zulusrv", "198.51.100.62", keyId);
   const shop = await makeProject(owner, "shop");
   const development = shop.environments.development as string;
@@ -87,9 +103,10 @@ beforeAll(async () => {
     serverId: nolimit,
   });
   await makeService(owner, development, { kind: "redis", name: "zuluweb", serverId: nolimit });
+  alphawebId = alphaweb.service.id;
   mia = await addMember(a.h, owner, "mia@example.com", {
-    capabilities: ["ssh-keys.use", "servers.manage", "projects.delete", "services.delete"],
-    scope: { serviceIds: [alphaweb.service.id], serverIds: [nolimit], sshKeyIds: [keyId] },
+    capabilities: [...MIA_CAPABILITIES],
+    scope: { serviceIds: [alphawebId], serverIds: [nolimit], sshKeyIds: [keyId] },
   });
 });
 
@@ -149,5 +166,77 @@ describe("the Agent counts nothing Mia wasn't given (32.23a)", () => {
     expect(JSON.stringify(events)).not.toMatch(HIDDEN);
     expect(results).not.toMatch(HIDDEN);
     expect(events.some((event) => event.type === "form")).toBe(false);
+  });
+});
+
+describe("the Agent names nothing Mia wasn't given in errors and logs (32.23a)", () => {
+  test("add_port on a port zuluapp publishes says another service; a deploy error naming it reads the same", async () => {
+    // Two apps on Nolimit, made after the server's count above: alphaapp is Mia's, zuluapp isn't.
+    const tools = await makeProject(owner, "tools");
+    const app = async (name: string) =>
+      (
+        await makeService(owner, tools.environments.development as string, {
+          kind: "application",
+          name,
+          serverId: nolimit,
+          settings: { image: "nginx:alpine", servicePort: 80 },
+        })
+      ).service as { id: string; appName: string };
+    const alphaapp = await app("alphaapp");
+    const zuluapp = await app("zuluapp");
+    await giveAccess(a.h, owner, "mia@example.com", {
+      capabilities: [...MIA_CAPABILITIES, "services.create"],
+      scope: { serviceIds: [alphawebId, alphaapp.id], serverIds: [nolimit], sshKeyIds: [keyId] },
+    });
+    expect(
+      (
+        await owner.put(`/services/${zuluapp.id}/ports`, {
+          ports: [{ publishedPort: 8080, containerPort: 80 }],
+        })
+      ).status,
+    ).toBe(200);
+    const conflict = (name: string) =>
+      `Port 8080/TCP is already published by "${name}" on this server. Pick another port.`;
+
+    const added = await step(mia, "add_port", {
+      service: "alphaapp",
+      containerPort: 80,
+      publishedPort: 8080,
+    });
+    expect(added.finished?.data.state).toBe("failed");
+    expect(added.finished?.data.reason).toBe(conflict("another service"));
+    expect(added.results).not.toMatch(HIDDEN);
+    expect(JSON.stringify(added.events)).not.toMatch(HIDDEN);
+
+    // A deploy that found the conflict itself saved zuluapp's name, for whoever may read it.
+    await a.db
+      .insertInto("deployment")
+      .values({
+        workspace_id: workspaceId,
+        service_id: alphaapp.id,
+        project_id: tools.projectId,
+        environment_id: tools.environments.development as string,
+        service_kind: "application",
+        service_name: "alphaapp",
+        app_name: alphaapp.appName,
+        project_name: "tools",
+        environment_name: "development",
+        server_id: nolimit,
+        server_name: "Nolimit",
+        trigger: "manual",
+        status: "failed",
+        error: conflict("zuluapp"),
+        finished_at: new Date(),
+      })
+      .execute();
+    const read = await step(mia, "read_deployment_log", { service: "alphaapp" });
+    expect(read.finished?.data.state).toBe("succeeded");
+    // Tool results are JSON, so the quotes in the sentence are escaped.
+    const inJson = (text: string) => JSON.stringify(text).slice(1, -1);
+    expect(read.results).toContain(inJson(conflict("another service")));
+    expect(read.results).not.toMatch(HIDDEN);
+    expect(JSON.stringify(read.events)).not.toMatch(HIDDEN);
+    const own = await step(owner, "read_deployment_log", { service: "alphaapp" });
+    expect(own.results).toContain(inJson(conflict("zuluapp")));
   });
 });

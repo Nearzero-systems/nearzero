@@ -12,6 +12,7 @@ import {
 } from "@nearzero/shared";
 import type { Selectable } from "kysely";
 import { isWorkspaceAdmin } from "../access/evaluate.ts";
+import { type Redactor, redactDeep } from "../access/redact.ts";
 import type { Db } from "../db/database.ts";
 import type { DeploymentTable } from "../db/schema.ts";
 import type { WorkspaceActor } from "../http/actor.ts";
@@ -100,9 +101,15 @@ export function serviceType(kind: ServiceKind): "application" | "compose" | "dat
   return "database";
 }
 
+/**
+ * A deployment as one person may read it. `redact` is their access's textRedactor:
+ * its error was written once for every reader, so a server or a service they weren't given (a
+ * port another service publishes) isn't named in it (32.11, 32.23a).
+ */
 export function deploymentView(
   row: DeploymentRow,
   actor: WorkspaceActor | null,
+  redact: Redactor = (text) => text,
   now = Date.now(),
 ): DeploymentView {
   const kind = row.service_kind as ServiceKind;
@@ -146,8 +153,11 @@ export function deploymentView(
     builder: row.builder,
     framework: row.framework,
     image: row.image,
-    // Its error may name the server (a runner that isn't connected): not to someone without it.
-    error: actor ? actor.access.serverText(row.server_id, row.server_name, row.error) : row.error,
+    // Its error may name the server (a runner that isn't connected), or another service (a port
+    // it publishes): not to someone without it.
+    error: actor
+      ? redactDeep(actor.access.serverText(row.server_id, row.server_name, row.error), redact)
+      : row.error,
     createdAt: row.created_at.toISOString(),
     startedAt: row.started_at?.toISOString() ?? null,
     finishedAt: row.finished_at?.toISOString() ?? null,

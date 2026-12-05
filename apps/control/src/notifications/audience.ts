@@ -148,14 +148,16 @@ export function mayReceive(access: WorkspaceAccess, subject: EventSubject): bool
 
 /**
  * The event's payload as this person may read it: servers they weren't given read "another
- * server" (32.11), and a destination they weren't given is "Another destination" (32.13).
+ * server" (32.11), anything else they weren't given (a service publishing a port, in a failure
+ * line) its own words (32.23a), and a destination they weren't given is "Another destination"
+ * (32.13).
  */
 export async function payloadFor(
   access: WorkspaceAccess,
   subject: EventSubject,
   payload: Payload,
 ): Promise<Payload> {
-  const out = await access.redactServers(payload);
+  const out = await access.redactText(payload);
   if (subject.kind === "service" && typeof out.destination === "string") {
     const destination = subject.destinationId
       ? access.nameFor({ kind: "backup_destination", id: subject.destinationId }, out.destination)

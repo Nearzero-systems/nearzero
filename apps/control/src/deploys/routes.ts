@@ -68,7 +68,7 @@ export async function startServiceDeploy(
     details: { deploymentId: result.deployment.id, replaced: result.replaced },
   });
   return {
-    deployment: deploymentView(result.deployment, actor),
+    deployment: deploymentView(result.deployment, actor, await actor.access.textRedactor()),
     replaced: result.replaced,
     waiting: result.waiting,
     message: result.kept
@@ -112,7 +112,8 @@ export function deployRoutes(services: ControlServices): Hono<AppEnv> {
       .orderBy("d.created_at", "desc")
       .limit(50)
       .execute();
-    return c.json({ deployments: rows.map((item) => deploymentView(item, actor)) });
+    const redact = await actor.access.textRedactor();
+    return c.json({ deployments: rows.map((item) => deploymentView(item, actor, redact)) });
   });
 
   app.get("/deployments", async (c) => {
@@ -175,8 +176,9 @@ export function deployRoutes(services: ControlServices): Hono<AppEnv> {
       .limit(query.pageSize)
       .offset((query.page - 1) * query.pageSize)
       .execute();
+    const redact = await actor.access.textRedactor();
     return c.json({
-      deployments: rows.map((row) => deploymentView(row, actor)),
+      deployments: rows.map((row) => deploymentView(row, actor, redact)),
       total: Number(total.count),
       page: query.page,
       pageSize: query.pageSize,
@@ -210,8 +212,9 @@ export function deployRoutes(services: ControlServices): Hono<AppEnv> {
       .where("d.finished_at", ">", since)
       .select((eb) => eb.fn.countAll<number>().as("count"))
       .executeTakeFirstOrThrow();
+    const redact = await actor.access.textRedactor();
     return c.json({
-      deployments: rows.map((row) => deploymentView(row, actor)),
+      deployments: rows.map((row) => deploymentView(row, actor, redact)),
       failedSince: Number(failed.count),
     });
   });
@@ -237,7 +240,9 @@ export function deployRoutes(services: ControlServices): Hono<AppEnv> {
             .where("d.workspace_id", "=", actor.workspace.id)
             .executeTakeFirst();
           if (!row || !canSeeDeployment(actor, row)) continue;
-          await writer.send("deployment", { deployment: deploymentView(row, actor) });
+          await writer.send("deployment", {
+            deployment: deploymentView(row, actor, await actor.access.textRedactor()),
+          });
         }
       } finally {
         unsubscribe();
@@ -254,8 +259,9 @@ export function deployRoutes(services: ControlServices): Hono<AppEnv> {
   app.get("/deployments/:deploymentId/log", async (c) => {
     const actor = await workspaceActorFor(c, services);
     const row = await visibleDeployment(db, actor, c.req.param("deploymentId"));
-    // Written once for every reader: a server the person can't see isn't named in it (32.11).
-    const redact = await actor.access.serverRedactor();
+    // Written once for every reader: a server or a service the person can't see isn't named in
+    // it (32.11, 32.23a).
+    const redact = await actor.access.textRedactor();
     const stored = await readLogText(db, row.id);
     const text = redact(stored.text);
     const seq = stored.seq;
@@ -290,7 +296,7 @@ export function deployRoutes(services: ControlServices): Hono<AppEnv> {
     const row = await visibleDeployment(db, actor, c.req.param("deploymentId"));
     const resume = lastEventId(c);
     let after = resume && resume.id === row.id ? resume.position : 0;
-    const redact = await actor.access.serverRedactor();
+    const redact = await actor.access.textRedactor();
     const errorOf = async (id: string) => {
       const error = await storedError(id);
       return error === null ? null : redact(error);
@@ -423,7 +429,7 @@ export function deployRoutes(services: ControlServices): Hono<AppEnv> {
   }
 
   async function detailOf(row: DeploymentRow, actor: WorkspaceActor) {
-    const view = deploymentView(row, actor);
+    const view = deploymentView(row, actor, await actor.access.textRedactor());
     const newer =
       row.service_id && row.status === "previous"
         ? await db

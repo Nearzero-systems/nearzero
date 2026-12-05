@@ -1,5 +1,12 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { sql } from "kysely";
 import { type DnsLookup, LookupError } from "../src/domains/settings.ts";
+import { createJobCatalog } from "../src/jobs/catalog.ts";
+import { JobQueue } from "../src/jobs/queue.ts";
+import { JobWorker } from "../src/jobs/worker.ts";
+import { silentLogger } from "../src/log.ts";
+import { dispatchNotifications } from "../src/notifications/dispatcher.ts";
+import { setNotificationTransport } from "../src/notifications/transport.ts";
 import { defaultObjects } from "../src/services.ts";
 import { FakeRunner } from "./support/fake-runner.ts";
 import {
@@ -44,6 +51,7 @@ const noDns: DnsLookup = {
 };
 
 let h: Harness;
+let jobs: JobWorker;
 let owner: Browser;
 let mia: Browser;
 let ada: Browser;
@@ -52,9 +60,18 @@ let nolimit = "";
 let zulusrv = "";
 let dev = "";
 let staging = "";
+/** What the channels posted, by the host name of the address each was given. */
+// biome-ignore lint/suspicious/noExplicitAny: tests read whatever JSON was posted.
+const sent: { host: string; body: Record<string, any> }[] = [];
 /** Services by name. */
 const ids: Record<string, string> = {};
 const appNames: Record<string, string> = {};
+
+async function runJobs(): Promise<number> {
+  let ran = 0;
+  while (await jobs.runOnce()) ran++;
+  return ran;
+}
 
 async function service(
   environmentId: string,
@@ -87,6 +104,23 @@ beforeAll(async () => {
         sleep: async () => {},
       },
     },
+  });
+  jobs = new JobWorker({
+    db: h.test.db,
+    queue: new JobQueue(h.test.db, { workerId: "test-worker" }),
+    definitions: createJobCatalog(h.services),
+    log: silentLogger,
+  });
+  // Every channel's address is public-looking and answers 200; the post is recorded by its name.
+  setNotificationTransport(h.services, {
+    http: async (input, init) => {
+      const url = new URL(String(input));
+      const host = new Headers(init?.headers).get("host") ?? url.host;
+      sent.push({ host, body: JSON.parse(String(init?.body ?? "{}")) });
+      return new Response("ok", { status: 200 });
+    },
+    resolve: async () => ["34.120.0.10"],
+    retryDelaysMs: [0, 0, 0],
   });
   owner = await setUpNamedOwner(h);
   const generated = await owner.post("/ssh-keys/generate", { type: "ed25519", name: "k" });
@@ -223,5 +257,81 @@ describe("1. a server's removal lists and counts only what the viewer was given"
     expect(JSON.stringify(later.body)).not.toMatch(HIDDEN);
     // Nothing of it runs here: the removal would sign in to the server.
     await h.test.db.deleteFrom("job").where("kind", "=", "servers.remove").execute();
+  });
+});
+
+describe("2. a port another service publishes names it only to who sees it", () => {
+  const conflict = (name: string) =>
+    `Port 8080/TCP is already published by "${name}" on this server. Pick another port.`;
+
+  test("saving the port: Mia reads another service; the owner and Ada read zuluweb", async () => {
+    const taken = await owner.put(`/services/${ids.zuluweb}/ports`, {
+      ports: [{ publishedPort: 8080, containerPort: 80 }],
+    });
+    expect(taken.status).toBe(200);
+    const refused = await mia.put(`/services/${ids.alphaweb}/ports`, {
+      ports: [{ publishedPort: 8080, containerPort: 80 }],
+    });
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.message).toBe(conflict("another service"));
+    expect(refused.body.error.fields.ports).toBe(conflict("another service"));
+    expect(JSON.stringify(refused.body)).not.toMatch(HIDDEN);
+    for (const reader of [owner, ada]) {
+      const told = await reader.put(`/services/${ids.alphaweb}/ports`, {
+        ports: [{ publishedPort: 8080, containerPort: 80 }],
+      });
+      expect(told.status).toBe(409);
+      expect(told.body.error.message).toBe(conflict("zuluweb"));
+    }
+  });
+
+  test("deploying with it: the deployment's error, its log and Mia's channel name nothing hidden", async () => {
+    const channel = await mia.post("/notification-channels", {
+      name: "Miachan",
+      type: "webhook",
+      fields: { url: "https://mia.example.com/hook" },
+      events: ["deploy.failed"],
+    });
+    expect(channel.status).toBe(201);
+    // Saved before zuluweb took the port: the deploy finds the conflict itself.
+    await h.test.db
+      .updateTable("service")
+      .set({
+        settings: sql`settings || ${JSON.stringify({
+          ports: [{ publishedPort: 8080, containerPort: 80, protocol: "tcp", mode: "routed" }],
+        })}::jsonb`,
+      })
+      .where("id", "=", ids.alphaweb as string)
+      .execute();
+    const started = await mia.post(`/services/${ids.alphaweb}/deployments`, {});
+    expect(started.status).toBe(202);
+    const deploymentId = started.body.deployment.id as string;
+    await runJobs();
+    const seen = (await mia.get(`/deployments/${deploymentId}`)).body.deployment;
+    expect(seen.status).toBe("failed");
+    expect(seen.error).toBe(conflict("another service"));
+    const listed = (await mia.get(`/services/${ids.alphaweb}/deployments`)).body.deployments;
+    expect(listed[0].error).toBe(conflict("another service"));
+    const log = (await mia.get(`/deployments/${deploymentId}/log?lines=all`)).body;
+    expect(log.text).toContain(conflict("another service"));
+    for (const body of [seen, listed, log]) expect(JSON.stringify(body)).not.toMatch(HIDDEN);
+    for (const reader of [owner, ada]) {
+      expect((await reader.get(`/deployments/${deploymentId}`)).body.deployment.error).toBe(
+        conflict("zuluweb"),
+      );
+      expect((await reader.get(`/deployments/${deploymentId}/log?lines=all`)).body.text).toContain(
+        conflict("zuluweb"),
+      );
+    }
+    await dispatchNotifications(h.services, silentLogger);
+    const mine = sent.filter((item) => item.host === "mia.example.com").map((item) => item.body);
+    expect(mine.map((body) => body.headline)).toEqual(["Deploy failed: alphaweb"]);
+    expect(mine[0]?.summary).toBe(conflict("another service"));
+    expect(JSON.stringify(mine)).not.toMatch(HIDDEN);
+    await h.test.db
+      .updateTable("service")
+      .set({ settings: sql`settings - 'ports'` })
+      .where("id", "in", [ids.alphaweb, ids.zuluweb] as string[])
+      .execute();
   });
 });

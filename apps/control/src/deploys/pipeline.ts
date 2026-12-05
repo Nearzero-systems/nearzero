@@ -196,11 +196,25 @@ export function routePrefix(serviceId: string): string {
   return `s-${serviceId}-`;
 }
 
-/** Ports another service on the same server already publishes, or Nearzero needs (spec 6.8). */
+/** Another service on the same server, as a port conflict names it. */
+export interface PortHolder {
+  id: string;
+  name: string;
+  project_id: string;
+  environment_id: string;
+}
+
+/**
+ * Ports another service on the same server already publishes, or Nearzero needs (spec 6.8).
+ * `nameOf` says what the other service is called for whoever reads the answer: its name by
+ * default, which a deploy's error and log keep, and their readers' redaction takes out when they
+ * weren't given it (32.23a).
+ */
 export async function portConflicts(
   db: Db,
   service: { id: string; server_id: string | null },
   ports: readonly PortMapping[],
+  nameOf: (other: PortHolder) => string = (other) => other.name,
 ): Promise<string[]> {
   const problems: string[] = [];
   const reserved = new Set<number>([
@@ -212,7 +226,16 @@ export async function portConflicts(
   }
   let query = db
     .selectFrom("service")
-    .select(["id", "name", "kind", "settings", "public_port", "app_name"])
+    .select([
+      "id",
+      "name",
+      "project_id",
+      "environment_id",
+      "kind",
+      "settings",
+      "public_port",
+      "app_name",
+    ])
     .where("id", "!=", service.id);
   query =
     service.server_id === null
@@ -237,7 +260,7 @@ export async function portConflicts(
         taken.some((item) => item.port === port.publishedPort && item.protocol === port.protocol)
       ) {
         problems.push(
-          `Port ${port.publishedPort}/${port.protocol.toUpperCase()} is already published by "${other.name}" on this server. Pick another port.`,
+          `Port ${port.publishedPort}/${port.protocol.toUpperCase()} is already published by "${nameOf(other)}" on this server. Pick another port.`,
         );
       }
     }

@@ -10,9 +10,11 @@ import {
   type portsRequestSchema,
 } from "@nearzero/shared";
 import type { z } from "zod";
+import { UNSEEN_WORDS } from "../access/redact.ts";
 import { recordAudit } from "../audit/audit.ts";
 import { portConflicts } from "../deploys/pipeline.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
+import { serviceTarget } from "../projects/objects.ts";
 import {
   type ServiceRow,
   type ServiceView,
@@ -305,7 +307,10 @@ export async function savePorts(
   input: z.output<typeof portsRequestSchema>,
 ): Promise<{ service: ServiceView; notes: string[] }> {
   const { row } = await applicationFor(services, actor, serviceId);
-  const conflicts = await portConflicts(services.db, row, input.ports);
+  // A service on the server the person wasn't given is "another service" (32.23a).
+  const conflicts = await portConflicts(services.db, row, input.ports, (other) =>
+    actor.access.sees(serviceTarget(other)) ? other.name : UNSEEN_WORDS.service,
+  );
   if (conflicts.length > 0) {
     throw new AppError("conflict", conflicts.join(" "), {
       fields: { ports: conflicts[0] as string },

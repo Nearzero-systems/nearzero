@@ -195,7 +195,9 @@ async function follow(run: FlowRun, target: DeployTarget, deploymentId: string):
       .executeTakeFirst();
     const status = deployment?.status ?? "failed";
     if (status === "failed" || status === "removed") {
-      const reason = redactText(deployment?.error ?? "The deployment failed.");
+      // Written once for every reader: nothing the person wasn't given is named (32.23a).
+      const told = await ctx.actor.access.textRedactor();
+      const reason = told(redactText(deployment?.error ?? "The deployment failed."));
       await step.finish(
         "failed",
         "Following deployment",
@@ -206,7 +208,7 @@ async function follow(run: FlowRun, target: DeployTarget, deploymentId: string):
       return {
         kind: "failed",
         deploymentId,
-        error: deployment?.error ?? null,
+        error: deployment?.error ? told(deployment.error) : null,
         image: deployment?.image ?? null,
         builder: deployment?.builder ?? null,
       };
@@ -379,7 +381,8 @@ async function afterFailure(
 ): Promise<FlowResult | "again"> {
   const { ctx } = run;
   const target = state.target;
-  const log = redactText((await readLogText(ctx.services.db, failed.deploymentId)).text);
+  const told = await ctx.actor.access.textRedactor();
+  const log = told(redactText((await readLogText(ctx.services.db, failed.deploymentId)).text));
   const service = await loadService(ctx.services.db, ctx.actor.workspace.id, target.serviceId);
   const builderType = readAppSettings(service?.settings ?? null).builder.type;
   const tried = failed.builder ?? builderType;

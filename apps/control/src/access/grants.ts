@@ -20,7 +20,7 @@ import {
 } from "./evaluate.ts";
 import type { Action } from "./matrix.ts";
 import type { AccessTarget, ObjectRegistry } from "./objects.ts";
-import { nameRedactor, type Redactor, redactDeep, UNSEEN_SERVER_WORDS } from "./redact.ts";
+import { nameRedactor, type Redactor, redactDeep, redacts, UNSEEN_SERVER_WORDS } from "./redact.ts";
 import { loadUnseen, type Unseen } from "./unseen.ts";
 
 /**
@@ -361,6 +361,30 @@ export class WorkspaceAccess {
       ? Promise.resolve({ redact: nameRedactor([]), ids: new Set<string>() })
       : loadUnseen(this.db, this);
     return this.#unseen;
+  }
+
+  #text: Promise<Redactor> | undefined;
+
+  /**
+   * Takes everything the person wasn't given out of text written once for every reader (32.23a):
+   * a deployment's, a delete's, a backup's or a task run's error and log, a notification, what
+   * the Agent reads. Servers they can't see go first, as in {@link serverRedactor}, then every
+   * other name {@link unseen} knows. Owners and admins get text unchanged.
+   */
+  textRedactor(): Promise<Redactor> {
+    this.#text ??= Promise.all([this.serverRedactor(), this.unseen()]).then(
+      ([servers, { redact }]) => {
+        if (!redacts(redact)) return servers;
+        if (!redacts(servers)) return redact;
+        return (text: string) => redact(servers(text));
+      },
+    );
+    return this.#text;
+  }
+
+  /** {@link textRedactor} applied to one text, or every string inside a value. */
+  async redactText<T>(value: T): Promise<T> {
+    return redactDeep(value, await this.textRedactor());
   }
 
   /** Keeps the objects the person can see, for lists and pickers. */
