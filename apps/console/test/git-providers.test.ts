@@ -74,7 +74,11 @@ describe("Settings → Git providers", () => {
       statusMessage: "Authorize Nearzero on GitLab to finish connecting.",
     };
     expect(providerLine(provider(waiting))).toBe(
-      "Authorize Nearzero on GitLab to finish connecting. · added by Divyansh",
+      "Authorize Nearzero on GitLab to finish connecting · added by Divyansh",
+    );
+    // With nothing after it, the status keeps its full stop.
+    expect(providerLine(provider({ ...waiting, mine: true }))).toBe(
+      "Authorize Nearzero on GitLab to finish connecting.",
     );
     expect(providerLine(provider({ ...theirs, account: null }))).toBe("Added by Divyansh");
     // Yours, or one whose person is gone, says only how it's connected.

@@ -77,13 +77,14 @@ export function providerBadges(provider: GitProviderView): ProviderBadge[] {
 
 /**
  * The line under a provider's name: "Connected as <account>" or its status, and for one someone
- * else connected " · added by <name>" (spec 32.26), or "Added by <name>" with neither.
+ * else connected " · added by <name>" (spec 32.26), the status losing its full stop before it,
+ * or "Added by <name>" with neither.
  */
 export function providerLine(provider: GitProviderView): string | null {
   const status = provider.account ? `Connected as ${provider.account}` : provider.statusMessage;
   const owner = !provider.mine && provider.owner ? provider.owner.name : null;
   if (!owner) return status;
-  return status ? `${status} · added by ${owner}` : `Added by ${owner}`;
+  return status ? `${status.replace(/\.$/, "")} · added by ${owner}` : `Added by ${owner}`;
 }
 
 /** Authorize while incomplete, Reconnect once connected (spec 16.1, GitLab and Gitea). */
