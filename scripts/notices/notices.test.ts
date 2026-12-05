@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
+  chooseLicenseText,
   declaredLicense,
   findings,
   isLicenseFileName,
@@ -15,6 +16,7 @@ import {
   normalizeText,
   renderNotices,
   repositoryAddress,
+  unusedListEntries,
   wrap,
 } from "./notices.ts";
 import { BUN_BUNDLES, licenseFilesOf, packageOf, stylesheetPackages } from "./shipped.ts";
@@ -244,6 +246,44 @@ describe("findings", () => {
       "font 5.3.0: OFL-1.1 isn't on the list of permissive licenses (CONTRIBUTING.md).",
       "readme 1.0.5: the package has no license file; the text kept in notices/licenses/npm/ is used.",
       "unknown 0.1.0: package.json declares no license.",
+    ]);
+  });
+});
+
+describe("packages without a license file", () => {
+  const listed = { reason: "declares ISC but ships no license file", text: "\nISC License\n\n" };
+
+  test("one the list doesn't name is a problem that names it, so the build and --check stop", () => {
+    expect(chooseLicenseText({ name: "bare", version: "2.0.0" }, null, undefined)).toEqual({
+      text: null,
+      problem:
+        "bare 2.0.0 is bundled but ships no license file, and WITHOUT_LICENSE_FILE in scripts/notices/build.ts doesn't list it. Add it there with the reason and the license text to use.",
+    });
+  });
+
+  test("one the list names gets the list's text", () => {
+    expect(chooseLicenseText({ name: "bare", version: "2.0.0" }, null, listed)).toEqual({
+      text: "ISC License\n",
+      problem: null,
+    });
+  });
+
+  test("a package's own license files win, and listing it anyway is a problem", () => {
+    const own = "MIT License\n";
+    expect(chooseLicenseText({ name: "plain", version: "1.0.0" }, own, undefined)).toEqual({
+      text: own,
+      problem: null,
+    });
+    expect(chooseLicenseText({ name: "plain", version: "1.0.0" }, own, listed)).toEqual({
+      text: own,
+      problem:
+        "plain 1.0.0 ships license files, so it doesn't belong in WITHOUT_LICENSE_FILE in scripts/notices/build.ts: remove it.",
+    });
+  });
+
+  test("an entry no bundle contains is a problem", () => {
+    expect(unusedListEntries(["bare@2.0.0", "gone@1.0.0"], new Set(["bare@2.0.0"]))).toEqual([
+      "gone@1.0.0 is in WITHOUT_LICENSE_FILE in scripts/notices/build.ts, but no bundle contains it: remove it.",
     ]);
   });
 });

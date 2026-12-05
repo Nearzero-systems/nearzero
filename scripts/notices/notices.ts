@@ -219,6 +219,48 @@ export function lockedPackages(lockfileText: string): Set<string> {
   return locked;
 }
 
+/** A bundled package that ships no license file: why it is listed, and the license text to use. */
+export interface WithoutLicenseFile {
+  reason: string;
+  text: string;
+}
+
+/** Where a package without a license file is listed, for the messages that send people there. */
+const LIST = "WITHOUT_LICENSE_FILE in scripts/notices/build.ts";
+
+/**
+ * The license text kept for a bundled package: its own license files, or else the text its entry
+ * in the list of packages without one gives. A package with neither, or listed although it ships
+ * license files, is a problem, which stops the build and --check.
+ */
+export function chooseLicenseText(
+  item: { name: string; version: string },
+  own: string | null,
+  listed: WithoutLicenseFile | undefined,
+): { text: string | null; problem: string | null } {
+  const id = `${item.name} ${item.version}`;
+  if (own !== null) {
+    return {
+      text: own,
+      problem: listed
+        ? `${id} ships license files, so it doesn't belong in ${LIST}: remove it.`
+        : null,
+    };
+  }
+  if (listed) return { text: normalizeText(listed.text), problem: null };
+  return {
+    text: null,
+    problem: `${id} is bundled but ships no license file, and ${LIST} doesn't list it. Add it there with the reason and the license text to use.`,
+  };
+}
+
+/** Entries in the list of packages without a license file (`name@version`) that nothing bundles. */
+export function unusedListEntries(listed: Iterable<string>, bundled: Set<string>): string[] {
+  return [...listed]
+    .filter((id) => !bundled.has(id))
+    .map((id) => `${id} is in ${LIST}, but no bundle contains it: remove it.`);
+}
+
 /** Something a person should look at: no license text, or a license that needs review. */
 export function findings(packages: NpmPackage[]): string[] {
   const found: string[] = [];

@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { DEFAULT_BUILDERS_DIR, TOOL_RELEASES, type ToolRelease } from "../../runner/tools/pins.ts";
 import {
   type Builder,
+  chooseLicenseText,
   declaredLicense,
   findings,
   joinLicenseFiles,
@@ -13,6 +14,8 @@ import {
   normalizeText,
   renderNotices,
   repositoryAddress,
+  unusedListEntries,
+  type WithoutLicenseFile,
 } from "./notices.ts";
 import { findShippedPackages, licenseFilesOf } from "./shipped.ts";
 
@@ -32,8 +35,10 @@ import { findShippedPackages, licenseFilesOf } from "./shipped.ts";
  * file is made only from texts kept in the repository. The builders' texts are added by hand,
  * from each tool's repository at the pinned release, as notices/licenses/builders/<tool>@<version>.txt.
  *
- * It reports, without stopping, every package that has no license file or whose license isn't
- * on the permissive list in CONTRIBUTING.md, so a person can look at it.
+ * A bundled package that ships no license file stops it, naming the package, unless
+ * WITHOUT_LICENSE_FILE below lists it with the reason and the license text to use. It reports,
+ * without stopping, every package that has no license file or whose license isn't on the
+ * permissive list in CONTRIBUTING.md, so a person can look at it.
  */
 
 const ROOT = resolve(import.meta.dir, "..", "..");
@@ -49,6 +54,78 @@ const BUILDERS: Record<ToolRelease["tool"], { name: string; license: string }> =
   pack: { name: "pack (Cloud Native Buildpacks)", license: "Apache-2.0" },
 };
 
+/**
+ * Bundled packages that ship no license file (spec 32.16), each with why it is listed and the
+ * license text to use, which the build keeps in notices/licenses/npm/ like any other. Any other
+ * bundled package without a license file stops the build and --check, and so does an entry here
+ * that no bundle contains, or whose package ships license files after all.
+ */
+const WITHOUT_LICENSE_FILE: Record<string, WithoutLicenseFile> = {
+  "pg-types@2.2.0": {
+    reason: "ships no license file; its README.md gives the MIT license text",
+    text: `
+From the "license" section of the README.md in pg-types 2.2.0, which has no license file:
+
+The MIT License (MIT)
+
+Copyright (c) 2014 Brian M. Carlson
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+`,
+  },
+  "pgpass@1.0.5": {
+    reason: "ships no license file; its README.md gives the MIT license text",
+    text: `
+From the "License" section of the README.md in pgpass 1.0.5, which has no license file:
+
+Copyright (c) 2013-2016 Hannes Hörl
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+`,
+  },
+  "piccolore@0.1.3": {
+    reason: "declares ISC but ships no license file",
+    text: `
+piccolore 0.1.3 has no license file. Its package.json declares ISC, so this is the standard ISC
+license text. The package names no author or copyright holder, so there is no copyright line:
+
+ISC License
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+`,
+  },
+};
+
 class Problems extends Error {
   constructor(readonly list: string[]) {
     super(list.join("\n"));
@@ -59,6 +136,7 @@ async function npmPackages(check: boolean, problems: string[]): Promise<NpmPacka
   const locked = lockedPackages(await readFile(join(ROOT, "bun.lock"), "utf8"));
   const found = await findShippedPackages();
   const kept = new Set<string>();
+  const bundled = new Set<string>();
   const packages: NpmPackage[] = [];
   if (!check) await mkdir(NPM_TEXTS, { recursive: true });
 
@@ -81,18 +159,26 @@ async function npmPackages(check: boolean, problems: string[]): Promise<NpmPacka
             ),
           )
         : null;
+    const id = `${item.name}@${item.version}`;
+    bundled.add(id);
+    const chosen = chooseLicenseText(item, own, WITHOUT_LICENSE_FILE[id]);
+    if (chosen.problem) problems.push(chosen.problem);
     const file = licenseTextFile(item.name, item.version);
     const path = join(NPM_TEXTS, file);
     kept.add(file);
     let text = existsSync(path) ? await readFile(path, "utf8") : null;
-    if (own !== null && text !== own) {
+    if (chosen.text !== null && text !== chosen.text) {
       if (check) {
         problems.push(
-          `notices/licenses/npm/${file} is ${text === null ? "missing" : "out of date"}: it keeps ${item.name} ${item.version}'s license files.`,
+          `notices/licenses/npm/${file} is ${text === null ? "missing" : "out of date"}: it keeps ${
+            own === null
+              ? `the text WITHOUT_LICENSE_FILE gives for ${item.name} ${item.version}`
+              : `${item.name} ${item.version}'s license files`
+          }.`,
         );
       } else {
-        await writeFile(path, own);
-        text = own;
+        await writeFile(path, chosen.text);
+        text = chosen.text;
       }
     }
     packages.push({
@@ -105,6 +191,7 @@ async function npmPackages(check: boolean, problems: string[]): Promise<NpmPacka
       text: text === null ? null : normalizeText(text),
     });
   }
+  problems.push(...unusedListEntries(Object.keys(WITHOUT_LICENSE_FILE), bundled));
 
   for (const file of existsSync(NPM_TEXTS) ? await readdir(NPM_TEXTS) : []) {
     if (kept.has(file)) continue;
