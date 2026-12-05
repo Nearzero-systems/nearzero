@@ -17,6 +17,7 @@ import {
   runnerUpdateFailedMessage,
   runnerUpdatingMessage,
   SETUP_MESSAGES,
+  SETUP_STOPPED_REPORTING_MS,
   VERSION,
 } from "@nearzero/shared";
 import { sql } from "kysely";
@@ -647,6 +648,55 @@ describe("work started during an update waits for the new runner (spec 32.25)", 
     expect(await startBuilding(harness.test.db, deploy.deployment.id)).toMatchObject({
       start: true,
     });
+  });
+
+  test("32.23c: a setup run that stopped reporting holds no update back; it ends first", async () => {
+    const quietSince = new Date(Date.now() - SETUP_STOPPED_REPORTING_MS - 1_000);
+    const quietRun = async (serverId: string) => {
+      const row = await harness.test.db
+        .selectFrom("server")
+        .select("workspace_id")
+        .where("id", "=", serverId)
+        .executeTakeFirstOrThrow();
+      return (
+        await harness.test.db
+          .insertInto("server_setup_run")
+          .values({
+            server_id: serverId,
+            workspace_id: row.workspace_id,
+            state: "running",
+            steps: "[]",
+            ssh_user: "root",
+            last_activity_at: quietSince,
+          })
+          .returning("id")
+          .executeTakeFirstOrThrow()
+      ).id;
+    };
+    const stateOf = async (runId: string) =>
+      (
+        await harness.test.db
+          .selectFrom("server_setup_run")
+          .select("state")
+          .where("id", "=", runId)
+          .executeTakeFirstOrThrow()
+      ).state;
+    // An older runner connecting queues its update, as with no setup run at all.
+    const connecting = await setUpServer("connecting");
+    const first = await quietRun(connecting);
+    await connect(connecting, OLD);
+    expect(await queued(connecting)).toMatchObject({ state: "waiting", trigger: "connected" });
+    expect(await stateOf(first)).toBe("failed");
+    // A queued update whose turn comes isn't kept waiting for it.
+    const id = await setUpServer();
+    const runner = await connect(id, OLD);
+    const update = await queued(id);
+    const second = await quietRun(id);
+    ssh.onSwitch = async () => {
+      await restartAs(runner, VERSION);
+    };
+    expect(await carryOut(update.id)).toBe("done");
+    expect(await stateOf(second)).toBe("failed");
   });
 
   test("setup doesn't start while the runner is being updated", async () => {

@@ -27,6 +27,7 @@ import { publishZones } from "../domains/zones.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { isOurId, ourIds, serviceTarget } from "../projects/objects.ts";
 import { type RunnerView, runnerViews } from "../runners/records.ts";
+import { endStaleRuns } from "../server-setup/stale.ts";
 import type { ControlServices } from "../services.ts";
 import { workspaceMayUseHost } from "../workspaces/workspaces.ts";
 import { HOST_NAME } from "./targets.ts";
@@ -134,6 +135,13 @@ async function loadViews(
   ids?: string[],
   viewer?: WorkspaceAccess,
 ): Promise<ServerView[]> {
+  // A setup run that stopped reporting ends before its server is shown (spec 32.23c), so no
+  // list, details or Agent answer reads Setting up for a run that is no longer going.
+  await endStaleRuns(services.db, {
+    workspaceId,
+    ...(ids ? { serverIds: ourIds(ids) } : {}),
+    now: services.now(),
+  });
   let query = services.db
     .selectFrom("server as s")
     .leftJoin("ssh_key as k", (join) =>

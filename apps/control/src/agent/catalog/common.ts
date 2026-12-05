@@ -2,6 +2,7 @@ import { AppError, SERVICE_KIND_LABELS } from "@nearzero/shared";
 import { z } from "zod";
 import { check } from "../../http/validate.ts";
 import { HOST_TARGET } from "../../runners/hub.ts";
+import { endStaleRuns } from "../../server-setup/stale.ts";
 import { hostRefusal } from "../../services/placement.ts";
 import { pause } from "../abort.ts";
 import type { AccessRef, AgentContext } from "../context.ts";
@@ -135,6 +136,12 @@ export async function requireServerReady(
   nothing: "created" | "deployed" | "changed",
 ): Promise<void> {
   if (server.id === HOST_TARGET) return;
+  // A setup run that stopped reporting ends first (spec 32.23c): never "still running" for it.
+  await endStaleRuns(ctx.services.db, {
+    serverId: server.id,
+    workspaceId: ctx.actor.workspace.id,
+    now: ctx.services.now(),
+  });
   const row = await ctx.services.db
     .selectFrom("server")
     .select("setup_state")

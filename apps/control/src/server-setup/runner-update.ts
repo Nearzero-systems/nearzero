@@ -28,6 +28,7 @@ import { loadRunnerBinary, MissingRunnerError } from "./runner-binaries.ts";
 import { remoteCommand } from "./scripts.ts";
 import { setupSettings } from "./settings.ts";
 import { type SshSession, shellQuote } from "./ssh.ts";
+import { endStaleRuns } from "./stale.ts";
 import type { RunnerUpdateTable } from "./tables.ts";
 import {
   rollbackRunnerScript,
@@ -246,6 +247,8 @@ export async function requestRunnerUpdate(
     return { update: null, queued: false, refusal: RUNNER_UPDATE_MESSAGES.hostRunner };
   }
   await endStalled(services, { serverId });
+  // A setup run that stopped reporting holds nothing back (spec 32.23c): it ends first.
+  await endStaleRuns(services.db, { serverId, now: services.now() });
   const facts = (await updateFacts(services, [serverId])).get(serverId);
   if (!facts) return { update: null, queued: false, refusal: null };
   const carried = carriedVersion(services);
@@ -563,6 +566,8 @@ export async function carryOutUpdate(
   let claimed = false;
   try {
     const inProgress = hub.workInProgress(target);
+    // A setup run that stopped reporting isn't waited for (spec 32.23c): it ends first.
+    if (inProgress.length === 0) await endStaleRuns(db, { serverId: target, now: services.now() });
     const wait: RunnerUpdateWait | null =
       inProgress.length > 0 ? "work" : await claim(services, row, context.job.id);
     if (wait) {

@@ -22,6 +22,8 @@ import { sql } from "kysely";
 import { loadGrants, WorkspaceAccess } from "../src/access/grants.ts";
 import { ObjectRegistry } from "../src/access/objects.ts";
 import { serverSetupPort } from "../src/agent/adapters/server-setup.ts";
+import { requireServerReady } from "../src/agent/catalog/common.ts";
+import { readServerCapability } from "../src/agent/catalog/servers.ts";
 import type { WorkspaceActor } from "../src/http/actor.ts";
 import { registerProjectObjects } from "../src/projects/objects.ts";
 import { createLinkCertificate } from "../src/runners/link-certificate.ts";
@@ -773,6 +775,103 @@ describe("runs (spec 9.3)", () => {
       .where("id", "=", busyRun)
       .execute();
     expect(await endStaleRuns(harness.test.db)).toBe(0);
+  });
+
+  test("32.23c: every read of a server's setup state ends a run that stopped reporting first", async () => {
+    server.users.root = { kind: "ok" };
+    const id = await addServer("root");
+    const workspaceId = (
+      await harness.test.db
+        .selectFrom("server")
+        .select("workspace_id")
+        .where("id", "=", id)
+        .executeTakeFirstOrThrow()
+    ).workspace_id;
+    const ctx = {
+      services: harness.services,
+      actor: await actorOf("owner@example.com", workspaceId),
+      signal: new AbortController().signal,
+    } as never;
+    /** Starts a run, then nothing is heard from it for over 10 minutes. */
+    const quietRun = async (): Promise<string> => {
+      const started = await owner.post(`/servers/${id}/setup`, {});
+      expect(started.body.started).toBe(true);
+      const runId = started.body.setup.run.id as string;
+      await harness.test.db
+        .updateTable("server_setup_run")
+        .set({ last_activity_at: new Date(Date.now() - SETUP_STOPPED_REPORTING_MS - 1_000) })
+        .where("id", "=", runId)
+        .execute();
+      return runId;
+    };
+    /** The run ended as stopped reporting, and the server reads Failed with that reason. */
+    const endedAsStopped = async (runId: string) => {
+      const run = await harness.test.db
+        .selectFrom("server_setup_run")
+        .select(["state", "failure"])
+        .where("id", "=", runId)
+        .executeTakeFirstOrThrow();
+      const failure = (typeof run.failure === "string" ? JSON.parse(run.failure) : run.failure) as {
+        message?: string;
+      } | null;
+      expect({ state: run.state, message: failure?.message }).toEqual({
+        state: "failed",
+        message: SETUP_MESSAGES.stoppedReporting,
+      });
+      const row = await harness.test.db
+        .selectFrom("server")
+        .select(["setup_state", "setup_error"])
+        .where("id", "=", id)
+        .executeTakeFirstOrThrow();
+      expect(row).toEqual({ setup_state: "failed", setup_error: SETUP_MESSAGES.stoppedReporting });
+    };
+    // The server list.
+    let runId = await quietRun();
+    const listed = (await owner.get("/servers")).body.servers.find(
+      (item: { id: string }) => item.id === id,
+    );
+    expect(listed.readiness).toBe("setup_failed");
+    expect(listed.setup.error).toBe(SETUP_MESSAGES.stoppedReporting);
+    await endedAsStopped(runId);
+    // The server's details.
+    runId = await quietRun();
+    const detail = (await owner.get(`/servers/${id}`)).body.server;
+    expect(detail.readiness).toBe("setup_failed");
+    await endedAsStopped(runId);
+    // The Agent reading the server.
+    runId = await quietRun();
+    const read = (await readServerCapability.run(ctx, { server: "prod-1" } as never)) as {
+      result: { setup: { state: string; error: string | null } };
+    };
+    expect(read.result.setup).toMatchObject({
+      state: "failed",
+      error: SETUP_MESSAGES.stoppedReporting,
+    });
+    await endedAsStopped(runId);
+    // The Agent's gate before creating or deploying: never "its setup is still running".
+    runId = await quietRun();
+    const refused = await requireServerReady(ctx, { id, name: "prod-1" }, "created").then(
+      () => null,
+      (error: Error) => error.message,
+    );
+    expect(refused).toContain("its setup failed");
+    expect(refused).not.toContain("still running");
+    await endedAsStopped(runId);
+    // Starting setup again: the quiet run ends as stopped reporting, and the new run is no retry.
+    runId = await quietRun();
+    const again = await owner.post(`/servers/${id}/setup`, {});
+    expect(again.body.started).toBe(true);
+    expect(again.body.setup.notice).toBeNull();
+    expect(again.body.setup.run.retriedStalled).toBe(false);
+    const ended = await harness.test.db
+      .selectFrom("server_setup_run")
+      .select(["failure"])
+      .where("id", "=", runId)
+      .executeTakeFirstOrThrow();
+    const failure = (
+      typeof ended.failure === "string" ? JSON.parse(ended.failure) : ended.failure
+    ) as { message?: string } | null;
+    expect(failure?.message).toBe(SETUP_MESSAGES.stoppedReporting);
   });
 
   test("the host isn't set up over SSH, and members need the right", async () => {
