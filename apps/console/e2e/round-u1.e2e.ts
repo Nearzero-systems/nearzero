@@ -7,6 +7,7 @@ import { type Browser, type BrowserContext, chromium, type Page } from "playwrig
 import { FakeDns } from "../test-support/fake-dns.ts";
 import { FakeRunner } from "../test-support/fake-runner.ts";
 import { connectFakeHost, type FakeHost, handoffFolder } from "../test-support/fake-runner-link.ts";
+import { menuItems } from "../test-support/menus.ts";
 import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
 
 /**
@@ -306,18 +307,9 @@ async function openFromMenu(which: ServerKey, item: string): Promise<void> {
   await page.getByRole("menuitem", { name: item }).click();
 }
 
-/**
- * Opens a server's menu and reads the items it shows. The menu is placed, then shown, by its
- * toggle event (client/menus.ts), a moment after the click: until then it is open but hidden, so
- * the items are read once the first one shows.
- */
-async function menuItems(which: ServerKey): Promise<string[]> {
-  await page.getByRole("button", { name: `Actions for ${SERVERS[which].name}` }).click();
-  const menu = page.locator(`#nz-server-menu-${ids[which]}`);
-  await menu.locator('[role="menuitem"]').first().waitFor({ state: "visible" });
-  return (await menu.locator('[role="menuitem"]:visible').allTextContents()).map((item) =>
-    item.trim(),
-  );
+/** Opens a server's menu and reads the items it shows, once they show (test-support/menus.ts). */
+async function serverMenuItems(which: ServerKey): Promise<string[]> {
+  return menuItems(page.getByRole("button", { name: `Actions for ${SERVERS[which].name}` }));
 }
 
 const dialog = () => page.locator("#nz-server-details");
@@ -475,7 +467,7 @@ describe("spec 32.1: the server dialog", () => {
     expect(JSON.parse((await card("nolimit").getAttribute("data-server")) ?? "{}").readiness).toBe(
       "ready",
     );
-    expect(await menuItems("nolimit")).toEqual([
+    expect(await serverMenuItems("nolimit")).toEqual([
       "View",
       "Terminal",
       "Edit",
@@ -514,7 +506,7 @@ describe("spec 32.1: the server dialog", () => {
       (window as unknown as { __u1closed: number }).__u1closed = 1;
     });
     expect(await card("fresh").locator("[data-server-badge]").textContent()).toBe("Setup needed");
-    expect(await menuItems("fresh")).toEqual([
+    expect(await serverMenuItems("fresh")).toEqual([
       "View",
       "Run setup again",
       "Terminal",
@@ -573,7 +565,7 @@ describe("spec 32.1: the server dialog", () => {
       expect(JSON.parse((await card("fresh").getAttribute("data-server")) ?? "{}").readiness).toBe(
         "ready",
       );
-      expect(await menuItems("fresh")).toEqual([
+      expect(await serverMenuItems("fresh")).toEqual([
         "View",
         "Terminal",
         "Edit",

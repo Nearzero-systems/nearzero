@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { $ } from "bun";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
 import { addFakeServer, type FakeServer } from "../test-support/fake-runner-link.ts";
+import { menuItems } from "../test-support/menus.ts";
 import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
 
 /**
@@ -224,10 +225,10 @@ describe("deploys, domains, servers and deployments, end to end", () => {
     try {
       await theirs.goto(`${base}/servers?tab=ssh-keys`);
       await theirs.locator("[data-ssh-key]", { hasText: "deploy" }).waitFor();
-      await theirs.getByRole("button", { name: "Actions for deploy" }).click();
-      expect(
-        (await theirs.getByRole("menuitem").allTextContents()).map((item) => item.trim()),
-      ).toEqual(["View"]);
+      // The menu shows its items a moment after the click (test-support/menus.ts).
+      expect(await menuItems(theirs.getByRole("button", { name: "Actions for deploy" }))).toEqual([
+        "View",
+      ]);
       await theirs.getByRole("menuitem", { name: "View" }).click();
       const view = theirs.locator("#nz-ssh-key-view");
       await view.locator("#nz-ssh-view-public").waitFor();

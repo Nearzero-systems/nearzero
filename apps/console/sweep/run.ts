@@ -806,6 +806,8 @@ async function behaviors(browser: Browser, people: People): Promise<void> {
       "nz-add-new",
     ]) {
       await page.locator(`[popovertarget="${target}"]`).first().click();
+      // A menu shows a moment after the click, once placed (client/menus.ts): measure it then.
+      await page.locator(`#${target}`).waitFor({ state: "visible" });
       const box = await page.locator(`#${target}`).boundingBox();
       expect(box, `${target} did not open`);
       expect(
