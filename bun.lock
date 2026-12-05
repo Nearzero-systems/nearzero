@@ -12,7 +12,7 @@
     },
     "apps/console": {
       "name": "@nearzero/console",
-      "version": "1.1.0-dev",
+      "version": "1.1.1-dev",
       "dependencies": {
         "@astrojs/node": "11.1.11",
         "@astrojs/react": "7.1.9",
@@ -40,7 +40,7 @@
     },
     "apps/control": {
       "name": "@nearzero/control",
-      "version": "1.1.0-dev",
+      "version": "1.1.1-dev",
       "dependencies": {
         "@nearzero/shared": "workspace:*",
         "hono": "4.13.17",
@@ -62,21 +62,21 @@
     },
     "e2e": {
       "name": "@nearzero/e2e",
-      "version": "1.1.0-dev",
+      "version": "1.1.1-dev",
       "dependencies": {
         "@nearzero/shared": "workspace:*",
       },
     },
     "packages/shared": {
       "name": "@nearzero/shared",
-      "version": "1.1.0-dev",
+      "version": "1.1.1-dev",
       "dependencies": {
         "zod": "4.6.7",
       },
     },
     "runner": {
       "name": "@nearzero/runner",
-      "version": "1.1.0-dev",
+      "version": "1.1.1-dev",
       "dependencies": {
         "@nearzero/shared": "workspace:*",
       },
