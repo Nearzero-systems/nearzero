@@ -409,21 +409,22 @@ describe("deploys, domains, servers and deployments, end to end", () => {
       (window as unknown as { __domains: number }).__domains = 1;
     });
     // Clicked from inside the page, so the motion is read while it runs: the highlight slides
-    // over 180ms, the new part rises in over 180ms and the old one fades out over 120ms.
+    // over 180ms and the new part rises in over 180ms, while the old one is already gone, so the
+    // two parts never show together.
     expect(
       await switcher.evaluate(async (list) => {
         (list.querySelector('[data-segment="automatic"]') as HTMLElement).click();
         await Promise.resolve();
         const glider = list.querySelector(".nz-tab-glider");
         const entering = document.querySelector('[data-hostname-part="automatic"]');
-        const leaving = document.querySelector('[data-hostname-part="custom"]');
+        const leaving = document.querySelector<HTMLElement>('[data-hostname-part="custom"]');
         return [
           glider ? getComputedStyle(glider).transitionDuration : "no glider",
           entering ? getComputedStyle(entering).animationDuration : "missing",
-          leaving ? getComputedStyle(leaving).transitionDuration : "missing",
+          leaving ? (leaving.hidden ? "hidden" : "still shown") : "missing",
         ];
       }),
-    ).toEqual(["0.18s", "0.18s", "0.12s"]);
+    ).toEqual(["0.18s", "0.18s", "hidden"]);
     await page.waitForURL(/[?&]view=automatic/);
     await custom.waitFor({ state: "hidden" });
     expect(await automatic.isVisible()).toBe(true);

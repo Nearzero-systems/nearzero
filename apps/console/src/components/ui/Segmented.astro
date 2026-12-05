@@ -3,13 +3,12 @@
  * A segmented switcher (spec 32.26): a tab list whose parts share its width evenly, each with
  * its label and count, in one bordered control. The chosen part carries the highlight, so it sits
  * right on the first paint and at every width with nothing measured. Choosing another part slides
- * the highlight there (client/tab-glider.ts) and fades its panel in while the old one fades out
+ * the highlight there (client/tab-glider.ts), hides the old panel at once and fades the new one in
  * (client/misc.ts and data-panels-fade); arrow keys, Home and End move and choose, as in-place
  * tabs do.
  *
  * The panels are the caller's: each part's is the element `${id}-panel-${part id}` with role
- * tabpanel, labelled by `${id}-tab-${part id}`, and the panels share one parent (`.nz-tab-panels`)
- * so the old one can fade out over the new.
+ * tabpanel, labelled by `${id}-tab-${part id}`, and the panels share one parent (`.nz-tab-panels`).
  */
 interface Props {
   id: string;

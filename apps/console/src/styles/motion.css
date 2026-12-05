@@ -568,25 +568,11 @@ html[data-navigating] [data-shell] {
     border-radius: 4px;
   }
 
-  /* Panels that fade as their tab changes (client/panel-fade.ts, spec 32.26): the new one fades in
-     with a 4px rise over 180ms, as new page content does; the old one fades out over 120ms, as
-     closing dialogs do, laid over it, so the page takes the new one's height at once. */
-  .nz-tab-panels {
-    position: relative;
-  }
-
+  /* Panels that fade as their tab changes (client/panel-fade.ts, spec 32.26): the old one goes at
+     once and the new one fades in with a 4px rise over 180ms, as new page content does, so the
+     two never show together. */
   .nz-tab-panels > [data-panel-entering] {
     animation: nz-rise-in 180ms ease-out;
-  }
-
-  .nz-tab-panels > [data-panel-leaving] {
-    position: absolute;
-    top: 0;
-    right: 0;
-    left: 0;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 120ms ease-out;
   }
 }
 
