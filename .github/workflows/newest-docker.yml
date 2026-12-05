@@ -59,7 +59,10 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      # `shell: bash` runs this as `bash --noprofile --norc -eo pipefail`. Without it the step
+      # gets `bash -e`, which takes the exit code of tee, so a failing suite would pass.
       - name: Run the suite
+        shell: bash
         run: bun run --cwd e2e "test:$SUITE" 2>&1 | tee "$RUNNER_TEMP/suite.log"
 
       # The suite prints "Test server: Docker <version>, <store> image store" before its first

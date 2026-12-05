@@ -256,7 +256,11 @@ jobs:
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
+      # `shell: bash` runs this as `bash --noprofile --norc -eo pipefail`. Without it the step
+      # gets `bash -e`, which takes the exit code of tee, so a failing suite would pass and
+      # publish would go ahead.
       - name: Builds and deploys on Docker's newest release, in a Docker-in-Docker host
+        shell: bash
         run: bun run --cwd e2e test:deploys 2>&1 | tee "$RUNNER_TEMP/suite.log"
       - name: Name the Docker it tested
         if: always()
