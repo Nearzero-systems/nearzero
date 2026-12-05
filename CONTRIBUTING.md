@@ -12,6 +12,8 @@ Nearzero 1.0 is built clean-room from the product specification in [`spec/`](spe
 - **User-visible strings come from the spec or are new.** Every error says what went wrong and what to do next (spec 01, principle 4).
 - **Don't edit `spec/`** unless you are the spec author.
 
+Older comments, test names and specs cite "punch list N" or a round's item numbers. Those lists, `docs/punch-list.md` and `docs/round-2-assignments.md` to `docs/round-4-assignments.md`, were removed on 2026-12-05 and stay in the git history: `git log --all -- docs/punch-list.md`.
+
 ## Commits
 
 - **Sign off every commit** under the [Developer Certificate of Origin](https://developercertificate.org/): `git commit --signoff` adds `Signed-off-by: Your Name <you@example.com>`. CI refuses pull requests with unsigned commits.
