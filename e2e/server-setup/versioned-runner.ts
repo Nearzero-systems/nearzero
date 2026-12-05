@@ -2,11 +2,12 @@ import { mkdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 /**
- * Builds the runners as an older Nearzero carried them, for the runner-update tests only
- * (spec 32.25): this source with another VERSION, so nothing but the version differs and the
- * router keeps its fingerprint. `bun run --cwd runner build` and the release are unchanged.
+ * Builds this source's runners reporting another VERSION, for the runner-update tests only
+ * (spec 32.25): an older one stands for a runner an earlier Nearzero installed, a newer one for
+ * the runner the next release carries. Nothing but the version differs, so the router keeps its
+ * fingerprint. `bun run --cwd runner build` and the release are unchanged.
  *
- *   bun e2e/server-setup/older-runner.ts <folder> <version> <x64|arm64>
+ *   bun e2e/server-setup/versioned-runner.ts <folder> <version> <x64|arm64>
  *
  * Writes the glibc and musl runners for the architecture and their SHA256SUMS. It runs in its
  * own process: Bun.build doesn't run inside `bun test`.
@@ -14,7 +15,7 @@ import { join, resolve } from "node:path";
 
 const [dir, version, arch] = process.argv.slice(2);
 if (!dir || !version || (arch !== "x64" && arch !== "arm64")) {
-  console.error("Usage: bun e2e/server-setup/older-runner.ts <folder> <version> <x64|arm64>");
+  console.error("Usage: bun e2e/server-setup/versioned-runner.ts <folder> <version> <x64|arm64>");
   process.exit(2);
 }
 
@@ -40,7 +41,7 @@ for (const [target, file] of targets as [string, string][]) {
     compile: { target: target as Bun.Build.CompileTarget, outfile },
     plugins: [
       {
-        name: "older-version",
+        name: "runner-version",
         setup(build) {
           build.onLoad({ filter: /packages[\\/]shared[\\/]src[\\/]version\.ts$/ }, async (args) => {
             const text = await readFile(args.path, "utf8");

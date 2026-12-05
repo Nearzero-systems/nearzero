@@ -898,170 +898,13 @@ describe("(d) spec 32.25: servers' runners update themselves after an upgrade", 
   ];
 
   beforeAll(async () => {
-    await buildOlderRunners(older, OLD);
+    await buildRunnersAs(older, OLD);
     await writeSilentRunners(silent, SILENT);
   }, 900_000);
 
   afterAll(() => {
     carry(current, VERSION);
   });
-
-  /** What this Nearzero carries: the runners in this folder, which are this version. */
-  function carry(directory: string, version: string): void {
-    configureServerSetup(harness.services, {
-      runnerBinariesDirectory: directory,
-      runnerBinariesVersion: version,
-    });
-  }
-
-  async function runnerOf(serverId: string) {
-    return (await owner.get(`/servers/${serverId}`)).body.server.runner;
-  }
-
-  async function updatesOf(serverId: string) {
-    return harness.test.db
-      .selectFrom("runner_update")
-      .selectAll()
-      .where("server_id", "=", serverId)
-      .orderBy("created_at", "desc")
-      .execute();
-  }
-
-  async function setupRuns(serverId: string): Promise<number> {
-    const rows = await harness.test.db
-      .selectFrom("server_setup_run")
-      .select("id")
-      .where("server_id", "=", serverId)
-      .execute();
-    return rows.length;
-  }
-
-  /** The server's newest update so far, so the next one can be told from it. */
-  async function lastUpdate(serverId: string): Promise<string | null> {
-    return (await updatesOf(serverId))[0]?.id ?? null;
-  }
-
-  /** Waits for an update newer than `previous` to end, keeps its log, and answers it. */
-  async function updateEnded(serverId: string, previous: string | null, timeoutMs = 300_000) {
-    const row = await eventually(
-      "the runner update to end",
-      async () => {
-        const [latest] = await updatesOf(serverId);
-        return latest && latest.id !== previous && ["succeeded", "failed"].includes(latest.state)
-          ? latest
-          : null;
-      },
-      timeoutMs,
-      1_000,
-    );
-    await log(`runner-update-${row.id.slice(0, 8)}`, row.log);
-    return row;
-  }
-
-  async function runnerVersionOn(host: TestServer, file = "/usr/local/bin/nearzero-runner") {
-    return (await host.must(`${file} version`)).trim();
-  }
-
-  async function routerId(host: TestServer): Promise<string> {
-    return (await host.must("docker inspect nearzero-router --format '{{.Id}}'")).trim();
-  }
-
-  async function serviceContainer(host: TestServer, serviceId: string): Promise<string> {
-    return (
-      await host.must(
-        `docker ps --filter label=dev.nearzero.service=${serviceId} --format '{{.ID}}'`,
-      )
-    ).trim();
-  }
-
-  /** An nginx app on the server, created but not deployed. */
-  async function createApp(serverId: string, name: string): Promise<string> {
-    const project = await owner.post("/projects", { name: `${name}-project` });
-    if (project.status !== 201) throw new Error(JSON.stringify(project.body));
-    const created = await owner.post(`/environments/${project.body.environmentId}/services`, {
-      kind: "application",
-      name,
-      serverId,
-      settings: { image: "nginx:alpine", servicePort: 80 },
-    });
-    if (created.status !== 201) throw new Error(JSON.stringify(created.body));
-    ids[name] = created.body.service.id;
-    await owner.patch(`/services/${ids[name]}/deploy-settings`, { stabilitySeconds: 3 });
-    return created.body.service.id as string;
-  }
-
-  async function deploymentEnded(deploymentId: string, name: string) {
-    const done = await eventually(
-      `the ${name} deployment`,
-      async () => {
-        const view = (await owner.get(`/deployments/${deploymentId}`)).body.deployment;
-        return ["queued", "building"].includes(view.status) ? null : view;
-      },
-      600_000,
-      2_000,
-    );
-    const text = (await owner.get(`/deployments/${deploymentId}/log?lines=all`)).body
-      .text as string;
-    await log(`deploy-${name}-${deploymentId.slice(0, 8)}`, text);
-    const row = await harness.test.db
-      .selectFrom("deployment")
-      .select(["started_at", "finished_at"])
-      .where("id", "=", deploymentId)
-      .executeTakeFirstOrThrow();
-    return { status: done.status as string, log: text, ...row };
-  }
-
-  /**
-   * Once the server's runner update runs, starts a deploy of the service (spec 32.25 "Work
-   * started during an update waits for the new runner and then runs"); answers the deployment.
-   */
-  async function deployWhileUpdating(serverId: string, serviceId: string): Promise<string> {
-    const running = await eventually(
-      "the runner update to run",
-      async () => {
-        const runner = await runnerOf(serverId);
-        return runner.update?.state === "running" ? runner : null;
-      },
-      300_000,
-      100,
-    );
-    const started = await owner.post(`/services/${serviceId}/deployments`, {});
-    if (started.status !== 202) throw new Error(JSON.stringify(started.body));
-    // Asked for while the runner was being replaced, which the card and the Overview said.
-    expect((await updatesOf(serverId))[0]?.state).toBe("running");
-    expect(running.update.message).toBe(runnerUpdatingMessage(VERSION));
-    expect(running.canUpdate).toBe(false);
-    return started.body.deployment.id as string;
-  }
-
-  /**
-   * Asks the app for its page from the server itself every 0.2 seconds until stopped; the stop
-   * answers every request's HTTP status.
-   */
-  async function requestLoop(host: TestServer, hostname: string) {
-    await host.must("rm -f /tmp/nz-loop.log /tmp/nz-loop.stop /tmp/nz-loop.done");
-    const loop = `while [ ! -e /tmp/nz-loop.stop ]; do curl -s -o /dev/null -m 5 -w '%{http_code}\\n' -H 'Host: ${hostname}' http://127.0.0.1/ >> /tmp/nz-loop.log; sleep 0.2; done; touch /tmp/nz-loop.done`;
-    await $`docker exec -d ${host.name} sh -c ${loop}`.quiet();
-    await eventually(
-      "the request loop to start",
-      async () => (await host.exec("test -s /tmp/nz-loop.log")).code === 0,
-      30_000,
-    );
-    return async (): Promise<string[]> => {
-      await host.must("touch /tmp/nz-loop.stop");
-      await eventually(
-        "the request loop to stop",
-        async () => (await host.exec("test -e /tmp/nz-loop.done")).code === 0,
-        30_000,
-      );
-      return (await host.must("cat /tmp/nz-loop.log")).trim().split("\n");
-    };
-  }
-
-  function expectEveryRequestAnswered(codes: string[]): void {
-    expect(codes.length).toBeGreaterThan(20);
-    expect(codes.filter((code) => code !== "200")).toEqual([]);
-  }
 
   test("Ubuntu, systemd: an older runner connects to the upgraded Nearzero and is updated over SSH; only the runner changes, and the app answers every request", async () => {
     const hub = harness.services.runners;
@@ -1400,6 +1243,371 @@ describe("(d) spec 32.25: servers' runners update themselves after an upgrade", 
   }, 900_000);
 });
 
+/**
+ * (e) Spec 32.25, a rehearsal of the owner's server: set up, running the 1.0.0-dev runner on
+ * Docker 29 with the containerd image store, where Railpack deploys fail with "The build didn't
+ * leave an image named nearzero/…" (the runner bug 32.22 fixed). The runner is the real one,
+ * built from this repository's v1.0.0-dev tag as that tag's Dockerfile builds it (tag-runner.ts,
+ * cached in NZ1_E2E_TAG_RUNNERS or e2e/.work/tag-runners). Upgrading Nearzero is carrying this
+ * source's runner as the next release, 1.1.0-dev: this checkout's VERSION is still 1.0.0-dev, the
+ * tag's own, and only strictly older runners are updated. To run it alone:
+ *
+ *   bun run --cwd e2e test:server-setup -t "owner rehearsal"
+ */
+describe("(e) owner rehearsal (spec 32.25): the 1.0.0-dev runner on Docker 29 is updated by itself, and Railpack deploys work again", () => {
+  const TAG = "v1.0.0-dev";
+  const TAG_VERSION = "1.0.0-dev";
+  const NEXT = "1.1.0-dev";
+  const OWNER = new TestServer(e2eName("nz1-m6-ubuntu-e"), UBUNTU.image, true);
+  const tagRunners = join(
+    resolve(process.env.NZ1_E2E_TAG_RUNNERS ?? join(ROOT, "e2e", ".work", "tag-runners")),
+    TAG,
+  );
+  const tagBinary = join(tagRunners, `nearzero-runner-linux-${ARCH}`);
+  const current = join(WORK, "runners");
+  const next = join(WORK, "runners-next");
+  const APP_TEXT = "hello from the owner's app";
+  let tagSha = "";
+  let serverId = "";
+  let appId = "";
+
+  beforeAll(async () => {
+    const built =
+      await $`bun ${join(import.meta.dir, "tag-runner.ts")} ${TAG} ${ARCH} glibc ${tagRunners}`
+        .cwd(ROOT)
+        .nothrow()
+        .quiet();
+    if (built.exitCode !== 0) {
+      throw new Error(`Building ${TAG}'s runner failed:\n${built.stdout}${built.stderr}`);
+    }
+    tagSha = new Bun.CryptoHasher("sha256")
+      .update(await Bun.file(tagBinary).arrayBuffer())
+      .digest("hex");
+    await buildRunnersAs(next, NEXT);
+    await OWNER.start();
+    const key = await harness.test.db
+      .selectFrom("ssh_key")
+      .select("public_key")
+      .where("id", "=", keyId)
+      .executeTakeFirstOrThrow();
+    await OWNER.write("/home/ubuntu/.ssh/authorized_keys", `${key.public_key}\n`, "ubuntu");
+  }, 900_000);
+
+  afterAll(async () => {
+    carry(current, VERSION);
+    await OWNER.exec("journalctl -u nearzero-runner --no-pager")
+      .then((result) => log(`${OWNER.name}-runner`, result.out))
+      .catch(() => {});
+    if (KEEP) {
+      console.log(`Kept ${OWNER.name}; remove it with: docker rm -fv ${OWNER.name}`);
+      return;
+    }
+    await OWNER.remove();
+  }, 300_000);
+
+  test("the owner's server: set up on Docker 29 with the containerd image store, running the 1.0.0-dev runner built from the v1.0.0-dev tag", async () => {
+    carry(current, VERSION);
+    serverId = await addServer("owner-1", OWNER, "ubuntu");
+    const { view, log: text } = await runSetup(serverId);
+    if (view.run.state !== "succeeded")
+      throw new Error(`${view.run.failure?.message}\n\n${text.slice(-4000)}`);
+    expect((await OWNER.must("docker version --format '{{.Server.Version}}'")).trim()).toStartWith(
+      "29.",
+    );
+    expect(await OWNER.must("docker info --format '{{json .DriverStatus}}'")).toContain(
+      "io.containerd.snapshotter.v1",
+    );
+
+    // The tag's runner, put where setup puts the runner and restarted as setup restarts it.
+    const before = Date.now();
+    await $`docker cp ${tagBinary} ${OWNER.name}:/tmp/nearzero-runner.tag`.quiet();
+    await OWNER.must(
+      "install -m 0755 /tmp/nearzero-runner.tag /usr/local/bin/nearzero-runner.tag && mv -f /usr/local/bin/nearzero-runner.tag /usr/local/bin/nearzero-runner && rm -f /tmp/nearzero-runner.tag && systemctl restart nearzero-runner",
+    );
+    const connected = await eventually(
+      "the 1.0.0-dev runner to connect",
+      async () => {
+        const connection = hub().connection(serverId);
+        return connection && connection.connectedAt > before ? connection : null;
+      },
+      120_000,
+      500,
+    );
+    expect(connected).toMatchObject({ runnerVersion: TAG_VERSION, protocol: 1 });
+    expect((await OWNER.must("sha256sum /usr/local/bin/nearzero-runner")).split(" ")[0]).toBe(
+      tagSha,
+    );
+    expect(await runnerVersionOn(OWNER)).toBe(`nearzero-runner ${TAG_VERSION}`);
+    // Nearzero still carries 1.0.0-dev here: nothing updates it yet.
+    await Bun.sleep(2_000);
+    expect(await updatesOf(serverId)).toEqual([]);
+  }, 1_800_000);
+
+  test("a Railpack deploy fails as on the owner's server: \"The build didn't leave an image named nearzero/…\"", async () => {
+    const project = await owner.post("/projects", { name: "owner-app-project" });
+    if (project.status !== 201) throw new Error(JSON.stringify(project.body));
+    const created = await owner.post(`/environments/${project.body.environmentId}/services`, {
+      kind: "application",
+      name: "owner-app",
+      serverId,
+      settings: { servicePort: 3000 },
+    });
+    if (created.status !== 201) throw new Error(JSON.stringify(created.body));
+    appId = created.body.service.id as string;
+    ids["owner-app"] = appId;
+    await owner.patch(`/services/${appId}/deploy-settings`, { stabilitySeconds: 3 });
+
+    // A small Node app on a known framework (Hono) without a Dockerfile: the automatic builder
+    // picks Railpack.
+    const folder = join(WORK, "owner-app");
+    await mkdir(folder, { recursive: true });
+    await writeFile(
+      join(folder, "package.json"),
+      `${JSON.stringify(
+        {
+          name: "owner-app",
+          version: "1.0.0",
+          private: true,
+          scripts: { start: "node server.js" },
+          dependencies: { hono: "4.6.14" },
+        },
+        null,
+        2,
+      )}\n`,
+    );
+    await writeFile(
+      join(folder, "server.js"),
+      `const http = require("node:http");\nhttp\n  .createServer((request, response) => {\n    response.writeHead(200, { "content-type": "text/plain" });\n    response.end(${JSON.stringify(`${APP_TEXT}\n`)});\n  })\n  .listen(Number(process.env.PORT) || 3000, "0.0.0.0");\n`,
+    );
+    await $`cd ${folder} && zip -qr ../owner-app.zip .`.quiet();
+    const zip = new Uint8Array(await Bun.file(join(WORK, "owner-app.zip")).arrayBuffer());
+    const uploaded = await owner.request("POST", `/services/${appId}/source/upload?deploy=1`, zip, {
+      "content-type": "application/zip",
+    });
+    expect(uploaded.status).toBe(201);
+    const done = await deploymentEnded(
+      uploaded.body.deployment.id,
+      `owner-app-${TAG_VERSION}`,
+      1_700_000,
+    );
+    // The builder is recorded only for a build that finished; the log says which one ran.
+    expect(done.log).toContain("Automatic build: using railpack (detected Hono)");
+    expect(done.status).toBe("failed");
+    expect(done.log).toContain("The build didn't leave an image named nearzero/");
+    expect(hub().connection(serverId)?.runnerVersion).toBe(TAG_VERSION);
+  }, 1_800_000);
+
+  test("Nearzero is upgraded: the runner is updated by itself (not with Update runner) and reports the new version", async () => {
+    carry(next, NEXT);
+    // Restarting Nearzero drops every runner's connection; this one connects again, older.
+    hub().disconnect(serverId);
+    const update = await updateEnded(serverId, null);
+    expect(update).toMatchObject({
+      state: "succeeded",
+      trigger: "connected",
+      requested_by: null,
+      from_version: TAG_VERSION,
+      to_version: NEXT,
+    });
+    expect(hub().connection(serverId)).toMatchObject({ runnerVersion: NEXT, protocol: 1 });
+    expect(await runnerOf(serverId)).toMatchObject({
+      state: "online",
+      version: NEXT,
+      outdated: false,
+      update: null,
+    });
+    expect(await runnerVersionOn(OWNER)).toBe(`nearzero-runner ${NEXT}`);
+    // The 1.0.0-dev runner is kept beside it.
+    expect(
+      (await OWNER.must("sha256sum /usr/local/bin/nearzero-runner.previous")).split(" ")[0],
+    ).toBe(tagSha);
+  }, 900_000);
+
+  test("the same app deploys again with Railpack and serves", async () => {
+    const started = await owner.post(`/services/${appId}/deployments`, {});
+    if (started.status !== 202) throw new Error(JSON.stringify(started.body));
+    const done = await deploymentEnded(started.body.deployment.id, `owner-app-${NEXT}`, 1_700_000);
+    if (done.status !== "active") throw new Error(done.log.slice(-4000));
+    expect(done.log).toContain("Automatic build: using railpack (detected Hono)");
+    expect(done.builder).toBe("railpack");
+    expect(done.log).not.toContain("The build didn't leave an image named");
+    const page = await eventually(
+      "the owner's app to answer through the router",
+      async () => {
+        const body = await curl(OWNER, "owner-app.test.localhost");
+        return body.includes(APP_TEXT) ? body : null;
+      },
+      120_000,
+    );
+    expect(page).toContain(APP_TEXT);
+  }, 1_800_000);
+});
+
+function hub() {
+  return harness.services.runners;
+}
+
+// ---- Helpers of (d) and (e), spec 32.25
+
+/** What this Nearzero carries: the runners in this folder, which are this version. */
+function carry(directory: string, version: string): void {
+  configureServerSetup(harness.services, {
+    runnerBinariesDirectory: directory,
+    runnerBinariesVersion: version,
+  });
+}
+
+async function runnerOf(serverId: string) {
+  return (await owner.get(`/servers/${serverId}`)).body.server.runner;
+}
+
+async function updatesOf(serverId: string) {
+  return harness.test.db
+    .selectFrom("runner_update")
+    .selectAll()
+    .where("server_id", "=", serverId)
+    .orderBy("created_at", "desc")
+    .execute();
+}
+
+async function setupRuns(serverId: string): Promise<number> {
+  const rows = await harness.test.db
+    .selectFrom("server_setup_run")
+    .select("id")
+    .where("server_id", "=", serverId)
+    .execute();
+  return rows.length;
+}
+
+/** The server's newest update so far, so the next one can be told from it. */
+async function lastUpdate(serverId: string): Promise<string | null> {
+  return (await updatesOf(serverId))[0]?.id ?? null;
+}
+
+/** Waits for an update newer than `previous` to end, keeps its log, and answers it. */
+async function updateEnded(serverId: string, previous: string | null, timeoutMs = 300_000) {
+  const row = await eventually(
+    "the runner update to end",
+    async () => {
+      const [latest] = await updatesOf(serverId);
+      return latest && latest.id !== previous && ["succeeded", "failed"].includes(latest.state)
+        ? latest
+        : null;
+    },
+    timeoutMs,
+    1_000,
+  );
+  await log(`runner-update-${row.id.slice(0, 8)}`, row.log);
+  return row;
+}
+
+async function runnerVersionOn(host: TestServer, file = "/usr/local/bin/nearzero-runner") {
+  return (await host.must(`${file} version`)).trim();
+}
+
+async function routerId(host: TestServer): Promise<string> {
+  return (await host.must("docker inspect nearzero-router --format '{{.Id}}'")).trim();
+}
+
+async function serviceContainer(host: TestServer, serviceId: string): Promise<string> {
+  return (
+    await host.must(`docker ps --filter label=dev.nearzero.service=${serviceId} --format '{{.ID}}'`)
+  ).trim();
+}
+
+/** An nginx app on the server, created but not deployed. */
+async function createApp(serverId: string, name: string): Promise<string> {
+  const project = await owner.post("/projects", { name: `${name}-project` });
+  if (project.status !== 201) throw new Error(JSON.stringify(project.body));
+  const created = await owner.post(`/environments/${project.body.environmentId}/services`, {
+    kind: "application",
+    name,
+    serverId,
+    settings: { image: "nginx:alpine", servicePort: 80 },
+  });
+  if (created.status !== 201) throw new Error(JSON.stringify(created.body));
+  ids[name] = created.body.service.id;
+  await owner.patch(`/services/${ids[name]}/deploy-settings`, { stabilitySeconds: 3 });
+  return created.body.service.id as string;
+}
+
+async function deploymentEnded(deploymentId: string, name: string, timeoutMs = 600_000) {
+  const done = await eventually(
+    `the ${name} deployment`,
+    async () => {
+      const view = (await owner.get(`/deployments/${deploymentId}`)).body.deployment;
+      return ["queued", "building"].includes(view.status) ? null : view;
+    },
+    timeoutMs,
+    2_000,
+  );
+  const text = (await owner.get(`/deployments/${deploymentId}/log?lines=all`)).body.text as string;
+  await log(`deploy-${name}-${deploymentId.slice(0, 8)}`, text);
+  const row = await harness.test.db
+    .selectFrom("deployment")
+    .select(["started_at", "finished_at"])
+    .where("id", "=", deploymentId)
+    .executeTakeFirstOrThrow();
+  return {
+    status: done.status as string,
+    builder: done.builder as string | null,
+    log: text,
+    ...row,
+  };
+}
+
+/**
+ * Once the server's runner update runs, starts a deploy of the service (spec 32.25 "Work
+ * started during an update waits for the new runner and then runs"); answers the deployment.
+ */
+async function deployWhileUpdating(serverId: string, serviceId: string): Promise<string> {
+  const running = await eventually(
+    "the runner update to run",
+    async () => {
+      const runner = await runnerOf(serverId);
+      return runner.update?.state === "running" ? runner : null;
+    },
+    300_000,
+    100,
+  );
+  const started = await owner.post(`/services/${serviceId}/deployments`, {});
+  if (started.status !== 202) throw new Error(JSON.stringify(started.body));
+  // Asked for while the runner was being replaced, which the card and the Overview said.
+  expect((await updatesOf(serverId))[0]?.state).toBe("running");
+  expect(running.update.message).toBe(runnerUpdatingMessage(VERSION));
+  expect(running.canUpdate).toBe(false);
+  return started.body.deployment.id as string;
+}
+
+/**
+ * Asks the app for its page from the server itself every 0.2 seconds until stopped; the stop
+ * answers every request's HTTP status.
+ */
+async function requestLoop(host: TestServer, hostname: string) {
+  await host.must("rm -f /tmp/nz-loop.log /tmp/nz-loop.stop /tmp/nz-loop.done");
+  const loop = `while [ ! -e /tmp/nz-loop.stop ]; do curl -s -o /dev/null -m 5 -w '%{http_code}\\n' -H 'Host: ${hostname}' http://127.0.0.1/ >> /tmp/nz-loop.log; sleep 0.2; done; touch /tmp/nz-loop.done`;
+  await $`docker exec -d ${host.name} sh -c ${loop}`.quiet();
+  await eventually(
+    "the request loop to start",
+    async () => (await host.exec("test -s /tmp/nz-loop.log")).code === 0,
+    30_000,
+  );
+  return async (): Promise<string[]> => {
+    await host.must("touch /tmp/nz-loop.stop");
+    await eventually(
+      "the request loop to stop",
+      async () => (await host.exec("test -e /tmp/nz-loop.done")).code === 0,
+      30_000,
+    );
+    return (await host.must("cat /tmp/nz-loop.log")).trim().split("\n");
+  };
+}
+
+function expectEveryRequestAnswered(codes: string[]): void {
+  expect(codes.length).toBeGreaterThan(20);
+  expect(codes.filter((code) => code !== "200")).toEqual([]);
+}
+
 /** How many runner processes run on the server, the real one or the never-connecting one. */
 async function runnerProcesses(host: TestServer): Promise<number> {
   // The path is in a variable so this command's own line doesn't match.
@@ -1410,14 +1618,15 @@ async function runnerProcesses(host: TestServer): Promise<number> {
 }
 
 /**
- * Spec 32.25: the runners as an older Nearzero carried them, for these tests only (this source
- * with an older VERSION; older-runner.ts says how). The release build is unchanged.
+ * Spec 32.25: this source's runners reporting another version, for these tests only
+ * (versioned-runner.ts). The release build is unchanged.
  */
-async function buildOlderRunners(dir: string, version: string): Promise<void> {
-  const built = await $`bun ${join(import.meta.dir, "older-runner.ts")} ${dir} ${version} ${ARCH}`
-    .cwd(ROOT)
-    .nothrow()
-    .quiet();
+async function buildRunnersAs(dir: string, version: string): Promise<void> {
+  const built =
+    await $`bun ${join(import.meta.dir, "versioned-runner.ts")} ${dir} ${version} ${ARCH}`
+      .cwd(ROOT)
+      .nothrow()
+      .quiet();
   if (built.exitCode !== 0) {
     throw new Error(`Building the ${version} runners failed:\n${built.stdout}${built.stderr}`);
   }
