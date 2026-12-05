@@ -52,6 +52,7 @@ const noDns: DnsLookup = {
 
 let h: Harness;
 let jobs: JobWorker;
+let runner: FakeRunner;
 let owner: Browser;
 let mia: Browser;
 let ada: Browser;
@@ -137,7 +138,7 @@ beforeAll(async () => {
   nolimit = await server("Nolimit", "198.51.100.41");
   zulusrv = await server("Zulusrv", "198.51.100.42");
   // Nolimit's runner is connected; Zulusrv's isn't.
-  await FakeRunner.connect(h.test.db, h.services.runners, nolimit);
+  runner = await FakeRunner.connect(h.test.db, h.services.runners, nolimit);
   // One environment only, so no service gets a copy in another.
   const project = await makeProject(owner, "alphaproj");
   dev = project.environments.development as string;
@@ -333,5 +334,73 @@ describe("2. a port another service publishes names it only to who sees it", () 
       .set({ settings: sql`settings - 'ports'` })
       .where("id", "in", [ids.alphaweb, ids.zuluweb] as string[])
       .execute();
+  });
+});
+
+describe("3. a volume shared with an app Mia wasn't given names neither the app nor the volume", () => {
+  const LOG_LINE = "A removed volume is also used by another service, so its data was kept.";
+  const NOTE = "One of its volumes is also used by another service, so its data was kept.";
+
+  test("removing the mount with its data: the deploy log keeps it and names nothing", async () => {
+    // alphashare keeps "uploads"; zulushare mounts it as alphashare's (31b G2-08).
+    expect(
+      (
+        await owner.put(`/services/${ids.alphashare}/mounts`, {
+          mounts: [{ type: "volume", name: "uploads", containerPath: "/uploads" }],
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await owner.put(`/services/${ids.zulushare}/mounts`, {
+          mounts: [{ type: "volume", name: "uploads", of: ids.alphashare, containerPath: "/data" }],
+        })
+      ).status,
+    ).toBe(200);
+    const first = await owner.post(`/services/${ids.alphashare}/deployments`, {});
+    expect(first.status).toBe(202);
+    await runJobs();
+    expect(
+      (await owner.get(`/deployments/${first.body.deployment.id}`)).body.deployment.status,
+    ).toBe("active");
+    const volume = `${appNames.alphashare}-uploads`;
+    expect(runner.volumes.has(volume)).toBe(true);
+
+    const removed = await mia.put(`/services/${ids.alphashare}/mounts`, {
+      mounts: [],
+      deleteVolumeData: ["uploads"],
+    });
+    expect(removed.status).toBe(200);
+    const again = await mia.post(`/services/${ids.alphashare}/deployments`, {});
+    expect(again.status).toBe(202);
+    await runJobs();
+    const log = (await mia.get(`/deployments/${again.body.deployment.id}/log?lines=all`)).body
+      .text as string;
+    expect(log).toContain(LOG_LINE);
+    expect(log).not.toMatch(HIDDEN);
+    expect(log).not.toContain(volume);
+    // The data is still there for zulushare, and the owner reads the same words.
+    expect(runner.volumes.has(volume)).toBe(true);
+    const told = (await owner.get(`/deployments/${again.body.deployment.id}/log?lines=all`)).body
+      .text as string;
+    expect(told).toContain(LOG_LINE);
+  });
+
+  test("deleting alphashare: its result keeps the volume and names nothing", async () => {
+    const started = await mia.post(`/services/${ids.alphashare}/delete`, {
+      confirm: "alphashare",
+    });
+    expect(started.status).toBe(202);
+    await runJobs();
+    const run = await mia.get(`/delete-runs/${started.body.run.id}`);
+    expect(run.status).toBe(200);
+    expect(run.body.run.items).toMatchObject([
+      { name: "alphashare", state: "removed", reason: NOTE },
+    ]);
+    expect(JSON.stringify(run.body)).not.toMatch(HIDDEN);
+    expect(JSON.stringify(run.body)).not.toContain(`${appNames.alphashare}-uploads`);
+    expect(runner.volumes.has(`${appNames.alphashare}-uploads`)).toBe(true);
+    const own = await owner.get(`/delete-runs/${started.body.run.id}`);
+    expect(own.body.run.items[0].reason).toBe(NOTE);
   });
 });

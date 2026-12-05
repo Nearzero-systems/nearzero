@@ -969,19 +969,22 @@ async function deployApplication(
         mount.type === "volume" ? [mountVolume(service.app_name, mount)] : [],
       ),
     );
-    const { volumesUsedElsewhere } = await import("../service-runtime/teardown.ts");
+    const { SHARED_REMOVED_VOLUME_KEPT, volumesUsedElsewhere } = await import(
+      "../service-runtime/teardown.ts"
+    );
     const elsewhere = await volumesUsedElsewhere(services, {
       serviceId: service.id,
       serverId: service.server_id,
     });
     for (const volume of settings.pendingVolumeRemovals) {
-      const user = elsewhere.get(volume);
       if (mountedNow.has(volume)) {
         log.line(`The volume ${volume} is mounted again, so its data was kept.`);
         continue;
       }
-      if (user) {
-        log.line(`The volume ${volume} is also used by ${user}, so its data was kept.`);
+      if (elsewhere.has(volume)) {
+        // The log is written once for everyone who may read it: a shared volume shows only to
+        // someone who sees every app using it, so neither it nor the other app is named (32.23a).
+        log.line(SHARED_REMOVED_VOLUME_KEPT);
         continue;
       }
       try {

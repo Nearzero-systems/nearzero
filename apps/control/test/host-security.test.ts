@@ -517,7 +517,12 @@ describe("copies get their own data (B1-05, B1-30, spec 05 5.4)", () => {
     await runJobs();
     expect((await deploymentOf(removed.body.deployment.id)).status).toBe("active");
     const text = await logOf(removed.body.deployment.id);
-    expect(text).toContain("The volume legacy_v is also used by worker, so its data was kept.");
+    // Neither the volume nor the other app is named: a shared volume shows only to someone who
+    // sees every app using it (32.23a).
+    expect(text).toContain(
+      "A removed volume is also used by another service, so its data was kept.",
+    );
+    expect(text).not.toContain("worker");
     expect(text).not.toContain("Deleted the data of the removed volume legacy_v");
     expect(runner.volumes.has("legacy_v")).toBe(true);
 
@@ -693,7 +698,7 @@ describe("copies get their own data (B1-05, B1-30, spec 05 5.4)", () => {
       { stopFirst: true, removeVolumes: true, signal: new AbortController().signal },
     );
     expect(done.removed && done.notes).toContain(
-      `The volume ${web.appName}-uploads is also used by worker, so its data was kept.`,
+      "One of its volumes is also used by another service, so its data was kept.",
     );
     expect(runner.volumes.has(`${web.appName}-uploads`)).toBe(true);
   });
@@ -755,7 +760,7 @@ describe("copies get their own data (B1-05, B1-30, spec 05 5.4)", () => {
     );
     expect(done).toEqual({
       removed: true,
-      notes: ["The volume legacy_v is also used by web-development, so its data was kept."],
+      notes: ["One of its volumes is also used by another service, so its data was kept."],
     });
     expect(runner.volumes.has("legacy_v")).toBe(true);
   });

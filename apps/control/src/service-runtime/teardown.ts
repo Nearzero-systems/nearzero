@@ -64,6 +64,17 @@ export async function volumesUsedElsewhere(
   return used;
 }
 
+/** What a delete says of volumes another service still uses, naming neither (32.23a). */
+export function keptVolumesNote(count: number): string {
+  return count === 1
+    ? "One of its volumes is also used by another service, so its data was kept."
+    : "Some of its volumes are also used by other services, so their data was kept.";
+}
+
+/** What a deploy's log says of a removed volume another service still uses (32.23a). */
+export const SHARED_REMOVED_VOLUME_KEPT =
+  "A removed volume is also used by another service, so its data was kept.";
+
 export function runnerTeardown(services: ControlServices): ServiceTeardown {
   return {
     async remove(target, options): Promise<TeardownResult> {
@@ -180,10 +191,10 @@ export function runnerTeardown(services: ControlServices): ServiceTeardown {
             ...volumeNamesOf(target),
           ]);
           const elsewhere = await volumesUsedElsewhere(services, target);
+          let kept = 0;
           for (const name of names) {
-            const user = elsewhere.get(name);
-            if (user) {
-              keptNotes.push(`The volume ${name} is also used by ${user}, so its data was kept.`);
+            if (elsewhere.has(name)) {
+              kept++;
               continue;
             }
             await ops.command("volume.remove", { name, force: true }).catch((error) => {
@@ -191,6 +202,10 @@ export function runnerTeardown(services: ControlServices): ServiceTeardown {
               throw error;
             });
           }
+          // Written once for everyone who may follow the delete: a shared volume shows only to
+          // someone who sees every app using it, so neither it nor the other app is named
+          // (32.23a), as in a shared volume's backup log.
+          if (kept > 0) keptNotes.push(keptVolumesNote(kept));
         }
         await ops.command("workdir.remove", { appKey: target.appName });
         for (const route of routes) await removeRoute(services, route.target, route.key);
