@@ -16,6 +16,7 @@ import {
   connectRequest,
   PROVIDER_ORDER,
   providerBadges,
+  providerLine,
   usesGitAccounts,
 } from "../../../../lib/git-providers.ts";
 import { dashboardContext } from "../../../../lib/page.ts";
@@ -114,6 +115,7 @@ function editFill(provider: GitProviderView): string {
               {page.providers.map((provider) => {
                 const menuId = `nz-git-menu-${provider.id}`;
                 const created = new Date(provider.createdAt);
+                const line = providerLine(provider);
                 const any =
                   provider.can.share ||
                   provider.can.install ||
@@ -123,7 +125,7 @@ function editFill(provider: GitProviderView): string {
                   provider.can.delete;
                 return (
                   <tr data-git-row={provider.id}>
-                    <td>
+                    <td class="nz-git-name-cell">
                       <div class="nz-git-name">
                         <span class="font-medium">{provider.name}</span>
                         {providerBadges(provider).map((badge) => (
@@ -132,10 +134,7 @@ function editFill(provider: GitProviderView): string {
                           </span>
                         ))}
                       </div>
-                      <p class="nz-small nz-dim nz-truncate">
-                        {provider.account ? `Connected as ${provider.account}` : provider.statusMessage}
-                        {!provider.mine && provider.owner && ` · ${provider.owner.name}'s`}
-                      </p>
+                      {line && <p class="nz-small nz-dim">{line}</p>}
                       {provider.status === "action_required" && provider.account && (
                         <p class="nz-small nz-dim">{provider.statusMessage}</p>
                       )}

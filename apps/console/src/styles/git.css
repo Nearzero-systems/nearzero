@@ -69,6 +69,13 @@
     min-width: 0;
   }
 
+  /* A provider's name cell wraps (who it's connected as, who added it, a problem), so Provider,
+     Created and the row menu stay in view (spec 32.26, 21.5). */
+  .nz-table .nz-git-name-cell {
+    white-space: normal;
+    overflow-wrap: break-word;
+  }
+
   .nz-badge--warn {
     color: var(--nz-warn);
     border-color: color-mix(in srgb, var(--nz-warn-dot) 40%, transparent);

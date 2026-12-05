@@ -5,6 +5,7 @@ import {
   connectPath,
   connectRequest,
   providerBadges,
+  providerLine,
   sourceFacts,
   withProvider,
 } from "../src/lib/git-providers.ts";
@@ -59,6 +60,27 @@ describe("Settings → Git providers", () => {
     ).toEqual(["Action required", "Deprecated"]);
     expect(authorizeLabel(provider({ status: "action_required" }))).toBe("Authorize");
     expect(authorizeLabel(provider())).toBe("Reconnect");
+  });
+
+  test("32.26: a provider someone else connected says who added it, never just <name>'s", () => {
+    const theirs = { mine: false, owner: { id: "d", name: "Divyansh" } };
+    expect(providerLine(provider({ ...theirs, account: "divysharma740" }))).toBe(
+      "Connected as divysharma740 · added by Divyansh",
+    );
+    const waiting = {
+      ...theirs,
+      account: null,
+      status: "action_required" as const,
+      statusMessage: "Authorize Nearzero on GitLab to finish connecting.",
+    };
+    expect(providerLine(provider(waiting))).toBe(
+      "Authorize Nearzero on GitLab to finish connecting. · added by Divyansh",
+    );
+    expect(providerLine(provider({ ...theirs, account: null }))).toBe("Added by Divyansh");
+    // Yours, or one whose person is gone, says only how it's connected.
+    expect(providerLine(provider())).toBe("Connected as olivia");
+    expect(providerLine(provider({ mine: false, owner: null }))).toBe("Connected as olivia");
+    expect(providerLine(provider({ account: null }))).toBeNull();
   });
 
   test("Connect account comes back to where the person started, and only there", () => {
