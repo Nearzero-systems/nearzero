@@ -170,7 +170,11 @@ function buildPlan(input: BuildInput): DeletePlan {
       environment: environmentVisible
         ? { id: row.environment_id, name: row.environment_name }
         : null,
-      serverId: seen ? serverIdOut(row.server_id) : null,
+      // A server the reader wasn't given isn't named by its id either (32.11, 32.23a).
+      serverId:
+        seen && (row.server_id === null || access.seesServer(row.server_id))
+          ? serverIdOut(row.server_id)
+          : null,
       production: isProductionEnvironment(row.environment_name),
       access: allowed,
       status: seen ? row.status : null,

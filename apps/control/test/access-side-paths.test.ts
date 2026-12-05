@@ -616,3 +616,42 @@ describe("10. a backup run to a destination Mia wasn't given names none of it", 
     expect(told).toContain("https://zuludestbucket.s3.zuludest-store.example:9000/");
   });
 });
+
+describe("11. a service on a server Mia wasn't given carries no id of it", () => {
+  test("the service, its environment's list and the delete plans give no server id", async () => {
+    const one = (await mia.get(`/services/${ids.alphafar}`)).body.service;
+    expect(one.serverId).toBeNull();
+    expect(one.onHost).toBe(false);
+    const listed = (await mia.get(`/environments/${dev}/services`)).body.services;
+    const far = listed.find((item: { id: string }) => item.id === ids.alphafar);
+    expect(far.serverId).toBeNull();
+    // Her service on Nolimit keeps its server's id.
+    const web = listed.find((item: { id: string }) => item.id === ids.alphaweb);
+    expect(web.serverId).toBe(nolimit);
+    const plan = (await mia.get(`/services/${ids.alphafar}/delete-plan`)).body.plan;
+    expect(plan.service.name).toBe("alphafar");
+    const many = await mia.post(`/environments/${dev}/services/delete-plan`, {
+      serviceIds: [ids.alphafar, ids.alphaweb],
+    });
+    expect(many.status).toBe(200);
+    expect(
+      many.body.plan.services.map((item: { name: string; serverId: string | null }) => [
+        item.name,
+        item.serverId,
+      ]),
+    ).toEqual([
+      ["alphafar", null],
+      ["alphaweb", nolimit],
+    ]);
+    for (const body of [one, listed, plan, many.body]) {
+      expect(JSON.stringify(body)).not.toContain(zulusrv);
+      expect(JSON.stringify(body)).not.toMatch(HIDDEN);
+    }
+    // The owner gets the id.
+    expect((await owner.get(`/services/${ids.alphafar}`)).body.service.serverId).toBe(zulusrv);
+    const own = await owner.post(`/environments/${dev}/services/delete-plan`, {
+      serviceIds: [ids.alphafar],
+    });
+    expect(own.body.plan.services[0].serverId).toBe(zulusrv);
+  });
+});

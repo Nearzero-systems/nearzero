@@ -62,7 +62,9 @@ const overview = tab === "overview";
 const [variables, server, hostnames, deployments, connection, webhook, sshKeys] = await Promise.all(
   [
     needsVariables ? ctx.data.serviceVariables(service.id) : Promise.resolve(null),
-    database && tab === "settings" ? ctx.data.server(service.serverId) : Promise.resolve(null),
+    database && tab === "settings" && service.serverId
+      ? ctx.data.server(service.serverId)
+      : Promise.resolve(null),
     routable ? ctx.data.serviceHostnames(service.id).catch(() => null) : Promise.resolve(null),
     overview ? ctx.data.serviceDeployments(service.id).catch(() => []) : Promise.resolve([]),
     database && overview

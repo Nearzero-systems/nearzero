@@ -111,8 +111,11 @@ export interface ServiceView {
   appName: string;
   description: string;
   status: ServiceStatus;
-  /** "host" for the Nearzero host. */
-  serverId: string;
+  /**
+   * "host" for the Nearzero host; null for a server the reader wasn't given, whose id isn't
+   * given either, as with a deployment's (32.11, 32.23a).
+   */
+  serverId: string | null;
   onHost: boolean;
   /** Only what the kind's module lists as public; secrets never appear here. */
   settings: Settings;
@@ -145,7 +148,10 @@ export function serviceView(row: ServiceRow, access: WorkspaceAccess): ServiceVi
     appName: row.app_name,
     description: row.description,
     status: row.status,
-    serverId: serverIdOut(row.server_id),
+    serverId:
+      row.server_id !== null && !access.seesServer(row.server_id)
+        ? null
+        : serverIdOut(row.server_id),
     onHost: row.server_id === null,
     settings:
       row.kind === "application"

@@ -373,8 +373,8 @@ export interface ServiceView {
   appName: string;
   description: string;
   status: ServiceStatus;
-  /** "host" for the Nearzero host. */
-  serverId: string;
+  /** "host" for the Nearzero host; null for a server the reader wasn't given. */
+  serverId: string | null;
   onHost: boolean;
   /** Only what the kind lists as public; never secrets. */
   settings: Record<string, unknown>;
