@@ -7,7 +7,9 @@ import type { Page } from "playwright";
  * `phoneProblems` runs inside a page (pass it to page.evaluate; it uses nothing from outside
  * itself):
  * - text cut off by its box (wider than the box, which hides the rest without an ellipsis);
- * - a control in view that something else covers, so a tap there lands on the other element;
+ * - a control in view that something else covers, so a tap there lands on the other element.
+ *   Only controls that can be reached count: one in an inert part of the page (behind an open
+ *   sheet) is out of reach of pointer, keys and screen readers alike;
  * - each closed dialog, opened modally one at a time: it must fit the window's width, not scroll
  *   sideways, keep every part inside its box (a part may run wider only inside a box that
  *   scrolls sideways on purpose, like a log), and let every button be reached (on screen, or by

@@ -10,9 +10,26 @@ import { AgentStore, type Initial } from "./store.ts";
  * The Agent page (spec 19.1, 21.10): the sessions list on the left and the chat beside it. An
  * empty chat holds the message box right under the greeting; once there is a conversation the
  * box docks at the bottom. Under 720px the list slides over the chat from the left, opened from
- * the history button in the 34px row (spec 19.5, 21.8). Escape stops a running answer when no
- * other field or dialog has focus (spec 19.6).
+ * the history button in the 34px row (spec 19.5, 21.8). While it is open the chat behind it is
+ * inert, as the page is behind any other sheet: no pointer, key or screen reader reaches it
+ * (spec 32.23c). Escape stops a running answer when no other field or dialog has focus (spec
+ * 19.6).
  */
+
+/** Where the sessions list is a slide-over rather than a column (styles/agent.css). */
+const SLIDE_OVER = "(max-width: 719.98px)";
+
+function useSlideOverWidth(): boolean {
+  const [matches, setMatches] = useState(false);
+  useEffect(() => {
+    const query = window.matchMedia(SLIDE_OVER);
+    const update = () => setMatches(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  return matches;
+}
 
 function editableOtherThanComposer(element: Element | null): boolean {
   if (!element || element === document.body) return false;
@@ -47,6 +64,7 @@ function SessionsSheet() {
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
+    const opener = document.activeElement;
     panel.current?.querySelector<HTMLElement>("a, button")?.focus();
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -55,7 +73,16 @@ function SessionsSheet() {
       }
     };
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      // Closed: focus goes back to the history button, unless something else took it (the
+      // message box, after picking a session or starting a new one).
+      const active = document.activeElement;
+      const lost = !active || active === document.body || panel.current?.contains(active);
+      if (lost && opener instanceof HTMLElement && opener !== document.body && opener.isConnected) {
+        opener.focus({ preventScroll: true });
+      }
+    };
   }, [open, store]);
   return (
     <div
@@ -63,10 +90,12 @@ function SessionsSheet() {
       data-open={open ? "true" : "false"}
       aria-hidden={open ? undefined : "true"}
     >
+      {/* For the pointer only, like a dialog's backdrop: keys and screen readers have the
+          panel's own Close button and Escape. */}
       <button
         type="button"
         className="nz-sheet-backdrop"
-        aria-label="Close chat history"
+        aria-hidden="true"
         tabIndex={-1}
         onClick={() => store.setSheet(false)}
       />
@@ -99,11 +128,19 @@ function Chat() {
   const store = useStore();
   const empty = useAgent((state) => state.chat.turns.length === 0 && !state.chat.loading);
   const loading = useAgent((state) => state.chat.loading);
+  const sheetOpen = useAgent((state) => state.sheetOpen);
+  const slideOver = useSlideOverWidth();
   useEscapeToStop();
+  // From 720px the list is a column again, so a slide-over left open closes.
+  useEffect(() => {
+    if (sheetOpen && !slideOver) store.setSheet(false);
+  }, [sheetOpen, slideOver, store]);
+  // Everything in the chat but the slide-over itself is behind it while it is open.
+  const behind = sheetOpen && slideOver;
   return (
     <section className="nz-chat" data-empty={empty ? "true" : "false"} aria-label="Chat">
       {/* Phones: a 34px row with icon-only history and new-session buttons (spec 21.10). */}
-      <div className="nz-chat-bar">
+      <div className="nz-chat-bar" inert={behind}>
         <button
           type="button"
           className="nz-btn nz-btn--icon"
@@ -128,19 +165,19 @@ function Chat() {
         <div className="nz-sunrise" />
       </div>
       {loading ? (
-        <div className="nz-chat-scroll">
+        <div className="nz-chat-scroll" inert={behind}>
           <div className="nz-thread nz-thread--loading">
             <span className="nz-spinner" role="img" aria-label="Loading" />
           </div>
         </div>
       ) : empty ? (
-        <div className="nz-chat-scroll">
+        <div className="nz-chat-scroll" inert={behind}>
           <Home composer={<Composer placement="home" />} />
         </div>
       ) : (
-        <Conversation />
+        <Conversation inert={behind} />
       )}
-      {!empty && <Composer placement="dock" />}
+      {!empty && <Composer placement="dock" inert={behind} />}
       <SessionsSheet />
     </section>
   );

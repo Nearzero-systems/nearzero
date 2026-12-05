@@ -3,6 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { $, SQL } from "bun";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
+import { phoneProblems } from "../sweep/phone.ts";
 import { type AgentStack, startAgentStack } from "../test-support/agent-stack.ts";
 
 /**
@@ -18,7 +19,8 @@ import { type AgentStack, startAgentStack } from "../test-support/agent-stack.ts
  * - a Git import with no provider: Connect links that come back to the chat's own address;
  * - attachments (a text file, a refused env file);
  * - renaming, moving (menu and drag) and deleting sessions;
- * - the phone slide-over.
+ * - the phone slide-over, with the chat behind it out of reach of pointer, keys and screen
+ *   readers until it closes (spec 32.23c);
  *
  *   bun test e2e/agent.e2e.ts             (builds the console and runs the production build)
  *   E2E_CONSOLE=dev bun test e2e/...      (uses the dev server instead)
@@ -103,6 +105,110 @@ function sessionIdOf(target: Page): string {
   const id = new URL(target.url()).searchParams.get("session");
   if (!id) throw new Error(`no session in ${target.url()}`);
   return id;
+}
+
+/** Sends a message through the API and waits until its turn is finished, with its follow-ups. */
+async function askAndWait(text: string): Promise<string> {
+  const sent = await agent.owner.call<{ session: { id: string } }>("POST", "/agent/messages", {
+    text,
+  });
+  for (let i = 0; i < 200; i++) {
+    const detail = await agent.owner.call<{
+      turns: { state: string; events: { type: string }[] }[];
+    }>("GET", `/agent/sessions/${sent.session.id}`);
+    const turn = detail.turns.at(-1);
+    if (turn?.state === "finished" && turn.events.some((event) => event.type === "suggestions")) {
+      return sent.session.id;
+    }
+    await Bun.sleep(300);
+  }
+  throw new Error(`"${text}" never finished.`);
+}
+
+interface Reach {
+  name: string;
+  pointer: boolean;
+  keyboard: boolean;
+  screenReader: boolean;
+}
+
+/**
+ * The chat's controls wholly in view outside the phone slide-over, and for each whether a tap
+ * at its middle lands on it, the Tab key gets to it (starting from `from` and going round the
+ * whole page) and the accessibility tree has it.
+ */
+async function reachChat(target: Page, from: string): Promise<Reach[]> {
+  const names = await target.evaluate(() => {
+    for (const el of document.querySelectorAll("[data-reach]")) el.removeAttribute("data-reach");
+    const scroller = document.querySelector(".nz-chat-scroll")?.getBoundingClientRect();
+    const found: string[] = [];
+    for (const el of document.querySelectorAll<HTMLElement>(
+      ".nz-chat a[href], .nz-chat button, .nz-chat textarea, .nz-chat input",
+    )) {
+      if (el.closest(".nz-sheet-layer") || (el as HTMLButtonElement).disabled) continue;
+      if (!el.checkVisibility() || el.closest(".nz-visually-hidden")) continue;
+      const box = el.getBoundingClientRect();
+      if (box.width < 2 || box.height < 2 || box.top < 0 || box.left < 0) continue;
+      if (box.bottom > innerHeight || box.right > innerWidth) continue;
+      if (scroller && el.closest(".nz-chat-scroll")) {
+        if (box.top < scroller.top || box.bottom > scroller.bottom) continue;
+      }
+      el.dataset.reach = String(found.length);
+      const label = el.getAttribute("aria-label") || el.title || el.textContent || el.tagName;
+      found.push(label.trim().replace(/\s+/g, " "));
+    }
+    return found;
+  });
+  const pointer = await target.evaluate(() =>
+    Array.from(document.querySelectorAll<HTMLElement>("[data-reach]")).map((el) => {
+      const box = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return hit !== null && el.contains(hit);
+    }),
+  );
+  const stops = await target.evaluate(
+    () =>
+      document.querySelectorAll("a[href], button, input, textarea, select, [tabindex]").length + 10,
+  );
+  // Tabbing to a control out of view scrolls the chat to it; it goes back where it was after.
+  const scrolled = await target.evaluate(
+    () => document.querySelector(".nz-chat-scroll")?.scrollTop ?? 0,
+  );
+  await target.locator(from).first().focus();
+  const tabbed = new Set<string>();
+  for (let press = 0; press < stops; press++) {
+    await target.keyboard.press("Tab");
+    const at = await target.evaluate(() => document.activeElement?.getAttribute("data-reach"));
+    if (at) tabbed.add(at);
+  }
+  await target.evaluate((top) => {
+    const scroller = document.querySelector(".nz-chat-scroll");
+    if (scroller) scroller.scrollTop = top;
+  }, scrolled);
+  await target.waitForTimeout(100);
+  const cdp = await target.context().newCDPSession(target);
+  await cdp.send("DOM.enable");
+  await cdp.send("Accessibility.enable");
+  const { root } = await cdp.send("DOM.getDocument", { depth: 0 });
+  const reach: Reach[] = [];
+  for (const [index, name] of names.entries()) {
+    const { nodeId } = await cdp.send("DOM.querySelector", {
+      nodeId: root.nodeId,
+      selector: `[data-reach="${index}"]`,
+    });
+    const { nodes } = await cdp.send("Accessibility.getPartialAXTree", {
+      nodeId,
+      fetchRelatives: false,
+    });
+    reach.push({
+      name,
+      pointer: pointer[index] === true,
+      keyboard: tabbed.has(String(index)),
+      screenReader: nodes[0] !== undefined && !nodes[0].ignored,
+    });
+  }
+  await cdp.detach();
+  return reach;
 }
 
 /** Every text column of the Agent's tables and the audit record (spec 19.8 acceptance). */
@@ -516,6 +622,59 @@ describe("the Agent chat", () => {
       document.documentElement.clientWidth,
     ]);
     expect(width[0]).toBeLessThanOrEqual((width[1] as number) + 1);
+    await phone.context.close();
+  }, 300_000);
+
+  test("phones: with the list open the chat behind it is out of reach, and closing it gives it back", async () => {
+    const sessionId = await askAndWait("Please do three steps for me");
+    const phone = await newPage(375, "light");
+    await open(phone.page, `${agentPath}?session=${sessionId}`);
+    await phone.page.locator(".nz-suggested").waitFor({ timeout: 15_000 });
+    await phone.page.waitForTimeout(300);
+    const layer = phone.page.locator(".nz-sheet-layer");
+    const history = phone.page.locator(".nz-chat-bar button", { hasText: "Chat history" });
+    const before = await reachChat(phone.page, ".nz-chat-bar button");
+    // The chat bar, the steps, Copy and Edit, the follow-ups and the message box.
+    expect(before.length).toBeGreaterThanOrEqual(10);
+    expect(before.map((control) => control.name)).toContain("Chat history");
+    expect(before.map((control) => control.name)).toContain("Listed projects1 project");
+    expect(before.filter((c) => !(c.pointer && c.keyboard && c.screenReader))).toEqual([]);
+
+    await history.click();
+    await phone.page.waitForFunction(
+      () => document.querySelector(".nz-sheet-layer")?.getAttribute("data-open") === "true",
+    );
+    await phone.page.waitForTimeout(260);
+    // Not one of them can be tapped, tabbed to or found by a screen reader.
+    const behind = await reachChat(phone.page, ".nz-sheet-panel a");
+    expect(behind.map((control) => control.name)).toEqual(before.map((control) => control.name));
+    expect(behind.filter((c) => c.pointer || c.keyboard || c.screenReader)).toEqual([]);
+    expect(await layer.getAttribute("data-open")).toBe("true");
+    // So the sweep counts none of them as covered (sweep/phone.ts).
+    const problems = await phone.page.evaluate(phoneProblems);
+    expect(problems.filter((problem) => problem.startsWith("covered control"))).toEqual([]);
+
+    // Escape closes it: focus is back on the history button and everything is reachable again.
+    await phone.page.locator(".nz-sheet-panel a").first().focus();
+    await phone.page.keyboard.press("Escape");
+    expect(await layer.getAttribute("data-open")).toBe("false");
+    await phone.page.waitForTimeout(220);
+    expect(
+      await phone.page.evaluate(() => document.activeElement?.getAttribute("title") ?? null),
+    ).toBe("Chat history");
+    const after = await reachChat(phone.page, ".nz-chat-bar button");
+    expect(after).toEqual(before);
+
+    // Widened past 720px with the list open, the list closes and leaves nothing out of reach.
+    await history.click();
+    await phone.page.waitForFunction(
+      () => document.querySelector(".nz-sheet-layer")?.getAttribute("data-open") === "true",
+    );
+    await phone.page.setViewportSize({ width: 1024, height: 812 });
+    await phone.page.waitForFunction(
+      () => document.querySelector(".nz-sheet-layer")?.getAttribute("data-open") === "false",
+    );
+    expect(await phone.page.locator(".nz-chat [inert]:not(.nz-sheet-panel)").count()).toBe(0);
     await phone.context.close();
   }, 300_000);
 

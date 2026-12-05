@@ -82,7 +82,14 @@ function FileChip({ file }: { file: ComposerFile }) {
   );
 }
 
-export function Composer({ placement }: { placement: "home" | "dock" }) {
+export function Composer({
+  placement,
+  inert = false,
+}: {
+  placement: "home" | "dock";
+  /** Behind the phone slide-over while it is open (AgentApp.tsx). */
+  inert?: boolean;
+}) {
   const store = useStore();
   const composer = useAgent((state) => state.composer);
   const home = useAgent((state) => state.home);
@@ -150,7 +157,7 @@ export function Composer({ placement }: { placement: "home" | "dock" }) {
   };
 
   return (
-    <div className={placement === "home" ? "nz-dock nz-dock--home" : "nz-dock"}>
+    <div className={placement === "home" ? "nz-dock nz-dock--home" : "nz-dock"} inert={inert}>
       {away && (
         <button
           type="button"

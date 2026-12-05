@@ -577,7 +577,12 @@ function AskAboutSelection({ scroller }: { scroller: HTMLElement | null }) {
 
 // ---- The conversation
 
-export function Conversation() {
+export function Conversation({
+  inert = false,
+}: {
+  /** Behind the phone slide-over while it is open (AgentApp.tsx). */
+  inert?: boolean;
+}) {
   const store = useStore();
   const turns = useAgent((state) => state.chat.turns);
   const session = useAgent((state) => state.chat.session);
@@ -632,6 +637,7 @@ export function Conversation() {
     <>
       <div
         className="nz-chat-scroll"
+        inert={inert}
         ref={(node) => {
           scrollerRef.current = node;
           setScroller(node);
@@ -673,7 +679,7 @@ export function Conversation() {
           ))}
         </div>
       </div>
-      <AskAboutSelection scroller={scroller} />
+      {!inert && <AskAboutSelection scroller={scroller} />}
     </>
   );
 }
