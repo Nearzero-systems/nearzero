@@ -7,7 +7,7 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
-import { BUILD_CACHE_COMPONENT, NEARZERO_LABELS } from "@nearzero/shared";
+import { BUILD_CACHE_COMPONENT, NEARZERO_LABELS, packVolumeText } from "@nearzero/shared";
 import { sql } from "kysely";
 import { ObjectRegistry } from "../src/access/objects.ts";
 import { HostnameProviders } from "../src/deploys/hostnames.ts";
@@ -316,5 +316,67 @@ describe("a deleted service's build caches go with it (B2-22)", () => {
     );
     expect(done).toEqual({ removed: true });
     expect([...runner.volumes.keys()]).toEqual([`${service.appName}-data`]);
+  });
+
+  test("and the caches pack named itself for its image, only its own (32.24)", async () => {
+    const service = await app({ image: "nginx:alpine", servicePort: 80 });
+    await deployAndRun(service.id);
+    const ours = (tag: string, kind: string) =>
+      `pack-cache-nearzero_${packVolumeText(service.appName)}_${tag}-0123456789ab.${kind}`;
+    const inUse = ours("0badf00d", "launch");
+    const others = [
+      // Another app whose name starts the same, a person's own, and nearzero/<name>:latest.
+      `pack-cache-nearzero_${service.appName}x_1a2b3c4d-0123456789ab.launch`,
+      "pack-cache-myapp_latest-0123456789ab.launch",
+      `pack-cache-nearzero_${service.appName}_latest-0123456789ab.launch`,
+    ];
+    for (const name of [ours("1a2b3c4d", "launch"), ours("deadbeef", "build"), inUse, ...others]) {
+      runner.volumes.set(name, {});
+    }
+    runner.containers.set("mine-1", {
+      id: "mine-1",
+      name: "mine",
+      image: "alpine:3.22",
+      labels: {},
+      env: {},
+      state: "exited",
+      exitCode: 0,
+      startedAt: new Date().toISOString(),
+      restartCount: 0,
+      output: "",
+      ports: [],
+      files: [],
+      mounts: [{ type: "volume", source: inUse }],
+      createdAt: Date.now(),
+    });
+    const row = await h.test.db
+      .selectFrom("service")
+      .selectAll()
+      .where("id", "=", service.id)
+      .executeTakeFirstOrThrow();
+    const done = await runnerTeardown(h.services).remove(
+      {
+        serviceId: row.id,
+        workspaceId: row.workspace_id,
+        projectId: row.project_id,
+        environmentId: row.environment_id,
+        kind: row.kind,
+        name: row.name,
+        appName: row.app_name,
+        serverId: row.server_id,
+        status: row.status,
+        settings: row.settings ?? {},
+      },
+      { stopFirst: true, removeVolumes: false, signal: new AbortController().signal },
+    );
+    expect(done).toEqual({
+      removed: true,
+      notes: [
+        `The build cache volume ${inUse} that pack made for it is used by a container that isn't this service's, so it was kept.`,
+      ],
+    });
+    expect([...runner.volumes.keys()].sort()).toEqual([inUse, ...others].sort());
+    runner.containers.delete("mine-1");
+    for (const name of [inUse, ...others]) runner.volumes.delete(name);
   });
 });

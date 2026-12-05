@@ -277,6 +277,34 @@ describe("server.uninstall (spec 32.10)", () => {
     );
   });
 
+  test("the buildpacks caches pack named itself for Nearzero's images go; the person's stay (32.24)", async () => {
+    const world = pretendDocker();
+    const inUse = "pack-cache-nearzero_blog-q1w2e3_0badf00d-00112233aabb.launch";
+    world.volumes.push(
+      { id: "p1", name: "pack-cache-nearzero_web-abc123_1a2b3c4d-0123456789ab.launch", labels: {} },
+      {
+        id: "p2",
+        name: "pack-cache-nearzero_shop-c_o_nsole-x1y2z3_deadbeef-ba9876543210.build",
+        labels: {},
+      },
+      { id: "p3", name: inUse, labels: {}, inUse: true },
+      { id: "p4", name: "pack-cache-myapp_latest-0123456789ab.launch", labels: {} },
+      { id: "p5", name: "pack-cache-nearzero_web_latest-0123456789ab.launch", labels: {} },
+    );
+    const answer = await uninstallServer({ delaySeconds: 0 }, context(world), deps().value);
+    expect(world.volumes.map((one) => one.name)).toEqual([
+      "mine_data",
+      inUse,
+      "pack-cache-myapp_latest-0123456789ab.launch",
+      "pack-cache-nearzero_web_latest-0123456789ab.launch",
+    ]);
+    // Its two labelled volumes and two of pack's; the one a container uses is named.
+    expect(answer.removed.volumes).toBe(4);
+    expect(answer.kept).toContain(
+      `the volume ${inUse}, which a container that isn't Nearzero's uses`,
+    );
+  });
+
   test("the Nearzero host's runner refuses: the uninstaller there removes it", async () => {
     const world = pretendDocker();
     const promise = uninstallServer({ delaySeconds: 0 }, context(world, true), deps().value);

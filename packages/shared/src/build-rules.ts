@@ -70,3 +70,40 @@ export function isBuildToolName(name: string): boolean {
 
 /** The component label of a service's build cache volumes (spec 3.3, 23.1; B2-22). */
 export const BUILD_CACHE_COMPONENT = "build-cache";
+
+/**
+ * The buildpacks caches pack named itself, without labels: before each cache got its own
+ * `--cache` value (spec 32.24), pack 0.40 read only the first of the two, and made a new launch
+ * cache volume on every build, which teardown and uninstall must still find (spec 32.10). pack
+ * names such a volume `pack-cache-<repository>_<tag>-<12 hex digits>.<build|launch|kaniko>`, the
+ * repository's `/` turned into `_` and every aux, com, con, lpt, nul and prn in the name spelled
+ * with underscores (a_u_x). Nearzero builds `nearzero/<app name>:<first 8 hex digits of the
+ * deployment id>`, so its caches are `pack-cache-nearzero_<app name>_<8 hex>-<12 hex>.<kind>`;
+ * a person's own (`pack-cache-myapp_latest-…`, `pack-cache-library_…`) never match. The
+ * uninstaller matches the same pattern (installer/uninstall.sh, NZU_PACK_CACHE).
+ */
+export const NEARZERO_PACK_CACHE =
+  /^pack-cache-nearzero_[a-z0-9._-]+_[0-9a-f]{8}-[0-9a-f]{12}\.(build|launch|kaniko)$/;
+
+const PACK_RESERVED = ["aux", "com", "con", "lpt", "nul", "prn"];
+
+/** A name as pack writes it into a cache volume's name (its renaming of Windows' reserved names). */
+export function packVolumeText(text: string): string {
+  let out = text;
+  for (const word of PACK_RESERVED) out = out.replaceAll(word, word.split("").join("_"));
+  return out;
+}
+
+/**
+ * Whether a volume is a cache pack named itself for one of Nearzero's images; given an app
+ * name, for that app's own image (`nearzero/<app name>`, which no other service builds).
+ */
+export function isNearzeroPackCache(volume: string, appName?: string): boolean {
+  if (!NEARZERO_PACK_CACHE.test(volume)) return false;
+  if (appName === undefined) return true;
+  const prefix = `pack-cache-nearzero_${packVolumeText(appName)}_`;
+  return (
+    volume.startsWith(prefix) &&
+    /^[0-9a-f]{8}-[0-9a-f]{12}\.(build|launch|kaniko)$/.test(volume.slice(prefix.length))
+  );
+}

@@ -3,6 +3,7 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  isNearzeroPackCache,
   NEARZERO_LABELS,
   type ParsedCommandParams,
   type ServerUninstallAnswer,
@@ -25,7 +26,9 @@ import { SETUP_ADDED_BLOCK } from "./setup-added.ts";
  * - the networks of the Compose stacks it deployed: projects named by those containers' and
  *   Nearzero's volumes' Compose labels, and by the stack folders in its work folder
  *   (`<work>/compose/<project>`, which only the runner writes);
- * - volumes and networks carrying `dev.nearzero.edition=1`;
+ * - volumes and networks carrying `dev.nearzero.edition=1`, and the buildpacks caches pack named
+ *   itself for Nearzero's images (`pack-cache-nearzero_<app>_…`, spec 32.24), each unless a
+ *   container that isn't Nearzero's uses it;
  * - images carrying `dev.nearzero.edition=1`, the images it recorded pulling for builds and the
  *   build cache records it recorded its builds making, each unless something else uses it;
  * - the firewall rules it added for published ports (firewall.json), by syncing with nothing
@@ -255,6 +258,22 @@ export async function uninstallServer(
     } catch (error) {
       if (error instanceof DockerError && error.status === 404) continue;
       kept.push(`the volume ${volume.Name}, which something else still uses`);
+    }
+  }
+  // The buildpacks caches pack named itself, without labels, for Nearzero's images (spec 32.24):
+  // matched by the exact name pack gives them, so a person's own pack caches stay.
+  for (const volume of await docker.listVolumes([])) {
+    if (!isNearzeroPackCache(volume.Name)) continue;
+    try {
+      await docker.removeVolume(volume.Name);
+      removed.volumes++;
+    } catch (error) {
+      if (error instanceof DockerError && error.status === 404) continue;
+      kept.push(
+        error instanceof DockerError && error.status === 409
+          ? `the volume ${volume.Name}, which a container that isn't Nearzero's uses`
+          : `the volume ${volume.Name} (${what(error)})`,
+      );
     }
   }
 

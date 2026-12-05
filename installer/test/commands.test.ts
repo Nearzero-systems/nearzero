@@ -4,6 +4,7 @@ import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { processSpecs } from "../../container/supervise.ts";
+import { NEARZERO_PACK_CACHE } from "../../packages/shared/src/build-rules.ts";
 import { VERSION } from "../../packages/shared/src/version.ts";
 import { checksumLine, PATHS, sha256 } from "../scripts/files.ts";
 import { releaseFiles } from "../scripts/release.ts";
@@ -495,6 +496,96 @@ printf '%s\n' "$calls" | grep 'builder' | sort -u`,
     expect(question).toContain("data included");
     expect(question).toContain("the images it pulled or built, its build cache");
     expect(question).toContain("answer N and run first: sudo nearzero backup-db");
+  });
+});
+
+describe("uninstall.sh and the caches pack named itself for Nearzero's images (spec 32.24)", () => {
+  const OURS = [
+    "pack-cache-nearzero_web-abc123_1a2b3c4d-0123456789ab.launch",
+    "pack-cache-nearzero_shop-c_o_nsole-x1y2z3_deadbeef-ba9876543210.build",
+  ];
+  const IN_USE = "pack-cache-nearzero_blog-q1w2e3_0badf00d-00112233aabb.launch";
+  const THEIRS = [
+    "pack-cache-myapp_latest-0123456789ab.launch",
+    "pack-cache-library_nearzero_latest-0123456789ab.launch",
+    "pack-cache-nearzero_web_latest-0123456789ab.launch",
+    "mine_data",
+  ];
+  /** A stand-in Docker with pack's caches: two of Nearzero's, one a person's container uses. */
+  const DOCKER = (volumes: string[]) => `calls=""
+docker() {
+  calls="$calls
+docker $*"
+  case "$*" in
+    "info") return 0 ;;
+    "volume ls -q") printf '%s\\n' ${volumes.join(" ")} ;;
+    "ps -a --filter volume=${IN_USE} --format {{.Names}}") printf 'mine-builder\\nmine-old\\n' ;;
+    *inspect*) return 1 ;;
+  esac
+  return 0
+}`;
+
+  test("only Nearzero's go; one a container that isn't Nearzero's uses stays, and is named", async () => {
+    const root = await pretendServer();
+    try {
+      const run = await uninstallWith(
+        root,
+        `${DOCKER([...OURS, IN_USE, ...THEIRS])}
+nzu_remove_docker_objects
+printf '%s\\n' "$calls" | grep 'volume rm'
+printf 'kept:%s\\n' "$NZU_KEPT_VOLUMES"`,
+      );
+      for (const name of OURS) expect(run.out).toContain(`docker volume rm ${name}\n`);
+      expect(run.out).not.toContain(`volume rm ${IN_USE}`);
+      for (const name of THEIRS) expect(run.out).not.toContain(name);
+      expect(run.out).toContain(`kept:\n  ${IN_USE}, used by mine-builder, mine-old\n`);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("the uninstaller matches exactly the pattern Nearzero's code does", async () => {
+    const source = await Bun.file(PATHS.uninstall).text();
+    expect(source).toContain(`\nNZU_PACK_CACHE='${NEARZERO_PACK_CACHE.source}'\n`);
+  });
+
+  test("caches an earlier uninstall left count as Nearzero's, so it removes them; a person's don't", async () => {
+    const root = await mkdtemp(join(tmpdir(), "nz1-pack-cache-"));
+    try {
+      const ours = await uninstallWith(
+        root,
+        `${DOCKER([OURS[0] as string, ...THEIRS])}\nnzu_anything_installed && echo installed`,
+      );
+      expect(ours.out.trim()).toBe("installed");
+      const rerun = await uninstallWith(
+        root,
+        `${DOCKER([OURS[0] as string, ...THEIRS])}\nmain --yes\necho "---"; printf '%s\\n' "$calls" | grep 'volume rm'`,
+      );
+      expect({ code: rerun.code, rm: rerun.out.split("---\n")[1] }).toEqual({
+        code: 0,
+        rm: `docker volume rm ${OURS[0]}\n`,
+      });
+      const theirs = await uninstallWith(
+        root,
+        `${DOCKER(THEIRS)}\nnzu_anything_installed || echo nothing`,
+      );
+      expect(theirs.out.trim()).toBe("nothing");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("its last lines name a cache it kept", async () => {
+    const root = await pretendServer();
+    try {
+      const run = await uninstallWith(root, `${DOCKER([...OURS, IN_USE])}\nmain --yes`);
+      expect(run.code).toBe(0);
+      expect(run.out).toContain(
+        `These build cache volumes pack made for Nearzero were kept because something else still\nuses them:\n  ${IN_USE}, used by mine-builder, mine-old\n`,
+      );
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });
 

@@ -1,4 +1,4 @@
-import { BUILD_CACHE_COMPONENT, NEARZERO_LABELS } from "@nearzero/shared";
+import { BUILD_CACHE_COMPONENT, isNearzeroPackCache, NEARZERO_LABELS } from "@nearzero/shared";
 import { sql } from "kysely";
 import type { ServiceTeardown, TeardownResult, TeardownTarget } from "../deletion/teardown.ts";
 import { routePrefix } from "../deploys/pipeline.ts";
@@ -151,6 +151,25 @@ export function runnerTeardown(services: ControlServices): ServiceTeardown {
             if (error instanceof RunnerCommandError && error.runnerCode === "not_found") return;
             throw error;
           });
+        }
+        // The buildpacks caches pack named itself, without labels, for its image (spec 32.24):
+        // their names hold the image's repository, nearzero/<app name>, which is this service's
+        // alone (as for its images above). One a container still uses stays, and is said.
+        if (target.kind === "application") {
+          const all = (await ops.command("volume.list", { labels: [] })) as { Name: string }[];
+          for (const { Name: name } of all) {
+            if (!isNearzeroPackCache(name, target.appName)) continue;
+            await ops.command("volume.remove", { name, force: false }).catch((error) => {
+              if (error instanceof RunnerCommandError && error.runnerCode === "not_found") return;
+              if (error instanceof RunnerCommandError && error.runnerCode === "conflict") {
+                keptNotes.push(
+                  `The build cache volume ${name} that pack made for it is used by a container that isn't this service's, so it was kept.`,
+                );
+                return;
+              }
+              throw error;
+            });
+          }
         }
         if (options.removeVolumes || target.kind === "compose") {
           const labelled = (await ops.command("volume.list", {

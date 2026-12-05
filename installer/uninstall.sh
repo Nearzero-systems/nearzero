@@ -492,6 +492,10 @@ NZU_LABEL="dev.nearzero.edition=1"
 NZU_PROJECT_LABEL="com.docker.compose.project=nearzero1"
 # The buildx builder Railpack builds use (its BuildKit container and cache carry the label).
 NZU_BUILDER="nearzero-railpack"
+# The buildpacks caches pack named itself, without labels, for Nearzero's images (spec 32.24):
+# exactly the names pack 0.40 gives nearzero/<app name>:<8 hex digits>, so a person's own pack
+# caches never match (the same pattern as NEARZERO_PACK_CACHE in packages/shared build-rules.ts).
+NZU_PACK_CACHE='^pack-cache-nearzero_[a-z0-9._-]+_[0-9a-f]{8}-[0-9a-f]{12}\.(build|launch|kaniko)$'
 # The control plane's container, which lists the servers and asks their runners (spec 32.10), and
 # the bundled database, read when the control plane can't be asked (spec 32.23b).
 NZU_CONTROL="nearzero-control"
@@ -655,8 +659,14 @@ nzu_ids() {
   esac
 }
 
+# pack's own caches for Nearzero's images (NZU_PACK_CACHE), by name.
+nzu_pack_caches() {
+  docker volume ls -q 2>/dev/null | grep -E "$NZU_PACK_CACHE"
+}
+
 # Anything of Nearzero 1.0's on this server, server setup's own files included (even after a
-# setup that stopped early, spec 32.23b).
+# setup that stopped early, spec 32.23b), and pack's caches for its images left by an earlier
+# uninstall (spec 32.24).
 nzu_anything_installed() {
   local path
   nzu_own_folder && return 0
@@ -665,7 +675,7 @@ nzu_anything_installed() {
     [ -e "$path" ] && return 0
   done
   if nzu_docker; then
-    [ -n "$(nzu_ids container)$(nzu_ids volume)$(nzu_ids network)" ] && return 0
+    [ -n "$(nzu_ids container)$(nzu_ids volume)$(nzu_ids network)$(nzu_pack_caches)" ] && return 0
   fi
   return 1
 }
@@ -990,8 +1000,11 @@ nzu_stack_projects() {
   } 2>/dev/null | grep -E '^[a-z0-9][a-z0-9_-]{0,62}$' | grep -vx 'nearzero1' | sort -u
 }
 
+# pack's caches kept because something else still uses them, one line each.
+NZU_KEPT_VOLUMES=""
+
 nzu_remove_docker_objects() {
-  local ids projects project
+  local ids projects project volume users
   projects=$(nzu_stack_projects)
   if [ -f "$NZU_DIR/compose.yml" ] && [ -f "$NZU_DIR/.env" ]; then
     nzu_compose --profile '*' down --volumes --timeout 30 >/dev/null 2>&1 </dev/null
@@ -1002,6 +1015,16 @@ nzu_remove_docker_objects() {
   ids=$(nzu_ids volume)
   # shellcheck disable=SC2086
   [ -z "$ids" ] || docker volume rm --force $ids >/dev/null 2>&1
+  # pack's own caches for Nearzero's images, once its containers are gone; one a container that
+  # isn't Nearzero's uses stays, and is named.
+  for volume in $(nzu_pack_caches); do
+    users=$(docker ps -a --filter "volume=$volume" --format '{{.Names}}' 2>/dev/null | tr '\n' ' ')
+    if [ -n "$users" ] || ! docker volume rm "$volume" >/dev/null 2>&1; then
+      # shellcheck disable=SC2086
+      NZU_KEPT_VOLUMES="$NZU_KEPT_VOLUMES
+  $volume${users:+, used by $(nzu_join $users)}"
+    fi
+  done
   ids=$(nzu_ids network)
   # shellcheck disable=SC2086
   [ -z "$ids" ] || docker network rm $ids >/dev/null 2>&1
@@ -1478,6 +1501,10 @@ main() {
     nzu_say "These images were kept because they were on this server before Nearzero, or something"
     nzu_say "else still uses them:"
     printf '%s\n' "$leftover" | sed 's/^/  /'
+  fi
+  if [ -n "$NZU_KEPT_VOLUMES" ]; then
+    nzu_say "These build cache volumes pack made for Nearzero were kept because something else still"
+    nzu_say "uses them:$NZU_KEPT_VOLUMES"
   fi
 }
 
