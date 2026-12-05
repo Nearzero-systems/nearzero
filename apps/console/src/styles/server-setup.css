@@ -129,6 +129,16 @@
     margin: 2px 0 0;
   }
 
+  /* The runner's update after an upgrade, under its fields (spec 32.25). */
+  .nz-sd-runner-update {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-sd-runner-update[hidden] {
+    display: none;
+  }
+
   .nz-sd-group-title {
     margin: 0;
     color: var(--nz-text);

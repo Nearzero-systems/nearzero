@@ -1,4 +1,4 @@
-import type { ControlAddressView } from "@nearzero/shared/browser";
+import type { ControlAddressView, RunnerUpdateView } from "@nearzero/shared/browser";
 import type { ServiceKind } from "./types.ts";
 
 /**
@@ -427,6 +427,14 @@ export interface RunnerView {
   updateNeeded: boolean;
   /** HTTP/3 on the router (R3-22); null when the runner isn't connected or doesn't say. */
   http3?: { enabled: boolean; message: string | null } | null;
+  /** This Nearzero's version, which an older runner is updated to (spec 32.25). */
+  nearzeroVersion?: string;
+  /** The runner is older than this Nearzero's (spec 32.25). */
+  outdated?: boolean;
+  /** Its update after an upgrade while it waits or runs, or after it failed (spec 32.25). */
+  update?: RunnerUpdateView | null;
+  /** "Update runner" can start one now (for people who may set the server up). */
+  canUpdate?: boolean;
 }
 
 export interface ServerRecord {

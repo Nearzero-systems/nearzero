@@ -25,6 +25,7 @@ import {
   noticeForRun,
   noticeForView,
   overviewGroups,
+  runnerUpdateLine,
   type SetupNotice,
   setUpChanged,
   when,
@@ -37,6 +38,7 @@ import {
   latestServer,
   publishServer,
   type ServerView,
+  updateRunner,
   watchSetup,
 } from "./server-state.ts";
 import { showToast } from "./toasts.ts";
@@ -185,7 +187,29 @@ function renderServer(root: HTMLElement, server: ServerView): void {
     q(root, "[data-details-forget-key]"),
     Boolean(server.hostKeyFingerprint) && Boolean(session?.canManage),
   );
+  renderRunnerUpdate(root, server);
   renderSetupButton(root);
+}
+
+/**
+ * The runner's update after an upgrade (spec 32.25): "Updating the runner to …" while it runs,
+ * when it waits its turn, or why it failed (in red); Update runner while the runner is older and
+ * no update runs, for who may set the server up.
+ */
+function renderRunnerUpdate(root: HTMLElement, server: ServerView): void {
+  const line = runnerUpdateLine(server.runner, "overview");
+  const element = q(root, "[data-sd-runner-update]");
+  if (element) {
+    element.textContent = line?.text ?? "";
+    element.hidden = !line;
+    element.dataset.tone = line?.tone ?? "";
+    element.classList.toggle("nz-danger-text", line?.tone === "fail");
+    element.classList.toggle("nz-dim", line !== null && line.tone !== "fail");
+  }
+  show(
+    q(root, "[data-sd-update-runner]"),
+    Boolean(session?.canManage) && server.runner.canUpdate === true,
+  );
 }
 
 // ---- Checks (spec 9.4)
@@ -698,6 +722,8 @@ function reset(root: HTMLElement, server: ServerView | null): void {
   for (const group of root.querySelectorAll("[data-sd-fields]")) group.replaceChildren();
   text(root, "[data-sd-description]", "");
   show(q(root, "[data-details-forget-key]"), false);
+  show(q(root, "[data-sd-update-runner]"), false);
+  show(q(root, "[data-sd-runner-update]"), false);
   show(q(root, "[data-sd-address-group]"), false);
   show(q(root, "[data-sd-no-domain]"), false);
   show(q(root, "[data-sd-dns-error]"), false);
@@ -828,6 +854,13 @@ function onClick(event: MouseEvent): void {
   const id = encodeURIComponent(serverId);
   if (target.closest("[data-sd-tab]")) {
     session.tabChosen = true;
+    return;
+  }
+  const updateButton = target.closest<HTMLButtonElement>("[data-sd-update-runner]");
+  if (updateButton) {
+    void busy(updateButton, async () => {
+      await updateRunner(serverId);
+    });
     return;
   }
   const useUser = target.closest<HTMLButtonElement>("[data-setup-use-user]");

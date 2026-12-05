@@ -8,6 +8,7 @@ import {
 import type { ServerRecord } from "../lib/data/operations-types.ts";
 import { asApiError, callApi, clearErrors, refreshPage, showErrors } from "./api.ts";
 import { openDialog } from "./dialogs.ts";
+import { updateRunner } from "./server-state.ts";
 import { showToast } from "./toasts.ts";
 
 /**
@@ -459,6 +460,12 @@ export function initServers(): void {
     if (setup) {
       const id = setup.dataset.serverSetup ?? "";
       if (!ask("setup", id, serverOf(id))) void showJoinCommand(id, setup);
+      return;
+    }
+    // Update runner (spec 32.25), from the card's menu.
+    const update = target?.closest<HTMLElement>("[data-server-runner-update]");
+    if (update) {
+      void updateRunner(update.dataset.serverRunnerUpdate ?? "");
       return;
     }
     const details = target?.closest<HTMLElement>("[data-server-details]");

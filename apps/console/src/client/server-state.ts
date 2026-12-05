@@ -1,7 +1,14 @@
+import { RUNNER_UPDATE_MESSAGES } from "@nearzero/shared/browser";
 import type { ServerRecord } from "../lib/data/operations-types.ts";
-import { isSettling, mayHaveStoppedReporting, serverCardModel } from "../lib/servers.ts";
-import { callApi } from "./api.ts";
+import {
+  isSettling,
+  mayHaveStoppedReporting,
+  runnerUpdateOpen,
+  serverCardModel,
+} from "../lib/servers.ts";
+import { asApiError, callApi } from "./api.ts";
 import { dropPrefetched } from "./prefetch.ts";
+import { showToast } from "./toasts.ts";
 
 /**
  * One live state per server in the browser (spec 32.1): every place on the page that shows a
@@ -19,6 +26,9 @@ import { dropPrefetched } from "./prefetch.ts";
  *   turns Failed and offers Run setup again.
  * - `watchSetup(id)`: a setup was just started from this page (its dialog may already be closed):
  *   the page reads the server now, so its card says Setting up and is watched from there.
+ * - A server whose runner update waits or runs (spec 32.25) is watched the same way, so its card
+ *   and Overview say "Updating the runner to …" and then how it ended. `updateRunner(id)` is
+ *   Update runner, from the card's menu and the Overview.
  */
 
 export type ServerView = ServerRecord;
@@ -75,11 +85,25 @@ export function paintServerCard(card: HTMLElement, server: ServerView): void {
     error.textContent = model.error ?? "";
     error.hidden = !model.error;
   }
+  const runnerLine = card.querySelector<HTMLElement>("[data-server-runner-line]");
+  if (runnerLine) {
+    runnerLine.textContent = model.runnerUpdate?.text ?? "";
+    runnerLine.hidden = !model.runnerUpdate;
+    runnerLine.dataset.tone = model.runnerUpdate?.tone ?? "";
+    runnerLine.classList.toggle("nz-danger-text", model.runnerUpdate?.tone === "fail");
+    runnerLine.classList.toggle("nz-dim", model.runnerUpdate?.tone !== "fail");
+  }
   // The menu: View always; Run setup again while it isn't ready, for who may set it up.
   for (const item of document.querySelectorAll<HTMLElement>(
     `[data-server-setup="${CSS.escape(server.id)}"]`,
   )) {
     item.hidden = !model.offerSetup;
+  }
+  // Update runner while the runner is older and no update runs (spec 32.25).
+  for (const item of document.querySelectorAll<HTMLElement>(
+    `[data-server-runner-update="${CSS.escape(server.id)}"]`,
+  )) {
+    item.hidden = !model.offerRunnerUpdate;
   }
 }
 
@@ -114,7 +138,10 @@ function watched(): string[] {
   for (const card of document.querySelectorAll<HTMLElement>("[data-server-card]")) {
     const id = card.dataset.serverCard ?? "";
     const readiness = views.get(id)?.readiness ?? card.dataset.readiness ?? "";
-    if (id && !followed.has(id) && isSettling(readiness)) ids.add(id);
+    const runner = (views.get(id) ?? cardServer(id))?.runner;
+    if (id && !followed.has(id) && (isSettling(readiness) || runnerUpdateOpen(runner))) {
+      ids.add(id);
+    }
   }
   return [...ids];
 }
@@ -159,6 +186,23 @@ export async function watchSetup(id: string): Promise<void> {
   if (followed.has(id)) return;
   await look(id);
   scheduleWatch();
+}
+
+/**
+ * Update runner (spec 32.25): updates the server's runner now, or tries a failed update again,
+ * then reads the server so its card and Overview say "Updating the runner to …".
+ */
+export async function updateRunner(id: string): Promise<boolean> {
+  try {
+    await callApi("POST", `/servers/${encodeURIComponent(id)}/runner/update`);
+  } catch (error) {
+    showToast(asApiError(error).message, { tone: "error" });
+    return false;
+  }
+  showToast(RUNNER_UPDATE_MESSAGES.started, { tone: "success" });
+  await look(id);
+  scheduleWatch();
+  return true;
 }
 
 /** Starts watching whatever the new page shows (call on every page load). */

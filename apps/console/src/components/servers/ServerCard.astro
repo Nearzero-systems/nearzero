@@ -1,4 +1,5 @@
 ---
+import { RUNNER_UPDATE_MESSAGES } from "@nearzero/shared/browser";
 import type { ServerRecord } from "../../lib/data/index.ts";
 import { serverCardModel } from "../../lib/servers.ts";
 import Button from "../ui/Button.astro";
@@ -8,9 +9,11 @@ import MenuItem from "../ui/MenuItem.astro";
 /**
  * A server's card (spec 9.1, 21.10, 32.2): its name, a small filled status label and its menu
  * on one line (the address, description and key show on hover); on phones a second line with
- * its address and number of services. A failed setup's error follows in red. The menu holds
+ * its address and number of services. A failed setup's error follows in red, and so does a
+ * failed runner update ("Updating the runner to …" while one runs, spec 32.25). The menu holds
  * every action: View (the server dialog, on Setup for a server that needs setup), Run setup
- * again while it isn't ready, Terminal, Edit, Router files and Delete.
+ * again while it isn't ready, Update runner while its runner is older and no update runs,
+ * Terminal, Edit, Router files and Delete.
  *
  * The browser repaints the card from the server's live state (client/server-state.ts, with the
  * same `serverCardModel`), so it reads Ready the moment setup finishes.
@@ -44,6 +47,7 @@ const fill = JSON.stringify({
     <Menu id={menuId} label={`Actions for ${server.name}`} placement="bottom-end">
       <MenuItem icon="info" data-server-details={server.id}>View</MenuItem>
       {canManage && <MenuItem icon="refresh" data-server-setup={server.id} hidden={!model.offerSetup}>Run setup again</MenuItem>}
+      {canManage && <MenuItem icon="arrow-up" data-server-runner-update={server.id} hidden={!model.offerRunnerUpdate}>{RUNNER_UPDATE_MESSAGES.button}</MenuItem>}
       {canManage && <MenuItem icon="terminal" data-terminal-ssh={server.id} data-terminal-name={server.name}>Terminal</MenuItem>}
       {canManage && <MenuItem icon="edit" data-dialog-open="nz-server-edit" data-dialog-fill={fill}>Edit</MenuItem>}
       {canSeeRouterFiles && <MenuItem icon="docs" data-router-files={server.id} data-server-name={server.name}>Router files</MenuItem>}
@@ -64,4 +68,12 @@ const fill = JSON.stringify({
   </div>
   <p class="nz-server-meta nz-small nz-dim nz-truncate" data-server-meta>{model.meta}</p>
   <p class="nz-danger-text nz-clamp-2 nz-server-error" data-server-error hidden={!model.error}>{model.error ?? ""}</p>
+  <p
+    class:list={["nz-clamp-2 nz-server-error", model.runnerUpdate?.tone === "fail" ? "nz-danger-text" : "nz-dim"]}
+    data-server-runner-line
+    data-tone={model.runnerUpdate?.tone ?? ""}
+    hidden={!model.runnerUpdate}
+  >
+    {model.runnerUpdate?.text ?? ""}
+  </p>
 </article>

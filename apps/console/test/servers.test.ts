@@ -117,6 +117,8 @@ describe("the server's card (spec 9.1, 32.2)", () => {
       title: "ubuntu@65.1.243.111\nShop and API, Frankfurt.\n2 services · Key deploy",
       error: null,
       offerSetup: false,
+      runnerUpdate: null,
+      offerRunnerUpdate: false,
     });
     expect(serverCardModel(server({ services: 1 })).meta).toBe("65.1.243.111 · 1 service");
   });

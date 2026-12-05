@@ -35,6 +35,34 @@ export type ServerLike = Pick<
   | "services"
 >;
 
+/**
+ * A runner update's line (spec 32.25): "Updating the runner to 1.1.0-dev" while it runs, and
+ * "This server's runner is … Updating it failed: …" after it failed, on the card and the
+ * Overview; the Overview also says when one waits its turn.
+ */
+export interface RunnerUpdateLine {
+  text: string;
+  tone: "run" | "wait" | "fail";
+}
+
+export function runnerUpdateLine(
+  runner: ServerLike["runner"],
+  where: "card" | "overview",
+): RunnerUpdateLine | null {
+  const update = runner.update;
+  if (!update) return null;
+  if (update.state === "waiting") {
+    return where === "overview" ? { text: update.message, tone: "wait" } : null;
+  }
+  return { text: update.message, tone: update.state === "running" ? "run" : "fail" };
+}
+
+/** An update waits or runs: the page keeps watching the server until it ends. */
+export function runnerUpdateOpen(runner: ServerLike["runner"] | undefined): boolean {
+  const state = runner?.update?.state;
+  return state === "waiting" || state === "running";
+}
+
 export interface ServerCardModel {
   label: string;
   tone: StatusTone;
@@ -48,6 +76,13 @@ export interface ServerCardModel {
   error: string | null;
   /** Run setup again is offered while the server isn't ready (to people who may set it up). */
   offerSetup: boolean;
+  /** The runner update's line, while one runs or after one failed (spec 32.25). */
+  runnerUpdate: RunnerUpdateLine | null;
+  /**
+   * Update runner is offered while the runner is older and no update runs (to people who may set
+   * the server up, spec 32.25).
+   */
+  offerRunnerUpdate: boolean;
 }
 
 export function serverCardModel(server: ServerLike): ServerCardModel {
@@ -67,6 +102,8 @@ export function serverCardModel(server: ServerLike): ServerCardModel {
       .join("\n"),
     error: server.readiness === "setup_failed" ? (server.setup.error ?? null) : null,
     offerSetup: server.readiness !== "ready",
+    runnerUpdate: runnerUpdateLine(server.runner, "card"),
+    offerRunnerUpdate: server.runner.canUpdate === true,
   };
 }
 

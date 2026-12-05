@@ -2,6 +2,7 @@
 import {
   LEGACY_REMOVAL,
   MONITORING_MESSAGES,
+  RUNNER_UPDATE_MESSAGES,
   SERVER_DIALOG_TABS,
   SETUP_MESSAGES,
 } from "@nearzero/shared/browser";
@@ -17,7 +18,8 @@ import ControlAddress from "./ControlAddress.astro";
  * and one status badge, then tabs that switch in place (the WAI-ARIA tabs pattern: arrow keys,
  * Home and End move between them, client/misc.ts):
  * - Overview: the connection, setup and runner fields and the description in titled groups,
- *   the app address card (32.3), the daily Docker cleanup and the server's monitoring;
+ *   with the runner's update after an upgrade and Update runner (32.25), the app address card
+ *   (32.3), the daily Docker cleanup and the server's monitoring;
  * - Checks: the setup validation and Check again;
  * - Security: the security audit and Run audit;
  * - DNS: the server's hostname record in plain words, with the provider's steps folded, or,
@@ -82,8 +84,12 @@ const { domainsHref } = Astro.props;
           <dl class="nz-details-fields" data-sd-fields="connection"></dl>
         </section>
         <section class="nz-sd-group" aria-labelledby="nz-sd-status-title">
-          <h3 class="nz-sd-group-title" id="nz-sd-status-title">Setup and runner</h3>
+          <div class="nz-sd-group-head">
+            <h3 class="nz-sd-group-title" id="nz-sd-status-title">Setup and runner</h3>
+            <Button variant="outline" data-sd-update-runner hidden>{RUNNER_UPDATE_MESSAGES.button}</Button>
+          </div>
           <dl class="nz-details-fields" data-sd-fields="status"></dl>
+          <p class="nz-small nz-sd-runner-update" role="status" data-sd-runner-update hidden></p>
         </section>
         <section class="nz-sd-group" aria-labelledby="nz-sd-description-title">
           <h3 class="nz-sd-group-title" id="nz-sd-description-title">Description</h3>
