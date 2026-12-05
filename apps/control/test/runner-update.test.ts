@@ -1072,9 +1072,12 @@ describe("an update that stopped doesn't hold the server (spec 32.25)", () => {
     await Bun.sleep(200);
     expect((await updatesOf(id))[0]).toMatchObject({ state: "running" });
     await restartAs(runner, VERSION);
+    // The connection ends the update on its own: its row says so first, then the audit trail.
     await eventually(
-      "the update to end",
-      async () => (await updatesOf(id))[0]?.state === "succeeded",
+      "the update to end and be recorded",
+      async () =>
+        (await updatesOf(id))[0]?.state === "succeeded" &&
+        (await auditOf(id)).some((row) => row.action === "server.runner-update-finished"),
     );
     expect((await auditOf(id)).at(-1)?.details).toMatchObject({
       result: "updated",
