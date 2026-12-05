@@ -83,8 +83,12 @@ const COLUMNS = [
 const KEPT_MESSAGE =
   "The server was kept: some services couldn't be removed, and each shows why. Fix that, then delete the server again.";
 
-export async function removalView(db: Db, row: RemovalRow): Promise<RemovalView> {
-  const items =
+export async function removalView(
+  db: Db,
+  actor: WorkspaceActor,
+  row: RemovalRow,
+): Promise<RemovalView> {
+  const rows =
     row.run_ids.length === 0
       ? []
       : await db
@@ -93,15 +97,32 @@ export async function removalView(db: Db, row: RemovalRow): Promise<RemovalView>
           .select([
             "i.service_id",
             "i.service_name",
+            "i.environment_id",
             "i.environment_name",
             "i.state",
             "i.reason",
+            "r.project_id",
             "r.project_name",
+            "r.requested_by",
           ])
           .where("i.run_id", "in", row.run_ids)
           .orderBy("r.project_name")
           .orderBy("i.position")
           .execute();
+  // Someone following another person's removal sees only the services they were given, and
+  // counts only those, as with a project's delete (deletion/runs.ts, 32.23a).
+  const items = rows.filter(
+    (item) =>
+      item.requested_by === actor.personId ||
+      actor.access.can(
+        "service.see",
+        serviceTarget({
+          id: item.service_id,
+          project_id: item.project_id,
+          environment_id: item.environment_id,
+        }),
+      ),
+  );
   const counts = {
     waiting: items.filter((item) => item.state === "waiting").length,
     removing: items.filter((item) => item.state === "removing").length,
@@ -154,7 +175,7 @@ export async function latestRemoval(
     .limit(1)
     .executeTakeFirst()) as RemovalRow | undefined;
   if (!row) return null;
-  return removalView(services.db, row);
+  return removalView(services.db, actor, row);
 }
 
 /**
@@ -326,7 +347,7 @@ export async function startServerRemoval(
       .where("id", "=", removal.id)
       .executeTakeFirstOrThrow()) as RemovalRow;
   });
-  return removalView(db, row);
+  return removalView(db, actor, row);
 }
 
 /** Removes the runner's service and credential over SSH, when the server can be reached. */
