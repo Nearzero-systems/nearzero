@@ -26,8 +26,8 @@ export const RUNNER_PROTOCOL_VERSION = 1;
 
 /**
  * The oldest runner protocol this control plane still accepts. Runners below it are refused with
- * a message that says to run setup again, which updates it (G3-05: there is no in-place
- * "Update runner" yet, so nothing names one).
+ * a message that says to run setup again, which updates it; the server's page offers Update
+ * runner beside it, and a set-up server's older runner is updated by itself (G3-05, spec 32.25).
  */
 export const RUNNER_PROTOCOL_MIN_SUPPORTED = 1;
 

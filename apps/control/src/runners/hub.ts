@@ -15,6 +15,7 @@ import {
   parseRunnerMessage,
   type RouterState,
   RUNNER_CLOSE,
+  RUNNER_UPDATE_WORK_WAIT_MS,
   type RunnerChecks,
   type RunnerError,
   type RunnerLinkAddress,
@@ -74,6 +75,12 @@ const REPEATABLE = new Set<CommandKind>([
   "dns.status",
   "access-log.status",
 ]);
+
+/**
+ * Commands that aren't work: reads (above), and a person following logs or typing in a terminal.
+ * While a runner is replaced (spec 32.25) these are neither held nor waited for.
+ */
+const NOT_WORK = new Set<CommandKind>([...REPEATABLE, "container.logs", "container.exec"]);
 
 /** What a command waiting on a runner that restarted is told (C2-01). */
 export const LOST_TO_RUNNER_RESTART =
@@ -192,6 +199,11 @@ export interface TargetState {
 export interface HubHooks {
   /** A runner finished its hello and was welcomed (route sync, readiness). */
   onReady?: (target: string, hello: HelloMessage) => Promise<void>;
+  /**
+   * A runner was refused for its protocol (too old or too new). Its version is recorded first, so
+   * an older one can be updated (spec 32.25).
+   */
+  onRefused?: (target: string, hello: HelloMessage) => Promise<void>;
   /** A runner reported its checks (in a state message). */
   onChecks?: (target: string, checks: RunnerChecks) => Promise<void>;
   /** A target's runner went away (its connection closed and no other took its place). */
@@ -238,6 +250,8 @@ export class RunnerHub {
   readonly #streams = new Map<string, HubStream>();
   readonly #states = new Map<string, TargetState>();
   readonly #orphans = new Map<string, Orphan>();
+  /** Targets whose runner is being replaced (spec 32.25): their new work waits, with how many holds. */
+  readonly #held = new Map<string, number>();
   #stopping = false;
   /** Results already received, so a runner resending one after a reconnect is told so. */
   readonly #completed = new Set<string>();
@@ -338,6 +352,57 @@ export class RunnerHub {
     connection.socket.close(code, reason);
     this.#closed(connection, code);
     return true;
+  }
+
+  // ---- Replacing a runner (spec 32.25)
+
+  /**
+   * Holds new work for a target while its runner is replaced: commands and streams that are work
+   * (not reads, logs or terminals) wait until the hold is released, for up to
+   * RUNNER_UPDATE_WORK_WAIT_MS, and then go to whichever runner is connected. Returns the
+   * release, which is safe to call more than once.
+   */
+  holdWork(target: string): () => void {
+    this.#held.set(target, (this.#held.get(target) ?? 0) + 1);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const left = (this.#held.get(target) ?? 1) - 1;
+      if (left > 0) this.#held.set(target, left);
+      else this.#held.delete(target);
+    };
+  }
+
+  isHeld(target: string): boolean {
+    return this.#held.has(target);
+  }
+
+  /**
+   * The work a target's runner is carrying out for this control plane right now: commands sent
+   * and not finished, and keyed work found after a restart that a job follows again. Reads, logs
+   * and terminals don't count.
+   */
+  workInProgress(target: string): string[] {
+    const kinds: string[] = [];
+    for (const pending of this.#pending.values()) {
+      if (pending.target === target && !NOT_WORK.has(pending.kind)) kinds.push(pending.kind);
+    }
+    for (const orphan of this.#orphans.values()) {
+      if (orphan.target === target && !orphan.result) kinds.push("keyed work");
+    }
+    return kinds;
+  }
+
+  async #waitWhileHeld(target: string, kind: CommandKind, signal?: AbortSignal): Promise<void> {
+    if (!this.#held.has(target) || NOT_WORK.has(kind)) return;
+    const until = Date.now() + RUNNER_UPDATE_WORK_WAIT_MS;
+    this.#log.info("work waits for the server's new runner", { target, kind });
+    while (this.#held.has(target) && Date.now() < until) {
+      if (this.#stopping) throw new HubStopping();
+      if (signal?.aborted) throw new AppError("conflict", "Cancelled.");
+      await Bun.sleep(250);
+    }
   }
 
   /** True once the control plane stops: what waits on a runner gets {@link HubStopping}. */
@@ -544,6 +609,7 @@ export class RunnerHub {
         message: agreement.message,
       });
       connection.socket.close(RUNNER_CLOSE.versionRefused, "protocol outside the supported window");
+      await this.#hooks.onRefused?.(connection.target, hello);
       return;
     }
     const { serverName, publicIPv4 } = await this.#describe(connection.target);
@@ -956,6 +1022,8 @@ export class RunnerHub {
       resumeOnly?: boolean;
     } = {},
   ): Promise<unknown> {
+    // Work sent while the runner is replaced waits for the new one (spec 32.25).
+    await this.#waitWhileHeld(target, kind, options.signal);
     const connection = this.#served(target);
     if (!connection) throw await this.#offline(target);
     const timeoutMs = options.timeoutMs ?? 60_000;
@@ -1026,6 +1094,7 @@ export class RunnerHub {
     } = {},
   ): Promise<{ stream: HubStream; done: Promise<unknown> }> {
     if (!STREAMING_COMMANDS.has(kind)) throw new Error(`${kind} doesn't stream.`);
+    await this.#waitWhileHeld(target, kind);
     if (!this.isOnline(target)) throw await this.#offline(target);
     return this.#startStream(target, kind, params, options.timeoutMs, options.key, false);
   }

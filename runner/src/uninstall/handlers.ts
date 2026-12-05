@@ -51,6 +51,9 @@ export const SERVER_FILES = {
   ],
   files: [
     "/usr/local/bin/nearzero-runner",
+    // The runner an update kept, and one an update left half-way (spec 32.25).
+    "/usr/local/bin/nearzero-runner.previous",
+    "/usr/local/bin/nearzero-runner.new",
     "/var/log/nearzero-runner.log",
     "/run/nearzero-runner.pid",
   ],

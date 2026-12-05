@@ -1,4 +1,4 @@
-import { AppError, type SetupRunView } from "@nearzero/shared";
+import { AppError, RUNNER_UPDATE_MESSAGES, type SetupRunView } from "@nearzero/shared";
 import { Hono } from "hono";
 import { z } from "zod";
 import { recordAudit } from "../audit/audit.ts";
@@ -15,6 +15,7 @@ import { cleanupView, setCleanup } from "./cleanup.ts";
 import { auditServer, checkServer, validationOnOpen } from "./inspect.ts";
 import { readSetupLog, type SetupEvent, setupBus } from "./log.ts";
 import { latestRemoval } from "./removal.ts";
+import { updateRunnerNow } from "./runner-update.ts";
 import {
   endStaleRuns,
   failureOf,
@@ -220,6 +221,32 @@ export function serverSetupRoutes(services: ControlServices): Hono<AppEnv> {
     if (!run || run.server_id !== id) return c.json({ runId: null, lines: [], text: "" });
     const lines = await readSetupLog(services.db, run.id, 0, 20_000);
     return c.json({ runId: run.id, lines, text: lines.map((line) => line.text).join("\n") });
+  });
+
+  // ---- Updating an older runner (spec 32.25)
+
+  /**
+   * "Update runner": updates the server's runner now, over SSH, the way it updates by itself
+   * after an upgrade (and retries one that failed). For people who may set the server up.
+   */
+  app.post("/servers/:id/runner/update", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    if (c.req.param("id") === HOST_TARGET) {
+      throw new AppError("invalid_request", RUNNER_UPDATE_MESSAGES.hostRunner);
+    }
+    const id = serverId(c.req.param("id"));
+    await actor.access.require("server.manage", { kind: "server", id });
+    // Answers "not found" for a server of another workspace.
+    await loadView(services, actor.workspace.id, id);
+    const update = await updateRunnerNow(services, id, actor.personId);
+    await recordAudit(services.db, services.log, auditActor(actor), {
+      action: "server.runner-update-requested",
+      workspaceId: actor.workspace.id,
+      target: { kind: "server", id },
+      details: { from: update.from_version, to: update.to_version },
+    });
+    const view = await loadView(services, actor.workspace.id, id);
+    return c.json({ runner: view.runner }, 202);
   });
 
   // ---- Host key (spec 9.2, 22.5)

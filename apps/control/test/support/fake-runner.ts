@@ -71,6 +71,8 @@ export class FakeRunner {
   buildGate: Promise<void> | null = null;
   #releaseGate: (() => void) | null = null;
   builds = 0;
+  /** The version its hello reports; an older one is updated after an upgrade (spec 32.25). */
+  runnerVersion = "1.0.0-test";
   readonly #hub: RunnerHub;
   readonly #runnerId: string;
   readonly #serverId: string | null;
@@ -89,6 +91,7 @@ export class FakeRunner {
     db: Db,
     hub: RunnerHub,
     serverId: string | null = null,
+    options: { version?: string } = {},
   ): Promise<FakeRunner> {
     const row = await db
       .insertInto("runner")
@@ -96,6 +99,7 @@ export class FakeRunner {
       .returning("id")
       .executeTakeFirstOrThrow();
     const runner = new FakeRunner(hub, row.id, serverId);
+    if (options.version) runner.runnerVersion = options.version;
     await runner.reconnect();
     return runner;
   }
@@ -112,7 +116,7 @@ export class FakeRunner {
     );
     this.#send({
       type: "hello",
-      runnerVersion: "1.0.0-test",
+      runnerVersion: this.runnerVersion,
       protocol: RUNNER_PROTOCOL_VERSION,
       minProtocol: RUNNER_PROTOCOL_MIN_SUPPORTED,
       startedAt: Date.now(),

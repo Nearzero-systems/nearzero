@@ -7,6 +7,7 @@ import type { Logger } from "../log.ts";
 import { alertsOnMetrics } from "../monitoring/routes.ts";
 import { syncRoutes } from "../routing/routes.ts";
 import { setupBus } from "../server-setup/log.ts";
+import { onRunnerHello } from "../server-setup/runner-update.ts";
 import { markReadyFromRunner } from "../servers/servers.ts";
 import type { ControlServices } from "../services.ts";
 import { HOST_TARGET, RunnerHub } from "./hub.ts";
@@ -23,8 +24,20 @@ export function mandatoryChecksPass(checks: RunnerChecks): boolean {
 }
 
 export function createRunnerHub(db: Db, log: Logger, services: () => ControlServices): RunnerHub {
+  // A server's runner older than this Nearzero is updated over SSH (spec 32.25); not awaited, so
+  // the runner's welcome work goes on meanwhile.
+  const updateIfOlder = (target: string, version: string) => {
+    if (target === HOST_TARGET) return;
+    void onRunnerHello(services(), target, version).catch((error: unknown) =>
+      log.warn("couldn't queue an update of a server's runner", { target, error }),
+    );
+  };
   return new RunnerHub(db, log.child({ component: "runners" }), {
+    async onRefused(target, hello) {
+      updateIfOlder(target, hello.runnerVersion);
+    },
     async onReady(target, hello) {
+      updateIfOlder(target, hello.runnerVersion);
       if (target !== HOST_TARGET && mandatoryChecksPass(hello.checks)) {
         await markReadyFromRunner(db, target);
       }

@@ -510,7 +510,8 @@ describe("lanes (R2-15, R4-03, B1-12)", () => {
     });
     expect(w.kindsOf("backup")).toEqual(["backups.run"]);
     expect(w.kindsOf("task")).toEqual(["tasks.run"]);
-    expect(w.kindsOf("setup")).toEqual(["servers.setup"]);
+    // A runner update works over SSH like setup (spec 32.25).
+    expect(w.kindsOf("setup")).toEqual(["servers.setup", "servers.runner-update"]);
     expect([...w.kindsOf("delete")].sort()).toEqual([
       "deletion.remove-services",
       "servers.remove",

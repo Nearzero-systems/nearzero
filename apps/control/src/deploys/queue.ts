@@ -10,6 +10,7 @@ import type { Db } from "../db/database.ts";
 import { JobQueue } from "../jobs/queue.ts";
 import { silentLogger } from "../log.ts";
 import { emitDeployEvent } from "../notifications/emit.ts";
+import { runnerUpdateRunning } from "../server-setup/runner-update.ts";
 import { HOST_NAME } from "../servers/targets.ts";
 import { readAppSettings } from "../service-runtime/app-settings.ts";
 import { deployBus } from "./log.ts";
@@ -248,7 +249,10 @@ export async function startBuilding(
   } = {},
 ): Promise<
   | { start: true; resumed: boolean; row: DeploymentRow }
-  | { start: false; serverBusy?: { serverName: string; cleanup?: boolean } }
+  | {
+      start: false;
+      serverBusy?: { serverName: string; cleanup?: boolean; runnerUpdate?: string };
+    }
 > {
   const { jobId, perServer } = options;
   return db.transaction().execute(async (trx) => {
@@ -296,6 +300,14 @@ export async function startBuilding(
       return {
         start: false as const,
         serverBusy: { serverName: row.server_name ?? "this server", cleanup: true },
+      };
+    }
+    // The server's runner is being replaced (spec 32.25): the deploy starts on the new one.
+    const runnerUpdate = row.server_id ? await runnerUpdateRunning(trx, row.server_id) : null;
+    if (runnerUpdate) {
+      return {
+        start: false as const,
+        serverBusy: { serverName: row.server_name ?? "this server", runnerUpdate },
       };
     }
     if (perServer !== undefined && builds) {

@@ -2,18 +2,29 @@ import {
   http3OffMessage,
   type RunnerChecks,
   type RunnerState,
+  type RunnerUpdateView,
   routerHttp3Schema,
   runnerChecksSchema,
+  runnerIsOlder,
   type SystemInfo,
   systemInfoSchema,
+  VERSION,
 } from "@nearzero/shared";
+import {
+  carriedVersion,
+  runnerUpdateView,
+  type UpdateFacts,
+  updateFacts,
+  updateRefusal,
+} from "../server-setup/runner-update.ts";
 import type { ControlServices } from "../services.ts";
 import { HOST_TARGET, targetOf } from "./hub.ts";
 
 /**
  * The runner's link as people see it on a server's page: connected or not, its version, the
  * system it reported, "update needed" when it is older than this control plane accepts (run
- * setup again to update it, G3-05), and what is wrong with where it reaches Nearzero: refused
+ * setup again, or Update runner, to update it, G3-05), an update after an upgrade waiting,
+ * running or failed (spec 32.25), and what is wrong with where it reaches Nearzero: refused
  * for plain HTTP, with "Run setup again on the server" (spec 31, C4-05), or connected on its
  * fallback because it can't use the preferred address.
  */
@@ -37,6 +48,17 @@ export interface RunnerView {
    * the runner isn't connected or is older.
    */
   http3: { enabled: boolean; message: string | null } | null;
+  /** This Nearzero's version, which an older runner is updated to (spec 32.25). */
+  nearzeroVersion: string;
+  /** The runner is older than the one this Nearzero carries (spec 32.25). */
+  outdated: boolean;
+  /** Its update after an upgrade, while it waits or runs, or after it failed (spec 32.25). */
+  update: RunnerUpdateView | null;
+  /**
+   * "Update runner" can start an update now: a server setup set up, whose runner is older, with
+   * no update or setup going on. Only people who may set the server up see the button.
+   */
+  canUpdate: boolean;
 }
 
 export const NEVER_CONNECTED =
@@ -59,7 +81,12 @@ interface RunnerRow {
   credential_issued_at: Date | null;
 }
 
-function view(services: ControlServices, target: string, row: RunnerRow | undefined): RunnerView {
+function view(
+  services: ControlServices,
+  target: string,
+  row: RunnerRow | undefined,
+  facts: UpdateFacts | null,
+): RunnerView {
   const live = services.runners.connection(target);
   const system = systemInfoSchema.safeParse(row?.system);
   const checks = runnerChecksSchema.safeParse(
@@ -96,9 +123,11 @@ function view(services: ControlServices, target: string, row: RunnerRow | undefi
     state = "offline";
     message = OFFLINE;
   }
+  const version = live?.runnerVersion ?? row?.runner_version ?? null;
+  const carried = target === HOST_TARGET ? VERSION : carriedVersion(services);
   return {
     state,
-    version: live?.runnerVersion ?? row?.runner_version ?? null,
+    version,
     protocol: live?.protocol ?? row?.protocol ?? null,
     connectedAt: live
       ? new Date(live.connectedAt).toISOString()
@@ -110,6 +139,12 @@ function view(services: ControlServices, target: string, row: RunnerRow | undefi
     checks: checks.success ? checks.data : null,
     credentialIssuedAt: row?.credential_issued_at?.toISOString() ?? null,
     http3,
+    nearzeroVersion: VERSION,
+    outdated: target !== HOST_TARGET && runnerIsOlder(version, carried),
+    update: facts ? runnerUpdateView(facts.latest, version, carried) : null,
+    canUpdate: facts
+      ? updateRefusal({ ...facts, runnerVersion: version }, carried) === null
+      : false,
   };
 }
 
@@ -139,10 +174,11 @@ export async function runnerViews(
           .select(COLUMNS)
           .where("server_id", "in", serverIds)
           .execute();
+  const facts = await updateFacts(services, serverIds);
   const out = new Map<string, RunnerView>();
   for (const id of serverIds) {
     const row = rows.find((item) => item.server_id === id);
-    out.set(id, view(services, targetOf(id), row));
+    out.set(id, view(services, targetOf(id), row, facts.get(id) ?? null));
   }
   return out;
 }
@@ -153,5 +189,5 @@ export async function hostRunnerView(services: ControlServices): Promise<RunnerV
     .select(COLUMNS)
     .where("server_id", "is", null)
     .executeTakeFirst();
-  return view(services, HOST_TARGET, row);
+  return view(services, HOST_TARGET, row, null);
 }

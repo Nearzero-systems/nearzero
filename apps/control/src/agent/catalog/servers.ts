@@ -3,6 +3,7 @@ import {
   createServerRequestSchema,
   HOST_NOT_A_DEPLOY_TARGET,
   portNumberSchema,
+  RUNNER_UPDATE_MESSAGES,
   SERVER_READINESS_LABELS,
   updateServerRequestSchema,
   updateSshKeyRequestSchema,
@@ -49,6 +50,24 @@ function nextStep(view: ServerView): string {
   }
 }
 
+/**
+ * The runner's update after an upgrade (spec 32.25), when one waits, runs or failed. The Agent
+ * reports it and can't start one: Update runner is on the server's page.
+ */
+function runnerUpdateSummary(view: ServerView) {
+  const update = view.runner.update;
+  if (!update) return null;
+  return {
+    state: update.state,
+    from: update.from,
+    to: update.to,
+    message: update.message,
+    ...(update.state === "failed"
+      ? { reason: update.reason, nextStep: RUNNER_UPDATE_MESSAGES.agentNextStep }
+      : {}),
+  };
+}
+
 function serverSummary(view: ServerView) {
   return {
     id: view.id,
@@ -61,6 +80,8 @@ function serverSummary(view: ServerView) {
     readyForDeployments: view.readiness === "ready",
     nextStep: nextStep(view),
     services: view.services,
+    runnerVersion: view.runner.version,
+    runnerUpdate: runnerUpdateSummary(view),
   };
 }
 
@@ -107,7 +128,7 @@ export const readServerCapability = defineCapability({
   name: "read_server",
   area: "servers",
   description:
-    "Read one server: address, SSH user and port, key name, readiness, setup state, runner and system details. The private key is never shown.",
+    "Read one server: address, SSH user and port, key name, readiness, setup state, runner (its version, and its update after an upgrade when one waits, runs or failed) and system details. The private key is never shown.",
   input: z.object({ server: nameRef("server") }),
   policies: [],
   changes: false,
@@ -136,6 +157,9 @@ export const readServerCapability = defineCapability({
         runner: {
           state: view.runner.state,
           version: view.runner.version,
+          nearzeroVersion: view.runner.nearzeroVersion,
+          olderThanNearzero: view.runner.outdated,
+          update: runnerUpdateSummary(view),
           message: view.runner.message,
           system: view.runner.system,
         },

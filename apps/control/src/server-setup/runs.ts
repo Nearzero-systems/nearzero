@@ -1,6 +1,7 @@
 import {
   AppError,
   isSshUser,
+  RUNNER_UPDATE_MESSAGES,
   SETUP_MESSAGES,
   SETUP_STALLED_MS,
   SETUP_STATE_LABELS,
@@ -357,6 +358,14 @@ export async function startSetup(
   const { db } = services;
   const outcome = await db.transaction().execute(async (trx) => {
     const server = await serverRow(trx, actor.workspace.id, serverId, true);
+    // Setup and a runner update both replace the runner over SSH (spec 32.25): one at a time.
+    const updating = await trx
+      .selectFrom("runner_update")
+      .select("id")
+      .where("server_id", "=", serverId)
+      .where("state", "=", "running")
+      .executeTakeFirst();
+    if (updating) throw new AppError("conflict", RUNNER_UPDATE_MESSAGES.setupWhileUpdating);
     const running = await latestRun(trx, serverId);
     let retried = false;
     if (running?.state === "running") {

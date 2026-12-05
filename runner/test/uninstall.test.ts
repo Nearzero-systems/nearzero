@@ -339,8 +339,9 @@ describe("server.uninstall (spec 32.10)", () => {
     expect(script).toContain(
       "rm -rf /etc/nearzero /var/lib/nearzero-runner /var/lib/nearzero /usr/local/lib/nearzero\n",
     );
+    // The runner, with the one an update kept and one it staged (spec 32.25).
     expect(script).toContain(
-      "rm -f /usr/local/bin/nearzero-runner /var/log/nearzero-runner.log /run/nearzero-runner.pid\n",
+      "rm -f /usr/local/bin/nearzero-runner /usr/local/bin/nearzero-runner.previous /usr/local/bin/nearzero-runner.new /var/log/nearzero-runner.log /run/nearzero-runner.pid\n",
     );
     // Nothing broad: every path it removes is one of Nearzero's.
     for (const line of script.split("\n").filter((one) => /^rm /.test(one))) {

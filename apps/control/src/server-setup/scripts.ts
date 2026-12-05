@@ -1023,7 +1023,7 @@ if [ -f ${PATHS.runnerPid} ]; then
   [ -n "$pid" ] && kill "$pid" >/dev/null 2>&1
   rm -f ${PATHS.runnerPid}
 fi
-rm -f ${PATHS.stateDir}/credential ${PATHS.runnerEnv} ${PATHS.runnerLauncher} ${PATHS.runnerBinary}
+rm -f ${PATHS.stateDir}/credential ${PATHS.runnerEnv} ${PATHS.runnerLauncher} ${PATHS.runnerBinary} ${PATHS.runnerBinary}.previous ${PATHS.runnerBinary}.new
 nz_note "Removed the runner (${init}) and its credential."
 exit 0
 `);

@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { RUNNER_UPDATE_WAIT_MS, VERSION } from "@nearzero/shared";
 import type { ControlServices } from "../services.ts";
 import { type SshConnector, ssh2Connector } from "./ssh.ts";
 
@@ -24,6 +25,16 @@ export interface SetupSettings {
   runnerWaitMs: number;
   /** How long step 15 waits for the runner's first metrics. */
   metricsWaitMs: number;
+  /**
+   * How long an updated runner has to connect before the old one is put back (spec 32.25: 2
+   * minutes), and how long the old one then has to come back.
+   */
+  runnerUpdateWaitMs: number;
+  /**
+   * The version of the runners in runnerBinariesDirectory: this Nearzero's own (VERSION). Tests
+   * that carry an older runner say so here.
+   */
+  runnerBinariesVersion: string;
 }
 
 const settings = new WeakMap<ControlServices, SetupSettings>();
@@ -59,6 +70,8 @@ export function setupSettings(services: ControlServices): SetupSettings {
     runnerEnvironment: {},
     runnerWaitMs: 5 * 60_000,
     metricsWaitMs: 20_000,
+    runnerUpdateWaitMs: RUNNER_UPDATE_WAIT_MS,
+    runnerBinariesVersion: VERSION,
   };
   settings.set(services, fallback);
   return fallback;

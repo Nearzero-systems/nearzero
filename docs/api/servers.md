@@ -19,6 +19,18 @@ interface RunnerView {
   connectedAt: string | null; lastSeenAt: string | null;
   message: string | null;          // why it isn't working, in plain words
   updateNeeded: boolean;           // its message says to run setup again (G3-05)
+  // Spec 32.25: an older runner is updated after an upgrade (docs/api/server-setup.md).
+  nearzeroVersion: string;         // this Nearzero's version
+  outdated: boolean;               // older than the runner this Nearzero carries
+  update: {                        // waiting, running, or failed (while the runner is older than
+                                   // what this Nearzero carries, and that was the update's aim)
+    state: "waiting" | "running" | "failed"; from: string; to: string;
+    waitingFor: "work" | "workspace" | "setup" | null;
+    message: string;               // "Updating the runner to 1.1.0-dev", or "This server's runner
+                                   // is 1.0.0-dev and Nearzero is 1.1.0-dev. Updating it failed: …"
+    reason: string | null; at: string;
+  } | null;
+  canUpdate: boolean;              // Update runner may start one now (server.manage decides who)
   system: SystemInfo | null;       // spec 14.1 system information
   checks: { docker: boolean; network: boolean; router: boolean; routerDirectory: boolean } | null;
   credentialIssuedAt: string | null;

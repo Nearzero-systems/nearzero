@@ -1,3 +1,4 @@
+import type { RunnerUpdateState, RunnerUpdateTrigger, RunnerUpdateWait } from "@nearzero/shared";
 import type { ColumnType, Generated } from "kysely";
 
 /**
@@ -88,6 +89,29 @@ export interface ServerUninstallTable {
   finished_at: Date | null;
 }
 
+/** One update of one server's runner after an upgrade (0988, spec 32.25). */
+export interface RunnerUpdateTable {
+  id: Generated<string>;
+  server_id: string;
+  workspace_id: string;
+  from_version: string;
+  to_version: string;
+  state: ColumnType<RunnerUpdateState, RunnerUpdateState | undefined, RunnerUpdateState>;
+  trigger: RunnerUpdateTrigger;
+  waiting_for: RunnerUpdateWait | null;
+  /** One of setup's failure kinds (key_rejected, sudo_missing, host_key_changed, …), or the update's own. */
+  failure_kind: string | null;
+  reason: string | null;
+  log: ColumnType<string, string | undefined, string>;
+  job_id: number | null;
+  requested_by: string | null;
+  created_at: DbTime;
+  started_at: Date | null;
+  switched_at: Date | null;
+  finished_at: Date | null;
+  updated_at: DbTime;
+}
+
 declare module "../db/schema.ts" {
   interface Database {
     server_setup_run: ServerSetupRunTable;
@@ -96,5 +120,6 @@ declare module "../db/schema.ts" {
     docker_cleanup: DockerCleanupTable;
     server_removal: ServerRemovalTable;
     server_uninstall: ServerUninstallTable;
+    runner_update: RunnerUpdateTable;
   }
 }

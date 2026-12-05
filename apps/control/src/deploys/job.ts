@@ -1,4 +1,4 @@
-import { deployLogFirstLine, VERSION } from "@nearzero/shared";
+import { deployLogFirstLine, deployWaitsForRunnerUpdate, VERSION } from "@nearzero/shared";
 import { z } from "zod";
 import type { Db } from "../db/database.ts";
 import { DeferJob, defineJob } from "../jobs/definition.ts";
@@ -62,11 +62,16 @@ export function runDeployJob(services: ControlServices) {
             if (waitingNoted.size > 10_000) waitingNoted.clear();
             const waitLog = await DeployLog.open(db, deploymentId);
             waitLog.line(
-              started.serverBusy.cleanup
-                ? `Queued: the daily Docker cleanup is running on ${started.serverBusy.serverName}. This deploy starts when it ends, so the cleanup can't remove its image.`
-                : services.buildsPerServer === 1
-                  ? `Queued: this deploy builds, and ${started.serverBusy.serverName} builds one app at a time. It starts when the build running there ends.`
-                  : `Queued: this deploy builds, and ${started.serverBusy.serverName} builds ${services.buildsPerServer} apps at a time. It starts when one of the builds running there ends.`,
+              started.serverBusy.runnerUpdate
+                ? deployWaitsForRunnerUpdate(
+                    started.serverBusy.serverName,
+                    started.serverBusy.runnerUpdate,
+                  )
+                : started.serverBusy.cleanup
+                  ? `Queued: the daily Docker cleanup is running on ${started.serverBusy.serverName}. This deploy starts when it ends, so the cleanup can't remove its image.`
+                  : services.buildsPerServer === 1
+                    ? `Queued: this deploy builds, and ${started.serverBusy.serverName} builds one app at a time. It starts when the build running there ends.`
+                    : `Queued: this deploy builds, and ${started.serverBusy.serverName} builds ${services.buildsPerServer} apps at a time. It starts when one of the builds running there ends.`,
             );
             await waitLog.flush();
           }
