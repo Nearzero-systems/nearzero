@@ -824,3 +824,224 @@ describe("no answer the member was sent names anything they weren't given", () =
     for (const body of seen) expect(body).not.toMatch(HIDDEN);
   });
 });
+
+/**
+ * Spec 32.23a on the side paths: what the member was given sits beside what they weren't, on a
+ * server, in a run, behind a destination; text written once for every reader names none of the
+ * Zulu things to them, and no id of a Zulu server reaches them. Runs last: it adds to the world.
+ */
+describe("the side paths name nothing beside what was given (32.23a)", () => {
+  const offline = (server: string) =>
+    `The runner on "${server}" isn't connected, so Nearzero can't reach that server right now.`;
+  /** Alphafar: the member's, on Zulusrv. Zuluport: not theirs, on Alphasrv. Alphaapp: theirs. */
+  const extra: Record<string, string> = {};
+
+  beforeAll(async () => {
+    const add = async (env: string, name: string, kind: string, serverId: string) =>
+      (
+        await makeService(owner, env, {
+          kind,
+          name,
+          serverId,
+          ...(kind === "application"
+            ? { settings: { image: "nginx:alpine", servicePort: 80 } }
+            : {}),
+        })
+      ).service.id as string;
+    extra.alphafar = await add(alphaEnv, "alphafar", "redis", hidden.server);
+    extra.alphaapp = await add(alphaEnv, "alphaapp", "application", given.server);
+    extra.zuluport = await add(zuluEnv, "zuluport", "application", given.server);
+  });
+
+  async function backupRun(
+    serviceId: string,
+    name: string,
+    destinationId: string,
+    destinationName: string,
+    error: string,
+    log: string,
+  ): Promise<string> {
+    const row = await h.test.db
+      .insertInto("backup_run")
+      .values({
+        workspace_id: workspaceId,
+        schedule_id: null,
+        service_id: serviceId,
+        operation: "backup",
+        kind: "volume",
+        service_kind: "redis",
+        service_name: name,
+        app_name: `${name}-x`,
+        project_name: "Alphaproj",
+        environment_name: "development",
+        server_id: null,
+        destination_id: destinationId,
+        destination_name: destinationName,
+        database_name: null,
+        volume_name: "data",
+        file_key: null,
+        size_bytes: null,
+        status: "failed",
+        trigger: "manual",
+        error,
+        requested_by: null,
+        job_id: null,
+        started_at: new Date(),
+        finished_at: new Date(),
+        log_lines: 1,
+        log_bytes: log.length,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await h.test.db
+      .insertInto("backup_run_log")
+      .values({ run_id: row.id, seq: 1, text: log })
+      .execute();
+    return row.id;
+  }
+
+  test("a port another service on their server publishes: saved and deployed", async () => {
+    const conflict = (name: string) =>
+      `Port 8080/TCP is already published by "${name}" on this server. Pick another port.`;
+    expect(
+      (
+        await owner.put(`/services/${extra.zuluport}/ports`, {
+          ports: [{ publishedPort: 8080, containerPort: 80 }],
+        })
+      ).status,
+    ).toBe(200);
+    const refused = await member.put(`/services/${extra.alphaapp}/ports`, {
+      ports: [{ publishedPort: 8080, containerPort: 80 }],
+    });
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.message).toBe(conflict("another service"));
+    seen.push(JSON.stringify(refused.body));
+    // A deploy that found it stored the name, as every deploy before 32.23a did.
+    const failed = await h.test.db
+      .insertInto("deployment")
+      .values({
+        workspace_id: workspaceId,
+        service_id: extra.alphaapp as string,
+        project_id: given.project,
+        environment_id: alphaEnv,
+        service_kind: "application",
+        service_name: "alphaapp",
+        app_name: "alphaapp-x",
+        project_name: "Alphaproj",
+        environment_name: "development",
+        server_id: given.server,
+        server_name: "Alphasrv",
+        trigger: "manual",
+        status: "failed",
+        error: conflict("zuluport"),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const one = (await as(member, `/deployments/${failed.id}`)).body.deployment;
+    expect(one.error).toBe(conflict("another service"));
+    const listed = (await as(member, `/services/${extra.alphaapp}/deployments`)).body;
+    expect(listed.deployments[0].error).toBe(conflict("another service"));
+    for (const body of [one, listed]) expect(JSON.stringify(body)).not.toMatch(HIDDEN);
+    expect((await owner.get(`/deployments/${failed.id}`)).body.deployment.error).toBe(
+      conflict("zuluport"),
+    );
+  });
+
+  test("their service on a server they weren't given: no id of it, and runs that don't name it", async () => {
+    const service = (await as(member, `/services/${extra.alphafar}`)).body.service;
+    expect(service.serverId).toBeNull();
+    const list = (await as(member, `/environments/${alphaEnv}/services`)).body.services;
+    expect(list.find((item: { id: string }) => item.id === extra.alphafar).serverId).toBeNull();
+    const plan = await member.post(`/environments/${alphaEnv}/services/delete-plan`, {
+      serviceIds: [extra.alphafar],
+    });
+    seen.push(JSON.stringify(plan.body));
+    expect(plan.body.plan.services[0].serverId).toBeNull();
+    for (const body of [service, list, plan.body]) {
+      expect(JSON.stringify(body)).not.toContain(hidden.server);
+    }
+
+    const backup = await backupRun(
+      extra.alphafar as string,
+      "alphafar",
+      given.backup_destination,
+      "Alphadest",
+      offline("Zulusrv"),
+      `Backup failed: ${offline("Zulusrv")}\n`,
+    );
+    const run = (await as(member, `/backup-runs/${backup}`)).body.run;
+    expect(run.error).toBe(offline("another server"));
+    expect((await as(member, `/backup-runs/${backup}/log`)).body.text).toContain(
+      offline("another server"),
+    );
+    await as(member, `/services/${extra.alphafar}/backup-runs`);
+
+    const task = await h.test.db
+      .insertInto("task")
+      .values({
+        workspace_id: workspaceId,
+        name: "nightly",
+        place: "container",
+        service_id: extra.alphaapp as string,
+        shell: "sh",
+        cron: "0 3 * * *",
+        time_zone: "UTC",
+        script: "echo hi",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const taskRun = await h.test.db
+      .insertInto("task_run")
+      .values({
+        task_id: task.id,
+        trigger: "manual",
+        status: "failed",
+        error: `A port "zuluport" holds: ${offline("Zulusrv")}`,
+        log: `${offline("Zulusrv")}\n`,
+        finished_at: new Date(),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const read = (await as(member, `/task-runs/${taskRun.id}`)).body.run;
+    expect(read.error).toBe(`A port "another service" holds: ${offline("another server")}`);
+    await as(member, `/tasks/${task.id}/runs`);
+    await as(member, `/tasks/${task.id}/review`);
+    for (const body of seen.slice(-8)) expect(body).not.toMatch(HIDDEN);
+  });
+
+  test("their service's backup to a destination they weren't given: no name, bucket or endpoint", async () => {
+    const backup = await backupRun(
+      alphaService,
+      "alphaweb",
+      hidden.backup_destination,
+      "Zuludest",
+      'Uploading data.tar.gz failed: Put "https://zuludest.example.com/zuludest-bucket/data.tar.gz": EOF',
+      [
+        "Destination: Zuludest (bucket zuludest-bucket), file alphaweb/data.tar.gz",
+        'ERROR : Put "https://zuludest-bucket.zuludest.example.com/alphaweb/data.tar.gz": dial tcp: lookup zuludest.example.com: no such host',
+        "",
+      ].join("\n"),
+    );
+    const run = (await as(member, `/backup-runs/${backup}`)).body.run;
+    expect(run.destination.name).toBe("Another destination");
+    const log = (await as(member, `/backup-runs/${backup}/log`)).body.text as string;
+    expect(log).toContain("lookup another destination: no such host");
+    await as(member, `/services/${alphaService}/backup-runs`);
+    for (const body of seen.slice(-3)) expect(body).not.toMatch(HIDDEN);
+  });
+
+  test("a server's removal they follow lists and counts only their services", async () => {
+    // Removing Alphasrv: alphaweb and alphaapp are theirs, zuluport isn't.
+    const started = await owner.delete(`/servers/${given.server}?deleteServices=true`);
+    expect(started.status).toBe(202);
+    const removal = (await as(member, `/servers/${given.server}/removal`)).body.removal;
+    expect(removal.items.map((item: { name: string }) => item.name).sort()).toEqual([
+      "alphaapp",
+      "alphaweb",
+    ]);
+    expect(removal.counts.waiting).toBe(2);
+    expect(JSON.stringify(removal)).not.toMatch(HIDDEN);
+    const all = (await owner.get(`/servers/${given.server}/removal`)).body.removal;
+    expect(all.counts.waiting).toBe(3);
+  });
+});
