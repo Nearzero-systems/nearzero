@@ -239,6 +239,8 @@ export const ACCESS_MESSAGES = {
   addressTaken: "That address and port are already used in this workspace.",
   projectHasUngiven: "This project has things you weren't given, so you can't delete it.",
   environmentHasUngiven: "This environment has services you weren't given, so you can't delete it.",
+  environmentDefaultHasUngiven:
+    "This environment has services you weren't given, so you can't change its default domain.",
   zoneHasUngiven:
     "This DNS zone has hostnames of services you weren't given, so you can't remove it.",
   sshKeyUsedByUngiven: "This SSH key is used by things you weren't given, so you can't delete it.",

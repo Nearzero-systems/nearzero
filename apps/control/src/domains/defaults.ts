@@ -1,8 +1,9 @@
-import { AppError, checkNamePrefix } from "@nearzero/shared";
+import { ACCESS_MESSAGES, AppError, checkNamePrefix } from "@nearzero/shared";
 import type { WorkspaceAccess } from "../access/grants.ts";
 import { recordAudit } from "../audit/audit.ts";
 import type { Db } from "../db/database.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
+import { serviceTarget } from "../projects/objects.ts";
 import type { ControlServices } from "../services.ts";
 import type { HostnameRow } from "./hostnames.ts";
 
@@ -181,6 +182,17 @@ export async function updateDefault(
       "not_found",
       "This environment doesn't exist in this workspace, or you don't have access to it.",
     );
+  // The default moves every automatic hostname in the environment, so only someone who sees
+  // every service there may change it, and the hostnames counted below are then all theirs. The
+  // refusal names and counts nothing (spec 32.23a).
+  const held = await services.db
+    .selectFrom("service")
+    .select(["id", "project_id", "environment_id"])
+    .where("environment_id", "=", env.id)
+    .execute();
+  if (held.some((service) => !actor.access.can("service.see", serviceTarget(service)))) {
+    throw new AppError("forbidden", ACCESS_MESSAGES.environmentDefaultHasUngiven);
+  }
   const prefix = checkNamePrefix(input.prefix);
   if (!prefix.ok)
     throw new AppError("invalid_request", prefix.message, { fields: { prefix: prefix.message } });
