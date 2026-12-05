@@ -105,6 +105,12 @@ export const RUNNER_UPDATE_MESSAGES = {
   /** The reason when the binary on the server didn't match Nearzero's SHA-256. */
   checksumMismatch:
     "The runner sent to the server didn't match its SHA-256, so it wasn't installed",
+  /**
+   * The reason when the server has no recorded host key (after Forget host key, or a new address
+   * or port): an update never trusts a key nobody has seen, so it doesn't connect.
+   */
+  hostKeyNotRecorded:
+    "This server's host key isn't recorded, so Nearzero didn't connect to it. Run setup again from the server's page: setup records the host key",
 } as const;
 
 /**

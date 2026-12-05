@@ -27,6 +27,7 @@ import { listServersCapability, readServerCapability } from "../src/agent/catalo
 import { requestDeploy, startBuilding } from "../src/deploys/queue.ts";
 import { DeferJob } from "../src/jobs/definition.ts";
 import { registerProjectObjects } from "../src/projects/objects.ts";
+import { loadServerAccess, openSession } from "../src/server-setup/connection.ts";
 import {
   carryOutUpdate,
   RETRY_GAP_MS,
@@ -81,6 +82,8 @@ interface FakeServer {
   /** What each command was, by its first meaningful line. */
   scripts: string[];
   uploaded: number;
+  /** How many times Nearzero connected to it. */
+  connects: number;
   onSwitch: () => Promise<void>;
   onRollback: () => Promise<void>;
 }
@@ -91,6 +94,7 @@ const ssh: FakeServer = {
   reject: false,
   scripts: [],
   uploaded: 0,
+  connects: 0,
   onSwitch: async () => {},
   onRollback: async () => {},
 };
@@ -111,6 +115,7 @@ function named(command: string, input: string): string {
 function connector() {
   return {
     async connect(target: SshTarget, policy: HostKeyPolicy): Promise<SshSession> {
+      ssh.connects++;
       if (policy.expected && policy.expected !== ssh.fingerprint) {
         throw new SshFailure("host_key_changed", "changed", ssh.fingerprint);
       }
@@ -208,6 +213,7 @@ beforeEach(async () => {
     reject: false,
     scripts: [],
     uploaded: 0,
+    connects: 0,
     onSwitch: async () => {},
     onRollback: async () => {},
   });
@@ -789,6 +795,65 @@ describe("the update over SSH (spec 32.25 How)", () => {
     expect((await runnerOf(id)).update.message).toBe(
       `This server's runner is ${OLD} and Nearzero is ${VERSION}. Updating it failed: ${SETUP_MESSAGES.keyRejected}`,
     );
+  });
+});
+
+describe("no recorded host key: the update doesn't connect (spec 32.25)", () => {
+  const SENTENCE = `This server's runner is ${OLD} and Nearzero is ${VERSION}. Updating it failed: This server's host key isn't recorded, so Nearzero didn't connect to it. Run setup again from the server's page: setup records the host key.`;
+
+  async function hostKey(id: string) {
+    return (
+      await harness.test.db
+        .selectFrom("server")
+        .select("host_key_fingerprint")
+        .where("id", "=", id)
+        .executeTakeFirstOrThrow()
+    ).host_key_fingerprint;
+  }
+
+  test("after Forget host key, neither the automatic update nor Update runner connects; setup records the key again", async () => {
+    const id = await setUpServer();
+    expect((await owner.delete(`/servers/${id}/host-key`)).status).toBe(200);
+    await connect(id, OLD);
+    const update = await queued(id);
+    expect(await carryOut(update.id)).toBe("done");
+    expect(ssh.connects).toBe(0);
+    expect(ssh.scripts).toEqual([]);
+    expect((await updatesOf(id))[0]).toMatchObject({
+      state: "failed",
+      failure_kind: "host_key_not_recorded",
+    });
+    expect((await runnerOf(id)).update.message).toBe(SENTENCE);
+    expect(await hostKey(id)).toBeNull();
+
+    const pressed = await owner.post(`/servers/${id}/runner/update`, {});
+    expect(pressed.status).toBe(202);
+    const again = (await updatesOf(id))[0] as { id: string; trigger: string };
+    expect(again.trigger).toBe("manual");
+    expect(await carryOut(again.id)).toBe("done");
+    expect(ssh.connects).toBe(0);
+    expect((await runnerOf(id)).update.message).toBe(SENTENCE);
+    expect(await hostKey(id)).toBeNull();
+
+    // Setup's sign-in still records the host key on its first contact.
+    const access = await loadServerAccess(harness.test.db, id);
+    if (!access) throw new Error("no server");
+    const opened = await openSession(harness.services, access);
+    opened.session.close();
+    expect(opened.recordedNow).toBe(true);
+    expect(await hostKey(id)).toBe(FINGERPRINT);
+  });
+
+  test("a new address forgets the host key: the update doesn't connect", async () => {
+    const id = await setUpServer();
+    const moved = await owner.patch(`/servers/${id}`, { address: "203.0.113.99" });
+    expect(moved.status).toBe(200);
+    expect(moved.body.server.hostKeyFingerprint).toBeNull();
+    await connect(id, OLD);
+    const update = await queued(id);
+    expect(await carryOut(update.id)).toBe("done");
+    expect(ssh.connects).toBe(0);
+    expect((await runnerOf(id)).update.message).toBe(SENTENCE);
   });
 });
 

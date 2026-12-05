@@ -81,6 +81,18 @@ describe("what people read (spec 32.25 What people see)", () => {
     expect(RUNNER_UPDATE_WAIT_MS).toBe(2 * 60_000);
   });
 
+  test("no recorded host key says so plainly, and what to do", () => {
+    expect(
+      runnerUpdateFailedMessage(
+        "1.0.0-dev",
+        "1.1.0-dev",
+        RUNNER_UPDATE_MESSAGES.hostKeyNotRecorded,
+      ),
+    ).toBe(
+      "This server's runner is 1.0.0-dev and Nearzero is 1.1.0-dev. Updating it failed: This server's host key isn't recorded, so Nearzero didn't connect to it. Run setup again from the server's page: setup records the host key.",
+    );
+  });
+
   test("a waiting update says what it waits for; a waiting deploy says why", () => {
     expect(runnerUpdateWaitingMessage("1.1.0-dev", "work")).toBe(
       "The runner is updated to 1.1.0-dev once the work running on this server has finished.",

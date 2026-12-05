@@ -38,7 +38,9 @@ import {
  * Servers' runners update themselves after an upgrade (spec 32.25). Upgrading Nearzero replaces
  * only the host's runner (the installer, spec 3.2); a server's runner older than this Nearzero is
  * replaced here, over SSH the way setup installs it, with the server's recorded key, user and
- * host key. Nothing else of setup runs.
+ * host key. Nothing else of setup runs. With no recorded host key (after Forget host key, or a new
+ * address or port) the update doesn't connect: it fails and says to run setup again, which records
+ * the key. Only setup, with a person watching, ever trusts a key on first contact.
  *
  * When: each time an older runner connects (every runner reconnects after an upgrade, and a
  * server that was off does once it is back), when "Update runner" is pressed, and once a day for
@@ -776,7 +778,12 @@ class RunnerUpdate {
   async #signIn(): Promise<void> {
     const server = await loadServerAccess(this.#services.db, this.#row.server_id);
     if (!server) throw new UpdateStop("internal", "The server was deleted");
-    // The recorded key, user and host key; a changed host key is never accepted (spec 32.25).
+    // The recorded key, user and host key (spec 32.25). With none recorded, setup's first contact
+    // would trust whatever key answers; an update, with nobody watching, doesn't connect at all.
+    if (!server.hostKeyFingerprint) {
+      throw new UpdateStop("host_key_not_recorded", RUNNER_UPDATE_MESSAGES.hostKeyNotRecorded);
+    }
+    // A changed host key is never accepted either.
     const opened = await signIn(this.#services, server, this.#signal);
     this.#session = opened.session;
     this.#facts = opened.facts;
