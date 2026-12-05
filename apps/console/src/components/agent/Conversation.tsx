@@ -28,8 +28,13 @@ import { Expand, useHeightChange } from "./motion.tsx";
  * The conversation (spec 19.4, 19.6): questions on the right, answers in Markdown with their
  * steps in line, the live status line, the turn footer with Copy, Retry and Edit, the permission
  * card, suggested follow-ups, "Ask Agent" on selected answer text, and following new text until
- * the person scrolls up.
+ * the person scrolls up. Any scroll up stops following at once, by wheel, touch, keys or the
+ * scroll bar, so text streaming in can't pull the view back down before the person gets
+ * anywhere (spec 32.23c).
  */
+
+/** Keys that scroll the chat up when focus is in it. */
+const UP_KEYS = new Set(["ArrowUp", "PageUp", "Home"]);
 
 // ---- The person's message
 
@@ -592,6 +597,7 @@ export function Conversation({
   const scrollerRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const following = useRef(true);
+  const lastTop = useRef(0);
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   const mine = session ? session.mine : true;
   const authorName = session && !session.mine ? session.author.name : null;
@@ -624,13 +630,63 @@ export function Conversation({
     return () => observer.disconnect();
   }, [toBottom]);
 
+  const setFollowing = (on: boolean) => {
+    following.current = on;
+    store.setAway(!on);
+  };
+
+  // The person starting to scroll up (when there is anywhere to go) stops following before the
+  // scroll even lands, so the next text can't pull the view back down.
+  useEffect(() => {
+    if (!scroller) return;
+    const up = () => {
+      if (scroller.scrollTop <= 0) return;
+      following.current = false;
+      store.setAway(true);
+    };
+    let touchY: number | null = null;
+    const onWheel = (event: WheelEvent) => {
+      if (event.deltaY < 0) up();
+    };
+    const onTouchStart = (event: TouchEvent) => {
+      touchY = event.touches[0]?.clientY ?? null;
+    };
+    const onTouchMove = (event: TouchEvent) => {
+      const y = event.touches[0]?.clientY;
+      if (y === undefined) return;
+      // A finger moving down drags the chat up.
+      if (touchY !== null && y > touchY + 2) up();
+      touchY = y;
+    };
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement;
+      if (target.isContentEditable || target.matches("input, textarea, select")) return;
+      if (UP_KEYS.has(event.key) || (event.key === " " && event.shiftKey)) up();
+    };
+    scroller.addEventListener("wheel", onWheel, { passive: true });
+    scroller.addEventListener("touchstart", onTouchStart, { passive: true });
+    scroller.addEventListener("touchmove", onTouchMove, { passive: true });
+    scroller.addEventListener("keydown", onKey);
+    return () => {
+      scroller.removeEventListener("wheel", onWheel);
+      scroller.removeEventListener("touchstart", onTouchStart);
+      scroller.removeEventListener("touchmove", onTouchMove);
+      scroller.removeEventListener("keydown", onKey);
+    };
+  }, [scroller, store]);
+
   const onScroll = () => {
     const element = scrollerRef.current;
     if (!element) return;
-    const distance = element.scrollHeight - element.scrollTop - element.clientHeight;
-    const atEnd = distance < 48;
-    following.current = atEnd;
-    store.setAway(!atEnd);
+    const top = element.scrollTop;
+    const up = top < lastTop.current - 0.5;
+    lastTop.current = top;
+    const distance = element.scrollHeight - top - element.clientHeight;
+    // At the very end it follows (content that shrank moves the view up on its own); moving up
+    // stops following; moving down to within 48px of the end follows again.
+    if (distance <= 1) setFollowing(true);
+    else if (up) setFollowing(false);
+    else setFollowing(distance < 48);
   };
 
   return (

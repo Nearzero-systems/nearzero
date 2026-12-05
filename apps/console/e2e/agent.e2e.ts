@@ -21,6 +21,9 @@ import { type AgentStack, startAgentStack } from "../test-support/agent-stack.ts
  * - renaming, moving (menu and drag) and deleting sessions;
  * - the phone slide-over, with the chat behind it out of reach of pointer, keys and screen
  *   readers until it closes (spec 32.23c);
+ * - a running turn's last step: scrolled up to while text streams in fast, it shows clear of
+ *   the chat bar and the message box and stays there, at every width the sweep checks (spec
+ *   32.23c).
  *
  *   bun test e2e/agent.e2e.ts             (builds the console and runs the production build)
  *   E2E_CONSOLE=dev bun test e2e/...      (uses the dev server instead)
@@ -677,6 +680,97 @@ describe("the Agent chat", () => {
     expect(await phone.page.locator(".nz-chat [inert]:not(.nz-sheet-panel)").count()).toBe(0);
     await phone.context.close();
   }, 300_000);
+
+  test("a running turn's last step, scrolled up to while text streams in, stays clear of the bars", async () => {
+    const measure = (target: Page) =>
+      target.evaluate(() => {
+        const scroller = document.querySelector(".nz-chat-scroll") as HTMLElement;
+        const step = document.querySelector(".nz-action-row") as HTMLElement;
+        const view = scroller.getBoundingClientRect();
+        const box = step.getBoundingClientRect();
+        const bar = document.querySelector(".nz-chat-bar")?.getBoundingClientRect();
+        const dock = document.querySelector(".nz-dock")?.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        return {
+          top: Math.round(box.top),
+          shown: box.top >= view.top && box.bottom <= view.bottom,
+          // Clear of the 34px chat bar (phones; it has no height elsewhere) and the message box.
+          clear:
+            (!bar || bar.height === 0 || box.top >= bar.bottom) &&
+            (!dock || box.bottom <= dock.top),
+          tappable: hit !== null && step.contains(hit),
+          end: scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight,
+          text: document.querySelector(".nz-answer")?.textContent?.length ?? 0,
+        };
+      });
+    for (const width of [375, 768, 1024, 1440]) {
+      // A step, then an answer streaming a part every 20ms, as fast as models stream.
+      agent.model.queue.push(
+        { deltas: ["Working on it.\n\n"], toolCalls: [{ name: "list_projects", arguments: {} }] },
+        {
+          deltas: Array.from(
+            { length: 3_000 },
+            (_, index) => `Part ${index + 1} of a long reply. `,
+          ),
+          delayMs: 20,
+        },
+      );
+      const sent = await agent.owner.call<{ session: { id: string }; turn: { id: string } }>(
+        "POST",
+        "/agent/messages",
+        { text: "Stream a long answer" },
+      );
+      const viewer = await newPage(width, "light");
+      try {
+        await open(viewer.page, `${agentPath}?session=${sent.session.id}`);
+        await viewer.page.locator("[data-stop]").waitFor({ timeout: 60_000 });
+        // It follows the newest text, so the step goes up out of view.
+        await viewer.page.waitForFunction(
+          () => {
+            const scroller = document.querySelector(".nz-chat-scroll");
+            const step = document.querySelector(".nz-action-row");
+            if (!scroller || !step) return false;
+            return step.getBoundingClientRect().bottom < scroller.getBoundingClientRect().top;
+          },
+          null,
+          { timeout: 60_000 },
+        );
+        expect((await measure(viewer.page)).end).toBeLessThan(48);
+        // Scrolling up in small steps, as a trackpad does, gets back to it.
+        const chat = (await viewer.page.locator(".nz-chat-scroll").boundingBox()) as {
+          x: number;
+          y: number;
+          width: number;
+          height: number;
+        };
+        await viewer.page.mouse.move(chat.x + chat.width / 2, chat.y + chat.height / 2);
+        let reached = false;
+        for (let tick = 0; tick < 1_500 && !reached; tick++) {
+          await viewer.page.mouse.wheel(0, -10);
+          await viewer.page.waitForTimeout(16);
+          reached = (await measure(viewer.page)).shown;
+        }
+        expect({ width, reached }).toEqual({ width, reached: true });
+        await viewer.page.waitForTimeout(300);
+        const there = await measure(viewer.page);
+        expect({ width, shown: there.shown, clear: there.clear, tappable: there.tappable }).toEqual(
+          { width, shown: true, clear: true, tappable: true },
+        );
+        // Text keeps streaming in below, and the step stays where the person put it.
+        await viewer.page.waitForTimeout(1_500);
+        const later = await measure(viewer.page);
+        expect(later.text).toBeGreaterThan(there.text + 200);
+        expect({ width, ...later, text: 0, end: 0 }).toEqual({ width, ...there, text: 0, end: 0 });
+        // Scrolling up showed "Jump to latest" (spec 19.6), which follows the newest text again.
+        await viewer.page.locator(".nz-jump").click();
+        await viewer.page.waitForTimeout(500);
+        expect((await measure(viewer.page)).end).toBeLessThan(48);
+      } finally {
+        await viewer.context.close();
+        await agent.owner.call("POST", `/agent/turns/${sent.turn.id}/stop`).catch(() => null);
+      }
+    }
+  }, 600_000);
 
   test("no script or console errors along the way", () => {
     if (serverFailures.length > 0) {

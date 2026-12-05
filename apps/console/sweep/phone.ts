@@ -9,7 +9,8 @@ import type { Page } from "playwright";
  * - text cut off by its box (wider than the box, which hides the rest without an ellipsis);
  * - a control in view that something else covers, so a tap there lands on the other element.
  *   Only controls that can be reached count: one in an inert part of the page (behind an open
- *   sheet) is out of reach of pointer, keys and screen readers alike;
+ *   sheet) is out of reach of pointer, keys and screen readers alike. One partly scrolled out
+ *   of a box that scrolls is tested on the part that shows (spec 32.23c);
  * - each closed dialog, opened modally one at a time: it must fit the window's width, not scroll
  *   sideways, keep every part inside its box (a part may run wider only inside a box that
  *   scrolls sideways on purpose, like a log), and let every button be reached (on screen, or by
@@ -66,7 +67,38 @@ export function phoneProblems(): string[] {
     }
   };
 
-  /** A control in view whose middle is covered by another element. */
+  /**
+   * The part of a control that shows: its box, less what boxes that scroll (the chat, a
+   * dialog's body) hide of it while it is scrolled partly out of them. A person scrolls those
+   * back, so they don't make it covered. Boxes that clip without scrolling still count, since
+   * what they hide can't be reached.
+   */
+  const shownPart = (el: Element) => {
+    const box = el.getBoundingClientRect();
+    let { left, top, right, bottom } = box;
+    for (let node = el.parentElement; node; node = node.parentElement) {
+      if (node === document.body || node === document.documentElement) break;
+      const style = getComputedStyle(node);
+      const scrolls = [style.overflowX, style.overflowY].some(
+        (value) => value === "auto" || value === "scroll",
+      );
+      if (!scrolls) continue;
+      const outer = node.getBoundingClientRect();
+      const innerLeft = outer.left + node.clientLeft;
+      const innerTop = outer.top + node.clientTop;
+      left = Math.max(left, innerLeft);
+      top = Math.max(top, innerTop);
+      right = Math.min(right, innerLeft + node.clientWidth);
+      bottom = Math.min(bottom, innerTop + node.clientHeight);
+    }
+    return { left, top, right, bottom };
+  };
+
+  /**
+   * A control in view whose middle is covered by another element. The middle is the middle of
+   * the part that shows; one scrolled out of its box entirely is out of view, like one off the
+   * screen.
+   */
   const covered = (root: Element | Document, where: string) => {
     const controls = root.querySelectorAll(
       'a[href], button, input:not([type="hidden"]), select, textarea, summary, [role="button"], [role="tab"]',
@@ -78,8 +110,10 @@ export function phoneProblems(): string[] {
       if (box.top < 0 || box.left < 0 || box.bottom > innerHeight || box.right > innerWidth) {
         continue;
       }
-      const x = box.left + box.width / 2;
-      const y = box.top + box.height / 2;
+      const shown = shownPart(el);
+      if (shown.right - shown.left < 1 || shown.bottom - shown.top < 1) continue;
+      const x = (shown.left + shown.right) / 2;
+      const y = (shown.top + shown.bottom) / 2;
       const hit = document.elementFromPoint(x, y);
       if (!hit || el.contains(hit) || hit.contains(el)) continue;
       // A label that is the control's own (a switch's or a checkbox's) takes its taps.
