@@ -9,10 +9,11 @@ import {
   parseRegistryFile,
   REGISTRY_SOURCES,
 } from "@nearzero/shared";
-import { $ } from "bun";
+import { $, SQL } from "bun";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
 import { handoffFolder } from "../test-support/fake-runner-link.ts";
 import { M10Runner } from "../test-support/m10-runner.ts";
+import { serviceOnHost } from "../test-support/servers.ts";
 import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
 
 /**
@@ -26,6 +27,11 @@ import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
  *   cell; the "Top countries" card beside Busiest hosts with requests and errors per country and
  *   the accuracy note; and the country filter, which narrows the table.
  * - Clicking a country in the card filters by it; the drawer shows the country with its code.
+ * - A long country name ("U.S. Outlying Islands") shows whole on hover (its title) and while its
+ *   row has keyboard focus, wrapped inside its cell, at every width (spec 32.19).
+ * - A member given "See Analytics" and the owner of a second workspace open a request's detail,
+ *   with its country, at 375 and 1440px, and see only their own services' requests and
+ *   countries (spec 32.19 "Full text on demand").
  * - The same layout under reduced motion; no script or console errors.
  *
  *   bun test e2e/countries.e2e.ts      (builds the console and runs the build)
@@ -139,14 +145,14 @@ function seedLog(): void {
 async function newPage(
   width: number,
   theme: Theme,
-  options: { reducedMotion?: boolean } = {},
+  options: { reducedMotion?: boolean; session?: ApiSession } = {},
 ): Promise<{ context: BrowserContext; page: Page }> {
   const context = await browser.newContext({
     viewport: { width, height: width < 700 ? 812 : width < 1024 ? 1024 : 900 },
     reducedMotion: options.reducedMotion ? "reduce" : "no-preference",
   });
   await context.addCookies([
-    { name: "nz_session", value: api.sessionToken(), url: stack.consoleUrl },
+    { name: "nz_session", value: (options.session ?? api).sessionToken(), url: stack.consoleUrl },
     { name: "nz_theme", value: theme, url: stack.consoleUrl },
   ]);
   const page = await context.newPage();
@@ -159,8 +165,8 @@ async function newPage(
   return { context, page };
 }
 
-async function openAnalytics(page: Page, query = ""): Promise<void> {
-  const response = await page.goto(`${stack.consoleUrl}/acme/dashboard/analytics${query}`, {
+async function openAnalytics(page: Page, query = "", workspace = "acme"): Promise<void> {
+  const response = await page.goto(`${stack.consoleUrl}/${workspace}/dashboard/analytics${query}`, {
     waitUntil: "load",
     timeout: 120_000,
   });
@@ -339,6 +345,8 @@ async function focusedCountry(page: Page, client: string) {
         const box = part.getBoundingClientRect();
         return box.left >= cellBox.left - 0.5 && box.right <= cellBox.right + 0.5;
       }),
+      // Nothing shown is cut: the whole name is drawn.
+      whole: parts.every((part) => part.scrollWidth <= part.clientWidth + 1),
     };
   });
   await row.first().evaluate((element) => (element as HTMLElement).blur());
@@ -510,6 +518,7 @@ describe("countries in the request log (spec 32.20)", () => {
               focusVisible: true,
               shownText: `${row.flag}${row.name}`.replace(/\s+/g, ""),
               inside: true,
+              whole: true,
             });
           }
         }
@@ -608,6 +617,30 @@ describe("countries in the request log (spec 32.20)", () => {
     }
   }, 120_000);
 
+  test("a long country name shows whole on hover and on keyboard focus, at every width (32.19)", async () => {
+    const long = ROWS[7];
+    for (const width of [375, 768, 1024, 1280, 1366, 1440]) {
+      const { context, page } = await newPage(width, "light");
+      await openAnalytics(page);
+      const where = `${width}px`;
+      const country = page
+        .locator("tbody tr[data-request]")
+        .filter({ has: page.locator("td.nz-request-client", { hasText: long.client }) })
+        .locator("td.nz-request-country .nz-country");
+      // Its name and code on hover.
+      await country.hover();
+      expect(await country.getAttribute("title"), where).toBe(`${long.name} (${long.code})`);
+      // While its row has keyboard focus: the whole name, wrapped inside its cell.
+      expect(await focusedCountry(page, long.client), where).toEqual({
+        focusVisible: true,
+        shownText: `${long.flag}${long.name}`.replace(/\s+/g, ""),
+        inside: true,
+        whole: true,
+      });
+      await context.close();
+    }
+  }, 300_000);
+
   test("under reduced motion the layout is the same", async () => {
     for (const width of [375, 1440]) {
       const { context, page } = await newPage(width, "dark", { reducedMotion: true });
@@ -627,4 +660,169 @@ describe("countries in the request log (spec 32.20)", () => {
   test("no script or console errors", () => {
     expect(problems).toEqual([]);
   });
+});
+
+/** A hostname of a service, as connecting one leaves it (its routes don't matter here). */
+async function hostnameOf(db: SQL, serviceId: string, name: string): Promise<void> {
+  await db`
+    insert into hostname (workspace_id, host, source, service_id, target)
+    select workspace_id, ${name}, 'own', id, 'host' from service where id = ${serviceId}`;
+}
+
+describe("everyone who may see the log opens a request with its country (spec 32.19)", () => {
+  const viewers: {
+    who: string;
+    session: ApiSession;
+    workspace: string;
+    clients: string[];
+    /** The Top countries card: exactly these, or (null) only countries of theirs. */
+    top: string[] | null;
+    open: (typeof ROWS)[number];
+    url: string;
+  }[] = [];
+
+  beforeAll(async () => {
+    const db = new SQL(stack.env.DATABASE_URL as string);
+    try {
+      // Mia: a member of Acme with "See Analytics" and the Shop project (shop.example.com).
+      const shop = await api.call<{ project: { id: string }; environmentId: string }>(
+        "POST",
+        "/projects",
+        { name: "Shop" },
+      );
+      const shopService = await serviceOnHost(stack, api, shop.environmentId, {
+        kind: "application",
+        name: "shop",
+      });
+      await hostnameOf(db, shopService.service.id, "shop.example.com");
+      const mia = await api.call<{ member: { person: { id: string } } }>(
+        "POST",
+        "/workspace/members",
+        { email: "mia@example.com", role: "member", password: "member-password-1" },
+      );
+      await api.call("PUT", `/workspace/members/${mia.member.person.id}/access`, {
+        capabilities: ["analytics.see"],
+        scope: { projectIds: [shop.project.id] },
+      });
+      const miaSession = await ApiSession.signIn(
+        stack.consoleUrl,
+        "mia@example.com",
+        "member-password-1",
+      );
+      await miaSession.call("POST", "/onboarding/name", { name: "Mia" }).catch(() => {});
+      // Owen: given nothing in Acme, the owner of his own workspace, whose service answers the
+      // mp3's host and the long hostname.
+      const owen = await api.call<{ member: { person: { id: string } } }>(
+        "POST",
+        "/workspace/members",
+        { email: "owen@example.com", role: "member", password: "member-password-2" },
+      );
+      const owenSession = await ApiSession.signIn(
+        stack.consoleUrl,
+        "owen@example.com",
+        "member-password-2",
+      );
+      await owenSession.call("POST", "/onboarding/name", { name: "Owen" }).catch(() => {});
+      const [own] = (await db`
+        select workspace_id from membership
+        where person_id = ${owen.member.person.id} and role = 'owner'`) as {
+        workspace_id: string;
+      }[];
+      if (!own) throw new Error("Owen has no workspace of his own.");
+      await owenSession.call("POST", `/workspaces/${own.workspace_id}/switch`);
+      const owenWorkspace = (
+        await owenSession.call<{ workspace: { slug: string } }>("GET", "/workspace")
+      ).workspace.slug;
+      const blog = await owenSession.call<{ project: { id: string }; environmentId: string }>(
+        "POST",
+        "/projects",
+        { name: "Blog" },
+      );
+      const blogService = await serviceOnHost(stack, owenSession, blog.environmentId, {
+        kind: "application",
+        name: "blog",
+      });
+      await hostnameOf(db, blogService.service.id, "sp.example.in");
+      await hostnameOf(db, blogService.service.id, LONG_HOST);
+      const shopRows = ROWS.filter((row) => !("host" in row));
+      viewers.push(
+        {
+          who: "a member with See Analytics",
+          session: miaSession,
+          workspace: "acme",
+          clients: [OLD_CLIENT, ...shopRows.map((row) => row.client)].sort(),
+          top: null,
+          open: ROWS[3],
+          url: "https://shop.example.com/page/3",
+        },
+        {
+          who: "the owner of a second workspace",
+          session: owenSession,
+          workspace: owenWorkspace,
+          clients: [IPV6, "45.0.0.9"].sort(),
+          top: ["UM", "US"],
+          open: ROWS[7],
+          url: `https://${LONG_HOST}/page/7`,
+        },
+      );
+    } finally {
+      await db.close();
+    }
+  }, 120_000);
+
+  test("at 375 and 1440px: only their requests and countries, and the drawer with the country and its code", async () => {
+    expect(viewers).toHaveLength(2);
+    for (const viewer of viewers) {
+      for (const width of [375, 1440]) {
+        const where = `${viewer.who}, ${width}px`;
+        const { context, page } = await newPage(width, "dark", { session: viewer.session });
+        await context.grantPermissions(["clipboard-read", "clipboard-write"], {
+          origin: stack.consoleUrl,
+        });
+        await openAnalytics(page, "", viewer.workspace);
+        const cells = await countryCells(page);
+        expect(cells.map((cell) => cell.client).sort(), where).toEqual(viewer.clients);
+        const card = await topCard(page);
+        const top = card.items.map((item) => item.country).sort();
+        if (viewer.top) expect(top, where).toEqual(viewer.top);
+        else {
+          // Mia's countries only: never the long-named one, whose request isn't hers.
+          const theirs = new Set(
+            ROWS.filter((row) => !("host" in row)).map((row) => row.code || row.name.toLowerCase()),
+          );
+          expect(top.length, where).toBe(5);
+          for (const code of top) expect(theirs.has(code), `${where} ${code}`).toBe(true);
+        }
+        expect(await page.locator("#nz-analytics-logging, #nz-analytics-delete").count()).toBe(0);
+        const row = page
+          .locator("tbody tr[data-request]")
+          .filter({ has: page.locator("td.nz-request-client", { hasText: viewer.open.client }) });
+        if (width < 640) {
+          await row.focus();
+          await page.keyboard.press("Enter");
+        } else {
+          await row.click();
+        }
+        const drawer = page.locator("#nz-request-drawer");
+        await drawer.waitFor({ state: "visible" });
+        const country = await page.evaluate(() => {
+          const term = [...document.querySelectorAll("#nz-request-drawer dt")].find(
+            (dt) => dt.textContent === "Country",
+          );
+          return term?.nextElementSibling?.textContent ?? "";
+        });
+        expect(country, where).toBe(
+          `${viewer.open.flag} ${viewer.open.name} (${viewer.open.code})`,
+        );
+        await page.screenshot({
+          path: resolve(SHOTS, `drawer-viewer-${viewer.workspace}-${width}.png`),
+        });
+        await drawer.getByRole("button", { name: "Copy URL" }).click();
+        await page.locator(".nz-toast", { hasText: "Copied" }).last().waitFor();
+        expect(await page.evaluate(() => navigator.clipboard.readText()), where).toBe(viewer.url);
+        await context.close();
+      }
+    }
+    expect(problems).toEqual([]);
+  }, 300_000);
 });

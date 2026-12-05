@@ -352,6 +352,6 @@ const dayOf = (iso: string | undefined) => (iso ? iso.slice(0, 10) : "");
     )
   }
   <Fragment slot="dialogs">
-    {admin && page?.can.manage && <AnalyticsDialogs enabled={page.recording.enabled} />}
+    {admin && page && <AnalyticsDialogs enabled={page.recording.enabled} manage={page.can.manage} />}
   </Fragment>
 </AppShell>

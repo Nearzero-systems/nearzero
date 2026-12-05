@@ -821,6 +821,14 @@
     flex: 0 1 auto;
   }
 
+  /* Busiest hosts and Top countries: a link's cut hostname shows whole, wrapped inside its card,
+     while the link has keyboard focus, as a row's values do (spec 32.19). */
+  .nz-busy-host:focus-visible:not([data-quiet-focus]) > .nz-cut {
+    display: block;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
   /* A country (spec 32.20; components/analytics/CountryName.astro): the flag and the name on
      one line, the name cut with an ellipsis when the room runs out; the code shows on hover. */
   .nz-country {
@@ -856,6 +864,20 @@
 
   .nz-requests-table .nz-request-country .nz-country {
     max-width: 10rem;
+  }
+
+  /* A country name cut in its cell, or in the Top countries card, shows whole beside its flag,
+     wrapped, while its row or link has keyboard focus, at every width (spec 32.19); hover shows
+     it with its code (the title). */
+  .nz-request-row:focus-visible:not([data-quiet-focus]) .nz-request-country .nz-country,
+  .nz-busy-host:focus-visible:not([data-quiet-focus]) > .nz-country {
+    white-space: normal;
+  }
+
+  .nz-request-row:focus-visible:not([data-quiet-focus]) .nz-request-country .nz-country-name,
+  .nz-busy-host:focus-visible:not([data-quiet-focus]) > .nz-country .nz-country-name {
+    overflow-wrap: anywhere;
+    text-overflow: clip;
   }
 
   /* Tablets and narrow desktops (640 to 1279px): a country's flag and code, so the Request cell

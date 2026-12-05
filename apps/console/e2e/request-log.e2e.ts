@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
-import { $ } from "bun";
+import { $, SQL } from "bun";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
 import { handoffFolder } from "../test-support/fake-runner-link.ts";
 import { M10Runner } from "../test-support/m10-runner.ts";
+import { serviceOnHost } from "../test-support/servers.ts";
 import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
 
 /**
@@ -18,6 +19,11 @@ import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
  * - A long hostname keeps its domain; a long client address is cut; the Busy hosts card too.
  * - The full URL on hover (the title) and on keyboard focus (the line wraps); in the drawer
  *   (URL, user agent and referrer whole, nothing wider than the drawer); Copy URL copies it.
+ * - Busiest hosts: the long hostname whole on hover and on keyboard focus, at every width.
+ * - Everyone who may see the log opens a request's detail and copies its URL (spec 32.19 "Full
+ *   text on demand"), not only instance administrators: a member given "See Analytics" and one
+ *   project, and the owner of a workspace other than the first, at 375 and 1440px, each seeing
+ *   only the requests to their own services; recording and Delete all stay theirs who manage.
  * - The same under reduced motion.
  *
  *   bun test e2e/request-log.e2e.ts      (builds the console and runs the build)
@@ -100,14 +106,14 @@ function seedLog(): void {
 async function newPage(
   width: number,
   theme: Theme,
-  options: { reducedMotion?: boolean } = {},
+  options: { reducedMotion?: boolean; session?: ApiSession } = {},
 ): Promise<{ context: BrowserContext; page: Page }> {
   const context = await browser.newContext({
     viewport: { width, height: width < 700 ? 812 : width < 1024 ? 1024 : 900 },
     reducedMotion: options.reducedMotion ? "reduce" : "no-preference",
   });
   await context.addCookies([
-    { name: "nz_session", value: api.sessionToken(), url: stack.consoleUrl },
+    { name: "nz_session", value: (options.session ?? api).sessionToken(), url: stack.consoleUrl },
     { name: "nz_theme", value: theme, url: stack.consoleUrl },
   ]);
   const page = await context.newPage();
@@ -120,8 +126,8 @@ async function newPage(
   return { context, page };
 }
 
-async function openAnalytics(page: Page): Promise<void> {
-  const response = await page.goto(`${stack.consoleUrl}/acme/dashboard/analytics`, {
+async function openAnalytics(page: Page, workspace = "acme"): Promise<void> {
+  const response = await page.goto(`${stack.consoleUrl}/${workspace}/dashboard/analytics`, {
     waitUntil: "load",
     timeout: 120_000,
   });
@@ -486,6 +492,49 @@ describe("the request log (spec 32.19)", () => {
     }
   }, 300_000);
 
+  test("Busiest hosts: the long hostname shows whole on hover and on keyboard focus, at every width", async () => {
+    for (const width of [375, 768, 1024, 1280, 1440]) {
+      const { context, page } = await newPage(width, "dusk");
+      await openAnalytics(page);
+      const where = `${width}px`;
+      const link = page.locator("a.nz-busy-host").filter({
+        has: page.locator(`.nz-cut[title="${LONG_HOST}"]`),
+      });
+      const measure = () =>
+        link.evaluate((element) => {
+          const line = element.querySelector<HTMLElement>(".nz-cut") as HTMLElement;
+          const card = element.getBoundingClientRect();
+          const pieces = [...line.querySelectorAll<HTMLElement>(":scope > [data-cut]")];
+          const box = line.getBoundingClientRect();
+          return {
+            whole:
+              line.scrollWidth <= line.clientWidth + 1 &&
+              pieces.every((piece) => piece.scrollWidth <= piece.clientWidth + 1),
+            inside: box.left >= card.left - 0.5 && box.right <= card.right + 0.5,
+            text: line.textContent ?? "",
+            focusVisible: element.matches(":focus-visible"),
+          };
+        });
+      // Cut on one line where the card is narrow, the whole hostname on hover.
+      if (width === 375) expect((await measure()).whole, where).toBe(false);
+      await link.locator(".nz-cut").hover();
+      expect(await link.locator(".nz-cut").getAttribute("title")).toBe(LONG_HOST);
+      // Keyboard focus shows it whole, wrapped inside its card.
+      await page.keyboard.press("Shift");
+      await link.focus();
+      expect(await measure(), where).toEqual({
+        whole: true,
+        inside: true,
+        text: LONG_HOST,
+        focusVisible: true,
+      });
+      expect(await pageOverflow(page), where).toBeLessThanOrEqual(0);
+      await page.locator(".nz-analytics-grid").scrollIntoViewIfNeeded();
+      await page.screenshot({ path: resolve(SHOTS, `busy-host-focus-${width}.png`) });
+      await context.close();
+    }
+  }, 300_000);
+
   test("Copy URL works on plain HTTP too (no clipboard API)", async () => {
     const { context, page } = await newPage(1024, "light");
     await context.addInitScript(`(() => {
@@ -548,4 +597,193 @@ describe("the request log (spec 32.19)", () => {
   test("no script or console errors", () => {
     expect(problems).toEqual([]);
   });
+});
+
+/** Someone who may see the log but not manage it, and what they should find in it. */
+interface Viewer {
+  who: string;
+  session: ApiSession;
+  workspace: string;
+  /** The hostnames of their services: the only requests they see. */
+  hosts: string[];
+  /** The request they open, by a piece of its row's label, and its full URL. */
+  row: string;
+  url: string;
+}
+
+/** A hostname of a service, as connecting one leaves it (its routes don't matter here). */
+async function hostnameOf(db: SQL, serviceId: string, name: string): Promise<void> {
+  await db`
+    insert into hostname (workspace_id, host, source, service_id, target)
+    select workspace_id, ${name}, 'own', id, 'host' from service where id = ${serviceId}`;
+}
+
+/**
+ * Mia, a member of Acme given "See Analytics" and the Shop project, whose service answers
+ * shop.example.com; and Owen, a member of Acme given nothing, who owns his own workspace (not the
+ * first, so he doesn't administer the install), whose service answers the mp3's host and the
+ * long hostname.
+ */
+async function seedViewers(): Promise<Viewer[]> {
+  const db = new SQL(stack.env.DATABASE_URL as string);
+  try {
+    const shop = await api.call<{ project: { id: string }; environmentId: string }>(
+      "POST",
+      "/projects",
+      { name: "Shop" },
+    );
+    const shopService = await serviceOnHost(stack, api, shop.environmentId, {
+      kind: "application",
+      name: "shop",
+    });
+    await hostnameOf(db, shopService.service.id, "shop.example.com");
+    const mia = await api.call<{ member: { person: { id: string } } }>(
+      "POST",
+      "/workspace/members",
+      { email: "mia@example.com", role: "member", password: "member-password-1" },
+    );
+    await api.call("PUT", `/workspace/members/${mia.member.person.id}/access`, {
+      capabilities: ["analytics.see"],
+      scope: { projectIds: [shop.project.id] },
+    });
+    const miaSession = await ApiSession.signIn(
+      stack.consoleUrl,
+      "mia@example.com",
+      "member-password-1",
+    );
+    await miaSession.call("POST", "/onboarding/name", { name: "Mia" }).catch(() => {});
+
+    const owen = await api.call<{ member: { person: { id: string } } }>(
+      "POST",
+      "/workspace/members",
+      { email: "owen@example.com", role: "member", password: "member-password-2" },
+    );
+    const owenSession = await ApiSession.signIn(
+      stack.consoleUrl,
+      "owen@example.com",
+      "member-password-2",
+    );
+    await owenSession.call("POST", "/onboarding/name", { name: "Owen" }).catch(() => {});
+    const [own] = (await db`
+      select workspace_id from membership
+      where person_id = ${owen.member.person.id} and role = 'owner'`) as { workspace_id: string }[];
+    if (!own) throw new Error("Owen has no workspace of his own.");
+    await owenSession.call("POST", `/workspaces/${own.workspace_id}/switch`);
+    const owenWorkspace = (
+      await owenSession.call<{ workspace: { slug: string } }>("GET", "/workspace")
+    ).workspace.slug;
+    const blog = await owenSession.call<{ project: { id: string }; environmentId: string }>(
+      "POST",
+      "/projects",
+      { name: "Blog" },
+    );
+    const blogService = await serviceOnHost(stack, owenSession, blog.environmentId, {
+      kind: "application",
+      name: "blog",
+    });
+    await hostnameOf(db, blogService.service.id, HOST);
+    await hostnameOf(db, blogService.service.id, LONG_HOST);
+    return [
+      {
+        who: "a member with See Analytics",
+        session: miaSession,
+        workspace: "acme",
+        hosts: ["shop.example.com"],
+        row: "utm_campaign=december",
+        url: `https://shop.example.com${QUERY_PATH}`,
+      },
+      {
+        who: "the owner of a second workspace",
+        session: owenSession,
+        workspace: owenWorkspace,
+        hosts: [HOST, LONG_HOST].sort(),
+        row: FILE.slice(-30),
+        url: URL_FULL,
+      },
+    ];
+  } finally {
+    await db.close();
+  }
+}
+
+describe("everyone who may see the log opens a request (spec 32.19 Full text on demand)", () => {
+  let viewers: Viewer[] = [];
+
+  beforeAll(async () => {
+    viewers = await seedViewers();
+  }, 120_000);
+
+  test("a member with See Analytics and a second workspace's owner open the detail and copy the URL, at 375 and 1440px; managing stays out of reach", async () => {
+    for (const viewer of viewers) {
+      for (const [width, theme] of [
+        [375, "light"],
+        [1440, "dusk"],
+      ] as const) {
+        const where = `${viewer.who}, ${width}px ${theme}`;
+        const { context, page } = await newPage(width, theme, { session: viewer.session });
+        await context.grantPermissions(["clipboard-read", "clipboard-write"], {
+          origin: stack.consoleUrl,
+        });
+        await openAnalytics(page, viewer.workspace);
+        // Only the requests to their own services.
+        const hosts = await page.evaluate(() => [
+          ...new Set(
+            [...document.querySelectorAll<HTMLElement>("tr[data-request]")].map(
+              (row) => (JSON.parse(row.dataset.request ?? "{}") as { host: string }).host,
+            ),
+          ),
+        ]);
+        expect(hosts.sort(), where).toEqual(viewer.hosts);
+        // Recording and Delete all are the install's: not offered, and not on the page.
+        expect(await page.locator("#nz-analytics-logging, #nz-analytics-delete").count()).toBe(0);
+        expect(
+          await page
+            .getByRole("button", { name: /request logging|Delete all request logs/ })
+            .count(),
+          where,
+        ).toBe(0);
+        // The row opens the detail: by keyboard on a phone, by a click on a desktop.
+        const row = page.locator(`tr[aria-label*="${viewer.row}"]`);
+        if (width < 640) {
+          await row.focus();
+          await page.keyboard.press("Enter");
+        } else {
+          await row.locator(".nz-request-cell .nz-cut").click();
+        }
+        const drawer = page.locator("#nz-request-drawer");
+        await drawer.waitFor({ state: "visible" });
+        await page.waitForTimeout(400);
+        const facts = await page.evaluate(() => {
+          const dialog = document.querySelector<HTMLElement>("#nz-request-drawer") as HTMLElement;
+          const box = dialog.getBoundingClientRect();
+          const term = [...dialog.querySelectorAll("dt")].find((dt) => dt.textContent === "URL");
+          const detail = term?.nextElementSibling as HTMLElement | undefined;
+          const body = dialog.querySelector<HTMLElement>(".nz-sheet-body") as HTMLElement;
+          return {
+            url: detail?.textContent ?? "",
+            inside: detail
+              ? detail.getBoundingClientRect().right <= box.right + 0.5 &&
+                detail.scrollWidth <= detail.clientWidth + 1
+              : false,
+            scrolls: body.scrollWidth - body.clientWidth,
+            insideScreen: box.right <= window.innerWidth + 0.5 && box.left >= -0.5,
+          };
+        });
+        expect(facts, where).toEqual({
+          url: viewer.url,
+          inside: true,
+          scrolls: 0,
+          insideScreen: true,
+        });
+        await page.screenshot({
+          path: resolve(SHOTS, `drawer-viewer-${viewer.workspace}-${theme}-${width}.png`),
+        });
+        await drawer.getByRole("button", { name: "Copy URL" }).click();
+        await page.locator(".nz-toast", { hasText: "Copied" }).last().waitFor();
+        expect(await page.evaluate(() => navigator.clipboard.readText()), where).toBe(viewer.url);
+        await context.close();
+      }
+    }
+    expect(problems).toEqual([]);
+  }, 300_000);
 });

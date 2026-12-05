@@ -5,19 +5,24 @@ import Dialog from "../ui/Dialog.astro";
 import FormError from "../ui/FormError.astro";
 
 /**
- * Analytics' confirmations (spec 13.1): turning request logging on or off (the router restarts
- * in the background; turning it off keeps what was recorded until the next cleanup) and deleting
- * every recorded request, which says whether logging stays on or off (G3-16), plus the drawer (Request,
- * Response, Client, Routing, all fields as JSON, Copy JSON, Download JSON). The drawer's first
- * line shows the request on one line, cut in the middle of its path (spec 32.19), and Copy URL copies
- * the full URL; its facts show every value whole, wrapped.
+ * Analytics' dialogs. The request drawer (Request, Response, Client, Routing, all fields as JSON,
+ * Copy JSON, Download JSON) is for everyone who may see the request log (spec 32.19 "Full text on
+ * demand"): its first line shows the request on one line, cut in the middle of its path, Copy URL
+ * copies the full URL, and its facts show every value whole, wrapped. It shows only the rows the
+ * page already holds, so only what that person may see. The confirmations are the install's,
+ * `manage` only (spec 13.1): turning request logging on or off (the router restarts in the
+ * background; turning it off keeps what was recorded until the next cleanup) and deleting every
+ * recorded request, which says whether logging stays on or off (G3-16).
  */
 interface Props {
   enabled: boolean;
+  manage: boolean;
 }
-const { enabled } = Astro.props;
+const { enabled, manage } = Astro.props;
 ---
 
+{manage && (
+<>
 <Dialog id="nz-analytics-logging" title={enabled ? "Turn off request logging?" : "Turn on request logging?"} description={loggingSwitchWarning(enabled)}>
   <form class="nz-form" data-api="PATCH /analytics/settings" novalidate>
     <input type="checkbox" name="enabled" data-json="bool" class="nz-visually-hidden" checked={!enabled} tabindex="-1" aria-hidden="true" />
@@ -38,6 +43,8 @@ const { enabled } = Astro.props;
     </div>
   </form>
 </Dialog>
+</>
+)}
 
 <dialog id="nz-request-drawer" class="nz-sheet nz-sheet--right nz-run-panel" aria-labelledby="nz-request-title" data-sheet data-request-drawer>
   <div class="nz-sheet-head">
