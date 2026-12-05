@@ -7,6 +7,7 @@ import {
   type RunnerUpdateView,
   type RunnerUpdateWait,
   runnerIsOlder,
+  runnerNotPutBackReason,
   runnerUpdateFailedMessage,
   runnerUpdateWaitingMessage,
   runnerUpdatingMessage,
@@ -57,8 +58,9 @@ import {
  * `.previous`, and restarts the runner with the server's service manager. The router container
  * and the apps keep running: the runner doesn't recreate the router unless its settings change.
  * If the new runner hasn't connected within 2 minutes, the old one is put back and restarted, and
- * the update fails. A failed update says why in setup's words, and "Update runner" tries again.
- * Every update, finished or failed, is in the audit trail as done by Nearzero.
+ * the update fails; if it couldn't be put back, the failure says so and why. A failed update says
+ * why in setup's words, and "Update runner" tries again. Every update, finished or failed, is in
+ * the audit trail as done by Nearzero.
  */
 
 export const RUNNER_UPDATE_JOB = "servers.runner-update";
@@ -825,10 +827,12 @@ class RunnerUpdate {
         throw new UpdateStop("step_failed", switched.cause);
       }
       // The old runner may be gone already: put it back before saying so.
-      await this.#rollback().catch((error: unknown) =>
-        this.#line(`Putting the old runner back failed: ${(error as Error).message}`),
-      );
-      throw new UpdateStop("step_failed", `Replacing the runner failed: ${switched.cause}`);
+      const failure = `Replacing the runner failed: ${switched.cause}`;
+      const notBack = await this.#rollback();
+      if (notBack) {
+        throw new UpdateStop("rollback_failed", runnerNotPutBackReason(failure, notBack));
+      }
+      throw new UpdateStop("step_failed", failure);
     }
     this.#line("Waiting for the new runner to connect.");
     const wait = setupSettings(this.#services).runnerUpdateWaitMs;
@@ -842,30 +846,43 @@ class RunnerUpdate {
       return { ok: true };
     }
     this.#line(`The new runner didn't connect within ${Math.round(wait / 1000)} seconds.`);
-    await this.#rollback().catch((error: unknown) =>
-      this.#line(`Putting the old runner back failed: ${(error as Error).message}`),
-    );
+    const notBack = await this.#rollback();
+    if (notBack) {
+      return this.#failed(
+        "rollback_failed",
+        runnerNotPutBackReason(RUNNER_UPDATE_MESSAGES.newRunnerSilent, notBack),
+      );
+    }
     return this.#failed("never_connected", RUNNER_UPDATE_MESSAGES.neverConnected);
   }
 
-  /** Puts the old runner back and waits for it, so the server keeps working (spec 32.25). */
-  async #rollback(): Promise<void> {
-    const facts = this.#facts as SystemFacts;
+  /**
+   * Puts the old runner back and waits for it, so the server keeps working (spec 32.25). Returns
+   * null once it is back in place, or why it couldn't be put back.
+   */
+  async #rollback(): Promise<string | null> {
     const since = Date.now();
     this.#line("Putting the old runner back.");
     let result: ScriptResult;
     try {
-      result = await this.#script(rollbackRunnerScript(facts.init));
-    } catch {
-      // The connection may have dropped while the runner restarted: sign in again once.
-      this.#session?.close();
-      this.#session = null;
-      await this.#signIn();
-      result = await this.#script(rollbackRunnerScript(facts.init));
+      result = await this.#rollbackScript();
+    } catch (error) {
+      // Nearzero stopping: the job runs again and picks the update up where the server is.
+      if (this.#signal.aborted) throw error;
+      const why =
+        error instanceof UpdateStop
+          ? error.message
+          : `Putting it back failed: ${(error as Error).message || "the connection broke"}`;
+      this.#line(`Putting the old runner back failed: ${why}`);
+      return why;
     }
     if (result.code !== 0) {
-      this.#line(`Putting the old runner back failed: ${result.cause}`);
-      return;
+      const why =
+        result.code === UPDATE_EXIT.noPrevious
+          ? RUNNER_UPDATE_MESSAGES.noPreviousRunner
+          : `Putting it back failed: ${result.cause}`;
+      this.#line(`Putting the old runner back failed: ${why}`);
+      return why;
     }
     const back = await this.#waitForRunner(
       since,
@@ -877,6 +894,27 @@ class RunnerUpdate {
         ? `The old runner connected again (version ${back}).`
         : "The old runner hasn't connected again yet.",
     );
+    return null;
+  }
+
+  /** The rollback script; signs in again once if the connection dropped while the runner restarted. */
+  async #rollbackScript(): Promise<ScriptResult> {
+    const init = (this.#facts as SystemFacts).init;
+    try {
+      return await this.#script(rollbackRunnerScript(init));
+    } catch {
+      this.#session?.close();
+      this.#session = null;
+      try {
+        await this.#signIn();
+      } catch (error) {
+        if (this.#signal.aborted) throw error;
+        const said =
+          error instanceof AccessFailure ? error.failure.message : (error as Error).message;
+        throw new UpdateStop("rollback_failed", `Signing in again failed: ${said}`);
+      }
+      return this.#script(rollbackRunnerScript(init));
+    }
   }
 
   /** The version of a runner that connected after `since` and passes `accept`, or null. */

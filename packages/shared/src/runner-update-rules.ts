@@ -111,7 +111,23 @@ export const RUNNER_UPDATE_MESSAGES = {
    */
   hostKeyNotRecorded:
     "This server's host key isn't recorded, so Nearzero didn't connect to it. Run setup again from the server's page: setup records the host key",
+  /** What went wrong first when the new runner didn't connect and the old one couldn't be put back. */
+  newRunnerSilent: "The new runner didn't connect within 2 minutes",
+  /** Why the old runner couldn't be put back: the update found no copy of it. */
+  noPreviousRunner: "The server has no copy of the old runner",
 } as const;
+
+function withoutClosingStop(text: string): string {
+  return text.trim().replace(/[.\s]+$/, "");
+}
+
+/**
+ * The reason when an update had to put the old runner back and couldn't (spec 32.25): what went
+ * wrong, why the old runner isn't back, and that setup installs a runner again.
+ */
+export function runnerNotPutBackReason(what: string, why: string): string {
+  return `${withoutClosingStop(what)}, and the old runner couldn't be put back. ${withoutClosingStop(why)}. Run setup again from the server's page to install the runner`;
+}
 
 /**
  * An update of a server's runner as the console, the API and the Agent show it: waiting its
@@ -142,7 +158,7 @@ export function runnerUpdatingMessage(to: string): string {
  * update's own; its closing period is dropped so the line ends with exactly one.
  */
 export function runnerUpdateFailedMessage(from: string, to: string, reason: string): string {
-  const cause = reason.trim().replace(/[.\s]+$/, "");
+  const cause = withoutClosingStop(reason);
   return `This server's runner is ${from} and Nearzero is ${to}. Updating it failed: ${cause}.`;
 }
 

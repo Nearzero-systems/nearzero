@@ -5,6 +5,7 @@ import {
   RUNNER_UPDATE_MESSAGES,
   RUNNER_UPDATE_WAIT_MS,
   runnerIsOlder,
+  runnerNotPutBackReason,
   runnerUpdateFailedMessage,
   runnerUpdateWaitingMessage,
   runnerUpdatingMessage,
@@ -90,6 +91,30 @@ describe("what people read (spec 32.25 What people see)", () => {
       ),
     ).toBe(
       "This server's runner is 1.0.0-dev and Nearzero is 1.1.0-dev. Updating it failed: This server's host key isn't recorded, so Nearzero didn't connect to it. Run setup again from the server's page: setup records the host key.",
+    );
+  });
+
+  test("an old runner that couldn't be put back says so, and why", () => {
+    // Each part's closing period is dropped, so the parts join with exactly one.
+    expect(
+      runnerNotPutBackReason(
+        `${RUNNER_UPDATE_MESSAGES.newRunnerSilent}.`,
+        "Signing in again failed: Couldn't connect to your server — the SSH key was not accepted.",
+      ),
+    ).toBe(
+      "The new runner didn't connect within 2 minutes, and the old runner couldn't be put back. Signing in again failed: Couldn't connect to your server — the SSH key was not accepted. Run setup again from the server's page to install the runner",
+    );
+    expect(
+      runnerUpdateFailedMessage(
+        "1.0.0-dev",
+        "1.1.0-dev",
+        runnerNotPutBackReason(
+          RUNNER_UPDATE_MESSAGES.newRunnerSilent,
+          RUNNER_UPDATE_MESSAGES.noPreviousRunner,
+        ),
+      ),
+    ).toBe(
+      "This server's runner is 1.0.0-dev and Nearzero is 1.1.0-dev. Updating it failed: The new runner didn't connect within 2 minutes, and the old runner couldn't be put back. The server has no copy of the old runner. Run setup again from the server's page to install the runner.",
     );
   });
 

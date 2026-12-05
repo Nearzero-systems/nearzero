@@ -44,6 +44,7 @@ import {
   type SshSession,
   type SshTarget,
 } from "../src/server-setup/ssh.ts";
+import { UPDATE_EXIT } from "../src/server-setup/update-scripts.ts";
 import { registerServerObjects } from "../src/servers/servers.ts";
 import { generateKeyPair } from "../src/ssh-keys/format.ts";
 import { isInstanceAdmin, resolveActiveWorkspace } from "../src/workspaces/workspaces.ts";
@@ -86,6 +87,8 @@ interface FakeServer {
   connects: number;
   onSwitch: () => Promise<void>;
   onRollback: () => Promise<void>;
+  /** What putting the old runner back answers, when not its success. */
+  rollbackAnswer: CommandResult | null;
 }
 
 const ssh: FakeServer = {
@@ -97,6 +100,7 @@ const ssh: FakeServer = {
   connects: 0,
   onSwitch: async () => {},
   onRollback: async () => {},
+  rollbackAnswer: null,
 };
 
 function result(stdout: string, code = 0, stderr = ""): CommandResult {
@@ -156,7 +160,7 @@ function connector() {
           }
           if (name === "rollback") {
             await ssh.onRollback();
-            return result("::nz-note::The old runner restarted.\n");
+            return ssh.rollbackAnswer ?? result("::nz-note::The old runner restarted.\n");
           }
           return result("");
         },
@@ -216,6 +220,7 @@ beforeEach(async () => {
     connects: 0,
     onSwitch: async () => {},
     onRollback: async () => {},
+    rollbackAnswer: null,
   });
   owner = await setUpNamedOwner(harness);
 }, 30_000);
@@ -794,6 +799,65 @@ describe("the update over SSH (spec 32.25 How)", () => {
     expect(await carryOut(again.id)).toBe("done");
     expect((await runnerOf(id)).update.message).toBe(
       `This server's runner is ${OLD} and Nearzero is ${VERSION}. Updating it failed: ${SETUP_MESSAGES.keyRejected}`,
+    );
+  });
+});
+
+describe("the old runner put back, or not (spec 32.25)", () => {
+  test("no copy of the old runner on the server: the failure says it wasn't put back, and why", async () => {
+    configureServerSetup(harness.services, { runnerUpdateWaitMs: 600 });
+    const id = await setUpServer();
+    const runner = await connect(id, OLD);
+    const update = await queued(id);
+    ssh.onSwitch = async () => runner.disconnect();
+    ssh.rollbackAnswer = result(
+      "",
+      UPDATE_EXIT.noPrevious,
+      "There is no old runner on the server to put back.\n",
+    );
+    expect(await carryOut(update.id)).toBe("done");
+    expect(ssh.scripts).toEqual(["facts", "upload", "stage", "switch", "rollback"]);
+    const reason =
+      "The new runner didn't connect within 2 minutes, and the old runner couldn't be put back. The server has no copy of the old runner. Run setup again from the server's page to install the runner";
+    expect((await updatesOf(id))[0]).toMatchObject({
+      state: "failed",
+      failure_kind: "rollback_failed",
+      reason,
+    });
+    const view = await runnerOf(id);
+    expect(view.update.message).toBe(
+      `This server's runner is ${OLD} and Nearzero is ${VERSION}. Updating it failed: ${reason}.`,
+    );
+    expect(view.update.message).not.toContain("was put back");
+    expect((await auditOf(id))[0]?.details).toMatchObject({
+      result: "failed",
+      kind: "rollback_failed",
+      reason,
+    });
+  });
+
+  test("signing in again to put the old runner back fails: the failure says so, with setup's words", async () => {
+    configureServerSetup(harness.services, { runnerUpdateWaitMs: 600 });
+    const id = await setUpServer();
+    const runner = await connect(id, OLD);
+    const update = await queued(id);
+    ssh.onSwitch = async () => runner.disconnect();
+    // The connection drops while the runner restarts, and the server refuses the key after.
+    ssh.onRollback = async () => {
+      ssh.reject = true;
+      throw new SshFailure("closed", "the connection dropped");
+    };
+    expect(await carryOut(update.id)).toBe("done");
+    expect(ssh.scripts).toEqual(["facts", "upload", "stage", "switch", "rollback"]);
+    expect(ssh.connects).toBe(2);
+    const reason = `The new runner didn't connect within 2 minutes, and the old runner couldn't be put back. Signing in again failed: ${SETUP_MESSAGES.keyRejected} Run setup again from the server's page to install the runner`;
+    expect((await updatesOf(id))[0]).toMatchObject({
+      state: "failed",
+      failure_kind: "rollback_failed",
+      reason,
+    });
+    expect((await runnerOf(id)).update.message).toBe(
+      `This server's runner is ${OLD} and Nearzero is ${VERSION}. Updating it failed: ${reason}.`,
     );
   });
 });
