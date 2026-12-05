@@ -28,7 +28,7 @@ import { type AgentStack, startAgentStack } from "../test-support/agent-stack.ts
 import { settled, shadowsMidway } from "../test-support/motion-probe.ts";
 import type { ApiSession } from "../test-support/stack.ts";
 import { controlProblems, hoverProblems, metadataProblems } from "./controls.ts";
-import { menuProblems, phoneProblems } from "./phone.ts";
+import { menuProblems, phonePageProblems } from "./phone.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const SHOTS = resolve(ROOT, "test-artifacts", "m11b");
@@ -269,9 +269,9 @@ async function sweep(
               for (const problem of await hoverProblems(page)) fail(current, problem);
             }
             // Phone and tablet widths (spec 21.8): clipped text, covered controls, and the
-            // page's dialogs and menus fitting the window (phone.ts).
+            // page's dialogs and menus fitting the window (phone.ts), with the page at the top.
             if (viewport.width < 1024) {
-              for (const problem of await page.evaluate(phoneProblems)) fail(current, problem);
+              for (const problem of await phonePageProblems(page)) fail(current, problem);
               for (const problem of await menuProblems(page)) fail(current, problem);
             }
             if (result.low.ratio < lowest.ratio)

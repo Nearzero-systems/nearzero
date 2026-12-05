@@ -4,6 +4,12 @@ import type { Page } from "playwright";
  * Phone and tablet widths (spec 21.8, 32.9): what a page and its dialogs and menus must hold to
  * at 375 and 768px, beyond the page-wide sideways scroll the sweep already measures.
  *
+ * `phonePageProblems` is what the sweeps run: it puts the page back at the top, as a person first
+ * sees it, then runs `phoneProblems`. The checks before it can leave the page scrolled down (the
+ * control check's `dialog.show()` scrolls to the dialog's first field at the end of the page),
+ * which tucks controls under the sticky header that no one sees there. A control the header
+ * covers with the page at the top is still reported (the sweep's behaviors prove it).
+ *
  * `phoneProblems` runs inside a page (pass it to page.evaluate; it uses nothing from outside
  * itself):
  * - text cut off by its box (wider than the box, which hides the rest without an ellipsis);
@@ -20,6 +26,34 @@ import type { Page } from "playwright";
  * workspace, project and environment switchers, the bell, row menus) through its button, as a
  * person would, and checks it stays inside the window and doesn't scroll sideways.
  */
+
+/** The page at the top, then `phoneProblems` (see above). */
+export async function phonePageProblems(page: Page): Promise<string[]> {
+  const settled = await page.evaluate(settleAtTop);
+  const problems = await page.evaluate(phoneProblems);
+  return settled ? problems : ["the page didn't stay at the top for the phone checks", ...problems];
+}
+
+/**
+ * Runs inside a page: scrolls it to the top and waits until it stays there and stops changing
+ * size for two frames in a row (what scrolling brings into view can lay out late, like the
+ * Agent's finished turns). False if it never settles within about two seconds.
+ */
+export async function settleAtTop(): Promise<boolean> {
+  const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  const scroller = document.scrollingElement ?? document.documentElement;
+  const shape = () => `${scroller.scrollWidth}x${scroller.scrollHeight}`;
+  let last = "";
+  let still = 0;
+  for (let tries = 0; tries < 120 && still < 2; tries++) {
+    if (scrollX !== 0 || scrollY !== 0) window.scrollTo({ left: 0, top: 0, behavior: "instant" });
+    await frame();
+    const now = shape();
+    still = now === last && scrollX === 0 && scrollY === 0 ? still + 1 : 0;
+    last = now;
+  }
+  return still >= 2;
+}
 
 export function phoneProblems(): string[] {
   const problems: string[] = [];

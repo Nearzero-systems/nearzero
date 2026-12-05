@@ -19,7 +19,8 @@
  *   (spec 21.9b; see metadataProblems in controls.ts);
  * - a wrong status (hidden settings entries answer 403) or a password or code in any address.
  * Then it drives the behaviors: copy without the clipboard API (also inside a dialog), dialogs,
- * menus kept on screen, in-app navigation, the theme picker, the sidebar choice, the phone sheet,
+ * menus kept on screen, the phone checks still catching a control under the sticky header with
+ * the page at the top, in-app navigation, the theme picker, the sidebar choice, the phone sheet,
  * the pixel glow, reduced motion, the sign-in address scrub, the workspace address redirect, the
  * people dialogs on a phone, one theme from sign-in through onboarding to the dashboard, the brand
  * files' addresses and content types, the link preview's absolute address, and theme-color
@@ -50,7 +51,7 @@ import { shadowsMidway } from "../test-support/motion-probe.ts";
 import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
 import { controlProblems, hoverProblems, metadataProblems } from "./controls.ts";
 import { operationsRoutes, ownerInAcme, seedOperations } from "./operations.ts";
-import { menuProblems, phoneProblems } from "./phone.ts";
+import { menuProblems, phonePageProblems, phoneProblems } from "./phone.ts";
 import { OWNER_EMAIL, PASSWORD, type People, Seeder } from "./seed.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
@@ -525,7 +526,7 @@ async function sweepRoute(
   for (const problem of result.problems) fail(where, problem);
   if (PHONE_ONLY) {
     if (viewport.width < 1024 && !route.crash && route.status === undefined) {
-      for (const problem of await page.evaluate(phoneProblems)) fail(where, problem);
+      for (const problem of await phonePageProblems(page)) fail(where, problem);
       for (const problem of await menuProblems(page)) fail(where, problem);
     }
     await context.close();
@@ -569,10 +570,10 @@ async function sweepRoute(
     });
   }
   // Phone and tablet widths (spec 21.8, 32.9): clipped text, covered controls, and every dialog
-  // and menu fitting the window with its buttons in reach (see phone.ts). Last, after the
-  // screenshot, since it opens and closes things.
+  // and menu fitting the window with its buttons in reach (see phone.ts), with the page back at
+  // the top. Last, after the screenshot, since it opens and closes things.
   if (viewport.width < 1024 && !route.crash && route.status === undefined) {
-    for (const problem of await page.evaluate(phoneProblems)) fail(where, problem);
+    for (const problem of await phonePageProblems(page)) fail(where, problem);
     for (const problem of await menuProblems(page)) fail(where, problem);
   }
   await context.close();
@@ -789,6 +790,79 @@ async function behaviors(browser: Browser, people: People): Promise<void> {
     }
     await context.close();
   });
+
+  // The phone checks run with the page back at the top (phone.ts). That must not hide a real
+  // overlap: a control under the sticky header there is still reported, while one that only a
+  // page scrolled by an earlier check put under it is not.
+  await check(
+    "the phone checks still report a control under the sticky header with the page at the top",
+    async () => {
+      for (const width of [375, 768]) {
+        const { context, page } = await open("light", width, "/dev/components");
+        const UNDER = "Planted under the header";
+        const BELOW = "Planted below the fold";
+        const planted = await page.evaluate(
+          ({ under, below }) => {
+            const header = document.querySelector(".nz-header");
+            const content = document.querySelector("[data-page-content]");
+            if (!header || !content) return "no header or page content";
+            const make = (label: string) => {
+              const button = document.createElement("button");
+              button.type = "button";
+              button.textContent = label;
+              button.style.cssText = "position: relative; display: block; margin: 0 0 0 16px;";
+              return button;
+            };
+            const covered = make(under);
+            const later = make(below);
+            content.prepend(covered, later);
+            // Moved, without moving anything else: the first to the header's middle, the second
+            // 400px below the window's bottom edge.
+            const bar = header.getBoundingClientRect();
+            const moveTo = (button: HTMLElement, middle: number) => {
+              const box = button.getBoundingClientRect();
+              button.style.top = `${middle - (box.top + box.height / 2)}px`;
+            };
+            moveTo(covered, bar.top + bar.height / 2);
+            moveTo(later, innerHeight + 400);
+            const box = covered.getBoundingClientRect();
+            const hit = document.elementFromPoint(
+              box.left + box.width / 2,
+              box.top + box.height / 2,
+            );
+            if (!hit || !header.contains(hit)) return "the first button isn't under the header";
+            // Scrolled as the control check leaves a page: the second is now under the header.
+            const low = later.getBoundingClientRect();
+            window.scrollTo({ top: low.top + low.height / 2 - (bar.top + bar.height / 2) });
+            return "";
+          },
+          { under: UNDER, below: BELOW },
+        );
+        expect(planted === "", `[${width}px] ${planted}`);
+        const scrolled = await page.evaluate(phoneProblems);
+        expect(
+          scrolled.some((problem) => problem.includes(BELOW)),
+          `[${width}px] scrolling didn't put the second button under the header, so this proves nothing`,
+        );
+        const problems = await phonePageProblems(page);
+        expect(
+          problems.some(
+            (problem) => problem.startsWith("covered control") && problem.includes(UNDER),
+          ),
+          `[${width}px] the button under the header at the top wasn't reported: ${problems.join("; ") || "nothing"}`,
+        );
+        expect(
+          !problems.some((problem) => problem.includes(BELOW)),
+          `[${width}px] the button only a scrolled page covers was reported`,
+        );
+        expect(
+          (await page.evaluate(() => scrollY)) === 0,
+          `[${width}px] the page wasn't at the top`,
+        );
+        await context.close();
+      }
+    },
+  );
 
   await check("in-app navigation swaps pages without a reload and keeps the theme", async () => {
     const { context, page } = await open("dark", 1440, `${W}/agent`);
