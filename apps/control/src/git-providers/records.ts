@@ -7,11 +7,12 @@ import {
 } from "@nearzero/shared";
 import type { Selectable } from "kysely";
 import { sql } from "kysely";
+import type { WorkspaceAccess } from "../access/grants.ts";
 import type { AccessTarget, ObjectRegistry } from "../access/objects.ts";
 import type { Db } from "../db/database.ts";
 import type { WorkspaceActor } from "../http/actor.ts";
 import { displayName } from "../identity/names.ts";
-import { isOurId, ourIds } from "../projects/objects.ts";
+import { isOurId, ourIds, serviceTarget } from "../projects/objects.ts";
 import type { ControlServices } from "../services.ts";
 import type { GitProviderTable } from "./tables.ts";
 
@@ -211,23 +212,30 @@ export async function managedProvider(
   return row;
 }
 
-/** Services whose source is this provider, by kind (spec 16.1's delete warning). */
+/**
+ * Services whose source is this provider, by kind (spec 16.1's delete warning). With `viewer`,
+ * only the ones that person sees are counted and listed, and `ungiven` says whether any other
+ * uses it, never which or how many (spec 32.23a).
+ */
 export async function providerUsage(
   db: Db,
   workspaceId: string,
   providerId: string,
-): Promise<{ apps: number; composeServices: number; serviceIds: string[] }> {
+  viewer?: WorkspaceAccess,
+): Promise<{ apps: number; composeServices: number; serviceIds: string[]; ungiven: boolean }> {
   const rows = await db
     .selectFrom("service")
-    .select(["id", "kind"])
+    .select(["id", "kind", "project_id", "environment_id"])
     .where("workspace_id", "=", workspaceId)
     .where(sql<boolean>`settings -> 'source' ->> 'type' = 'provider'`)
     .where(sql<boolean>`settings -> 'source' ->> 'providerId' = ${providerId}`)
     .execute();
+  const seen = viewer ? rows.filter((row) => viewer.can("service.see", serviceTarget(row))) : rows;
   return {
-    apps: rows.filter((row) => row.kind === "application").length,
-    composeServices: rows.filter((row) => row.kind === "compose").length,
-    serviceIds: rows.map((row) => row.id),
+    apps: seen.filter((row) => row.kind === "application").length,
+    composeServices: seen.filter((row) => row.kind === "compose").length,
+    serviceIds: seen.map((row) => row.id),
+    ungiven: seen.length < rows.length,
   };
 }
 

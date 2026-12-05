@@ -1,4 +1,5 @@
 import {
+  ACCESS_MESSAGES,
   AppError,
   type bitbucketProviderRequestSchema,
   GIT_CALLBACK_PATHS,
@@ -1045,8 +1046,11 @@ export async function deletePlan(
   providerId: string,
 ) {
   const row = await managedProvider(services, actor, providerId);
-  const usage = await providerUsage(services.db, actor.workspace.id, row.id);
-  const inUse = usage.apps + usage.composeServices > 0;
+  // Only the services the person sees are counted. A provider that services they weren't given
+  // use too can't be deleted by them: deleting would take those services' Git source (32.23a).
+  const usage = await providerUsage(services.db, actor.workspace.id, row.id, actor.access);
+  const refusal = usage.ungiven ? ACCESS_MESSAGES.gitProviderUsedByUngiven : null;
+  const inUse = refusal === null && usage.apps + usage.composeServices > 0;
   return {
     plan: {
       providerId: row.id,
@@ -1054,6 +1058,8 @@ export async function deletePlan(
       shared: row.shared,
       apps: usage.apps,
       composeServices: usage.composeServices,
+      canDelete: refusal === null,
+      refusal,
       needsUnderstood: inUse,
       warning: inUse ? providerInUseMessage(usage.apps, usage.composeServices) : null,
     },
@@ -1067,7 +1073,8 @@ export async function deleteProvider(
   understood: boolean,
 ): Promise<{ deleted: true; message: string; servicesWithoutSource: number }> {
   const row = await managedProvider(services, actor, providerId);
-  const usage = await providerUsage(services.db, actor.workspace.id, row.id);
+  const usage = await providerUsage(services.db, actor.workspace.id, row.id, actor.access);
+  if (usage.ungiven) throw new AppError("forbidden", ACCESS_MESSAGES.gitProviderUsedByUngiven);
   if (usage.apps + usage.composeServices > 0 && !understood) {
     const message = providerInUseMessage(usage.apps, usage.composeServices);
     throw new AppError("conflict", message, {

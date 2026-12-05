@@ -143,6 +143,9 @@ async function testConnection(button: HTMLElement): Promise<void> {
 
 interface DeletePlan {
   shared: boolean;
+  /** False when services the person wasn't given use it too; `refusal` then says so (32.23a). */
+  canDelete: boolean;
+  refusal: string | null;
   needsUnderstood: boolean;
   warning: string | null;
 }
@@ -171,6 +174,7 @@ async function openDelete(trigger: HTMLElement): Promise<void> {
   if (loading) loading.hidden = false;
   if (confirm) confirm.disabled = true;
   form.dataset.needsUnderstood = "false";
+  form.dataset.refused = "false";
   openDialog(dialog, trigger);
   try {
     const { plan } = await callApi<{ plan: DeletePlan }>(
@@ -181,13 +185,15 @@ async function openDelete(trigger: HTMLElement): Promise<void> {
       shared.textContent = DELETE_SHARED_NOTE;
       shared.hidden = !plan.shared;
     }
-    if (usage && plan.warning) {
-      usage.textContent = plan.warning;
+    const note = plan.refusal ?? plan.warning;
+    if (usage && note) {
+      usage.textContent = note;
       usage.hidden = false;
     }
     if (understood) understood.hidden = !plan.needsUnderstood;
     form.dataset.needsUnderstood = plan.needsUnderstood ? "true" : "false";
-    if (confirm) confirm.disabled = plan.needsUnderstood;
+    form.dataset.refused = plan.canDelete === false ? "true" : "false";
+    if (confirm) confirm.disabled = plan.needsUnderstood || plan.canDelete === false;
   } catch (error) {
     showFormError(form, asApiError(error).message);
   } finally {
@@ -200,6 +206,7 @@ async function confirmDelete(form: HTMLFormElement): Promise<void> {
   const understood =
     form.querySelector<HTMLInputElement>('input[name="understood"]')?.checked ?? false;
   if (form.dataset.needsUnderstood === "true" && !understood) return;
+  if (form.dataset.refused === "true") return;
   form.setAttribute("data-busy", "");
   try {
     const answer = await callApi<{ message: string }>(
