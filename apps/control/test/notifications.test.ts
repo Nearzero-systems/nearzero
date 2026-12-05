@@ -617,8 +617,12 @@ describe("events and deliveries (spec 15.3)", () => {
     await dispatchNotifications(h.services, silentLogger);
     const hooks = notifier.on("/hook");
     expect(hooks).toHaveLength(2);
-    expect((json0(hooks) as { summary: string }).summary).toContain("after a stop");
-    expect((jsonAt(hooks, 1) as { summary: string }).summary).toContain("after an unexpected stop");
+    // Deliveries go out side by side, so either restart may arrive first.
+    const summaries = hooks.map((request) => (request.json as { summary: string }).summary);
+    expect(
+      summaries.filter((text) => text.includes("after a stop") && !text.includes("unexpected")),
+    ).toHaveLength(1);
+    expect(summaries.filter((text) => text.includes("after an unexpected stop"))).toHaveLength(1);
   });
 
   test("CPU over 50% for six samples sends exactly one alert to a subscribed webhook (spec 14 acceptance)", async () => {
