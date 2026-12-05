@@ -1,6 +1,8 @@
 import {
   AppError,
   type AuditView,
+  currentValidation,
+  readinessReason,
   VALIDATION_FRESH_MS,
   type ValidationView,
 } from "@nearzero/shared";
@@ -32,12 +34,10 @@ async function checkNow(
   try {
     const { session, sudo } = await signIn(services, server);
     try {
-      const reason =
-        view.setup.error ?? (view.setup.state === "not_started" ? "setup hasn't run" : null);
       return await validateServer(
         services,
         { serverId, user: server.user, session, sudo, readiness: view.readiness },
-        reason,
+        readinessReason(view),
       );
     } finally {
       session.close();
@@ -92,9 +92,27 @@ export async function validationOnOpen(
   const at = row?.validation_at ? new Date(row.validation_at).getTime() : null;
   const fresh = at !== null && services.now() - at < VALIDATION_FRESH_MS;
   if (view.setup.state !== "ready" || at === null || fresh) {
-    return storedValidation(services, serverId);
+    const stored = await storedValidation(services, serverId);
+    return stored && currentValidation(stored, view);
   }
   return checkServer(services, actor, serverId);
+}
+
+/**
+ * The newest validation without checking again, its verdict in the words of the server's badge
+ * now (spec 32.23c "One name per state"): a verdict stored before Run setup again failed, before
+ * a run started or before the runner went away names the state the server is in, not the one it
+ * was in then. Null when the server was never checked.
+ */
+export async function shownValidation(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  serverId: string,
+): Promise<ValidationView | null> {
+  await actor.access.require("server.see", { kind: "server", id: serverId });
+  const view = await loadView(services, actor.workspace.id, serverId);
+  const stored = await storedValidation(services, serverId);
+  return stored && currentValidation(stored, view);
 }
 
 /** The read-only security audit, for anyone who can see the server. */

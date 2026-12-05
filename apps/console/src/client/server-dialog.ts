@@ -2,6 +2,7 @@ import {
   AUDIT_STATE_LABELS,
   type AuditView,
   type ControlAddressView,
+  currentValidation,
   type DockerCleanupView,
   LEGACY_REMOVAL,
   openingTab,
@@ -76,6 +77,8 @@ interface Session {
   tabChosen: boolean;
   /** The banner over the Setup tab (spec 32.12): shown only while it is true. */
   notice: SetupNotice | null;
+  /** The Checks tab's result as the API gave it, re-worded when the server's state changes. */
+  validation: ValidationView | null;
 }
 
 let session: Session | null = null;
@@ -223,6 +226,7 @@ function versionWord(check: ValidationView["checks"][number]): string | null {
 
 /** While a check runs, the tab says so and shows no older result (R3-06). */
 function renderChecking(root: HTMLElement): void {
+  if (session) session.validation = null;
   const verdict = q(root, "[data-validation-verdict]");
   if (verdict) {
     verdict.textContent = VALIDATION_CHECKING;
@@ -232,7 +236,14 @@ function renderChecking(root: HTMLElement): void {
   q(root, "[data-validation-checks]")?.replaceChildren();
 }
 
-function renderValidation(root: HTMLElement, view: ValidationView | null): void {
+/**
+ * The Checks tab's result. Its verdict names the state the header badge shows now (spec 32.23c
+ * "One name per state"), so it is re-worded whenever the server's state changes while it shows.
+ */
+function renderValidation(root: HTMLElement, found: ValidationView | null): void {
+  if (session) session.validation = found;
+  const server = session ? latestServer(session.serverId) : null;
+  const view = found && server ? currentValidation(found, server) : found;
   const verdict = q(root, "[data-validation-verdict]");
   if (verdict) {
     verdict.textContent =
@@ -788,6 +799,7 @@ export async function openServer(serverId: string, options: OpenOptions = {}): P
       canManage: false,
       tabChosen: false,
       notice: null,
+      validation: null,
     };
     reset(root, known);
     selectTab(root, options.tab ?? (known ? openingTab(known.readiness) : "overview"));
@@ -1054,6 +1066,9 @@ export function initServerDialog(): void {
     if (setUpChanged(before?.readiness, server.readiness)) {
       void loadAddresses(root, server.id, false);
       if (root.open) void loadValidation(root, server.id);
+    } else if (session.validation) {
+      // Still the same checks, in the words of the badge now (spec 32.23c).
+      renderValidation(root, session.validation);
     }
   });
 

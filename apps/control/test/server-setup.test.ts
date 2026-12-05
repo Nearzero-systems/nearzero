@@ -16,6 +16,7 @@ import {
   SETUP_MESSAGES,
   SETUP_STALLED_MS,
   SETUP_STOPPED_REPORTING_MS,
+  VALIDATION_VERDICTS,
   wrongUserMessage,
 } from "@nearzero/shared";
 import { sql } from "kysely";
@@ -1444,6 +1445,66 @@ describe("looking at a server (spec 9.4, R3-06)", () => {
     };
     expect(audited.items.map((item) => item.id)).toContain("intrusion_ban");
     expect(server.probes).toEqual({ validation: 2, audit: 2 });
+  });
+
+  test("32.23c: the stored verdict names the badge's state: after Run setup again fails before validation, during a run and with the runner away", async () => {
+    server.users.root = { kind: "ok" };
+    const id = await addServer("root");
+    // An earlier setup finished and checked everything: setup stores its verdict before the
+    // server is marked Ready, so it says "ready for deployments".
+    const checks = [
+      { id: "docker", label: "Docker", mandatory: true, state: "version", value: "29.1.2" },
+      { id: "network", label: "Private network", mandatory: true, state: "ready", value: "ok" },
+      { id: "swap", label: "Swap", mandatory: false, state: "not_ready", value: "None" },
+    ];
+    const stored = {
+      checkedAt: new Date().toISOString(),
+      checks,
+      ok: true,
+      verdict: VALIDATION_VERDICTS.ready,
+    };
+    await harness.test.db
+      .insertInto("server_inspection")
+      .values({ server_id: id, validation: JSON.stringify(stored), validation_at: new Date() })
+      .execute();
+    const shown = async () => {
+      const opened = (await owner.get(`/servers/${id}/validation?fresh=1`)).body.validation;
+      const plain = (await owner.get(`/servers/${id}/validation`)).body.validation;
+      expect(plain).toEqual(opened);
+      expect(opened.checks).toEqual(checks);
+      expect(opened.checkedAt).toBe(stored.checkedAt);
+      return opened.verdict as string;
+    };
+    // Run setup again, and SSH refuses the key: it stops before validation.
+    server.users.root = { kind: "reject" };
+    await runSetup(id);
+    const failed = (await owner.get(`/servers/${id}`)).body.server;
+    expect(failed.readiness).toBe("setup_failed");
+    const reason = (failed.setup.error as string).replace(/\.$/, "");
+    expect(await shown()).toBe(
+      `Nearzero reports this server as Failed (${reason}). Finish setup before deploying.`,
+    );
+    // A run going: Setting up, never "ready for deployments".
+    server.users.root = { kind: "ok" };
+    await owner.post(`/servers/${id}/setup`, {});
+    expect((await owner.get(`/servers/${id}`)).body.server.readiness).toBe("setup_running");
+    expect(await shown()).toBe(
+      "Nearzero reports this server as Setting up (setup is still running). Finish setup before deploying.",
+    );
+    // Set up, but its runner isn't connected: Not reporting, with nothing to finish.
+    await harness.test.db
+      .updateTable("server_setup_run")
+      .set({ state: "succeeded", finished_at: new Date() })
+      .where("server_id", "=", id)
+      .where("state", "=", "running")
+      .execute();
+    await markReady(id);
+    expect((await owner.get(`/servers/${id}`)).body.server.readiness).toBe("inactive");
+    expect(await shown()).toBe(
+      "Nearzero reports this server as Not reporting (its runner isn't connected).",
+    );
+    // Nothing was signed in to for any of it: the stored checks were shown, re-worded.
+    expect(server.probes.validation).toBe(0);
   });
 });
 

@@ -7,9 +7,11 @@ import {
   controlAddressWarning,
   SETUP_MESSAGES,
   serverStatus,
+  VALIDATION_VERDICTS,
 } from "@nearzero/shared";
-import { $, type Socket, type TCPSocketListener } from "bun";
+import { $, type Socket, SQL, type TCPSocketListener } from "bun";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
+import { addFakeServer } from "../test-support/fake-runner-link.ts";
 import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
 
 /**
@@ -20,6 +22,9 @@ import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
  * - Spec 32.14: Add server and the Setup tab show "Servers reach Nearzero at <address>", here a
  *   private address (the install's NEARZERO_PUBLIC_IP is 10.20.30.40), with its warning, and
  *   nothing scrolls sideways.
+ * - Spec 32.23c "One name per state": the Checks tab's verdict names the header badge's state,
+ *   from a stored check that said "ready for deployments", and as the state changes with the
+ *   dialog open: a run starting, the run failing, a ready server's runner going away.
  *
  *   bun test e2e/server-setup-dialog.e2e.ts      (builds the console and runs the build)
  *   E2E_SKIP_BUILD=1 bun test …                  (runs the build already in dist/)
@@ -77,18 +82,71 @@ async function serversPage(page: Page): Promise<void> {
   expect(response?.status()).toBe(200);
 }
 
-async function openSetupTab(page: Page): Promise<ReturnType<Page["locator"]>> {
+async function openTab(
+  page: Page,
+  tab: "setup" | "checks",
+  id = serverId,
+): Promise<ReturnType<Page["locator"]>> {
   await page.evaluate(
-    (id) =>
+    (which) =>
       document.dispatchEvent(
-        new CustomEvent("nz:server-details", { detail: { serverId: id }, cancelable: true }),
+        new CustomEvent("nz:server-details", { detail: { serverId: which }, cancelable: true }),
       ),
-    serverId,
+    id,
   );
   const dialog = page.locator("#nz-server-details");
   await dialog.waitFor({ state: "visible" });
-  await dialog.locator('[data-sd-tab="setup"]').click();
+  await dialog.locator(`[data-sd-tab="${tab}"]`).click();
   return dialog;
+}
+
+async function openSetupTab(page: Page): Promise<ReturnType<Page["locator"]>> {
+  return openTab(page, "setup");
+}
+
+/**
+ * A check stored as setup stores it at its last step, before the server's state is decided:
+ * every mandatory check passed, "ready for deployments". Fresh, so opening the details shows it
+ * without signing in.
+ */
+async function storeReadyCheck(id: string): Promise<void> {
+  const view = {
+    checkedAt: new Date().toISOString(),
+    checks: [
+      { id: "docker", label: "Docker", mandatory: true, state: "version", value: "29.1.2" },
+      { id: "network", label: "Private network", mandatory: true, state: "ready", value: "ok" },
+    ],
+    ok: true,
+    verdict: VALIDATION_VERDICTS.ready,
+  };
+  const db = new SQL(stack.env.DATABASE_URL as string);
+  try {
+    await db`
+      insert into server_inspection (server_id, validation, validation_at)
+      values (${id}, ${JSON.stringify(view)}::text::jsonb, now())
+      on conflict (server_id) do update set validation = excluded.validation, validation_at = now()
+    `;
+  } finally {
+    await db.close();
+  }
+}
+
+/** The header badge and the Checks verdict, once the verdict names the badge's state. */
+async function verdictNamesBadge(
+  dialog: ReturnType<Page["locator"]>,
+  badge: string,
+): Promise<string> {
+  const verdict = dialog.locator("[data-validation-verdict]");
+  const deadline = Date.now() + 30_000;
+  for (;;) {
+    const shownBadge = (await dialog.locator("[data-sd-badge]").textContent())?.trim() ?? "";
+    const words = (await verdict.textContent())?.trim() ?? "";
+    if (shownBadge === badge && words.includes(`as ${badge} (`)) return words;
+    if (Date.now() > deadline) {
+      throw new Error(`The badge reads "${shownBadge}" and the verdict "${words}", not ${badge}.`);
+    }
+    await Bun.sleep(100);
+  }
 }
 
 /** The newest run's state, from the API. */
@@ -303,6 +361,83 @@ describe("the Setup tab's banner tells the truth (spec 32.12)", () => {
           await context.close();
         }
       }
+    }
+    expect(problems).toEqual([]);
+  }, 600_000);
+});
+
+describe("the Checks verdict names the badge's state (spec 32.23c)", () => {
+  test("from a stored ready check: Failed, then Setting up while a run goes and Failed when it stops, with no reload; Not reporting when the runner goes away", async () => {
+    await settled();
+    // quiet-box's last run failed (here, or when this test runs on its own, now).
+    const before = await owner.call<{ server: { readiness: string } }>(
+      "GET",
+      `/servers/${serverId}`,
+    );
+    if (before.server.readiness !== "setup_failed") {
+      await owner.call("POST", `/servers/${serverId}/setup`, {});
+      const until = Date.now() + 30_000;
+      while (held.size === 0 && Date.now() < until) await Bun.sleep(100);
+      for (const socket of held) socket.terminate();
+      await settled();
+    }
+    await storeReadyCheck(serverId);
+    const { context, page } = await newPage("light", 1440);
+    try {
+      await serversPage(page);
+      // The stored "ready for deployments" reads Failed, with setup's own reason, and says to
+      // finish setup.
+      const dialog = await openTab(page, "checks");
+      const failed = await verdictNamesBadge(dialog, serverStatus("setup_failed").label);
+      expect(failed).toStartWith("Nearzero reports this server as Failed (");
+      expect(failed).toEndWith(". Finish setup before deploying.");
+      expect(failed).not.toContain(VALIDATION_VERDICTS.ready);
+      await page.evaluate(() => {
+        (window as unknown as { nzMark: number }).nzMark = 1;
+      });
+      // A run starts elsewhere: the badge and the verdict say Setting up together.
+      const started = await owner.call<{ started: boolean }>(
+        "POST",
+        `/servers/${serverId}/setup`,
+        {},
+      );
+      expect(started.started).toBe(true);
+      expect(await verdictNamesBadge(dialog, serverStatus("setup_running").label)).toBe(
+        "Nearzero reports this server as Setting up (setup is still running). Finish setup before deploying.",
+      );
+      await page.screenshot({ path: resolve(SHOTS, "checks-verdict-running.png") });
+      // The run stops: Failed again, with no reload.
+      for (const socket of held) socket.terminate();
+      expect(await verdictNamesBadge(dialog, serverStatus("setup_failed").label)).toStartWith(
+        "Nearzero reports this server as Failed (",
+      );
+      expect(await page.evaluate(() => (window as unknown as { nzMark?: number }).nzMark)).toBe(1);
+
+      // A ready server whose runner goes away with its Checks tab open.
+      const joined = await addFakeServer(stack.controlUrl, owner, { name: "edge-1" });
+      try {
+        await storeReadyCheck(joined.id);
+        await serversPage(page);
+        const ready = await openTab(page, "checks", joined.id);
+        const verdict = ready.locator("[data-validation-verdict]");
+        const deadline = Date.now() + 20_000;
+        while ((await verdict.textContent())?.trim() !== VALIDATION_VERDICTS.ready) {
+          if (Date.now() > deadline) throw new Error("The ready server's check never showed.");
+          await Bun.sleep(100);
+        }
+        expect((await ready.locator("[data-sd-badge]").textContent())?.trim()).toBe(
+          serverStatus("ready").label,
+        );
+        await joined.close();
+        expect(await verdictNamesBadge(ready, serverStatus("inactive").label)).toBe(
+          "Nearzero reports this server as Not reporting (its runner isn't connected).",
+        );
+        await page.screenshot({ path: resolve(SHOTS, "checks-verdict-not-reporting.png") });
+      } finally {
+        await joined.close().catch(() => {});
+      }
+    } finally {
+      await context.close();
     }
     expect(problems).toEqual([]);
   }, 600_000);

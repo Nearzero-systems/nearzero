@@ -235,6 +235,67 @@ export function missingVerdict(missing: readonly string[]): string {
   return `Mandatory checks still missing: ${missing.join(", ")}`;
 }
 
+/** Why a server isn't Ready, when nothing more precise is known (spec 32.23c). */
+const NOT_READY_BECAUSE: Record<Exclude<ServerReadiness, "ready">, string> = {
+  setup_needed: "setup hasn't run",
+  setup_running: "setup is still running",
+  setup_failed: "setup stopped",
+  inactive: "its runner isn't connected",
+};
+
+/**
+ * The verdict sentence (spec 9.4), in the header badge's words (32.23c): a missing or unchecked
+ * mandatory check first; else, for a server that isn't Ready, the state its badge names (Setting
+ * up included: never "ready for deployments" while a run goes). `readiness` is null in setup's
+ * own log, where the server's state isn't decided yet.
+ */
+export function validationVerdict(
+  checks: readonly ValidationCheckView[],
+  readiness: ServerReadiness | null,
+  reason: string | null,
+): { ok: boolean; verdict: string } {
+  const mandatory = checks.filter((item) => item.mandatory);
+  if (mandatory.some((item) => item.state === "unknown")) {
+    return { ok: false, verdict: VALIDATION_VERDICTS.unconfirmed };
+  }
+  const missing = mandatory.filter((item) => item.state === "not_ready").map((item) => item.label);
+  if (missing.length > 0) return { ok: false, verdict: missingVerdict(missing) };
+  if (readiness && readiness !== "ready") {
+    return {
+      ok: true,
+      verdict: reportedAsVerdict(readiness, reason ?? NOT_READY_BECAUSE[readiness]),
+    };
+  }
+  return { ok: true, verdict: VALIDATION_VERDICTS.ready };
+}
+
+/** What a server is now, as far as the Checks verdict needs it. */
+export interface ServerStateForVerdict {
+  readiness: ServerReadiness;
+  setup: { state: string; error: string | null };
+}
+
+/** Why the server's badge reads what it reads: setup's own reason when it failed. */
+export function readinessReason(server: ServerStateForVerdict): string | null {
+  if (server.readiness !== "setup_failed" || !server.setup.error) return null;
+  return server.setup.error.trim().replace(/\.$/, "") || null;
+}
+
+/**
+ * A validation as the Checks tab shows it now (spec 32.23c "One name per state"): its checks as
+ * they were found, its verdict in the words of the server's badge now. A stored validation said
+ * what was true when it was checked (setup stores "ready for deployments" before the server is
+ * marked Ready); read later, after Run setup again failed, during a run or with the runner away,
+ * it names the badge's state instead. One that couldn't check anything keeps its own words.
+ */
+export function currentValidation(
+  view: ValidationView,
+  server: ServerStateForVerdict,
+): ValidationView {
+  if (view.checks.length === 0) return view;
+  return { ...view, ...validationVerdict(view.checks, server.readiness, readinessReason(server)) };
+}
+
 export const VALIDATION_STATE_LABELS: Record<ValidationCheckState, string> = {
   ready: "Ready",
   not_ready: "Not ready",

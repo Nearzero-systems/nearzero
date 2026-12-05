@@ -1,11 +1,10 @@
 import {
   formatBytes,
-  missingVerdict,
-  reportedAsVerdict,
   type ServerReadiness,
   VALIDATION_VERDICTS,
   type ValidationCheckView,
   type ValidationView,
+  validationVerdict,
 } from "@nearzero/shared";
 import { TOOL_RELEASES } from "../../../../runner/tools/pins.ts";
 import type { ControlServices } from "../services.ts";
@@ -289,36 +288,12 @@ export function checksFrom(
   return checks;
 }
 
-/** Why a server isn't Ready, when nothing more precise is known. */
-const NOT_READY_BECAUSE: Record<Exclude<ServerReadiness, "ready" | "setup_running">, string> = {
-  setup_needed: "setup hasn't run",
-  setup_failed: "setup stopped",
-  inactive: "its runner isn't connected",
-};
-
 /**
  * The verdict sentence (spec 9.4), in the header badge's words (32.23c): "Finish setup before
- * deploying." only while setup isn't finished.
+ * deploying." only while setup isn't finished. Shared with the console, which re-words a shown
+ * verdict when the server's state changes.
  */
-export function verdictOf(
-  checks: ValidationCheckView[],
-  readiness: ServerReadiness | null,
-  reason: string | null,
-): { ok: boolean; verdict: string } {
-  const mandatory = checks.filter((item) => item.mandatory);
-  if (mandatory.some((item) => item.state === "unknown")) {
-    return { ok: false, verdict: VALIDATION_VERDICTS.unconfirmed };
-  }
-  const missing = mandatory.filter((item) => item.state === "not_ready").map((item) => item.label);
-  if (missing.length > 0) return { ok: false, verdict: missingVerdict(missing) };
-  if (readiness && readiness !== "ready" && readiness !== "setup_running") {
-    return {
-      ok: true,
-      verdict: reportedAsVerdict(readiness, reason ?? NOT_READY_BECAUSE[readiness]),
-    };
-  }
-  return { ok: true, verdict: VALIDATION_VERDICTS.ready };
-}
+export const verdictOf = validationVerdict;
 
 export function unconfirmedValidation(error: string): ValidationView {
   return {

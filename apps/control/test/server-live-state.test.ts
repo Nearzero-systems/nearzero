@@ -81,20 +81,18 @@ async function openStream(serverId: string) {
       if (data.length > 0) events.push({ type, data: JSON.parse(data.join("\n")) });
     }
   };
-  /** Waits for the next `server` event that matches, reading as needed. */
-  const server = async (readiness: string, timeoutMs = 5_000) => {
+  /** Waits for the first event that matches, reading as needed; answers its place. */
+  const wait = async (
+    what: string,
+    matches: (event: StreamEvent) => boolean,
+    timeoutMs: number,
+  ) => {
     const deadline = Date.now() + timeoutMs;
     for (;;) {
-      const found = events.find(
-        (event) =>
-          event.type === "server" &&
-          (event.data.server as { readiness?: string } | undefined)?.readiness === readiness,
-      );
-      if (found) return found.data.server as { id: string; readiness: string };
+      const at = events.findIndex(matches);
+      if (at >= 0) return at;
       if (Date.now() > deadline) {
-        throw new Error(
-          `no "${readiness}" server event; got ${JSON.stringify(events.map((e) => e.type))}`,
-        );
+        throw new Error(`no ${what} event; got ${JSON.stringify(events.map((e) => e.type))}`);
       }
       reading ??= pump().finally(() => {
         reading = null;
@@ -102,11 +100,31 @@ async function openStream(serverId: string) {
       await Promise.race([reading, Bun.sleep(50)]);
     }
   };
+  /** Waits for the next `server` event that matches, reading as needed. */
+  const server = async (readiness: string, timeoutMs = 5_000) => {
+    const at = await wait(
+      `"${readiness}" server`,
+      (event) =>
+        event.type === "server" &&
+        (event.data.server as { readiness?: string } | undefined)?.readiness === readiness,
+      timeoutMs,
+    );
+    return events[at]?.data.server as { id: string; readiness: string };
+  };
+  /** Where the first `run` event in this state is in the stream, reading as needed. */
+  const run = (state: string, timeoutMs = 5_000) =>
+    wait(
+      `"${state}" run`,
+      (event) =>
+        event.type === "run" &&
+        (event.data.run as { state?: string } | null | undefined)?.state === state,
+      timeoutMs,
+    );
   const close = async () => {
     controller.abort();
     await reader.cancel().catch(() => {});
   };
-  return { events, server, close };
+  return { events, server, run, close };
 }
 
 async function addServer(): Promise<string> {
@@ -170,11 +188,17 @@ describe("the server's live state on its setup events stream (spec 32.1)", () =>
         .set({ setup_state: "ready", setup_finished_at: new Date() })
         .where("id", "=", serverId)
         .execute();
-      // Set up, with no runner yet: Not reporting, until it connects.
+      // Set up, with no runner yet: Not reporting, until it connects. The server's new view
+      // comes first, so its badge has changed by the time the run reads as ended (32.23c).
       setupBus.emit(serverId, { type: "run", runId: run.id });
       await stream.server("inactive");
-      const runEvent = stream.events.findLast((event) => event.type === "run");
-      expect((runEvent?.data.run as { state?: string } | null)?.state).toBe("succeeded");
+      const ended = await stream.run("succeeded");
+      const view = stream.events.findIndex(
+        (event) =>
+          event.type === "server" &&
+          (event.data.server as { readiness?: string } | undefined)?.readiness === "inactive",
+      );
+      expect(view).toBeLessThan(ended);
       await FakeRunner.connect(harness.test.db, harness.services.runners, serverId);
       await stream.server("ready");
     } finally {

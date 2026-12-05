@@ -12,7 +12,7 @@ import { loadView } from "../servers/servers.ts";
 import type { ControlServices } from "../services.ts";
 import { storedAudit } from "./audit.ts";
 import { cleanupView, setCleanup } from "./cleanup.ts";
-import { auditServer, checkServer, validationOnOpen } from "./inspect.ts";
+import { auditServer, checkServer, shownValidation, validationOnOpen } from "./inspect.ts";
 import { readSetupLog, type SetupEvent, setupBus } from "./log.ts";
 import { latestRemoval } from "./removal.ts";
 import { updateRunnerNow } from "./runner-update.ts";
@@ -25,7 +25,6 @@ import {
   setupView,
   startSetup,
 } from "./runs.ts";
-import { storedValidation } from "./validation.ts";
 
 /**
  * Setting servers up over SSH, and what setup leaves to look at (spec 09 9.3–9.6):
@@ -183,9 +182,11 @@ export function serverSetupRoutes(services: ControlServices): Hono<AppEnv> {
               runId = fresh.id;
               seq = 0;
             }
+            // The server's view first: its badge says Failed or Ready by the time the Setup tab
+            // says the run ended, never after (spec 32.23c "One name per state").
+            await sendServer();
             await sendRun(runView(fresh));
             await catchUp();
-            await sendServer();
           } else {
             // The server changed: its view, and the newest run when that moved too.
             const newest = await latestRun(services.db, id);
@@ -302,8 +303,7 @@ export function serverSetupRoutes(services: ControlServices): Hono<AppEnv> {
     if (c.req.query("fresh") === "1") {
       return c.json({ validation: await validationOnOpen(services, actor, id) });
     }
-    await actor.access.require("server.see", { kind: "server", id });
-    return c.json({ validation: await storedValidation(services, id) });
+    return c.json({ validation: await shownValidation(services, actor, id) });
   });
 
   app.post("/servers/:id/validation", async (c) => {

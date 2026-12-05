@@ -4,9 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   attachedServicesText,
+  currentValidation,
   missingChecksMessage,
   passwordlessSudoMessage,
+  SERVER_READINESS,
+  SERVER_STATUS,
   SETUP_MESSAGES,
+  type ServerReadiness,
   stepFailureMessage,
   sudoFixCommand,
   VALIDATION_STATE_LABELS,
@@ -63,6 +67,7 @@ import {
   inspected,
   networkFrom,
   routerFrom,
+  unconfirmedValidation,
   verdictOf,
 } from "../src/server-setup/validation.ts";
 
@@ -689,16 +694,94 @@ describe("validation verdicts (spec 9.4)", () => {
       ok: true,
       verdict: "Nearzero reports this server as Not reporting (its runner isn't connected).",
     });
-    // Setting up and Ready: the checks speak for themselves.
-    for (const readiness of ["ready", "setup_running", null] as const) {
+    // Ready, and setup's own log (where the state isn't known yet): the checks speak for
+    // themselves.
+    for (const readiness of ["ready", null] as const) {
       expect(verdictOf(checks, readiness, null).verdict).toBe(VALIDATION_VERDICTS.ready);
     }
+    // Setting up: the badge's words, never "ready for deployments" while a run goes.
+    expect(verdictOf(checks, "setup_running", null)).toEqual({
+      ok: true,
+      verdict:
+        "Nearzero reports this server as Setting up (setup is still running). Finish setup before deploying.",
+    });
     // The words the old verdict used are gone.
     for (const readiness of ["setup_failed", "setup_needed", "inactive"] as const) {
       expect(verdictOf(checks, readiness, null).verdict).not.toMatch(
         /Inactive|Setup failed|Setup running/,
       );
     }
+  });
+
+  test("a stored validation reads in the badge's words of now, whatever it said when it was stored (32.23c)", () => {
+    const checks = checksFrom(allReady, {
+      user: "ubuntu",
+      sudoWorks: true,
+      runner,
+      metricsRecently: true,
+    });
+    // As setup stores it at its last step: the server's state isn't known yet, so "ready".
+    const stored = {
+      checkedAt: "2026-12-05T10:00:00.000Z",
+      checks,
+      ...verdictOf(checks, null, null),
+    };
+    expect(stored.verdict).toBe(VALIDATION_VERDICTS.ready);
+    const server = (
+      readiness: ServerReadiness,
+      state: "not_started" | "running" | "ready" | "failed",
+      error: string | null = null,
+    ) => ({ readiness, setup: { state, error } });
+    // Run setup again failed before validation: Failed, with setup's own reason.
+    const failed = currentValidation(
+      stored,
+      server("setup_failed", "failed", SETUP_MESSAGES.stoppedReporting),
+    );
+    expect(failed).toEqual({
+      checkedAt: stored.checkedAt,
+      checks,
+      ok: true,
+      verdict:
+        "Nearzero reports this server as Failed (Setup stopped reporting). Finish setup before deploying.",
+    });
+    expect(
+      currentValidation(stored, server("setup_failed", "failed", passwordlessSudoMessage("ubuntu")))
+        .verdict,
+    ).toStartWith("Nearzero reports this server as Failed (");
+    expect(currentValidation(stored, server("setup_failed", "failed")).verdict).toBe(
+      "Nearzero reports this server as Failed (setup stopped). Finish setup before deploying.",
+    );
+    // During a run, and before any.
+    expect(currentValidation(stored, server("setup_running", "running")).verdict).toBe(
+      "Nearzero reports this server as Setting up (setup is still running). Finish setup before deploying.",
+    );
+    expect(currentValidation(stored, server("setup_needed", "not_started")).verdict).toBe(
+      "Nearzero reports this server as Setup needed (setup hasn't run). Finish setup before deploying.",
+    );
+    // The runner went away: set up, so nothing to finish.
+    expect(currentValidation(stored, server("inactive", "ready")).verdict).toBe(
+      "Nearzero reports this server as Not reporting (its runner isn't connected).",
+    );
+    // Ready again: the stored words.
+    expect(currentValidation(failed, server("ready", "ready")).verdict).toBe(
+      VALIDATION_VERDICTS.ready,
+    );
+    // Every verdict names the badge's state, or none at all.
+    for (const readiness of SERVER_READINESS) {
+      const verdict = currentValidation(stored, server(readiness, "ready")).verdict;
+      if (readiness === "ready") expect(verdict).toBe(VALIDATION_VERDICTS.ready);
+      else expect(verdict).toContain(`as ${SERVER_STATUS[readiness].label} (`);
+    }
+    // Missing checks are still named, and a check that couldn't run keeps its own words.
+    const network = checks.map((item) =>
+      item.id === "network" ? { ...item, state: "not_ready" as const } : item,
+    );
+    const short = { ...stored, checks: network, ...verdictOf(network, null, null) };
+    expect(currentValidation(short, server("setup_failed", "failed")).verdict).toBe(
+      "Mandatory checks still missing: Private network",
+    );
+    const unconfirmed = unconfirmedValidation("Couldn't connect to your server.");
+    expect(currentValidation(unconfirmed, server("setup_failed", "failed"))).toEqual(unconfirmed);
   });
 
   test("root skips sudo and the Docker group", () => {
