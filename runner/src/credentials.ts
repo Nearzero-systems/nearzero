@@ -9,6 +9,7 @@ import {
   type SystemInfo,
   VERSION,
 } from "@nearzero/shared";
+import type { ControlLink } from "./link/link.ts";
 
 /**
  * The runner's own credential (spec 25 D1): issued once by the control plane in exchange for a
@@ -23,10 +24,16 @@ export const HANDOFF_FILE = "host-join-token";
 export class EnrollError extends Error {
   /** True when trying again with the same token can't work. */
   readonly permanent: boolean;
-  constructor(message: string, permanent: boolean) {
+  /**
+   * Why Nearzero couldn't be reached at all (the request never got an answer), or null when it
+   * answered: only then may another of its addresses be tried with the same token.
+   */
+  readonly unreachable: string | null;
+  constructor(message: string, permanent: boolean, unreachable: string | null = null) {
     super(message);
     this.name = "EnrollError";
     this.permanent = permanent;
+    this.unreachable = unreachable;
   }
 }
 
@@ -75,9 +82,11 @@ export async function enroll(
       signal: AbortSignal.timeout(30_000),
     });
   } catch (error) {
+    const reason = (error as Error).message;
     throw new EnrollError(
-      `Couldn't reach Nearzero at ${controlUrl} (${(error as Error).message}). Check the address and that this server can reach it.`,
+      `Couldn't reach Nearzero at ${controlUrl} (${reason}). Check the address and that this server can reach it.`,
       false,
+      reason,
     );
   }
   const body = (await response.json().catch(() => null)) as {
@@ -91,6 +100,39 @@ export async function enroll(
   if (!parsed.success)
     throw new EnrollError("Nearzero's answer to joining wasn't understood.", false);
   return parsed.data;
+}
+
+/**
+ * Joins at the address the runner's settings give, then, only when Nearzero gave no answer there
+ * at all, at its pinned fallback: its own link port, which setup checks the server reaches before
+ * anything is installed (spec 32.14) and which the runner's connection falls back to as well
+ * (C4-06), each request pinned to its address's certificate as the connection pins it
+ * (`fetchFor`). An answer, even a refusal, ends it: the token was read there. Answers the address
+ * that took the token, with the credential.
+ */
+export async function enrollThrough(
+  links: readonly ControlLink[],
+  joinToken: string,
+  system: Partial<SystemInfo>,
+  fetchFor: (link: ControlLink) => typeof fetch,
+): Promise<EnrollResponse & { through: ControlLink }> {
+  const unanswered: { link: ControlLink; reason: string }[] = [];
+  for (const link of links) {
+    try {
+      return { ...(await enroll(link.url, joinToken, system, fetchFor(link))), through: link };
+    } catch (error) {
+      if (!(error instanceof EnrollError) || error.unreachable === null) throw error;
+      unanswered.push({ link, reason: error.unreachable });
+    }
+  }
+  const [first, ...rest] = unanswered;
+  if (!first) throw new EnrollError("This runner has no address to join Nearzero at.", true);
+  const others = rest.map((entry) => `, nor at its link port ${entry.link.url} (${entry.reason})`);
+  throw new EnrollError(
+    `Couldn't reach Nearzero at ${first.link.url} (${first.reason})${others.join("")}. Check the address and that this server can reach it.`,
+    false,
+    first.reason,
+  );
 }
 
 export type CredentialCheck = "accepted" | "refused" | "unreachable";

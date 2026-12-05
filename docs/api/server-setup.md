@@ -35,6 +35,8 @@ A loopback address that answers (a tunnel on the server) passes. When nothing an
 
 A name goes by the address the server resolved it to; one it resolved to nothing Nearzero can place reads as public.
 
+When only Nearzero's own link port answers, setup goes on, and the log says "This server doesn't reach <host>:<port> (<why>); it reaches Nearzero's own link port at <url>, which the runner uses instead." It does: step 6's `nearzero-runner enroll` joins at the runner's address first and, only when that gives no answer at all, at the link port written beside it (`NEARZERO_CONTROL_FALLBACK_URL`, pinned to its certificate's fingerprint as the runner's connection pins it), saying "Joined Nearzero as "<server>" through its link port at <url>, as <address> didn't answer."; the link port serves `POST /api/v1/runner/enroll` like every `/api/v1/runner/` route, and the runner's connection moves to the same port after five failed attempts at its address (C4-06).
+
 When the check itself can't run on the server, setup stops there too, with `failure.kind: "reach_unchecked"`, and never goes on unchecked (spec 32.23c): "Setup stopped before installing anything: it couldn't check that this server reaches Nearzero at <url>, because <why>. <what to do>", where the reason is that the check couldn't be saved in the server's temporary folder (`/tmp` full or read-only), that the server has neither bash nor nc, that its bash has no `/dev/tcp` and it has no nc, or that the check gave no answer.
 
 **Where servers reach Nearzero.** `GET /servers/control-address` (who may add servers) → `{ controlAddress: ControlAddressView }`, and `SetupView.controlAddress` carries the same:

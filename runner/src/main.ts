@@ -8,6 +8,7 @@ import { type RunnerConfig, readConfig } from "./config.ts";
 import {
   checkCredential,
   enroll,
+  enrollThrough,
   readCredential,
   readHandoffToken,
   saveCredential,
@@ -159,8 +160,28 @@ async function join(args: readonly string[]): Promise<number> {
   });
 }
 
-function configuredLink(config: RunnerConfig): ControlLink {
+function configuredLink(
+  config: Pick<RunnerConfig, "controlUrl" | "controlFingerprint">,
+): ControlLink {
   return { url: config.controlUrl, fingerprint: config.controlFingerprint };
+}
+
+/**
+ * Where `enroll` joins (spec 32.14): the address the settings give, then the pinned fallback the
+ * connection falls back to (C4-06), under the connection's own rule: only with its certificate's
+ * fingerprint, never for the host's own runner on its private network (C4-16).
+ */
+export function enrollLinks(
+  config: Pick<
+    RunnerConfig,
+    "controlUrl" | "controlFingerprint" | "controlFallback" | "allowPlain"
+  >,
+): ControlLink[] {
+  const links = [configuredLink(config)];
+  const fallback = config.controlFallback;
+  if (!config.allowPlain && fallback?.fingerprint && fallback.url !== config.controlUrl)
+    links.push(fallback);
+  return links;
 }
 
 /** The router folder as the Docker host sees it, found from the runner's own container. */
@@ -224,14 +245,15 @@ async function enrollOnly(controlUrl: string | undefined): Promise<number> {
   const docker = new DockerClient({ socketPath: config.dockerSocket });
   const system = await systemInfo(docker, config.containerized).catch(() => ({}));
   try {
-    const enrolled = await enroll(
-      config.controlUrl,
-      joinToken,
-      system,
-      linkFetch(configuredLink(config)),
+    const enrolled = await enrollThrough(enrollLinks(config), joinToken, system, (link) =>
+      linkFetch(link),
     );
     await saveCredential(config.stateDirectory, enrolled.credential);
-    console.log(`Joined Nearzero as "${enrolled.serverName}".`);
+    console.log(
+      enrolled.through.url === config.controlUrl
+        ? `Joined Nearzero as "${enrolled.serverName}".`
+        : `Joined Nearzero as "${enrolled.serverName}" through its link port at ${enrolled.through.url}, as ${config.controlUrl} didn't answer.`,
+    );
     return 0;
   } catch (error) {
     console.error(`This server couldn't join Nearzero: ${(error as Error).message}`);

@@ -7,9 +7,9 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import {
   legacyFoundMessage,
   passwordlessSudoMessage,
@@ -24,11 +24,13 @@ import { ObjectRegistry } from "../src/access/objects.ts";
 import { serverSetupPort } from "../src/agent/adapters/server-setup.ts";
 import type { WorkspaceActor } from "../src/http/actor.ts";
 import { registerProjectObjects } from "../src/projects/objects.ts";
+import { createLinkCertificate } from "../src/runners/link-certificate.ts";
+import { serveRunnerLink } from "../src/runners/link-paths.ts";
 import type { Socket, SocketHandler } from "../src/runners/sockets.ts";
 import { carryOutSetup } from "../src/server-setup/job.ts";
 import { setupBus } from "../src/server-setup/log.ts";
 import { endStaleRuns } from "../src/server-setup/runs.ts";
-import { configureServerSetup } from "../src/server-setup/settings.ts";
+import { configureServerSetup, setupSettings } from "../src/server-setup/settings.ts";
 import {
   type CommandResult,
   type ExecOptions,
@@ -96,6 +98,8 @@ interface Script {
   reachRaw?: { stdout: string; code: number };
   /** Runs while the reach check is on its way, before it answers. */
   duringReach?: () => Promise<void>;
+  /** Carries out step 6's join on this machine, as the server would (see joinOnThisMachine). */
+  join?: (script: string) => Promise<CommandResult>;
   /** What host names point to, as the Nearzero host's resolver sees them. */
   names?: Record<string, string[]>;
   /** Every script setup sent, by its first meaningful line, in order. */
@@ -161,6 +165,49 @@ async function reachAnswer(input: string): Promise<string> {
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+}
+
+const RUNNER_MAIN = resolve(import.meta.dir, "..", "..", "..", "runner", "src", "main.ts");
+
+/**
+ * Step 6's join, carried out on this machine as the server carries it out: the runner settings the
+ * script writes (its own printf line, into a file here), then, as the script does, those settings
+ * and the one-time token in the environment and `nearzero-runner enroll`, which is the real runner
+ * run from source. Its credential is saved in `stateDir`; Docker isn't asked.
+ */
+async function joinOnThisMachine(script: string, stateDir: string): Promise<CommandResult> {
+  const settings = /^printf '%s\\n' .* > \/etc\/nearzero\/runner\.env\.new$/m.exec(script)?.[0];
+  const token = /^export NEARZERO_RUNNER_JOIN_TOKEN=(.*)$/m.exec(script)?.[1];
+  if (!settings || !token) throw new Error("step 6 didn't write the runner's settings and token");
+  await mkdir(stateDir, { recursive: true });
+  const file = join(stateDir, "runner.env");
+  const child = Bun.spawn(
+    [
+      "sh",
+      "-c",
+      [
+        settings.replace(/> \/etc\/nearzero\/runner\.env\.new$/, `> ${quoted(file)}`),
+        `export NEARZERO_RUNNER_JOIN_TOKEN=${token}`,
+        "set -a",
+        `. ${quoted(file)}`,
+        "set +a",
+        `export NEARZERO_RUNNER_STATE_DIR=${quoted(stateDir)}`,
+        `export NEARZERO_DOCKER_SOCKET=${quoted(join(stateDir, "no-docker.sock"))}`,
+        `exec ${quoted(process.execPath)} ${quoted(RUNNER_MAIN)} enroll`,
+      ].join("\n"),
+    ],
+    {
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+      env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: stateDir },
+    },
+  );
+  const [stdout, stderr] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+  ]);
+  return result(stdout, await child.exited, stderr);
 }
 
 /** A login shell that echoes each line as "$ <line>" and ends on "exit". */
@@ -282,6 +329,12 @@ function connector() {
             options.onData?.("✓ Removed Nearzero 0.1.x\n", "out");
             return result("✓ Removed Nearzero 0.1.x\n");
           }
+          if (server.join && input.includes("Joining Nearzero with a one-time token")) {
+            const joined = await server.join(input);
+            if (joined.stdout) options.onData?.(joined.stdout, "out");
+            if (joined.stderr) options.onData?.(joined.stderr, "err");
+            return joined;
+          }
           if (user.failStep && input.includes(user.failStep.marker)) {
             options.onData?.("::nz-doing::Installing basic tools: jq\n", "out");
             options.onData?.(`${user.failStep.stderr}\n`, "err");
@@ -338,6 +391,7 @@ beforeEach(async () => {
   server.reach = undefined;
   server.reachRaw = undefined;
   server.duringReach = undefined;
+  server.join = undefined;
   server.names = {};
   harness.services.resolveHost = async (host) => {
     const found = server.names?.[host];
@@ -908,7 +962,77 @@ describe("the server must reach Nearzero, checked first (spec 32.14)", () => {
     expect(neither.setup.run.failure.message).toContain(
       "Its own link port at https://203.0.113.7:3443 didn't answer either.",
     );
-    harness.services.runnerLinkSettings.publicIp = null;
+
+    // On to the join: the console's domain is a name this server can't look up, the link port
+    // answers, and the runner joins through it, pinned to its certificate, as its connection does
+    // (what the check passed on is what the runner uses). Setup goes past step 6; this test stops
+    // it at step 8.
+    const certificate = createLinkCertificate(["127.0.0.1"]);
+    const linkPort = serveRunnerLink(harness.app, {
+      hostname: "127.0.0.1",
+      port: 0,
+      certificate: certificate.certificate,
+      key: certificate.key,
+      idleTimeoutSeconds: 30,
+    });
+    const work = await mkdtemp(join(tmpdir(), "nz-setup-join-"));
+    const binaries = join(work, "runners");
+    const state = join(work, "state");
+    const binariesBefore = setupSettings(harness.services).runnerBinariesDirectory;
+    try {
+      // Setup only sends the runner here; the join below runs the real one from source.
+      const sent = new TextEncoder().encode("a runner for this test to send\n");
+      await mkdir(binaries);
+      await Bun.write(join(binaries, "nearzero-runner-linux-x64"), sent);
+      await Bun.write(
+        join(binaries, "SHA256SUMS"),
+        `${new Bun.CryptoHasher("sha256").update(sent).digest("hex")}  nearzero-runner-linux-x64\n`,
+      );
+      configureServerSetup(harness.services, { runnerBinariesDirectory: binaries });
+      linkAt("https://nearzero.invalid", null);
+      const port = linkPort.port ?? 0;
+      harness.services.runnerLinkSettings.pinned = { port, fingerprint: certificate.fingerprint };
+      harness.services.runnerLinkSettings.publicIp = "127.0.0.1";
+      const linkUrl = `https://127.0.0.1:${port}`;
+      server.users.root = {
+        kind: "ok",
+        failStep: { marker: "Creating Nearzero's folders", code: 1, stderr: "stop here" },
+      };
+      server.reach = (host) =>
+        host === "nearzero.invalid"
+          ? {
+              rc: 1,
+              said: "nz-reach: line 1: nearzero.invalid: Name or service not known\nnz-reach: line 1: /dev/tcp/nearzero.invalid/443: Invalid argument\n",
+            }
+          : { rc: 0 };
+      server.join = (script) => joinOnThisMachine(script, state);
+      const joined = await runSetup(id);
+      const log = await logOf(id);
+      expect(log).toContain(
+        `This server doesn't reach nearzero.invalid:443 (its name couldn't be looked up); it reaches Nearzero's own link port at ${linkUrl}, which the runner uses instead.`,
+      );
+      expect(server.scripts).toContain("upload runner");
+      expect({ step: joined.setup.run.step, failure: joined.setup.run.failure.message }).toEqual({
+        step: 8,
+        failure: expect.stringContaining("stop here"),
+      });
+      expect(log).toContain(
+        `Joined Nearzero as "prod-1" through its link port at ${linkUrl}, as https://nearzero.invalid didn't answer.`,
+      );
+      // The credential it saved is the one Nearzero issued for this server.
+      const credential = (await readFile(join(state, "credential"), "utf8")).trim();
+      const check = await harness.app.request("/api/v1/runner/check", {
+        headers: { authorization: `Bearer ${credential}` },
+      });
+      expect(check.status).toBe(200);
+      expect(((await check.json()) as { serverId: string }).serverId).toBe(id);
+    } finally {
+      linkPort.stop(true);
+      configureServerSetup(harness.services, { runnerBinariesDirectory: binariesBefore });
+      await rm(work, { recursive: true, force: true });
+      harness.services.runnerLinkSettings.publicIp = null;
+      harness.services.runnerLinkSettings.pinned = null;
+    }
   });
 
   test("the setup view and Add server say where servers reach Nearzero, with a warning when they may not", async () => {
