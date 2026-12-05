@@ -368,10 +368,10 @@
     gap: 6px;
   }
 
-  /* The member filter and Add user on one row; subheadings with a small grey count. */
+  /* The member filter and Add user on one row, 16px above the Members section. */
   .nz-people-tools {
     flex-wrap: nowrap;
-    margin-bottom: 2px;
+    margin-bottom: 16px;
   }
 
   /* Member and invitation avatars: a light square with bold dark initials. */
@@ -387,16 +387,22 @@
     flex: 1 1 auto;
   }
 
+  /* Section headings with a small grey count: 8px above their table or line, and 24px below the
+     section before them. The no-match line's own 12px padding counts toward those 24px. */
   .nz-people-heading {
     display: flex;
     align-items: center;
     gap: 6px;
-    margin-bottom: 6px;
+    margin-bottom: 8px;
   }
 
   .nz-table-wrap + .nz-people-heading,
   [data-people-no-match] + .nz-people-heading {
-    margin-top: 8px;
+    margin-top: 24px;
+  }
+
+  [data-people-no-match]:not([hidden]) + .nz-people-heading {
+    margin-top: 12px;
   }
 
   .nz-people-heading .nz-count,
