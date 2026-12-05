@@ -125,9 +125,9 @@ const statusOptions = [
                     </a>
                   </td>
                   <td class="nz-deploy-col-more"><span class="nz-type-pill">{item.service.kindLabel}</span></td>
-                  <td class="nz-cell-dim nz-deploy-col-more"><span class="nz-truncate nz-deploy-name" title={item.project.name}>{item.project.name}</span></td>
-                  <td class="nz-cell-dim nz-deploy-col-more"><span class="nz-truncate nz-deploy-name" title={item.environment.name}>{item.environment.name}</span></td>
-                  <td class="nz-cell-dim nz-deploy-col-more"><span class="nz-truncate nz-deploy-name" title={item.server.name}>{item.server.name}</span></td>
+                  <td class="nz-cell-dim nz-deploy-col-more nz-deploy-name-cell"><span class="nz-truncate nz-deploy-name" title={item.project.name}>{item.project.name}</span></td>
+                  <td class="nz-cell-dim nz-deploy-col-more nz-deploy-name-cell"><span class="nz-truncate nz-deploy-name" title={item.environment.name}>{item.environment.name}</span></td>
+                  <td class="nz-cell-dim nz-deploy-col-more nz-deploy-name-cell"><span class="nz-truncate nz-deploy-name" title={item.server.name}>{item.server.name}</span></td>
                   <td class="nz-cell-dim nz-deploy-col-time"><Time date={item.createdAt} now={now} /></td>
                   <td class="nz-cell-dim nz-deploy-col-more nz-deploy-col-duration" data-duration={item.running ? "running" : undefined} data-duration-ms={item.durationMs ?? ""}>
                     {durationLabel(item.durationMs, item.running)}

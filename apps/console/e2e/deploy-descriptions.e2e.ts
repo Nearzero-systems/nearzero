@@ -7,9 +7,16 @@ import { type AgentStack, startAgentStack } from "../test-support/agent-stack.ts
 
 /**
  * Spec 32.18 in the browser: long deployment descriptions don't push the table.
- * - The Deployments page at 1024, 1280 and 1440px in Light, Dark and Dusk: no sideways scroll
- *   (page or table), every column header and every Status pill inside the table and uncut, the
- *   long message cut with an ellipsis on one line, its short commit and trigger whole after it.
+ * - The Deployments page at 1024, 1100, 1279, 1280 and 1440px in Light, Dark and Dusk: no
+ *   sideways scroll (page or table), every column header and every Status pill inside the table
+ *   and uncut, the long message cut with an ellipsis on one line, its short commit and trigger
+ *   whole after it, and ordinary project, environment and server names ("checkout-redesign-v2",
+ *   "production", "Nearzero host") at their natural width, uncut, from 1100px. At 1024px only
+ *   "production" can stay whole; the others are cut only as far as needed (Service at its
+ *   narrowest), their whole text in their titles.
+ * - A pathological project name is cut only so the table stays on the page (Service at its
+ *   narrowest, the other names whole), and shows whole on hover (its title) and, wrapped, while
+ *   its row has keyboard focus, with no column changing width.
  * - At 375, 390 and 768px: stacked rows (service, one-line description, status and time), with
  *   nothing scrolling sideways.
  * - The whole line on hover (the title) and on keyboard focus (the line wraps), not on a click.
@@ -34,6 +41,11 @@ type Theme = (typeof THEMES)[number];
 const LONG =
   "fix(seo): update social preview title, description & OG image for WhatsApp links, Slack unfurls, iMessage previews, Telegram cards and every other messenger that reads Open Graph and Twitter card tags";
 const FULL = `${LONG} · e7a3c0e · push`;
+/** Ordinary names (spec 32.18: natural width): a 20-character project and "production". */
+const PROJECT = "checkout-redesign-v2";
+const ENVIRONMENT = "production";
+const SERVER = "Nearzero host";
+const ENDLESS = `customer-portal-${"and-billing-dashboard-".repeat(5)}rewrite`;
 
 let agent: AgentStack;
 let browser: Browser;
@@ -64,8 +76,8 @@ async function seedDeployments(): Promise<void> {
           service_name, app_name, project_name, environment_name, server_id, server_name, status,
           trigger, title, commit_hash, created_at, started_at, finished_at)
         values (${service.workspace_id}, ${service.id}, ${service.project_id}, ${service.environment_id},
-          'application', ${service.name}, ${service.app_name}, ${service.project_name},
-          ${service.environment_name}, null, 'Nearzero host', ${status}, ${trigger}, ${title},
+          'application', ${service.name}, ${service.app_name}, ${PROJECT},
+          ${ENVIRONMENT}, null, ${SERVER}, ${status}, ${trigger}, ${title},
           ${commit}, ${at}, ${at}, ${new Date(at.getTime() + 72_000)})`;
     }
   } finally {
@@ -176,7 +188,7 @@ afterAll(async () => {
 describe("the Deployments page (spec 32.18)", () => {
   test("at desktop widths every column shows, Status is never cut and the message is", async () => {
     for (const theme of THEMES) {
-      for (const width of [1024, 1280, 1440]) {
+      for (const width of [1024, 1100, 1279, 1280, 1440]) {
         const { context, page } = await newPage(width, theme);
         await open(page, `/${agent.workspace}/dashboard/deployments`);
         const where = `${width}px ${theme}`;
@@ -200,11 +212,27 @@ describe("the Deployments page (spec 32.18)", () => {
           const widths = [...wrap.querySelectorAll<HTMLElement>("tbody tr:first-child td")].map(
             (td) => Math.round(td.getBoundingClientRect().width),
           );
+          const names = [...wrap.querySelectorAll<HTMLElement>("tbody .nz-deploy-name")].map(
+            (name) => ({
+              text: name.textContent ?? "",
+              title: name.title,
+              whole: name.scrollWidth <= name.clientWidth + 1,
+            }),
+          );
+          // The room the tightest row's message has: about 1em when Service is at its narrowest.
+          const message = Math.min(
+            ...[...wrap.querySelectorAll<HTMLElement>("tbody .nz-deploy-desc-text")].map(
+              (text) => text.clientWidth,
+            ),
+          );
           return {
             scrolls: wrap.scrollWidth - wrap.clientWidth,
             heads,
             pills,
             widths,
+            names,
+            message,
+            em: Number.parseFloat(getComputedStyle(wrap).fontSize),
             wrap: wrap.clientWidth,
           };
         });
@@ -234,6 +262,28 @@ describe("the Deployments page (spec 32.18)", () => {
         for (const pill of table.pills) {
           expect(pill.inside && pill.whole, `${where}: ${pill.text}`).toBe(true);
         }
+        // Project, environment and server at their natural width: from 1100px ordinary names
+        // aren't cut. At 1024px they can't all be whole (the columns' natural widths and
+        // Service's narrowest add up to more than the page), so "production" stays whole and the
+        // others are cut only as far as needed: Service is at its narrowest, its tightest message
+        // down to about one letter and its ellipsis. Every cut name keeps its whole text in its
+        // title.
+        expect(table.names).toHaveLength(12);
+        const sizes = `${table.widths.join(" ")} in ${table.wrap}`;
+        for (const name of table.names) {
+          expect([PROJECT, ENVIRONMENT, SERVER]).toContain(name.text);
+          expect(name.title).toBe(name.text);
+          if (width >= 1100 || name.text === ENVIRONMENT) {
+            expect(name.whole, `${where}: ${name.text} (${sizes})`).toBe(true);
+          }
+        }
+        if (table.names.some((name) => !name.whole)) {
+          expect(width, `${where}: a name is cut (${sizes})`).toBe(1024);
+          expect(
+            table.message,
+            `${where}: Service isn't at its narrowest (${sizes})`,
+          ).toBeLessThanOrEqual(table.em * 1.5);
+        }
         const active = page.locator(
           '[data-deployment-row][data-status="active"] [data-deploy-desc]',
         );
@@ -258,6 +308,91 @@ describe("the Deployments page (spec 32.18)", () => {
         }
         await context.close();
       }
+    }
+  }, 300_000);
+
+  test("a pathological project name is cut only to keep the table on the page, and shows whole on hover and keyboard focus", async () => {
+    const url = new URL(ADMIN_URL);
+    url.pathname = `/${agent.stack.databaseName}`;
+    const db = new SQL(url.toString());
+    await db`update deployment set project_name = ${ENDLESS} where status = 'active'`;
+    try {
+      for (const width of [1024, 1100, 1279, 1440]) {
+        const { context, page } = await newPage(width, "dusk");
+        await open(page, `/${agent.workspace}/dashboard/deployments`);
+        const where = `${width}px`;
+        expect(await pageOverflow(page), where).toBeLessThanOrEqual(0);
+        const measure = () =>
+          page.evaluate((endless) => {
+            const wrap = document.querySelector<HTMLElement>(".nz-deployments-table");
+            if (!wrap) throw new Error("no table");
+            const box = wrap.getBoundingClientRect();
+            const names = [...wrap.querySelectorAll<HTMLElement>("tbody .nz-deploy-name")];
+            const long = names.find((name) => name.textContent === endless) as HTMLElement;
+            const cell = long.closest("td") as HTMLElement;
+            return {
+              scrolls: wrap.scrollWidth - wrap.clientWidth,
+              pills: [...wrap.querySelectorAll<HTMLElement>("[data-status-cell] .nz-pill")].every(
+                (pill) =>
+                  pill.getBoundingClientRect().right <= box.right + 1 &&
+                  pill.scrollWidth <= pill.clientWidth + 1,
+              ),
+              // The other names that are whole (at 1024px only "production" can be, see above).
+              others: names
+                .filter((name) => name !== long && name.scrollWidth <= name.clientWidth + 1)
+                .map((name) => name.textContent ?? ""),
+              title: long.title,
+              whole: long.scrollWidth <= long.clientWidth + 1,
+              inside: long.getBoundingClientRect().right <= cell.getBoundingClientRect().right + 1,
+              // Cut only as far as needed: Service is at its narrowest (its tightest message
+              // down to about one letter and its ellipsis).
+              message: Math.min(
+                ...[...wrap.querySelectorAll<HTMLElement>("tbody .nz-deploy-desc-text")].map(
+                  (text) => text.clientWidth,
+                ),
+              ),
+              em: Number.parseFloat(getComputedStyle(wrap).fontSize),
+              widths: [...wrap.querySelectorAll<HTMLElement>("tbody tr:first-child td")].map((td) =>
+                Math.round(td.getBoundingClientRect().width),
+              ),
+            };
+          }, ENDLESS);
+        const resting = await measure();
+        expect(resting, where).toMatchObject({
+          scrolls: 0,
+          pills: true,
+          title: ENDLESS,
+          inside: true,
+        });
+        expect(resting.others.sort(), where).toEqual(
+          width >= 1100
+            ? [
+                ...Array(3).fill(PROJECT),
+                ...Array(4).fill(ENVIRONMENT),
+                ...Array(4).fill(SERVER),
+              ].sort()
+            : Array(4).fill(ENVIRONMENT),
+        );
+        expect(resting.message, where).toBeLessThanOrEqual(resting.em * 1.5);
+        // Too long for any of these widths: cut, and whole while its row has keyboard focus,
+        // wrapped in its column: no column changes width.
+        expect(resting.whole, where).toBe(false);
+        await page.keyboard.press("Shift");
+        await page.locator('[data-deployment-row][data-status="active"] a.nz-row-link').focus();
+        expect(await measure(), `${where} focused`).toMatchObject({
+          scrolls: 0,
+          pills: true,
+          whole: true,
+          inside: true,
+          widths: resting.widths,
+        });
+        expect(await pageOverflow(page), `${where} focused`).toBeLessThanOrEqual(0);
+        await page.screenshot({ path: resolve(SHOTS, `deployments-long-name-${width}.png`) });
+        await context.close();
+      }
+    } finally {
+      await db`update deployment set project_name = ${PROJECT} where status = 'active'`;
+      await db.close();
     }
   }, 300_000);
 

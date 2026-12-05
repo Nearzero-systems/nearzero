@@ -287,26 +287,15 @@
     overflow: visible;
   }
 
-  /* The Deployments page (spec 21.10, 32.18): a 36px header and 55px rows edge to edge. The
-     service column takes the room the others leave and never pushes them (its cell's content
-     doesn't count toward the table's width), so every column fits and Status is never cut;
-     every other column keeps its natural width, with long names cut at 10rem. */
+  /* The Deployments page (spec 21.10, 32.18): a 36px header and 55px rows edge to edge. */
   .nz-deployments-table thead th {
     height: 36px;
-  }
-
-  .nz-deployments-table thead th:first-child {
-    width: 100%;
   }
 
   .nz-deployments-table tbody td {
     height: 55px;
     padding-top: 0;
     padding-bottom: 0;
-  }
-
-  .nz-deployments-table td.nz-deploy-service-cell {
-    max-width: 0;
   }
 
   .nz-deployments-table .nz-deploy-cell {
@@ -317,28 +306,95 @@
 
   .nz-deployments-table .nz-deploy-name {
     display: block;
-    max-width: 10rem;
   }
 
-  /* Narrow desktops (1024 to 1279px): the room is tight, so cells are padded 8px at the sides,
-     the time and duration may take two lines (the rows are two lines tall anyway), and project,
-     environment and server names are cut sooner (3.5rem at 1024px, growing with the window).
-     That leaves the service column room for its name, the commit, the trigger and the start of
-     the message. */
-  @media (min-width: 1024px) and (max-width: 1279.98px) {
+  /* Desktops (spec 32.18): every column fits with no sideways scroll and Status is never cut.
+     The table is a grid whose rows share its columns. Type, Deployed, Duration and Status keep
+     their natural width, and so do Project, Environment and Server unless that would push the
+     table past the page: then each grows from its header's width by an even share of the room
+     left, so a short name keeps its width, a long one is cut and a header never is (a name
+     cell's content doesn't hold its column open; its header does). Service takes the rest, never less
+     than its description's short commit and trigger (never cut) after the first letter or so
+     of the message, so a cut message still ends in its ellipsis; the service's own name is cut
+     at whatever width that leaves. A cut name shows whole on hover (its title) and, wrapped,
+     while its row has keyboard focus. */
+  @media (min-width: 1024px) {
+    .nz-deployments-table .nz-table {
+      display: grid;
+      grid-template-columns:
+        minmax(auto, 1fr) max-content repeat(3, minmax(auto, max-content))
+        max-content max-content max-content;
+    }
+
+    .nz-deployments-table .nz-table thead,
+    .nz-deployments-table .nz-table tbody,
+    .nz-deployments-table .nz-table tr {
+      display: grid;
+      grid-column: 1 / -1;
+      grid-template-columns: subgrid;
+    }
+
     .nz-deployments-table .nz-table th,
     .nz-deployments-table .nz-table td {
+      align-content: center;
+    }
+
+    .nz-deployments-table tbody td {
+      height: auto;
+      min-height: 55px;
+    }
+
+    .nz-deployments-table td.nz-deploy-name-cell {
+      overflow: hidden;
+    }
+
+    .nz-deployments-table .nz-deploy-cell > .nz-truncate {
+      contain: inline-size;
+    }
+
+    .nz-deployments-table .nz-deploy-desc {
+      display: grid;
+      grid-template-columns: minmax(auto, max-content) max-content;
+    }
+
+    .nz-deployments-table .nz-deploy-desc-text {
+      min-width: 1em;
+    }
+
+    .nz-deployments-table tr:has(:focus-visible:not([data-quiet-focus])) .nz-deploy-name {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  /* Narrow desktops (1024 to 1279px): the room is tight, so cells are padded 6px at the sides
+     (8px at the table's edges) and the time and duration may take two lines (the rows are two lines tall anyway). From
+     about 1100px that leaves ordinary names ("production", a 20-character project, "Nearzero
+     host") their natural width; below it they're cut evenly as above. */
+  @media (min-width: 1024px) and (max-width: 1279.98px) {
+    .nz-deployments-table .nz-table {
+      grid-template-columns:
+        minmax(auto, 1fr) max-content repeat(3, minmax(auto, max-content))
+        min-content min-content max-content;
+    }
+
+    .nz-deployments-table .nz-table th,
+    .nz-deployments-table .nz-table td {
+      padding-left: 6px;
+      padding-right: 6px;
+    }
+
+    .nz-deployments-table .nz-table :is(th, td):first-child {
       padding-left: 8px;
+    }
+
+    .nz-deployments-table .nz-table :is(th, td):last-child {
       padding-right: 8px;
     }
 
     .nz-deployments-table .nz-table td.nz-deploy-col-time,
     .nz-deployments-table .nz-table td.nz-deploy-col-duration {
       white-space: normal;
-    }
-
-    .nz-deployments-table .nz-deploy-name {
-      max-width: min(10rem, calc(3.5rem + (100vw - 1024px) * 0.25));
     }
   }
 
