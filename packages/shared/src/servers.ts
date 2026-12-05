@@ -40,24 +40,6 @@ export const SERVER_MESSAGES = {
   addressOfHost: "That address belongs to the Nearzero host, which you aren't allowed to use.",
 } as const;
 
-/** 0.1.x's sentences for a taken name and a taken address (G3-08, spec 9.2, 21.10). */
-export function duplicateServerNameMessage(name: string): string {
-  return `A server named "${name}" already exists. Use another name, or change that server instead.`;
-}
-
-/** The same, when the other server is one the person can't see: it is never named (32.11). */
-export function unseenServerAddressMessage(address: string, port: number): string {
-  return `Another server in this workspace already uses ${address}:${port}. Ask an owner or admin about it instead of adding the same machine twice.`;
-}
-
-export function duplicateServerAddressMessage(
-  otherName: string,
-  address: string,
-  port: number,
-): string {
-  return `"${otherName}" already uses ${address}:${port}. Change that server instead of adding the same machine twice.`;
-}
-
 export const SSH_KEY_MESSAGES = {
   invalidPublic: "Invalid public key format",
   invalidPrivate: "Invalid private key format",
@@ -69,25 +51,17 @@ export const SSH_KEY_MESSAGES = {
   generated: "SSH key generated",
 } as const;
 
-/** Names every server a key is on: one in the singular, several in the plural (R3-08). */
 /**
- * Why a key can't be deleted: the servers that sign in with it. Only the ones the person can see
- * are named; `hidden` counts the others (C1-13, spec 22.4 rule 3).
+ * Why a key can't be deleted: the servers that sign in with it, one in the singular, several in
+ * the plural (R3-08). Only the ones the person was given are named; the others are never named
+ * or counted (C1-13, spec 22.4 rule 3, 32.11, 32.23a).
  */
-export function sshKeyInUseMessage(
-  serverNames: string | readonly string[],
-  onHiddenServers = false,
-): string {
+export function sshKeyInUseMessage(serverNames: string | readonly string[]): string {
   const names = typeof serverNames === "string" ? [serverNames] : [...serverNames];
-  // Servers the person can't see are never counted or named (32.11).
-  if (names.length === 0 && onHiddenServers) {
-    return "This SSH key is attached to at least one server you can't see. Ask an owner or admin to remove it from those servers first.";
+  if (names.length <= 1) {
+    return `This SSH key is attached to server: ${names[0] ?? "another server"}. Remove that server first.`;
   }
-  const listed = [...names, ...(onHiddenServers ? ["at least one you can't see"] : [])];
-  if (listed.length <= 1) {
-    return `This SSH key is attached to server: ${listed[0] ?? "another server"}. Remove that server first.`;
-  }
-  return `This SSH key is attached to servers: ${listed.join(", ")}. Remove those servers first.`;
+  return `This SSH key is attached to servers: ${names.join(", ")}. Remove those servers first.`;
 }
 
 // ---- Field rules

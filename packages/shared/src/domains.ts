@@ -604,7 +604,6 @@ export const ZONE_MESSAGES = {
   domain: "Enter the domain, like example.com.",
   adminEmail: "Enter the DNS admin email, like hostmaster@example.com.",
   takenElsewhere: "This DNS zone is already managed by another workspace",
-  takenHere: "This DNS zone is already connected. Find it in the DNS zones tab.",
   cnameAlone: "CNAME cannot coexist with other records",
   managed: "Managed by Nearzero",
 } as const;

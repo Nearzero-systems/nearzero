@@ -44,8 +44,8 @@ interface SshKey {
   id; name; description; type: "rsa" | "ed25519";
   publicKey: string; fingerprint: string;          // SHA256:…
   createdAt; updatedAt;
-  usedBy: { id; name }[];                          // servers signing in with it, that you can see
-  onHiddenServers: boolean;                        // others use it too (C1-13); never which or how many (32.11)
+  usedBy: { id; name }[];                          // servers signing in with it that you were given;
+                                                   // others are never named or counted (32.23a)
 }
 ```
 
