@@ -2,9 +2,16 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import {
+  deployWaitsForRunnerUpdate,
   passwordlessSudoMessage,
+  RUNNER_UPDATE_MESSAGES,
+  runnerUpdateFailedMessage,
+  runnerUpdateWaitingMessage,
+  runnerUpdatingMessage,
+  SETUP_MESSAGES,
   SETUP_STEPS,
   VALIDATION_VERDICTS,
+  VERSION,
   wrongUserMessage,
 } from "@nearzero/shared";
 import { $ } from "bun";
@@ -867,3 +874,568 @@ describe("(b) Alpine without bash or an init system", () => {
     expect(run.log.split("\n").slice(0, 2)).toEqual(["root", "/root"]);
   }, 1_800_000);
 });
+
+/**
+ * (d) Spec 32.25: a set-up server whose runner is older than Nearzero's is updated over SSH,
+ * replacing only the runner. The older runner is this source built with an older VERSION, for
+ * these tests only (the release build is unchanged); "upgrading Nearzero" is carrying the current
+ * runners again, and the runner reconnecting is what Nearzero restarting does to it.
+ */
+describe("(d) spec 32.25: servers' runners update themselves after an upgrade", () => {
+  const OLD = "0.9.0-e2e";
+  /** A "new" runner that starts and never connects. */
+  const SILENT = "9.9.9-e2e";
+  /** Times from the database and from this process are compared with this much leeway. */
+  const CLOCKS_MS = 1_000;
+  const current = join(WORK, "runners");
+  const older = join(WORK, "runners-older");
+  const silent = join(WORK, "runners-silent");
+  /** What setup writes that an update must leave alone (besides the router and the apps). */
+  const SETUP_FILES = [
+    "/etc/nearzero/runner.env",
+    "/usr/local/lib/nearzero/runner-launch",
+    "/etc/ssh/sshd_config",
+  ];
+
+  beforeAll(async () => {
+    await buildOlderRunners(older, OLD);
+    await writeSilentRunners(silent, SILENT);
+  }, 900_000);
+
+  afterAll(() => {
+    carry(current, VERSION);
+  });
+
+  /** What this Nearzero carries: the runners in this folder, which are this version. */
+  function carry(directory: string, version: string): void {
+    configureServerSetup(harness.services, {
+      runnerBinariesDirectory: directory,
+      runnerBinariesVersion: version,
+    });
+  }
+
+  async function runnerOf(serverId: string) {
+    return (await owner.get(`/servers/${serverId}`)).body.server.runner;
+  }
+
+  async function updatesOf(serverId: string) {
+    return harness.test.db
+      .selectFrom("runner_update")
+      .selectAll()
+      .where("server_id", "=", serverId)
+      .orderBy("created_at", "desc")
+      .execute();
+  }
+
+  async function setupRuns(serverId: string): Promise<number> {
+    const rows = await harness.test.db
+      .selectFrom("server_setup_run")
+      .select("id")
+      .where("server_id", "=", serverId)
+      .execute();
+    return rows.length;
+  }
+
+  /** The server's newest update so far, so the next one can be told from it. */
+  async function lastUpdate(serverId: string): Promise<string | null> {
+    return (await updatesOf(serverId))[0]?.id ?? null;
+  }
+
+  /** Waits for an update newer than `previous` to end, keeps its log, and answers it. */
+  async function updateEnded(serverId: string, previous: string | null, timeoutMs = 300_000) {
+    const row = await eventually(
+      "the runner update to end",
+      async () => {
+        const [latest] = await updatesOf(serverId);
+        return latest && latest.id !== previous && ["succeeded", "failed"].includes(latest.state)
+          ? latest
+          : null;
+      },
+      timeoutMs,
+      1_000,
+    );
+    await log(`runner-update-${row.id.slice(0, 8)}`, row.log);
+    return row;
+  }
+
+  async function runnerVersionOn(host: TestServer, file = "/usr/local/bin/nearzero-runner") {
+    return (await host.must(`${file} version`)).trim();
+  }
+
+  async function routerId(host: TestServer): Promise<string> {
+    return (await host.must("docker inspect nearzero-router --format '{{.Id}}'")).trim();
+  }
+
+  async function serviceContainer(host: TestServer, serviceId: string): Promise<string> {
+    return (
+      await host.must(
+        `docker ps --filter label=dev.nearzero.service=${serviceId} --format '{{.ID}}'`,
+      )
+    ).trim();
+  }
+
+  /** An nginx app on the server, created but not deployed. */
+  async function createApp(serverId: string, name: string): Promise<string> {
+    const project = await owner.post("/projects", { name: `${name}-project` });
+    if (project.status !== 201) throw new Error(JSON.stringify(project.body));
+    const created = await owner.post(`/environments/${project.body.environmentId}/services`, {
+      kind: "application",
+      name,
+      serverId,
+      settings: { image: "nginx:alpine", servicePort: 80 },
+    });
+    if (created.status !== 201) throw new Error(JSON.stringify(created.body));
+    ids[name] = created.body.service.id;
+    await owner.patch(`/services/${ids[name]}/deploy-settings`, { stabilitySeconds: 3 });
+    return created.body.service.id as string;
+  }
+
+  async function deploymentEnded(deploymentId: string, name: string) {
+    const done = await eventually(
+      `the ${name} deployment`,
+      async () => {
+        const view = (await owner.get(`/deployments/${deploymentId}`)).body.deployment;
+        return ["queued", "building"].includes(view.status) ? null : view;
+      },
+      600_000,
+      2_000,
+    );
+    const text = (await owner.get(`/deployments/${deploymentId}/log?lines=all`)).body
+      .text as string;
+    await log(`deploy-${name}-${deploymentId.slice(0, 8)}`, text);
+    const row = await harness.test.db
+      .selectFrom("deployment")
+      .select(["started_at", "finished_at"])
+      .where("id", "=", deploymentId)
+      .executeTakeFirstOrThrow();
+    return { status: done.status as string, log: text, ...row };
+  }
+
+  /**
+   * Once the server's runner update runs, starts a deploy of the service (spec 32.25 "Work
+   * started during an update waits for the new runner and then runs"); answers the deployment.
+   */
+  async function deployWhileUpdating(serverId: string, serviceId: string): Promise<string> {
+    const running = await eventually(
+      "the runner update to run",
+      async () => {
+        const runner = await runnerOf(serverId);
+        return runner.update?.state === "running" ? runner : null;
+      },
+      300_000,
+      100,
+    );
+    const started = await owner.post(`/services/${serviceId}/deployments`, {});
+    if (started.status !== 202) throw new Error(JSON.stringify(started.body));
+    // Asked for while the runner was being replaced, which the card and the Overview said.
+    expect((await updatesOf(serverId))[0]?.state).toBe("running");
+    expect(running.update.message).toBe(runnerUpdatingMessage(VERSION));
+    expect(running.canUpdate).toBe(false);
+    return started.body.deployment.id as string;
+  }
+
+  /**
+   * Asks the app for its page from the server itself every 0.2 seconds until stopped; the stop
+   * answers every request's HTTP status.
+   */
+  async function requestLoop(host: TestServer, hostname: string) {
+    await host.must("rm -f /tmp/nz-loop.log /tmp/nz-loop.stop /tmp/nz-loop.done");
+    const loop = `while [ ! -e /tmp/nz-loop.stop ]; do curl -s -o /dev/null -m 5 -w '%{http_code}\\n' -H 'Host: ${hostname}' http://127.0.0.1/ >> /tmp/nz-loop.log; sleep 0.2; done; touch /tmp/nz-loop.done`;
+    await $`docker exec -d ${host.name} sh -c ${loop}`.quiet();
+    await eventually(
+      "the request loop to start",
+      async () => (await host.exec("test -s /tmp/nz-loop.log")).code === 0,
+      30_000,
+    );
+    return async (): Promise<string[]> => {
+      await host.must("touch /tmp/nz-loop.stop");
+      await eventually(
+        "the request loop to stop",
+        async () => (await host.exec("test -e /tmp/nz-loop.done")).code === 0,
+        30_000,
+      );
+      return (await host.must("cat /tmp/nz-loop.log")).trim().split("\n");
+    };
+  }
+
+  function expectEveryRequestAnswered(codes: string[]): void {
+    expect(codes.length).toBeGreaterThan(20);
+    expect(codes.filter((code) => code !== "200")).toEqual([]);
+  }
+
+  test("Ubuntu, systemd: an older runner connects to the upgraded Nearzero and is updated over SSH; only the runner changes, and the app answers every request", async () => {
+    const hub = harness.services.runners;
+    carry(older, OLD);
+    const id = await addServer("cloud-2", UBUNTU, "ubuntu");
+    const { view, log: text } = await runSetup(id);
+    if (view.run.state !== "succeeded")
+      throw new Error(`${view.run.failure?.message}\n\n${text.slice(-4000)}`);
+    expect(await runnerVersionOn(UBUNTU)).toBe(`nearzero-runner ${OLD}`);
+    expect(await runnerOf(id)).toMatchObject({ state: "online", version: OLD, outdated: false });
+    await deployNginx(id, "steady");
+    await eventually(
+      "steady to answer through the router",
+      async () => (await curl(UBUNTU, "steady.test.localhost")).includes("Welcome to nginx!"),
+      60_000,
+    );
+    const late = await createApp(id, "late");
+    const routerBefore = await routerId(UBUNTU);
+    const appBefore = await serviceContainer(UBUNTU, ids.steady as string);
+    const filesBefore = await UBUNTU.must(
+      `sha256sum ${[...SETUP_FILES, "/etc/systemd/system/nearzero-runner.service"].join(" ")}`,
+    );
+    const runsBefore = await setupRuns(id);
+    const stop = await requestLoop(UBUNTU, "steady.test.localhost");
+
+    // Nearzero is upgraded: it carries this source's runner, and restarting drops every runner's
+    // connection; the runner connects again and is found older.
+    carry(current, VERSION);
+    hub.disconnect(id);
+    const deploymentId = await deployWhileUpdating(id, late);
+    const update = await updateEnded(id, null);
+    expect(update).toMatchObject({
+      state: "succeeded",
+      trigger: "connected",
+      from_version: OLD,
+      to_version: VERSION,
+    });
+
+    // The runner reports the new version; the old binary is kept beside it.
+    expect(await runnerOf(id)).toMatchObject({
+      state: "online",
+      version: VERSION,
+      outdated: false,
+      update: null,
+      canUpdate: false,
+    });
+    expect(await runnerVersionOn(UBUNTU)).toBe(`nearzero-runner ${VERSION}`);
+    expect(await runnerVersionOn(UBUNTU, "/usr/local/bin/nearzero-runner.previous")).toBe(
+      `nearzero-runner ${OLD}`,
+    );
+    expect((await UBUNTU.exec("test -e /usr/local/bin/nearzero-runner.new")).code).not.toBe(0);
+    expect((await UBUNTU.must("systemctl is-active nearzero-runner")).trim()).toBe("active");
+    expect(update.log).toContain("Signed in as ubuntu");
+    expect(update.log).toContain(`The new runner connected (version ${VERSION}).`);
+
+    // The deploy asked for during the update waited for it, then ran.
+    const deployed = await deploymentEnded(deploymentId, "late");
+    expect(deployed.status).toBe("active");
+    expect(deployed.log).toContain(deployWaitsForRunnerUpdate("cloud-2", VERSION));
+    expect(deployed.started_at?.getTime() ?? 0).toBeGreaterThanOrEqual(
+      (update.finished_at?.getTime() ?? Number.POSITIVE_INFINITY) - CLOCKS_MS,
+    );
+
+    // The app answered every request, and the router and the app are the same containers.
+    expectEveryRequestAnswered(await stop());
+    expect(await routerId(UBUNTU)).toBe(routerBefore);
+    expect(await serviceContainer(UBUNTU, ids.steady as string)).toBe(appBefore);
+
+    // Nothing else of setup ran.
+    expect(
+      await UBUNTU.must(
+        `sha256sum ${[...SETUP_FILES, "/etc/systemd/system/nearzero-runner.service"].join(" ")}`,
+      ),
+    ).toBe(filesBefore);
+    expect(await setupRuns(id)).toBe(runsBefore);
+    expect(update.log).not.toMatch(/\[\d+\/\d+\]/);
+    for (const title of SETUP_STEPS) expect(update.log).not.toContain(title);
+
+    // The audit trail: done by Nearzero, with the server and both versions.
+    const audit = await harness.test.db
+      .selectFrom("audit_event")
+      .selectAll()
+      .where("target_id", "=", id)
+      .where("action", "like", "server.runner-update%")
+      .execute();
+    expect(audit).toHaveLength(1);
+    expect(audit[0]).toMatchObject({
+      action: "server.runner-update-finished",
+      actor_kind: "system",
+      actor_label: "Nearzero",
+    });
+    expect(audit[0]?.details).toMatchObject({
+      server: "cloud-2",
+      from: OLD,
+      to: VERSION,
+      result: "updated",
+    });
+  }, 1_800_000);
+
+  /** Puts the kept older runner back by hand and waits for it to connect. */
+  async function olderAgain(host: TestServer, serverId: string, restart: string): Promise<void> {
+    carry(older, OLD);
+    await host.must(
+      "cp -p /usr/local/bin/nearzero-runner.previous /usr/local/bin/nearzero-runner.e2e && mv -f /usr/local/bin/nearzero-runner.e2e /usr/local/bin/nearzero-runner",
+    );
+    await host.must(restart);
+    await eventually(
+      "the older runner to connect",
+      async () => {
+        const runner = await runnerOf(serverId);
+        return runner.state === "online" && runner.version === OLD;
+      },
+      120_000,
+      1_000,
+    );
+  }
+
+  test("Ubuntu: a refused SSH login fails with setup's words and Update runner; the old runner keeps working, and Update runner then updates it", async () => {
+    const hub = harness.services.runners;
+    const id = ids["cloud-2"] as string;
+    await olderAgain(UBUNTU, id, "systemctl restart nearzero-runner");
+    const before = await lastUpdate(id);
+    let failedId: string | null = null;
+    await UBUNTU.must(
+      "mv /home/ubuntu/.ssh/authorized_keys /home/ubuntu/.ssh/authorized_keys.e2e-off",
+    );
+    try {
+      carry(current, VERSION);
+      hub.disconnect(id);
+      const failed = await updateEnded(id, before, 180_000);
+      failedId = failed.id;
+      expect(failed).toMatchObject({
+        state: "failed",
+        trigger: "connected",
+        failure_kind: "key_rejected",
+        reason: SETUP_MESSAGES.keyRejected,
+      });
+      expect(await runnerOf(id)).toMatchObject({
+        state: "online",
+        version: OLD,
+        outdated: true,
+        canUpdate: true,
+        update: {
+          state: "failed",
+          message: runnerUpdateFailedMessage(OLD, VERSION, SETUP_MESSAGES.keyRejected),
+        },
+      });
+      // The old runner keeps working.
+      expect(await runnerVersionOn(UBUNTU)).toBe(`nearzero-runner ${OLD}`);
+      expect(await hub.command(id, "router.files", {})).toHaveProperty("files");
+      expect(await curl(UBUNTU, "steady.test.localhost")).toContain("Welcome to nginx!");
+    } finally {
+      await UBUNTU.must(
+        "mv /home/ubuntu/.ssh/authorized_keys.e2e-off /home/ubuntu/.ssh/authorized_keys",
+      );
+    }
+    const pressed = await owner.post(`/servers/${id}/runner/update`, {});
+    expect(pressed.status).toBe(202);
+    const update = await updateEnded(id, failedId);
+    expect(update).toMatchObject({ state: "succeeded", trigger: "manual", to_version: VERSION });
+    expect(await runnerOf(id)).toMatchObject({ version: VERSION, update: null, canUpdate: false });
+    expect(await runnerVersionOn(UBUNTU)).toBe(`nearzero-runner ${VERSION}`);
+  }, 900_000);
+
+  test("Ubuntu: a server busy with a deploy is updated only after the deploy", async () => {
+    const id = ids["cloud-2"] as string;
+    await olderAgain(UBUNTU, id, "systemctl restart nearzero-runner");
+    const late = ids.late as string;
+    await owner.patch(`/services/${late}/deploy-settings`, { stabilitySeconds: 45 });
+    const started = await owner.post(`/services/${late}/deployments`, {});
+    if (started.status !== 202) throw new Error(JSON.stringify(started.body));
+    const deploymentId = started.body.deployment.id as string;
+    await eventually(
+      "the deploy to check that the new container stays up",
+      async () =>
+        (
+          (await owner.get(`/deployments/${deploymentId}/log?lines=all`)).body.text as string
+        ).includes("checking that it stays up"),
+      300_000,
+      1_000,
+    );
+
+    // Upgraded while the deploy runs: the update waits for it.
+    const before = await lastUpdate(id);
+    carry(current, VERSION);
+    const pressed = await owner.post(`/servers/${id}/runner/update`, {});
+    expect(pressed.status).toBe(202);
+    const waiting = await eventually(
+      "the update to wait for the deploy",
+      async () => {
+        const runner = await runnerOf(id);
+        return runner.update?.state === "waiting" && runner.update.waitingFor === "work"
+          ? runner
+          : null;
+      },
+      60_000,
+      500,
+    );
+    expect(waiting.update.message).toBe(runnerUpdateWaitingMessage(VERSION, "work"));
+    expect(await runnerVersionOn(UBUNTU)).toBe(`nearzero-runner ${OLD}`);
+
+    const deployed = await deploymentEnded(deploymentId, "late-slow");
+    expect(deployed.status).toBe("active");
+    const update = await updateEnded(id, before);
+    expect(update.state).toBe("succeeded");
+    expect(update.started_at?.getTime() ?? 0).toBeGreaterThanOrEqual(
+      (deployed.finished_at?.getTime() ?? Number.POSITIVE_INFINITY) - CLOCKS_MS,
+    );
+    expect(await runnerOf(id)).toMatchObject({ version: VERSION, update: null });
+    await owner.patch(`/services/${late}/deploy-settings`, { stabilitySeconds: 3 });
+  }, 900_000);
+
+  test("Alpine, no init: a server that was off during the upgrade is updated when it is back; only the runner changes, and the app answers every request", async () => {
+    const hub = harness.services.runners;
+    const id = ids["alpine-1"] as string;
+    carry(older, OLD);
+    const { view, log: text } = await runSetup(id);
+    if (view.run.state !== "succeeded")
+      throw new Error(`${view.run.failure?.message}\n\n${text.slice(-4000)}`);
+    expect(text).toContain("no init system");
+    await eventually(
+      "the older runner to connect",
+      async () => (await runnerOf(id)).version === OLD,
+      120_000,
+      1_000,
+    );
+    await eventually(
+      "alpine-nginx to answer",
+      async () => (await curl(ALPINE, "alpine-nginx.test.localhost")).includes("Welcome to nginx!"),
+      60_000,
+    );
+    const late = await createApp(id, "alpine-late");
+    const routerBefore = await routerId(ALPINE);
+    const appBefore = await serviceContainer(ALPINE, ids["alpine-nginx"] as string);
+    const filesBefore = await ALPINE.must(`sha256sum ${SETUP_FILES.join(" ")}`);
+    const runsBefore = await setupRuns(id);
+    const updatesBefore = (await updatesOf(id)).length;
+    const before = await lastUpdate(id);
+    const stop = await requestLoop(ALPINE, "alpine-nginx.test.localhost");
+
+    // Off: its runner stops (the apps keep running in Docker).
+    await ALPINE.must("kill $(cat /run/nearzero-runner.pid)");
+    await eventually("the runner to go", async () => !hub.isOnline(id), 60_000);
+    // Nearzero is upgraded meanwhile: nothing can reach this server's runner.
+    carry(current, VERSION);
+    await Bun.sleep(3_000);
+    expect(await updatesOf(id)).toHaveLength(updatesBefore);
+
+    // Back: the runner starts as setup starts it without an init system.
+    await $`docker exec -d ${ALPINE.name} sh -c ${"setsid nohup /usr/local/lib/nearzero/runner-launch >>/var/log/nearzero-runner.log 2>&1 </dev/null & echo $! > /run/nearzero-runner.pid"}`.quiet();
+    const deploymentId = await deployWhileUpdating(id, late);
+    const update = await updateEnded(id, before);
+    expect(update).toMatchObject({
+      state: "succeeded",
+      trigger: "connected",
+      from_version: OLD,
+      to_version: VERSION,
+    });
+    expect(update.log).toContain("no init system");
+    expect(await runnerOf(id)).toMatchObject({ state: "online", version: VERSION, update: null });
+    expect(await runnerVersionOn(ALPINE)).toBe(`nearzero-runner ${VERSION}`);
+    expect(await runnerVersionOn(ALPINE, "/usr/local/bin/nearzero-runner.previous")).toBe(
+      `nearzero-runner ${OLD}`,
+    );
+    // One runner runs, the one in the pid file.
+    const pid = (await ALPINE.must("cat /run/nearzero-runner.pid")).trim();
+    expect((await ALPINE.exec(`kill -0 ${pid}`)).code).toBe(0);
+    expect(await runnerProcesses(ALPINE)).toBe(1);
+
+    const deployed = await deploymentEnded(deploymentId, "alpine-late");
+    expect(deployed.status).toBe("active");
+    expect(deployed.log).toContain(deployWaitsForRunnerUpdate("alpine-1", VERSION));
+    expect(deployed.started_at?.getTime() ?? 0).toBeGreaterThanOrEqual(
+      (update.finished_at?.getTime() ?? Number.POSITIVE_INFINITY) - CLOCKS_MS,
+    );
+
+    expectEveryRequestAnswered(await stop());
+    expect(await routerId(ALPINE)).toBe(routerBefore);
+    expect(await serviceContainer(ALPINE, ids["alpine-nginx"] as string)).toBe(appBefore);
+    expect(await ALPINE.must(`sha256sum ${SETUP_FILES.join(" ")}`)).toBe(filesBefore);
+    expect(await setupRuns(id)).toBe(runsBefore);
+    for (const title of SETUP_STEPS) expect(update.log).not.toContain(title);
+  }, 1_800_000);
+
+  test("Alpine: a new runner that never connects: the old one is put back after 2 minutes and keeps working", async () => {
+    const hub = harness.services.runners;
+    const id = ids["alpine-1"] as string;
+    const routerBefore = await routerId(ALPINE);
+    const before = await lastUpdate(id);
+    const stop = await requestLoop(ALPINE, "alpine-nginx.test.localhost");
+    carry(silent, SILENT);
+    try {
+      const pressed = await owner.post(`/servers/${id}/runner/update`, {});
+      expect(pressed.status).toBe(202);
+      const update = await updateEnded(id, before, 600_000);
+      expect(update).toMatchObject({
+        state: "failed",
+        failure_kind: "never_connected",
+        reason: RUNNER_UPDATE_MESSAGES.neverConnected,
+        from_version: VERSION,
+        to_version: SILENT,
+      });
+      expect(update.log).toContain(`The new runner says: nearzero-runner ${SILENT}.`);
+      expect(
+        (update.finished_at?.getTime() ?? 0) - (update.switched_at?.getTime() ?? 0),
+      ).toBeGreaterThanOrEqual(120_000);
+      expect(await runnerOf(id)).toMatchObject({
+        state: "online",
+        version: VERSION,
+        outdated: true,
+        canUpdate: true,
+        update: {
+          state: "failed",
+          message: runnerUpdateFailedMessage(
+            VERSION,
+            SILENT,
+            RUNNER_UPDATE_MESSAGES.neverConnected,
+          ),
+        },
+      });
+      // The old runner is back in its place, running, and keeps working.
+      expect(await runnerVersionOn(ALPINE)).toBe(`nearzero-runner ${VERSION}`);
+      expect((await ALPINE.exec("test -e /usr/local/bin/nearzero-runner.previous")).code).not.toBe(
+        0,
+      );
+      expect((await ALPINE.exec("test -e /usr/local/bin/nearzero-runner.new")).code).not.toBe(0);
+      expect(await runnerProcesses(ALPINE)).toBe(1);
+      expect(await hub.command(id, "router.files", {})).toHaveProperty("files");
+      expectEveryRequestAnswered(await stop());
+      expect(await routerId(ALPINE)).toBe(routerBefore);
+    } finally {
+      carry(current, VERSION);
+    }
+    // Nearzero no longer carries a newer runner: nothing is said about the failed update.
+    expect(await runnerOf(id)).toMatchObject({ outdated: false, update: null, canUpdate: false });
+  }, 900_000);
+});
+
+/** How many runner processes run on the server, the real one or the never-connecting one. */
+async function runnerProcesses(host: TestServer): Promise<number> {
+  // The path is in a variable so this command's own line doesn't match.
+  const listed = await host.must(
+    'b=/usr/local/bin/nearzero-runner; for d in /proc/[0-9]*; do c=$(tr \'\\000\' \' \' < $d/cmdline 2>/dev/null); case "$c" in *"$b run"*) echo "$c" ;; esac; done',
+  );
+  return listed.split("\n").filter((line) => line.trim() !== "").length;
+}
+
+/**
+ * Spec 32.25: the runners as an older Nearzero carried them, for these tests only (this source
+ * with an older VERSION; older-runner.ts says how). The release build is unchanged.
+ */
+async function buildOlderRunners(dir: string, version: string): Promise<void> {
+  const built = await $`bun ${join(import.meta.dir, "older-runner.ts")} ${dir} ${version} ${ARCH}`
+    .cwd(ROOT)
+    .nothrow()
+    .quiet();
+  if (built.exitCode !== 0) {
+    throw new Error(`Building the ${version} runners failed:\n${built.stdout}${built.stderr}`);
+  }
+}
+
+/** A "runner" that says its version and otherwise just sleeps: it never connects. */
+async function writeSilentRunners(dir: string, version: string): Promise<void> {
+  await mkdir(dir, { recursive: true });
+  const text = `#!/bin/sh\ncase "$1" in\n  version) echo "nearzero-runner ${version}" ;;\n  *) while :; do sleep 5; done ;;\nesac\n`;
+  const sums: string[] = [];
+  for (const file of [
+    "nearzero-runner-linux-x64",
+    "nearzero-runner-linux-x64-musl",
+    "nearzero-runner-linux-arm64",
+    "nearzero-runner-linux-arm64-musl",
+  ]) {
+    await Bun.write(join(dir, file), text);
+    sums.push(`${new Bun.CryptoHasher("sha256").update(text).digest("hex")}  ${file}`);
+  }
+  await Bun.write(join(dir, "SHA256SUMS"), `${sums.join("\n")}\n`);
+}
