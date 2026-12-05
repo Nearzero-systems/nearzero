@@ -647,6 +647,31 @@ function expect(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
 }
 
+/**
+ * Waits until the modal dialog has arrived: open in the top layer with its opening motion
+ * (spec 21.7) ended. Toasts and the glow's canvas move into a dialog only then
+ * (client/layers.ts), so the checks of them inside one wait for this, not for a guessed time.
+ */
+async function dialogArrived(page: Page, selector: string): Promise<void> {
+  await page.waitForFunction(
+    (selector) => {
+      const dialog = document.querySelector(selector);
+      if (!dialog?.matches("dialog:modal")) return false;
+      return dialog
+        .getAnimations()
+        .every(
+          (animation) =>
+            animation.playState === "finished" ||
+            animation.effect?.getComputedTiming().endTime === Number.POSITIVE_INFINITY,
+        );
+    },
+    selector,
+    { timeout: 5_000 },
+  );
+  // What runs when the motion ends has run by the next frame.
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+}
+
 async function behaviors(browser: Browser, people: People): Promise<void> {
   const ids = people.projects;
   const dev = `${W}/projects/${ids.project}/${ids.development}`;
@@ -686,6 +711,7 @@ async function behaviors(browser: Browser, people: People): Promise<void> {
       `toast said "${await toastText(page)}"`,
     );
     await page.getByRole("button", { name: "Open dialog" }).click();
+    await dialogArrived(page, "#guide-dialog");
     await page.locator("#guide-dialog [data-copy]").first().click();
     const inside = await page.evaluate(() =>
       Boolean(document.querySelector("#guide-dialog #nz-toasts .nz-toast")),
@@ -1151,6 +1177,7 @@ async function behaviors(browser: Browser, people: People): Promise<void> {
       await page.waitForTimeout(60);
       expect((await lit("")) === 0, "the canvas kept drawing with nothing hovered");
       await page.getByRole("button", { name: "Open dialog" }).click();
+      await dialogArrived(page, "#guide-dialog");
       await page.locator("#guide-dialog .nz-btn--primary").hover();
       await page.waitForTimeout(60);
       expect((await lit("#guide-dialog")) > 0, "no glow inside the open dialog");
