@@ -122,8 +122,7 @@ function content(installId: string, keys: Keys): BundleContent {
           kind: "Application",
           name: "web",
           appName: "web-q1w2e3",
-          // On a server: an import onto another machine never puts a service on the Nearzero
-          // host (spec 32.23b).
+          // On a server: no import puts a service on the Nearzero host (spec 32.21, 32.23b).
           place: { serverRef: "srv_1" },
           variables: "",
           settings: {

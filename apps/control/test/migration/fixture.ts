@@ -423,7 +423,7 @@ export async function richFixture(): Promise<RichFixture> {
         name: "api",
         appName: "api-x1y2z3",
         description: null,
-        place: { host: true },
+        place: { serverRef: "srv_prod" },
         variables: "",
         settings: {
           source: {
@@ -446,7 +446,7 @@ export async function richFixture(): Promise<RichFixture> {
         name: "worker",
         appName: "worker-u1u2u3",
         description: null,
-        place: { host: true },
+        place: { serverRef: "srv_prod" },
         variables: "",
         settings: {
           source: {
@@ -478,7 +478,7 @@ export async function richFixture(): Promise<RichFixture> {
         name: "monitoring",
         appName: "monitoring-m1n2o3",
         description: null,
-        place: { host: true },
+        place: { serverRef: "srv_prod" },
         variables: "",
         settings: {
           source: { type: "Pasted Compose file" },
@@ -544,7 +544,7 @@ export async function richFixture(): Promise<RichFixture> {
         name,
         appName,
         description: null,
-        place: kind === "Postgres" ? { serverRef: "srv_prod" } : { host: true },
+        place: { serverRef: "srv_prod" },
         variables: "",
         settings: {
           image: kind === "Postgres" ? "postgres:16" : null,

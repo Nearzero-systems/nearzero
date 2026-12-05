@@ -19,23 +19,13 @@ import {
 } from "@nearzero/shared";
 import { sql } from "kysely";
 import { nextRunFor, reportedTimeZone, serverTimeZone } from "../backups/schedules.ts";
-import { recordApproval } from "../compose-runtime/host-policy.ts";
-import { planStack } from "../compose-runtime/plan.ts";
-import { composeSourceOf } from "../compose-runtime/source.ts";
 import { hostAddress } from "../domains/addresses.ts";
 import { sha256Hex } from "../security/tokens.ts";
-import {
-  appMountFindings,
-  recordMountApproval,
-  savedAppDefinition,
-} from "../service-runtime/host-mounts.ts";
 import { generatePassword } from "../services/generate.ts";
 import { uniqueAppName } from "../services/placement.ts";
 import { secretsContext } from "../services/records.ts";
-import { variablesForDeploy } from "../variables/deploy.ts";
 import { writeVariables } from "../variables/store.ts";
 import { IMPORTED_TOKEN } from "../webhooks/tokens.ts";
-import { bundleJson } from "./bundle.ts";
 import { DROPPED_SERVICE_SETTINGS } from "./dropped.ts";
 import { cleanHost, placeTarget } from "./import-infra.ts";
 import { type ImportRun, NotImported, validDate } from "./importer.ts";
@@ -49,9 +39,9 @@ import {
   serviceKindNamed,
   sourceTypeNamed,
 } from "./labels.ts";
-import { controlPlaneDetails, stackFiles } from "./legacy-fields.ts";
+import { stackFiles } from "./legacy-fields.ts";
 import type { LegacyWorkload } from "./moves.ts";
-import { type BundleRecord, installSchema } from "./records.ts";
+import type { BundleRecord } from "./records.ts";
 
 /**
  * Projects, environments, services, hostnames, backup schedules, tasks, Agent sessions and
@@ -701,47 +691,27 @@ function appNameBase(appName: string): string {
   return APP_NAME.test(base) ? base : "app";
 }
 
-/** The 0.1.x workload a service replaces: named in the bundle, or by its internal app name. */
 /**
  * The 0.1.x data folders on every server (29a.9): its install folder, and the folder where it
  * keeps app, Compose and secret files on remote servers.
  */
 export const LEGACY_DATA_FOLDERS = ["/opt/nearzero", "/etc/nearzero"] as const;
 
-/**
- * Where an absolute env file may be (29a.9: under the 0.1.x install's data folders): on every
- * server the folders above; on the Nearzero host also its control plane's folder and the folders
- * of its data volumes (`controlPlaneVolumes`, which the server resolves).
- */
-function dataPlaces(
-  run: ImportRun,
-  onHost: boolean,
-): { dataFolders: string[]; dataVolumes: string[] } {
-  if (!onHost) return { dataFolders: [...LEGACY_DATA_FOLDERS], dataVolumes: [] };
-  const install = installSchema.safeParse(bundleJson(run.bundle, "install.json") ?? {});
-  const details = controlPlaneDetails(install.success ? install.data.controlPlaneDetails : null);
-  const dataFolders = [
-    ...new Set([...LEGACY_DATA_FOLDERS, ...(details?.folder ? [details.folder] : [])]),
-  ];
-  const dataVolumes = ((install.success ? install.data.controlPlaneVolumes : null) ?? []).filter(
-    (name) => /^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$/.test(name),
-  );
-  return { dataFolders, dataVolumes };
-}
-
+/** The 0.1.x workload a service replaces: named in the bundle, or by its internal app name. */
 function legacyOf(
-  run: ImportRun,
   record: BundleRecord<"services">,
   kind: ServiceKind,
   appName: string,
-  onHost: boolean,
 ): LegacyWorkload | null {
   if (record.legacy) {
     const { kind: legacyKind, name } = record.legacy;
     // A Compose project's own files come along, so its copy can come back from them (29.5).
     const files = legacyKind === "compose-project" ? stackFiles(record.legacy) : null;
-    // An env file kept outside the stack's folder must be under the install's data folders.
-    const places = files?.envFile?.startsWith("/") ? dataPlaces(run, onHost) : null;
+    // An env file kept outside the stack's folder must be under the install's data folders,
+    // which on a server are the folders above (29a.9).
+    const places = files?.envFile?.startsWith("/")
+      ? { dataFolders: [...LEGACY_DATA_FOLDERS], dataVolumes: [] }
+      : null;
     return { kind: legacyKind, name, ...(files ?? {}), ...(places ?? {}) };
   }
   if (!APP_NAME.test(appName)) return null;
@@ -766,27 +736,25 @@ async function importService(run: ImportRun, record: BundleRecord<"services">): 
     .executeTakeFirstOrThrow();
   const target = placeTarget(run, record.place);
   if (!target) throw new NotImported(label, "its server wasn't imported.");
-  // The move from 0.1.x isn't available (spec 32.8, 32.23b): an export imported anywhere but on
-  // the 0.1.x host itself never puts a service on the Nearzero host, nor lets a workspace deploy
-  // there. Only the in-place move, where those services already ran, keeps them on it.
-  if (target === "host" && !run.options.inPlace) {
+  // The move from 0.1.x isn't available (spec 32.8, 32.23b), and nothing new goes on the
+  // Nearzero host (32.21): no import puts a service there, nor lets a workspace deploy there, the
+  // in-place one on the 0.1.x host included.
+  if (target === "host") {
     throw new NotImported(
       label,
       "it ran on the 0.1.x host, and an import never puts a service on the Nearzero host. Add it again on one of your servers.",
     );
   }
-  const serverId = target === "host" ? null : target;
-  if (serverId !== null) {
-    // The database no longer refuses it (migration 0153): a service only runs on its own
-    // workspace's servers (spec 22.4 rule 1; B1-61).
-    const server = await run.db
-      .selectFrom("server")
-      .select("workspace_id")
-      .where("id", "=", serverId)
-      .executeTakeFirst();
-    if (server?.workspace_id !== environment.workspace_id) {
-      throw new NotImported(label, "its server belongs to another workspace.");
-    }
+  const serverId = target;
+  // The database no longer refuses it (migration 0153): a service only runs on its own
+  // workspace's servers (spec 22.4 rule 1; B1-61).
+  const server = await run.db
+    .selectFrom("server")
+    .select(["workspace_id", "name"])
+    .where("id", "=", serverId)
+    .executeTakeFirst();
+  if (server?.workspace_id !== environment.workspace_id) {
+    throw new NotImported(label, "its server belongs to another workspace.");
   }
   const where = `${environment.project_name} / ${environment.name}`;
 
@@ -849,11 +817,11 @@ async function importService(run: ImportRun, record: BundleRecord<"services">): 
   let publicPort: number | null = null;
   if (isDatabaseKind(kind) && publicPortWanted) {
     const port = publicPortWanted;
-    let query = run.db.selectFrom("service").select("id").where("public_port", "=", port);
-    query =
-      serverId === null
-        ? query.where("server_id", "is", null)
-        : query.where("server_id", "=", serverId);
+    const query = run.db
+      .selectFrom("service")
+      .select("id")
+      .where("public_port", "=", port)
+      .where("server_id", "=", serverId);
     // 29.5 "Public ports": the exact port, even outside the range 1.0 picks new ones from; the
     // import never picks another. One taken by another 1.0 service here leaves it private.
     if (port >= 1 && port <= 65535 && !(await query.executeTakeFirst())) publicPort = port;
@@ -889,28 +857,6 @@ async function importService(run: ImportRun, record: BundleRecord<"services">): 
     })
     .execute();
 
-  if (serverId === null && !run.hostWorkspaces.has(environment.workspace_id)) {
-    run.hostWorkspaces.add(environment.workspace_id);
-    const inserted = await run.db
-      .insertInto("host_allowed_workspace")
-      .values({ workspace_id: environment.workspace_id })
-      .onConflict((conflict) => conflict.doNothing())
-      .returning("workspace_id")
-      .execute();
-    if (inserted.length > 0) {
-      const workspace = await run.db
-        .selectFrom("workspace")
-        .select("name")
-        .where("id", "=", environment.workspace_id)
-        .executeTakeFirstOrThrow();
-      run.report.install.push({
-        kind: "install",
-        name: workspace.name,
-        message: `${workspace.name} ran services on the Nearzero host, so it may deploy there.`,
-      });
-    }
-  }
-
   await saveVariables(
     run,
     { kind: "service", id, workspaceId: environment.workspace_id },
@@ -918,55 +864,6 @@ async function importService(run: ImportRun, record: BundleRecord<"services">): 
     `${label} in ${where}`,
     "services",
   );
-
-  // An app that ran on the host with bind mounts keeps running them after the move (29.5): the
-  // bundle is what an administrator's 0.1.x install ran, so those mounts in that whole definition
-  // (variables included, C1-04) count as approved by an administrator (spec 24 G3; 30b R2-07).
-  // Any later change needs one again. Inside the import's own transaction, after the variables.
-  if (serverId === null && kind === "application") {
-    const findings = appMountFindings(await savedAppDefinition(run.db, run.services.secrets, id));
-    if (findings.length > 0) {
-      await recordMountApproval(run.db, id, findings, null);
-      run.changed(
-        "services",
-        record.name,
-        `${label} in ${where}: its bind mounts on the Nearzero host are kept as an administrator's approval. Any change to them, or to its source, commands, variables or ports, needs a Nearzero administrator's deploy.`,
-      );
-    }
-  }
-
-  // A pasted Compose stack that ran on the host with privileged options keeps running them after
-  // the move, as an administrator's approval of exactly those definitions (spec 24 G3, 29.5).
-  // Other Compose files (include, extends with a file) are never approved: they wait for an
-  // administrator's deploy.
-  if (serverId === null && kind === "compose") {
-    const source = composeSourceOf(made.settings);
-    if (source?.type === "raw") {
-      // Inside the import's own transaction, which holds the new service and its variables.
-      const variables = await variablesForDeploy(run.db, run.services.secrets, id, "runtime");
-      const planned = planStack({
-        file: source.composeFile,
-        source,
-        appName,
-        serviceId: id,
-        deploymentId: null,
-        variables: variables.ok ? variables.variables : [],
-        routes: [],
-        onHost: true,
-      });
-      if (planned.ok && planned.plan.findings.length > 0) {
-        await recordApproval(run.db, id, planned.plan.findings, null);
-        const unchecked = planned.plan.findings.some((finding) => !finding.approvable);
-        run.changed(
-          "services",
-          record.name,
-          unchecked
-            ? `${label} in ${where}: its file pulls in other Compose files, so on the Nearzero host only a Nearzero administrator's deploy runs it. Deploy it once as one after the move.`
-            : `${label} in ${where}: its privileged options on the Nearzero host are kept as an administrator's approval. Any change to those services needs a Nearzero administrator's deploy.`,
-        );
-      }
-    }
-  }
 
   // The deploy webhook's secret part, kept so its URL keeps working; stored hashed (29a.5.12).
   const token = text(record.settings?.webhookToken);
@@ -1016,22 +913,13 @@ async function importService(run: ImportRun, record: BundleRecord<"services">): 
     }
   }
 
-  const targetName =
-    serverId === null
-      ? "the Nearzero host"
-      : ((
-          await run.db
-            .selectFrom("server")
-            .select("name")
-            .where("id", "=", serverId)
-            .executeTakeFirst()
-        )?.name ?? "its server");
+  const targetName = server.name;
   // Oldest deployed first; when the bundle carries deployments, one never deployed stays so.
   const deployedAt = run.lastDeployed.get(record.ref) ?? null;
   const deployments =
     run.bundle.manifest.options?.deployments !== false && run.bundle.files.has("deployments.jsonl");
   const everDeployed = deployedAt !== null || !deployments;
-  const legacy = legacyOf(run, record, kind, legacyName, serverId === null);
+  const legacy = legacyOf(record, kind, legacyName);
   // A stack without its folder comes back as before, by starting its stopped containers, which
   // 1.0's deploy of the same project may have replaced (spec 29.5, 29a.9).
   if (legacy?.kind === "compose-project" && !legacy.folder) {

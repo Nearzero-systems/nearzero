@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type BundleContent, createBundle, openBundle } from "../../src/migration/bundle.ts";
 import { importBundle } from "../../src/migration/importer.ts";
 import type { ImportReport } from "../../src/migration/report.ts";
-import { createMigrationHarness, type MigrationHarness } from "./support.ts";
+import { createMigrationHarness, type MigrationHarness, standInServer } from "./support.ts";
 
 /**
  * GitLab, Bitbucket and Gitea push webhooks after a move (spec 29.4, 29.5, 24 G4; 30c R3-36). In
@@ -15,7 +15,7 @@ import { createMigrationHarness, type MigrationHarness } from "./support.ts";
 const PASSPHRASE = "provider webhooks passphrase";
 const TOKEN = "legacy-gitlab-token-0123456789abcdef";
 
-function content(): BundleContent {
+function content(server: Awaited<ReturnType<typeof standInServer>>): BundleContent {
   return {
     sourceVersion: "0.1.80",
     installId: "install-gitlab",
@@ -25,6 +25,7 @@ function content(): BundleContent {
       "memberships.jsonl": [
         { ref: "mem_1", personRef: "per_owner", workspaceRef: "wsp_1", role: "Owner" },
       ],
+      ...server,
       "git-providers.jsonl": [
         {
           ref: "git_gitlab",
@@ -53,7 +54,7 @@ function content(): BundleContent {
           kind: "Application",
           name: "web",
           appName: "web-g1t2l3",
-          place: { host: true },
+          place: { serverRef: "srv_stand_in" },
           variables: "",
           settings: {
             source: {
@@ -82,10 +83,11 @@ let serviceId = "";
 
 beforeAll(async () => {
   h = await createMigrationHarness();
-  const bytes = await createBundle(content(), PASSPHRASE, { N: 2 ** 14 });
+  const bytes = await createBundle(content(await standInServer("wsp_1")), PASSPHRASE, {
+    N: 2 ** 14,
+  });
   const result = await importBundle(h.services, await openBundle(bytes, PASSPHRASE), {
     dryRun: false,
-    // The service ran on the 0.1.x host, which only an in-place move keeps it on (32.23b).
     inPlace: true,
   });
   report = result.report;

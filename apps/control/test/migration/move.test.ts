@@ -20,7 +20,12 @@ import {
 } from "../../src/migration/moves.ts";
 import { initialSteps, SETUP_JOB } from "../../src/server-setup/runs.ts";
 import { generateKeyPair } from "../../src/ssh-keys/format.ts";
-import { createMigrationHarness, type MigrationHarness, selfSigned } from "./support.ts";
+import {
+  asEarlierHostMove,
+  createMigrationHarness,
+  type MigrationHarness,
+  selfSigned,
+} from "./support.ts";
 
 /**
  * The move onto the 1.0 runner (spec 29.2 step 5, 29.5) with a fake driver standing in for the
@@ -133,14 +138,14 @@ async function bundleBytes(): Promise<Uint8Array> {
   const issued = await selfSigned(["app.apps.example.com"]);
   const b64 = (text: string) => Buffer.from(text).toString("base64");
   const day = (n: number) => new Date(Date.UTC(2026, 0, n)).toISOString();
-  const app = (name: string, server: string | null, legacy: LegacyWorkload | null) => ({
+  const app = (name: string, server: string, legacy: LegacyWorkload | null) => ({
     ref: `svc_${name}`,
     environmentRef: "env_1",
     copyGroupRef: `grp_${name}`,
     kind: "Application",
     name,
     appName: `${name}-aaaaaa`,
-    place: server ? { serverRef: server } : { host: true },
+    place: { serverRef: server },
     variables: "",
     settings: { source: { type: "Container image", image: `example/${name}:1` } },
     volumes: [],
@@ -209,16 +214,25 @@ async function bundleBytes(): Promise<Uint8Array> {
           sshKeyRef: "key_1",
           hostnameLabel: "edgeb",
         },
+        // A stand-in for the 0.1.x host's own services (asEarlierHostMove).
+        {
+          ref: "srv_host",
+          workspaceRef: "wsp_1",
+          name: "stand-in",
+          address: "198.51.100.9",
+          sshKeyRef: "key_1",
+          hostnameLabel: "standin",
+        },
       ],
       "projects.jsonl": [{ ref: "prj_1", workspaceRef: "wsp_1", name: "Shop" }],
       "environments.jsonl": [
         { ref: "env_1", projectRef: "prj_1", name: "production", default: true },
       ],
       "services.jsonl": [
-        app("late", null, { kind: "swarm-service", name: "late-svc" }),
-        app("early", null, { kind: "swarm-service", name: "early-svc" }),
-        app("broken", null, { kind: "container", name: "broken-ctr" }),
-        app("gone", null, { kind: "swarm-service", name: "gone-svc" }),
+        app("late", "srv_host", { kind: "swarm-service", name: "late-svc" }),
+        app("early", "srv_host", { kind: "swarm-service", name: "early-svc" }),
+        app("broken", "srv_host", { kind: "container", name: "broken-ctr" }),
+        app("gone", "srv_host", { kind: "swarm-service", name: "gone-svc" }),
         app("alpha", "srv_a", { kind: "compose-project", name: "alpha-proj" }),
         app("beta", "srv_b", { kind: "swarm-service", name: "beta-svc" }),
         // No legacy field: its 0.1.x Swarm service is found by its internal app name.
@@ -280,6 +294,8 @@ beforeAll(async () => {
   bytes = await bundleBytes();
   const bundle = await openBundle(bytes, PASSPHRASE);
   await importBundle(h.services, bundle, { dryRun: false, inPlace: true });
+  // late, early, broken and gone ran on the 0.1.x host, imported before 32.21 put nothing there.
+  await asEarlierHostMove(h.db, "stand-in");
   for (const row of await h.db.selectFrom("service").select(["id", "name"]).execute())
     names.set(row.id, row.name);
   for (const row of await h.db.selectFrom("server").select(["id", "name"]).execute())

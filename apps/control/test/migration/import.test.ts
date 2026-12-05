@@ -132,7 +132,13 @@ describe("dry run", () => {
       alreadyImported: 0,
       notImported: 1,
     });
-    expect(report.counts.services.imported).toBe(12);
+    // tool ran on the 0.1.x host: even the in-place import never puts it there (32.21, 32.23b).
+    expect(report.counts.services).toEqual({
+      inBundle: 12,
+      imported: 11,
+      alreadyImported: 0,
+      notImported: 1,
+    });
     expect(report.counts.channels).toEqual({
       inBundle: 3,
       imported: 2,
@@ -158,6 +164,7 @@ describe("dry run", () => {
         "Notification channel Fax: Fax isn't a channel type 1.0 sends to.",
         "Invitation for old@example.com: it has expired.",
         "Backup schedule grafana of monitoring: Compose database backups aren't in Nearzero 1.0; back up the stack's volumes instead.",
+        "Service tool: it ran on the 0.1.x host, and an import never puts a service on the Nearzero host. Add it again on one of your servers.",
       ]),
     );
     expect(messages(report.changed)).toEqual(
@@ -206,18 +213,21 @@ describe("dry run", () => {
       ]),
     );
     expect(report.collisions).toEqual([]);
-    // The move plan: the host first, then prod-1; oldest deployed first on each.
+    // Nothing may deploy on the Nearzero host because of the import.
+    expect(messages(report.install).some((message) => message.includes("Nearzero host, so"))).toBe(
+      false,
+    );
+    // The move plan: oldest deployed first on prod-1, and nothing on the Nearzero host.
     expect(report.moves.map((move) => `${move.service}@${move.server}`)).toEqual([
-      "mysql@the Nearzero host",
-      "maria@the Nearzero host",
-      "mongo@the Nearzero host",
-      "cache@the Nearzero host",
-      "edge@the Nearzero host",
-      "monitoring@the Nearzero host",
-      "api@the Nearzero host",
-      "worker@the Nearzero host",
-      "tool@the Nearzero host",
       "pg@prod-1",
+      "mysql@prod-1",
+      "maria@prod-1",
+      "mongo@prod-1",
+      "cache@prod-1",
+      "edge@prod-1",
+      "monitoring@prod-1",
+      "api@prod-1",
+      "worker@prod-1",
       "web@prod-1",
     ]);
     // Nothing was written.
@@ -237,9 +247,10 @@ describe("import", () => {
 
   test("the real import's report matches the dry run's", () => {
     expect(first.importId).not.toBeNull();
-    expect(first.moves).toBe(11);
-    expect(first.report.counts.services.imported).toBe(12);
-    expect(first.report.counts.deployments.imported).toBe(12);
+    expect(first.moves).toBe(10);
+    expect(first.report.counts.services.imported).toBe(11);
+    // tool's deployment goes with it.
+    expect(first.report.counts.deployments.imported).toBe(11);
   });
 
   test("people, two-factor and the first workspace", async () => {
@@ -288,9 +299,11 @@ describe("import", () => {
     expect(
       (await h.db.selectFrom("workspace_old_slug").selectAll().execute()).map((row) => row.slug),
     ).toEqual(["acme-old"]);
+    // Acme's own allowance from 0.1.x comes along; Side ran tool on the 0.1.x host, which the
+    // import didn't put there, so that doesn't allow it onto the host (32.21, 32.23b).
     expect(
       await h.db.selectFrom("host_allowed_workspace").select("workspace_id").execute(),
-    ).toHaveLength(2);
+    ).toEqual([{ workspace_id: acme.id }]);
     const policies = (
       await h.db
         .selectFrom("workspace_settings")
@@ -419,7 +432,6 @@ describe("import", () => {
         "monitoring:monitoring-m1n2o3",
         "mysql:mysql-b1c2d3",
         "pg:pg-a1b2c3",
-        "tool:tool-h1h2h3",
         "web:web-k3m9x2",
         "web:web-p7q8r9",
         "worker:worker-u1u2u3",
@@ -530,7 +542,7 @@ describe("import", () => {
         host: "api.apps.example.com",
         source: "platform",
         automatic: true,
-        target: "host",
+        target: serverId,
         compose_service: null,
         port: 3000,
         path: "/v1",
@@ -539,7 +551,7 @@ describe("import", () => {
         host: "docs.example.net",
         source: "zone",
         automatic: false,
-        target: "host",
+        target: serverId,
         compose_service: "grafana",
         port: 3000,
         path: "/",
@@ -576,7 +588,8 @@ describe("import", () => {
       { name: "@", type: "MX", value: "mail.example.net.", ttl: 3600, managed: false },
       { name: "@", type: "NS", value: "ns1.example.net", ttl: 3600, managed: true },
       { name: "@", type: "NS", value: "ns2.example.net", ttl: 3600, managed: true },
-      { name: "docs", type: "A", value: "203.0.113.10", ttl: 300, managed: true },
+      // docs.example.net's service runs on prod-1, so its record points there.
+      { name: "docs", type: "A", value: "198.51.100.20", ttl: 300, managed: true },
       { name: "ns1", type: "A", value: "203.0.113.10", ttl: 3600, managed: true },
       { name: "ns2", type: "A", value: "203.0.113.10", ttl: 3600, managed: true },
       { name: "spare", type: "A", value: "203.0.113.10", ttl: 300, managed: true },
@@ -924,6 +937,7 @@ describe("import", () => {
       .orderBy("m.position")
       .execute();
     expect(moves.map((row) => [row.app_name, row.state])).toEqual([
+      ["pg-a1b2c3", "waiting"],
       ["mysql-b1c2d3", "waiting"],
       ["maria-c1d2e3", "waiting"],
       ["mongo-d1e2f3", "waiting"],
@@ -932,11 +946,11 @@ describe("import", () => {
       ["monitoring-m1n2o3", "waiting"],
       ["api-x1y2z3", "waiting"],
       ["worker-u1u2u3", "waiting"],
-      ["tool-h1h2h3", "waiting"],
-      ["pg-a1b2c3", "waiting"],
       ["web-k3m9x2", "waiting"],
       ["web-p7q8r9", "skipped"],
     ]);
+    // Nothing moves onto the Nearzero host, tool (which ran on the 0.1.x host) included.
+    expect(moves.filter((row) => row.target === "host")).toEqual([]);
     expect(moves.find((row) => row.app_name === "web-k3m9x2")?.legacy).toEqual({
       kind: "swarm-service",
       name: "web-k3m9x2",
@@ -951,10 +965,9 @@ describe("import", () => {
       .orderBy("position")
       .execute();
     expect(servers).toEqual([
-      { target: "host", position: 1, legacy: null },
       {
         target: serverId,
-        position: 2,
+        position: 1,
         legacy: [{ kind: "swarm-service", name: "nearzero-router" }],
       },
     ]);
@@ -978,8 +991,8 @@ describe("import", () => {
     expect(dry.report.counts.services).toEqual({
       inBundle: 12,
       imported: 0,
-      alreadyImported: 12,
-      notImported: 0,
+      alreadyImported: 11,
+      notImported: 1,
     });
   });
 });

@@ -1,9 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { hostDecision } from "../../src/compose-runtime/host-policy.ts";
-import { planStack } from "../../src/compose-runtime/plan.ts";
 import { createBundle, openBundle } from "../../src/migration/bundle.ts";
 import { importBundle } from "../../src/migration/importer.ts";
-import { hostMountDecision, savedAppDefinition } from "../../src/service-runtime/host-mounts.ts";
 import { richFixture } from "./fixture.ts";
 import { createMigrationHarness, type MigrationHarness } from "./support.ts";
 
@@ -12,9 +9,10 @@ import { createMigrationHarness, type MigrationHarness } from "./support.ts";
  * with three changes:
  * - a service of one workspace that names another workspace's server is refused (B1-61): the
  *   database stopped refusing it in migration 0153, so the importer checks it;
- * - an app that ran on the Nearzero host with bind mounts keeps them as an administrator's
- *   approval of that definition (30b R2-07), so the move's own deploy runs it;
- * - a pasted Compose stack on the host with privileged options keeps them the same way.
+ * - an app that ran on the 0.1.x host with bind mounts isn't put on the Nearzero host, even by
+ *   the in-place import, so nothing of it is approved there and its workspace isn't allowed
+ *   there (32.21, 32.23b);
+ * - a pasted Compose stack with privileged options, on a server, carries no host approval.
  */
 
 const PASSPHRASE = "a passphrase of sixteen+ characters";
@@ -41,7 +39,7 @@ beforeAll(async () => {
   };
   // The attack: wsp_side's tool claims wsp_acme's server.
   const tool = find("svc_tool");
-  // An app on the host with the Docker socket, in the same workspace as tool.
+  // An app on the 0.1.x host with the Docker socket, in the same workspace as tool.
   services.push({
     ...structuredClone(tool),
     ref: "svc_agent",
@@ -100,62 +98,37 @@ describe("services and the workspace of their server (B1-61)", () => {
   });
 });
 
-describe("an app that ran on the host with bind mounts (30b R2-07, spec 29.5)", () => {
-  test("keeps them after the move as an administrator's approval of that definition", async () => {
-    expect(messages.changed).toContainEqual(
-      expect.stringContaining("its bind mounts on the Nearzero host are kept"),
+describe("services that ran on the 0.1.x host, in place on it (32.21, 32.23b)", () => {
+  test("an app with bind mounts isn't put on the Nearzero host, nor approved there", async () => {
+    expect(messages.refused).toContain(
+      "Service agent: it ran on the 0.1.x host, and an import never puts a service on the Nearzero host. Add it again on one of your servers.",
     );
-    const row = await service("agent");
-    if (!row) throw new Error("agent wasn't imported.");
-    expect(row.server_id).toBeNull();
-    // The move's own deploy (no person) may run it; another image needs an administrator.
-    const moved = await hostMountDecision(h.db, {
-      serviceId: row.id,
-      definition: await savedAppDefinition(h.db, h.services.secrets, row.id),
-      personId: null,
-    });
-    expect(moved.allowed).toBe(true);
-    const changed = await hostMountDecision(h.db, {
-      serviceId: row.id,
-      definition: await savedAppDefinition(h.db, h.services.secrets, row.id, {
-        ...(row.settings ?? {}),
-        source: { type: "image", image: "docker:cli", registry: null },
-      }),
-      personId: null,
-    });
-    expect(changed.allowed).toBe(false);
+    expect(messages.changed.join("\n")).not.toContain("on the Nearzero host are kept");
+    expect(await service("agent")).toBeUndefined();
+    expect(
+      await h.db.selectFrom("service").select("id").where("server_id", "is", null).execute(),
+    ).toEqual([]);
+    expect(await h.db.selectFrom("host_approval").select("service_id").execute()).toEqual([]);
+    // Its workspace isn't allowed onto the host because of it.
+    const side = await h.db
+      .selectFrom("workspace")
+      .select("id")
+      .where("slug", "=", "side")
+      .executeTakeFirstOrThrow();
+    expect(
+      await h.db
+        .selectFrom("host_allowed_workspace")
+        .select("workspace_id")
+        .where("workspace_id", "=", side.id)
+        .execute(),
+    ).toEqual([]);
   });
-});
 
-describe("a pasted Compose stack that ran on the host with privileged options (spec 24 G3, 29.5)", () => {
-  test("keeps them after the move as an administrator's approval of those definitions", async () => {
-    expect(messages.changed).toContainEqual(
-      expect.stringContaining("its privileged options on the Nearzero host are kept"),
-    );
+  test("a pasted Compose stack with privileged options on a server carries no host approval", async () => {
     const row = await service("monitoring");
     if (!row) throw new Error("monitoring wasn't imported.");
-    const findings = (text: string) => {
-      const planned = planStack({
-        file: text,
-        source: { type: "raw", composeFile: text },
-        appName: row.app_name,
-        serviceId: row.id,
-        deploymentId: null,
-        variables: [],
-        routes: [],
-        onHost: true,
-      });
-      if (!planned.ok) throw new Error(planned.problem);
-      return planned.plan.findings;
-    };
-    const decide = (text: string) =>
-      hostDecision(h.db, {
-        serviceId: row.id,
-        onHost: true,
-        findings: findings(text),
-        personId: null,
-      });
-    expect((await decide(STACK_FILE)).allowed).toBe(true);
-    expect((await decide(STACK_FILE.replace("grafana/grafana", "docker:cli"))).allowed).toBe(false);
+    expect(row.server_id).not.toBeNull();
+    expect(messages.changed.join("\n")).not.toContain("privileged options on the Nearzero host");
+    expect(await h.db.selectFrom("compose_stack").select("service_id").execute()).toEqual([]);
   });
 });

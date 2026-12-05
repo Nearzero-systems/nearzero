@@ -89,8 +89,6 @@ export class ImportRun {
   readonly moves: MoveCandidate[] = [];
   /** The workspace whose owners and admins are instance administrators, when the bundle names one. */
   firstWorkspaceId: string | null = null;
-  /** Workspaces that ran services on the 0.1.x host. */
-  readonly hostWorkspaces = new Set<string>();
   /** Host tasks whose 0.1.x owner wasn't moved: they go to the install's owner (R3-29). */
   readonly unownedHostTasks: string[] = [];
   /** 0.1.x workloads to stop on each imported server before it is set up again. */

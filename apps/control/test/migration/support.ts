@@ -15,6 +15,7 @@ import { registerProjectObjects } from "../../src/projects/objects.ts";
 import { TEST_HASHING } from "../../src/security/passwords.ts";
 import { registerServerObjects } from "../../src/servers/servers.ts";
 import { type ControlServices, createServices } from "../../src/services.ts";
+import { generateKeyPair } from "../../src/ssh-keys/format.ts";
 import { MIGRATIONS_DIR, TEST_DATABASE_URL } from "../support/database.ts";
 import { Browser } from "../support/harness.ts";
 
@@ -143,4 +144,74 @@ export async function selfSigned(
   } finally {
     await rm(work, { recursive: true, force: true });
   }
+}
+
+/**
+ * An SSH key and a server for a bundle's workspace: where a test's services ran, now that no
+ * import puts one on the Nearzero host (32.21, 32.23b). Named `stand-in` for asEarlierHostMove.
+ */
+export async function standInServer(
+  workspaceRef: string,
+): Promise<{ "ssh-keys.jsonl": unknown[]; "servers.jsonl": unknown[] }> {
+  const key = await generateKeyPair("ed25519", "stand-in");
+  return {
+    "ssh-keys.jsonl": [
+      {
+        ref: "key_stand_in",
+        workspaceRef,
+        name: "Stand-in key",
+        publicKey: key.publicKey,
+        privateKey: key.privateKey,
+      },
+    ],
+    "servers.jsonl": [
+      {
+        ref: "srv_stand_in",
+        workspaceRef,
+        name: "stand-in",
+        address: "198.51.100.99",
+        sshKeyRef: "key_stand_in",
+        hostnameLabel: "standin",
+      },
+    ],
+  };
+}
+
+/**
+ * The move an import made before 32.21 left for services that ran on the 0.1.x host: they are on
+ * the Nearzero host, which moves first. No import puts a service there now (32.23b), but such a
+ * move may still be in progress, and `migrate status`, `retry`, `rollback` and `finalize` keep
+ * working for it. The test's bundle puts those services on a stand-in server, named here, which
+ * this takes away.
+ */
+export async function asEarlierHostMove(db: Db, standIn: string): Promise<void> {
+  const server = await db
+    .selectFrom("server")
+    .select("id")
+    .where("name", "=", standIn)
+    .executeTakeFirstOrThrow();
+  await db
+    .updateTable("service")
+    .set({ server_id: null })
+    .where("server_id", "=", server.id)
+    .execute();
+  await db
+    .updateTable("migration_move")
+    .set({ target: "host" })
+    .where("target", "=", server.id)
+    .execute();
+  await db
+    .updateTable("migration_server_move")
+    .set({ target: "host", legacy: null })
+    .where("target", "=", server.id)
+    .execute();
+  await sql`update migration_server_move m set position = r.n
+    from (select target, row_number() over (order by (target = 'host') desc, position) as n
+          from migration_server_move) r
+    where m.target = r.target`.execute(db);
+  await sql`update migration_move m set position = r.n
+    from (select service_id, row_number() over (order by (target = 'host') desc, position) as n
+          from migration_move) r
+    where m.service_id = r.service_id`.execute(db);
+  await db.deleteFrom("server").where("id", "=", server.id).execute();
 }

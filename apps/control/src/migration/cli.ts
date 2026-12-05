@@ -31,8 +31,8 @@ import { markFinalized, migrationStatus, serviceLine, statusText } from "./statu
 /**
  * Lines for `nearzero-control help`: none. The move from 0.1.x isn't available (spec 32.8,
  * 32.23b): the 0.1.80 release that exports a 0.1.x install isn't published, so help offers
- * neither `import` nor `migrate`. An import onto another machine never puts a service on the
- * Nearzero host (import-projects.ts).
+ * neither `import` nor `migrate`. No import puts a service on the Nearzero host, the in-place
+ * one included (32.21; import-projects.ts); `migrate` keeps working for a move already started.
  */
 export const MIGRATION_USAGE: readonly string[] = [];
 

@@ -71,8 +71,14 @@ describe("nearzero import, end to end in the control plane", () => {
     expect(out).toStartWith("Dry run of the import from Nearzero 0.1.80. Nothing was changed.\n");
     expect(out).toContain("Can't be imported:\n");
     expect(out).toContain("  - Notification channel Fax: Fax isn't a channel type 1.0 sends to.");
+    // Even on the 0.1.x host itself, a service that ran there isn't put on the Nearzero host,
+    // and its workspace isn't allowed there (32.21, 32.23b).
     expect(out).toContain(
-      "11 services will be redeployed on the 1.0 runner, oldest deployed first.",
+      "  - Service tool: it ran on the 0.1.x host, and an import never puts a service on the Nearzero host. Add it again on one of your servers.",
+    );
+    expect(out).not.toContain("ran services on the Nearzero host, so it may deploy there");
+    expect(out).toContain(
+      "10 services will be redeployed on the 1.0 runner, oldest deployed first.",
     );
     expect(out).not.toContain("pg-pass-1");
     expect(await h.db.selectFrom("person").select("id").execute()).toEqual([]);
@@ -90,11 +96,11 @@ describe("nearzero import, end to end in the control plane", () => {
     const [code, out] = await cli(["import", "--dry-run", file]);
     expect(code).toBe(0);
     expect(out).toContain(
-      "  - Service api: it ran on the 0.1.x host, and an import never puts a service on the Nearzero host. Add it again on one of your servers.",
+      "  - Service tool: it ran on the 0.1.x host, and an import never puts a service on the Nearzero host. Add it again on one of your servers.",
     );
     expect(out).not.toContain("ran services on the Nearzero host, so it may deploy there");
     expect(out).toContain(
-      "2 services will be redeployed on the 1.0 runner, oldest deployed first.",
+      "10 services will be redeployed on the 1.0 runner, oldest deployed first.",
     );
   });
 
@@ -225,18 +231,17 @@ describe("nearzero import, end to end in the control plane", () => {
     expect(code).toBe(0);
     const lines = out.trim().split("\n");
     expect(lines[0]).toStartWith("Imported from Nearzero 0.1.80 on ");
-    expect(lines[1]).toBe("Moving services onto the 1.0 runner: 0 of 11 moved.");
+    expect(lines[1]).toBe("Moving services onto the 1.0 runner: 0 of 10 moved.");
     expect(lines.slice(2)).toEqual([
-      "  mysql on the Nearzero host: waiting",
-      "  maria on the Nearzero host: waiting",
-      "  mongo on the Nearzero host: waiting",
-      "  cache on the Nearzero host: waiting",
-      "  edge on the Nearzero host: waiting",
-      "  monitoring on the Nearzero host: waiting",
-      "  api on the Nearzero host: waiting",
-      "  worker on the Nearzero host: waiting",
-      "  tool on the Nearzero host: waiting",
       "  pg on prod-1: waiting",
+      "  mysql on prod-1: waiting",
+      "  maria on prod-1: waiting",
+      "  mongo on prod-1: waiting",
+      "  cache on prod-1: waiting",
+      "  edge on prod-1: waiting",
+      "  monitoring on prod-1: waiting",
+      "  api on prod-1: waiting",
+      "  worker on prod-1: waiting",
       "  web on prod-1: waiting",
       "  web on prod-1: not moved: It wasn't deployed on 0.1.x, so it stays undeployed until you deploy it.",
     ]);

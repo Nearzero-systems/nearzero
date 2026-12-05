@@ -10,7 +10,12 @@ import {
   runMove,
   type StepResult,
 } from "../../src/migration/moves.ts";
-import { createMigrationHarness, type MigrationHarness } from "./support.ts";
+import {
+  asEarlierHostMove,
+  createMigrationHarness,
+  type MigrationHarness,
+  standInServer,
+} from "./support.ts";
 
 /**
  * Each service's move in the order spec 29.5 gives it, on the server the export came from: its
@@ -21,7 +26,10 @@ import { createMigrationHarness, type MigrationHarness } from "./support.ts";
 
 const PASSPHRASE = "move order passphrase";
 
-function content(passwordHash: string): BundleContent {
+function content(
+  passwordHash: string,
+  server: Awaited<ReturnType<typeof standInServer>>,
+): BundleContent {
   const day = (n: number) => new Date(Date.UTC(2026, 0, n)).toISOString();
   const deployed = (ref: string, n: number) => ({
     ref: `dep_${ref}`,
@@ -49,6 +57,8 @@ function content(passwordHash: string): BundleContent {
       "memberships.jsonl": [
         { ref: "mem_1", personRef: "per_owner", workspaceRef: "wsp_1", role: "Owner" },
       ],
+      // They ran on the 0.1.x host (asEarlierHostMove).
+      ...server,
       "projects.jsonl": [{ ref: "prj_1", workspaceRef: "wsp_1", name: "Shop" }],
       "environments.jsonl": [
         { ref: "env_1", projectRef: "prj_1", name: "production", default: true },
@@ -61,7 +71,7 @@ function content(passwordHash: string): BundleContent {
           kind: "Postgres",
           name: "pg",
           appName: "pg-move",
-          place: { host: true },
+          place: { serverRef: "srv_stand_in" },
           variables: "",
           settings: {
             image: "postgres:16",
@@ -80,7 +90,7 @@ function content(passwordHash: string): BundleContent {
           kind: "Redis",
           name: "cache",
           appName: "cache-move",
-          place: { host: true },
+          place: { serverRef: "srv_stand_in" },
           variables: "",
           settings: { credentials: { password: "re-pass" }, publicPort: 6380 },
           volumes: ["cache-move-data"],
@@ -93,7 +103,7 @@ function content(passwordHash: string): BundleContent {
           kind: "Application",
           name: "web",
           appName: "web-move-a1b2c3",
-          place: { host: true },
+          place: { serverRef: "srv_stand_in" },
           variables: "",
           settings: {
             source: { type: "Container image", image: "nginx:1.27" },
@@ -169,16 +179,20 @@ class Driver implements MoveDriver {
 }
 
 let h: MigrationHarness;
+let server: Awaited<ReturnType<typeof standInServer>>;
 const names = new Map<string, string>();
 
 beforeAll(async () => {
   h = await createMigrationHarness();
+  server = await standInServer("wsp_1");
   const hash = await Bun.password.hash("owner-password-1", { algorithm: "bcrypt", cost: 4 });
-  const bytes = await createBundle(content(hash), PASSPHRASE, { N: 2 ** 14 });
+  const bytes = await createBundle(content(hash, server), PASSPHRASE, { N: 2 ** 14 });
   await importBundle(h.services, await openBundle(bytes, PASSPHRASE), {
     dryRun: false,
     inPlace: true,
   });
+  // Imported before 32.21, when the in-place import still put them on the Nearzero host.
+  await asEarlierHostMove(h.db, "stand-in");
   for (const row of await h.db.selectFrom("service").select(["id", "name"]).execute()) {
     names.set(row.id, row.name);
   }
@@ -322,7 +336,7 @@ describe("rollback's list of volumes to keep", () => {
   test("names every volume the bundle names: services', mounts' and the control plane's", async () => {
     const { runCommand } = await import("../../src/cli/commands.ts");
     const hash = await Bun.password.hash("owner-password-1", { algorithm: "bcrypt", cost: 4 });
-    const bytes = await createBundle(content(hash), PASSPHRASE, { N: 2 ** 14 });
+    const bytes = await createBundle(content(hash, server), PASSPHRASE, { N: 2 ** 14 });
     const stdout: string[] = [];
     const io = {
       interactive: false,
