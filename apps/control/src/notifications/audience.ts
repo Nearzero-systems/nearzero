@@ -11,7 +11,9 @@ import type { ControlServices } from "../services.ts";
 /**
  * Who a notification channel sends for, and what of an event reaches it (spec 32.23a).
  *
- * A channel's person is whoever last set where it sends: its URL, address, chat or key. An event
+ * A channel's person is whoever last set where it sends: its URL, address, chat or key. A member
+ * who changes its events becomes its person too, so widening them never reaches past what that
+ * member may see; an owner or admin changing them leaves its person as it was. An event
  * goes to the channel only when that person may see what the event is about, and the event's
  * text then passes through their redaction, so a server they weren't given reads "another
  * server". Owners and admins see everything, so their channels get everything. A channel with no

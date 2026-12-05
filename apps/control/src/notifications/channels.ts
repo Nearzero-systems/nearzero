@@ -21,6 +21,7 @@ import {
   WORKSPACE_EMAIL_KEY,
 } from "@nearzero/shared";
 import { sql } from "kysely";
+import { isWorkspaceAdmin } from "../access/evaluate.ts";
 import type { AccessTarget, ObjectRegistry } from "../access/objects.ts";
 import { recordAudit } from "../audit/audit.ts";
 import type { Db } from "../db/database.ts";
@@ -130,6 +131,12 @@ export function setsWhereItSends(
     if (field.secret) return typed(input[field.key]);
     return JSON.stringify(before[field.key] ?? null) !== JSON.stringify(after[field.key] ?? null);
   });
+}
+
+/** Whether a new list of events differs from the saved one, in any order. */
+function changesEvents(before: readonly string[] | null, after: readonly string[]): boolean {
+  const saved = new Set(before ?? []);
+  return saved.size !== new Set(after).size || after.some((event) => !saved.has(event));
 }
 
 export function openSecrets(
@@ -395,8 +402,17 @@ export async function updateChannel(
       patch.sends_for = actor.personId;
     }
   }
-  if (request.events !== undefined)
-    patch.events = await checkEvents(services, actor, request.events);
+  if (request.events !== undefined) {
+    const events = await checkEvents(services, actor, request.events);
+    patch.events = events;
+    // Changing what it sends narrows it the way pointing it elsewhere does: a member who changes
+    // the events of a channel someone else set becomes its person, so it then sends only what
+    // they may see. Owners and admins see everything, so their taking it over would widen what
+    // the person's destination gets; it keeps its person (spec 32.23a).
+    if (changesEvents(row.events, events) && !isWorkspaceAdmin(actor.access.role)) {
+      patch.sends_for = actor.personId;
+    }
+  }
   if (request.name !== undefined) patch.name = request.name;
   try {
     await services.db

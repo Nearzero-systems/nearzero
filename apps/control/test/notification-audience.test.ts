@@ -213,15 +213,10 @@ describe("a channel sends only what its person may see (spec 32.23a)", () => {
       capabilities: [...MEMBER_CAPABILITIES],
       scope: { ...MEMBER_SCOPE, notificationChannelIds: [team] },
     });
-    // Its name and events: still the owner's channel, which gets everything.
-    expect(
-      (
-        await member.patch(`/notification-channels/${team}`, {
-          name: "Team 2",
-          events: ["deploy.failed", "deploy.succeeded"],
-        })
-      ).status,
-    ).toBe(200);
+    // Its name: still the owner's channel, which gets everything.
+    expect((await member.patch(`/notification-channels/${team}`, { name: "Team 2" })).status).toBe(
+      200,
+    );
     await failedDeploy("zuluweb", "alphaSrv", "boom");
     await dispatch();
     expect(to("team.example.com")).toHaveLength(1);
@@ -251,6 +246,84 @@ describe("a channel sends only what its person may see (spec 32.23a)", () => {
     await failedDeploy("zuluweb", "alphaSrv", "boom a third time");
     await dispatch();
     expect(to("team.example.com")).toHaveLength(2);
+  });
+
+  test("a member widening the events of an owner's channel becomes its person: it then sends only what they may see", async () => {
+    // The owner's ntfy channel, for successful deploys; its topic shows to whoever is given it.
+    const alerts = (
+      await owner.post("/notification-channels", {
+        name: "Alerts",
+        type: "ntfy",
+        fields: { serverUrl: "https://ntfy.example.com", topic: "ops-alerts" },
+        events: ["deploy.succeeded"],
+      })
+    ).body.channel.id as string;
+    await giveAccess(h, owner, "mia@example.com", {
+      capabilities: [...MEMBER_CAPABILITIES],
+      scope: { ...MEMBER_SCOPE, notificationChannelIds: [alerts] },
+    });
+    const shown = await member.get(`/notification-channels/${alerts}`);
+    expect(shown.body.channel.settings.topic).toBe("ops-alerts");
+
+    const widened = await member.patch(`/notification-channels/${alerts}`, {
+      events: ["deploy.succeeded", "deploy.failed"],
+    });
+    expect(widened.status).toBe(200);
+    expect(widened.body.channel.events).toEqual(["deploy.succeeded", "deploy.failed"]);
+    const row = await h.test.db
+      .selectFrom("notification_channel")
+      .select(["sends_for", "created_by"])
+      .where("id", "=", alerts)
+      .executeTakeFirstOrThrow();
+    expect(row).toEqual({ sends_for: memberId, created_by: ownerId });
+
+    // Hidden: zuluweb, on the server Mia was given. Given: alphaweb.
+    await failedDeploy("zuluweb", "alphaSrv", "zuluweb's container exited with code 1.");
+    await failedDeploy("alphaweb", "alphaSrv", "alphaweb's container exited with code 1.");
+    await dispatch();
+    const topic = to("ntfy.example.com");
+    expect(topic.map((body) => body.title)).toEqual(["Deploy failed: alphaweb"]);
+    expect(JSON.stringify(topic)).not.toMatch(/zulu/i);
+    expect(JSON.stringify(topic)).not.toContain(ids.zuluweb);
+
+    // The owner pointing it at another topic makes it theirs again. Mia sending the same events,
+    // in another order, changes nothing, and a rename never does.
+    const back = await owner.patch(`/notification-channels/${alerts}`, {
+      fields: { serverUrl: "https://ntfy.example.com", topic: "ops-team" },
+    });
+    expect(back.status).toBe(200);
+    await member.patch(`/notification-channels/${alerts}`, {
+      name: "Alerts 2",
+      events: ["deploy.failed", "deploy.succeeded"],
+    });
+    await failedDeploy("zuluweb", "alphaSrv", "zuluweb failed again");
+    await dispatch();
+    expect(to("ntfy.example.com").map((body) => body.title)).toEqual([
+      "Deploy failed: alphaweb",
+      "Deploy failed: zuluweb",
+    ]);
+  });
+
+  test("an owner or admin changing a member's channel's events doesn't take it over, so it still sends only what the member may see", async () => {
+    const mine = await channel(member, "Mine", "mia.example.com", ["deploy.succeeded"]);
+    const admin = await addMember(h, owner, "ada@example.com", { role: "admin" });
+    for (const [editor, events] of [
+      [owner, ["deploy.failed"]],
+      [admin, ["deploy.failed", "deploy.succeeded"]],
+    ] as const) {
+      const changed = await editor.patch(`/notification-channels/${mine}`, { events });
+      expect(changed.status).toBe(200);
+    }
+    const row = await h.test.db
+      .selectFrom("notification_channel")
+      .select("sends_for")
+      .where("id", "=", mine)
+      .executeTakeFirstOrThrow();
+    expect(row.sends_for).toBe(memberId);
+    await failedDeploy("zuluweb", "alphaSrv", "zuluweb's container exited with code 1.");
+    await failedDeploy("alphaweb", "alphaSrv", "alphaweb's container exited with code 1.");
+    await dispatch();
+    expect(to("mia.example.com").map((body) => body.headline)).toEqual(["Deploy failed: alphaweb"]);
   });
 
   test("backups: only their services' backups, and a destination they weren't given isn't named", async () => {
