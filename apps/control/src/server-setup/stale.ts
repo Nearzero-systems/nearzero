@@ -11,8 +11,9 @@ import { SetupLog, setupBus } from "./log.ts";
  * ends as failed, "Setup stopped reporting.", so nothing that reads a server's setup state shows
  * or waits for a run that is no longer going. Every such reader ends them first: the setup view,
  * a dialog following a run, the server list and details (and with them the Agent's reads), the
- * Agent's check before it creates or deploys, starting setup, and a runner update waiting for
- * setup. Its own module, so the server records can call it without importing the runs.
+ * Agent's check before it creates or deploys, starting setup, a runner update waiting for setup,
+ * and the move from 0.1.x waiting for a setup another job carries out. Its own module, so the
+ * server records can call it without importing the runs.
  */
 
 /** What a run that stopped reporting ends with. */

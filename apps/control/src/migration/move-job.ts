@@ -7,6 +7,7 @@ import { defineJob } from "../jobs/definition.ts";
 import { JobQueue } from "../jobs/queue.ts";
 import { carryOutSetup } from "../server-setup/job.ts";
 import { failureOf, initialSteps, loadRun, SETUP_JOB } from "../server-setup/runs.ts";
+import { endStaleRuns } from "../server-setup/stale.ts";
 import type { ControlServices } from "../services.ts";
 import { legacyScript, runOnServer } from "./legacy.ts";
 import { type MoveDriver, removeLegacyWorkloads, runMove, type StepResult } from "./moves.ts";
@@ -93,6 +94,8 @@ export function runnerMoveDriver(services: ControlServices): MoveDriver {
       if (running && (running.jobState === "queued" || running.jobState === "running")) {
         const until = Date.now() + SETUP_WAIT_MS;
         for (;;) {
+          // A run that stopped reporting ends as such (spec 32.23c): never waited on for an hour.
+          await endStaleRuns(db, { serverId, now: services.now() });
           const run = await loadRun(db, running.id);
           if (run?.state !== "running") break;
           if (signal.aborted) return { ok: false, reason: "the move was interrupted" };

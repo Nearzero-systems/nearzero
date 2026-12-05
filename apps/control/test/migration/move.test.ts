@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { SETUP_MESSAGES, SETUP_STOPPED_REPORTING_MS } from "@nearzero/shared";
 import type { CliIo } from "../../src/cli/commands.ts";
 import { runCommand } from "../../src/cli/commands.ts";
 import { JobQueue } from "../../src/jobs/queue.ts";
@@ -613,5 +614,56 @@ describe("a setup the console started on a moved server (B1-62)", () => {
       .execute();
     expect(await moving).toEqual({ ok: true });
     await h.db.deleteFrom("server_setup_run").where("id", "=", run.id).execute();
+  }, 30_000);
+
+  test("32.23c: a setup that stopped reporting isn't waited for: it ends, and the move says why", async () => {
+    const server = await h.db
+      .selectFrom("server")
+      .select(["id", "workspace_id", "ssh_user", "setup_state"])
+      .executeTakeFirstOrThrow();
+    const run = await h.db
+      .insertInto("server_setup_run")
+      .values({
+        server_id: server.id,
+        workspace_id: server.workspace_id,
+        steps: JSON.stringify(initialSteps()),
+        ssh_user: server.ssh_user,
+        last_activity_at: new Date(Date.now() - SETUP_STOPPED_REPORTING_MS - 1_000),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    // Its job is still queued, as when the worker that took it went away.
+    const job = await new JobQueue(h.db, { workerId: "console" }).enqueue({
+      kind: SETUP_JOB,
+      payload: { runId: run.id },
+    });
+    await h.db
+      .updateTable("server_setup_run")
+      .set({ job_id: job.id })
+      .where("id", "=", run.id)
+      .execute();
+    const real = runnerMoveDriver({
+      ...h.services,
+      runners: { isOnline: () => true },
+    } as never);
+    const started = Date.now();
+    expect(await real.setUpServer(server.id, new AbortController().signal)).toEqual({
+      ok: false,
+      reason: SETUP_MESSAGES.stoppedReporting,
+    });
+    expect(Date.now() - started).toBeLessThan(10_000);
+    const ended = await h.db
+      .selectFrom("server_setup_run")
+      .select("state")
+      .where("id", "=", run.id)
+      .executeTakeFirstOrThrow();
+    expect(ended.state).toBe("failed");
+    await h.db.deleteFrom("server_setup_run").where("id", "=", run.id).execute();
+    await h.db.deleteFrom("job").where("id", "=", job.id).execute();
+    await h.db
+      .updateTable("server")
+      .set({ setup_state: server.setup_state, setup_error: null })
+      .where("id", "=", server.id)
+      .execute();
   }, 30_000);
 });
