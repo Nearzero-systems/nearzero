@@ -629,7 +629,11 @@ describe("one uninstall on the host (spec 32.10)", () => {
     ).not.toBe(0);
     expect((await onServer("pgrep -f nearzero-runner")).out.trim()).toBe("");
     expect(lines(await mustOnServer("docker ps -a --format '{{.Names}}'"))).toEqual(["nz1-mine"]);
-    expect(lines(await mustOnServer("docker volume ls -q"))).toEqual(["nz1-mine-data"]);
+    // The person's volumes stay, the one no container uses included (32.23b).
+    expect(lines(await mustOnServer("docker volume ls -q"))).toEqual([
+      "nz1-mine-data",
+      "nz1-mine-unused",
+    ]);
     expect(lines(await mustOnServer("docker network ls --format '{{.Name}}'"))).toEqual([
       "bridge",
       "host",
@@ -827,6 +831,10 @@ describe("a server in a Swarm for 0.1.x (spec 32.23b)", () => {
     expect(result.out).toContain(
       "This server stays in its Swarm, which runs services here that aren't Nearzero 0.1.x's: 0.1.x's Swarm services are removed on the Swarm's manager.",
     );
+    // 0.1.x's task stays with it, run by the manager, and is named.
+    expect(result.out).toMatch(
+      /^ {2}the Swarm tasks nearzero_api\.1\.\w+, which the Swarm's manager runs here until 0\.1\.x's services are removed there$/m,
+    );
     expect((await mustOnServer("docker info --format '{{.Swarm.LocalNodeState}}'")).trim()).toBe(
       "active",
     );
@@ -864,6 +872,18 @@ describe("a server in a Swarm for 0.1.x (spec 32.23b)", () => {
   }, 600_000);
 
   test("the manager, its other server gone, leaves the Swarm too", async () => {
+    // The manager notices the server left after a few missed heartbeats; until then it counts
+    // as another server, and the manager stays in its Swarm.
+    await eventually(
+      "the manager to see the server down",
+      async () =>
+        (await onManager("docker node ls --format '{{.Self}} {{.Status}}'"))
+          .split("\n")
+          .filter((line) => line.startsWith("false "))
+          .every((line) => line === "false Down"),
+      120_000,
+      1000,
+    );
     // The uninstaller runs on the server against the manager's Docker (no bash there): only
     // Docker's answers matter for this part.
     const result = await onServer(

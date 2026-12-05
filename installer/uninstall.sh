@@ -826,6 +826,17 @@ nzu_remove_legacy() {
   this server's place in its Swarm (docker swarm leave --force failed)"
     fi
   fi
+  # A worker that stays in its Swarm keeps 0.1.x's tasks: the Swarm's manager runs them here
+  # until 0.1.x's services are removed there, so they are named.
+  if [ "$left_swarm" = 0 ] && [ -z "$NZU_LEGACY_SERVICES" ] && [ -n "$NZU_LEGACY_TASKS" ]; then
+    left=""
+    for id in $NZU_LEGACY_TASKS; do
+      left="$left$(docker inspect --type container --format ' {{.Name}}' "$id" 2>/dev/null | tr -d /)"
+    done
+    # shellcheck disable=SC2086
+    [ -z "$left" ] || NZU_LEGACY_KEPT="$NZU_LEGACY_KEPT
+  the Swarm tasks $(nzu_join $left), which the Swarm's manager runs here until 0.1.x's services are removed there"
+  fi
 
   # Volumes and networks something else still uses stay, and are named.
   for volume in $NZU_LEGACY_VOLUMES; do

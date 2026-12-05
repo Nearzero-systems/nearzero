@@ -1305,6 +1305,12 @@ describe("uninstall.sh and Nearzero 0.1.x (spec 32.8)", () => {
         expect(result.out).not.toContain("network rm docker_gwbridge");
         expect(result.out).not.toContain("mine-api");
         expect(result.out).not.toMatch(/^service rm .*s3/m);
+        // A worker that stays names 0.1.x's task it keeps, which its manager runs; a manager
+        // removes the services, and their tasks with them.
+        const tasks =
+          "  the Swarm tasks shop-web.1.x1, which the Swarm's manager runs here until 0.1.x's services are removed there\n";
+        if (note.includes("runs services here")) expect(result.out).toContain(tasks);
+        else expect(result.out).not.toContain("the Swarm tasks");
       } finally {
         await rm(root, { recursive: true, force: true });
       }
