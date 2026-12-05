@@ -213,7 +213,11 @@ const FIXTURES = [
   "docker compose --project-name nz1tpl --file /nz1tpl/compose.yml up --detach --quiet-pull >/dev/null 2>&1",
 ];
 
-/** Blanks what differs between any two runs (ids, times, addresses) and sorts the lines. */
+/**
+ * Blanks what differs between any two runs (ids, times, addresses) and sorts the lines. Docker
+ * lists a container's networks (`{{.Networks}}`) in no fixed order, even on one engine, so a
+ * field that is a comma-separated list of names is compared as a set.
+ */
 function normal(text: string): string {
   return text
     .replace(/\b[0-9a-f]{64}\b/g, "<id>")
@@ -227,6 +231,14 @@ function normal(text: string): string {
     .replace(/[ \t]+$/gm, "")
     .replace(/ {2,}/g, " ")
     .split("\n")
+    .map((line) =>
+      line
+        .split("|")
+        .map((field) =>
+          /^[\w.-]+(,[\w.-]+)+$/.test(field) ? field.split(",").sort().join(",") : field,
+        )
+        .join("|"),
+    )
     .sort()
     .join("\n");
 }
