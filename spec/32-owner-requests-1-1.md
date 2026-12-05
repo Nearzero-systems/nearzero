@@ -438,3 +438,31 @@ The 32.22 fix lives in the runner. Running the install command again updates Nea
 - A server that was off during the upgrade updates when it comes back.
 - An update whose new runner never connects puts the old one back, and the server keeps working.
 - A server whose SSH login fails shows the failure with "Update runner", and its old runner keeps working.
+
+## 32.26 The owner's console requests (added 2026-12-05)
+
+This changes 10.3, 10.4, 15.1 and 16.1 where they differ. The look rules of 21 apply, phone width included.
+
+**Members & access → People** (done, cc714aa). The filter row sits 16px above the Members heading. Each section heading sits 8px above its table or line. The Invitations section starts 24px below the members table, and the no-match line's own padding counts toward those 24px.
+
+**Git providers.** A provider someone else connected says who: "Connected as <account> · added by <name>", or its status followed by " · added by <name>". It never ends in "<name>'s" on its own.
+
+**Notifications**
+- **Add Notification** is in the page's title strip, on the right, as Add domain is on Domains. The label keeps the original's words (21.10).
+- The channels table never cuts off Edit and Delete. The Events cell wraps. A table wider than the page scrolls in its own box (21.5).
+
+**Domains: a switcher between the two kinds of hostname**
+- When the workspace has a platform domain, the Hostnames tab starts with a horizontal two-part switcher. Each part shows its count:
+  - **Custom domains**: hostnames on domains the workspace owns (DNS source "Your DNS provider", or "Nearzero DNS · <zone>"). "N services have no domain" follows them.
+  - **Automatic hostnames**: the Automatic hostnames card (each server's wildcard record, "Give it a hostname", About HTTPS) comes first. The hostnames Nearzero gave apps under the platform domain (DNS source "Platform domain") follow.
+- Search and Show apply within the chosen part. Refresh and "Checked at" stay.
+- The choice is kept in the address (`?view=custom` or `?view=automatic`), so a reload, Back or a shared link opens the same part. With no choice in the address, Custom domains opens when there is at least one; otherwise Automatic hostnames opens.
+- Switching happens in place, with no page load:
+  - The highlight slides to the chosen part over 180ms, and the content fades from one part to the other.
+  - With reduced motion, nothing moves.
+- **Keyboard.** The switcher is a tab list: arrow keys move between parts, and focus shows.
+- **Phones (375px).** The two parts share the width, and their labels never wrap or get cut off.
+- **Empty parts** say so in one line:
+  - Custom domains: "No custom domains yet. Use Add domain to connect one you own."
+  - Automatic hostnames: "No app has an automatic hostname yet."
+- Without a platform domain nothing is automatic. There is no switcher, and the tab is as before.
