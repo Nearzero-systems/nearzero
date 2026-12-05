@@ -100,6 +100,18 @@ NZ_TTY_OK=0
 
 nz_say() { printf '%s\n' "$*"; }
 
+# The NEARZERO wordmark that opens a run on a terminal (main prints it only there): plain ASCII
+# in figlet's "standard" letters, 5 lines and 51 columns, so an 80-column terminal never wraps it.
+nz_logo() {
+  cat <<'NEARZERO_LOGO'
+ _   _ _____    _    ____   __________ ____   ___
+| \ | | ____|  / \  |  _ \ |__  / ____|  _ \ / _ \
+|  \| |  _|   / _ \ | |_) |  / /|  _| | |_) | | | |
+| |\  | |___ / ___ \|  _ <  / /_| |___|  _ <| |_| |
+|_| \_|_____/_/   \_\_| \_\/____|_____|_| \_\\___/
+NEARZERO_LOGO
+}
+
 nz_log() {
   [ -n "$NZ_LOG" ] && printf '%s\n' "$*" >>"$NZ_LOG"
   return 0
@@ -2874,6 +2886,11 @@ main() {
   fi
 
   nz_say ""
+  # The wordmark only on a terminal: logs, CI and output sent to a file read as before.
+  if [ -t 1 ]; then
+    nz_logo
+    nz_say ""
+  fi
   nz_say "Nearzero $NZ_VERSION"
   nz_say "Self-hosted Platform as a Service · Community Edition"
   [ -z "$NZ_IGNORED_NOTE" ] || nz_say "$NZ_IGNORED_NOTE"

@@ -139,6 +139,80 @@ describe("the embedded files", () => {
   });
 });
 
+describe("the opening lines", () => {
+  /** The wordmark's lines, as nz_logo prints them. */
+  async function logoLines(): Promise<string[]> {
+    const run = await callFunction("nz_logo");
+    expect(run.code).toBe(0);
+    return run.out.replace(/\n$/, "").split("\n");
+  }
+
+  async function version(): Promise<string> {
+    const install = await Bun.file(PATHS.install).text();
+    const value = /^NZ_VERSION="([^"]+)"$/m.exec(install)?.[1];
+    expect(value).toBeTruthy();
+    return value ?? "";
+  }
+
+  test("the NEARZERO wordmark is plain ASCII, at most 60 columns wide and 6 lines tall", async () => {
+    const lines = await logoLines();
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.length).toBeLessThanOrEqual(6);
+    for (const line of lines) {
+      expect(line).toMatch(/^[ -~]+$/);
+      expect(line.length).toBeLessThanOrEqual(60);
+      expect(line).toBe(line.trimEnd());
+    }
+    // Backslashes print as themselves: the R's leg beside the O's curve.
+    expect(lines.at(-1)).toEndWith("\\_\\\\___/");
+  });
+
+  test("output that isn't a terminal opens as before, with no wordmark", async () => {
+    const lines = await logoLines();
+    const run = await dryRun({ NEARZERO_ADMIN_EMAIL: "owner@example.com" });
+    expect(run.code).toBe(0);
+    expect(run.out).toStartWith(
+      `\nNearzero ${await version()}\nSelf-hosted Platform as a Service · Community Edition\n`,
+    );
+    for (const line of lines) expect(run.out).not.toContain(line);
+  });
+
+  // `script` gives the dry run a terminal, as a person's is under `curl … | sudo bash`.
+  test.skipIf(!Bun.which("script"))(
+    "on a terminal the wordmark comes first, a blank line above the version",
+    async () => {
+      const lines = await logoLines();
+      const installDir = await mkdtemp(join(dir, "run-"));
+      const command =
+        process.platform === "darwin"
+          ? ["script", "-q", "/dev/null", "bash", PATHS.install]
+          : ["script", "-qec", `bash '${PATHS.install.replaceAll("'", "'\\''")}'`, "/dev/null"];
+      const child = Bun.spawn(command, {
+        env: {
+          PATH: process.env.PATH ?? "/usr/bin:/bin",
+          NEARZERO_DRY_RUN: "true",
+          NEARZERO_UNATTENDED: "true",
+          NEARZERO_INSTALL_DIR: installDir,
+          NEARZERO_PUBLIC_IP: "192.0.3.10",
+          NEARZERO_ADMIN_EMAIL: "owner@example.com",
+        },
+        stdin: "ignore",
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const [out] = await Promise.all([
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+      ]);
+      expect(await child.exited).toBe(0);
+      // macOS's script echoes the end of its empty input as "^D" and two backspaces.
+      expect(out.replaceAll("^D\b\b", "").replaceAll("\r\n", "\n")).toContain(
+        `\n${lines.join("\n")}\n\nNearzero ${await version()}\nSelf-hosted Platform as a Service · Community Edition\n`,
+      );
+    },
+  );
+});
+
 describe("a first install", () => {
   test("an email alone gets a generated password and fresh secrets", async () => {
     const run = await dryRun({ NEARZERO_ADMIN_EMAIL: "owner@example.com" });
