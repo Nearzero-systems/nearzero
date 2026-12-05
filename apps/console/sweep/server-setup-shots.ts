@@ -14,6 +14,7 @@
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { VERSION } from "@nearzero/shared";
 import { SQL } from "bun";
 import { chromium, type Page } from "playwright";
 import { connectFakeHost } from "../test-support/fake-runner-link.ts";
@@ -112,7 +113,7 @@ try {
   };
 
   const head = (user: string, address: string) => [
-    "Initializing server setup (Nearzero 1.0.0-dev)",
+    `Initializing server setup (Nearzero ${VERSION})`,
     `Connecting to ${user}@${address}:22`,
     `Host key ${FINGERPRINT} (first connection: recorded; compare it with the host key in your provider's console).`,
   ];
@@ -215,7 +216,7 @@ try {
       check("docker_group", "Docker group", "ready", "ubuntu is a member"),
       check("network", "Private network", "ready", "nearzero-edge"),
       check("router", "Router", "ready", "Running as ubuntu (traefik:v3.7.18)"),
-      check("runner", "Runner", "ready", "Connected (1.0.0-dev)"),
+      check("runner", "Runner", "ready", `Connected (${VERSION})`),
       check("swap", "Swap", "ready", "4.00 GB", false),
       check("monitoring", "Monitoring", "ready", "CPU, memory and disk every 5 seconds", false),
     ],

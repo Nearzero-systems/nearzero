@@ -7,6 +7,7 @@ import {
   RUNNER_PROTOCOL_MIN_SUPPORTED,
   RUNNER_PROTOCOL_VERSION,
   type RunnerMessage,
+  VERSION,
 } from "@nearzero/shared";
 import type { Db } from "../../src/db/database.ts";
 import type { RunnerHub } from "../../src/runners/hub.ts";
@@ -71,8 +72,11 @@ export class FakeRunner {
   buildGate: Promise<void> | null = null;
   #releaseGate: (() => void) | null = null;
   builds = 0;
-  /** The version its hello reports; an older one is updated after an upgrade (spec 32.25). */
-  runnerVersion = "1.0.0-test";
+  /**
+   * The version its hello reports: Nearzero's own, so nothing updates it. Only the tests about
+   * runner updates (spec 32.25) give an older one.
+   */
+  runnerVersion = VERSION;
   readonly #hub: RunnerHub;
   readonly #runnerId: string;
   readonly #serverId: string | null;

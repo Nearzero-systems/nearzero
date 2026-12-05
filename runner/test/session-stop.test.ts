@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { backupCommandSchemas, RUNNER_PROTOCOL_VERSION } from "@nearzero/shared";
+import { backupCommandSchemas, RUNNER_PROTOCOL_VERSION, VERSION } from "@nearzero/shared";
 import {
   backupHandlers,
   startLeftStopped,
@@ -120,7 +120,7 @@ async function sessionWith(cleanupMs: number) {
   link.receive({
     type: "welcome",
     protocol: RUNNER_PROTOCOL_VERSION,
-    controlVersion: "1.0.0-dev",
+    controlVersion: VERSION,
     serverId: "host",
     serverName: "Nearzero host",
     publicIPv4: null,

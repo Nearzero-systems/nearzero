@@ -9,6 +9,7 @@ import {
   RUNNER_PROTOCOL_MIN_SUPPORTED,
   RUNNER_PROTOCOL_VERSION,
   type RunnerMessage,
+  VERSION,
 } from "@nearzero/shared";
 
 /**
@@ -42,7 +43,7 @@ export class FakeRunner {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         joinToken,
-        runnerVersion: "1.0.0-fake",
+        runnerVersion: VERSION,
         protocol: RUNNER_PROTOCOL_VERSION,
         minProtocol: RUNNER_PROTOCOL_MIN_SUPPORTED,
       }),
@@ -75,7 +76,7 @@ export class FakeRunner {
     socket.addEventListener("message", (event) => this.#receive(String(event.data)));
     this.#send({
       type: "hello",
-      runnerVersion: "1.0.0-fake",
+      runnerVersion: VERSION,
       protocol: RUNNER_PROTOCOL_VERSION,
       minProtocol: RUNNER_PROTOCOL_MIN_SUPPORTED,
       startedAt: Date.now(),

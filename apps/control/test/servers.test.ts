@@ -4,6 +4,7 @@ import {
   SERVER_MESSAGES,
   SSH_KEY_MESSAGES,
   sshKeyInUseMessage,
+  VERSION,
 } from "@nearzero/shared";
 import { sql } from "kysely";
 import { ObjectRegistry } from "../src/access/objects.ts";
@@ -764,7 +765,7 @@ describe("join tokens and credentials (spec 25 D1, 22.4 rule 7)", () => {
     expect(join.body.controlUrl).toBeNull();
     expect(join.body.note).toContain("no encrypted address servers can reach yet");
     expect(join.body.token).toStartWith("nzj1.");
-    const system = { runnerVersion: "1.0.0-dev", protocol: 1, minProtocol: 1 };
+    const system = { runnerVersion: VERSION, protocol: 1, minProtocol: 1 };
     const enroll = await owner.post("/runner/enroll", { joinToken: join.body.token, ...system });
     expect(enroll.status).toBe(201);
     expect(enroll.body).toMatchObject({ serverId: server.id, serverName: "prod-1" });

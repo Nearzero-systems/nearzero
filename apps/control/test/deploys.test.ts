@@ -11,6 +11,7 @@ import {
   DEPLOYMENTS_KEPT_PER_SERVICE,
   NEARZERO_LABELS,
   TERMINAL_NEEDS_WEBSOCKET,
+  VERSION,
 } from "@nearzero/shared";
 import { sql } from "kysely";
 import { loadGrants, WorkspaceAccess } from "../src/access/grants.ts";
@@ -253,7 +254,7 @@ describe("deploying an image (spec 6.5)", () => {
     expect(done.status).toBe("active");
     expect(done.urls).toEqual(["http://web.example.test"]);
     const text = await logOf(started.id);
-    expect(text.split("\n")[0]).toBe("Initializing deployment (Nearzero 1.0.0-dev)");
+    expect(text.split("\n")[0]).toBe(`Initializing deployment (Nearzero ${VERSION})`);
     expect(text).toContain("won't load until this DNS record exists");
     expect(text).toContain("Deployment complete. It's live at: http://web.example.test");
     const containers = runner.serviceContainers(service.id);

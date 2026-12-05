@@ -10,7 +10,12 @@ import {
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ACCESS_MESSAGES, type CertificateStatus, type ControlMessage } from "@nearzero/shared";
+import {
+  ACCESS_MESSAGES,
+  type CertificateStatus,
+  type ControlMessage,
+  VERSION,
+} from "@nearzero/shared";
 import { sql } from "kysely";
 import { ObjectRegistry } from "../src/access/objects.ts";
 import { onRunnerReady, sweepOrphanRoutes } from "../src/domains/background.ts";
@@ -189,7 +194,7 @@ async function attachRunner(target: string | null): Promise<FakeRunner> {
   link.message(
     JSON.stringify({
       type: "hello",
-      runnerVersion: "1.0.0-dev",
+      runnerVersion: VERSION,
       protocol: 1,
       minProtocol: 1,
       startedAt: Date.now(),

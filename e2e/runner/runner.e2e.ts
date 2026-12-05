@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { VERSION } from "@nearzero/shared";
 import { $ } from "bun";
 import { ObjectRegistry } from "../../apps/control/src/access/objects.ts";
 import { registerProjectObjects } from "../../apps/control/src/projects/objects.ts";
@@ -226,7 +227,7 @@ describe("a runner on a server", () => {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         joinToken: join.body.token,
-        runnerVersion: "1.0.0-dev",
+        runnerVersion: VERSION,
         protocol: 1,
         minProtocol: 1,
       }),

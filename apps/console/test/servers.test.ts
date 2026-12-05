@@ -8,6 +8,7 @@ import {
   SETUP_STOPPED_REPORTING_MS,
   serverSignIn,
   serverStatus,
+  VERSION,
 } from "@nearzero/shared/browser";
 import type { ServerRecord } from "../src/lib/data/operations-types.ts";
 import {
@@ -51,7 +52,7 @@ function server(patch: Partial<ServerRecord> = {}): ServerRecord {
     },
     readiness: "ready",
     dockerCleanup: false,
-    runner: { state: "online", version: "1.0.0-dev", message: null, updateNeeded: false },
+    runner: { state: "online", version: VERSION, message: null, updateNeeded: false },
     services: 2,
     createdAt: "2026-11-29T09:00:00.000Z",
     updatedAt: "2026-11-29T10:00:00.000Z",
@@ -179,7 +180,7 @@ describe("the dialog's Overview, in titled groups (spec 32.1)", () => {
     expect(groups[1]?.fields.map((field) => [field.label, field.value])).toEqual([
       ["Setup finished", new Date("2026-11-29T10:00:00.000Z").toLocaleString()],
       ["Runner", "Connected"],
-      ["Runner version", "1.0.0-dev"],
+      ["Runner version", VERSION],
     ]);
     expect(groups[2]?.fields[0]?.value).toBe("Shop and API, Frankfurt.");
   });
@@ -202,8 +203,8 @@ describe("the dialog's Overview, in titled groups (spec 32.1)", () => {
     expect(fresh[1]?.fields.map((field) => field.value)).toEqual(["—", "Never connected", "—"]);
     expect(fresh[2]?.fields[0]?.value).toBe("No description.");
     expect(
-      runnerWords({ state: "offline", version: "1.0.0-dev", message: null, updateNeeded: false }),
-    ).toEqual({ state: "Not connected", version: "1.0.0-dev" });
+      runnerWords({ state: "offline", version: VERSION, message: null, updateNeeded: false }),
+    ).toEqual({ state: "Not connected", version: VERSION });
   });
 });
 

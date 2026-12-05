@@ -1312,16 +1312,15 @@ describe("(d) spec 32.25: servers' runners update themselves after an upgrade", 
  * Docker 29 with the containerd image store, where Railpack deploys fail with "The build didn't
  * leave an image named nearzero/…" (the runner bug 32.22 fixed). The runner is the real one,
  * built from this repository's v1.0.0-dev tag as that tag's Dockerfile builds it (tag-runner.ts,
- * cached in NZ1_E2E_TAG_RUNNERS or e2e/.work/tag-runners). Upgrading Nearzero is carrying this
- * source's runner as the next release, 1.1.0-dev: this checkout's VERSION is still 1.0.0-dev, the
- * tag's own, and only strictly older runners are updated. To run it alone:
+ * cached in NZ1_E2E_TAG_RUNNERS or e2e/.work/tag-runners). Until the upgrade Nearzero carries the
+ * tag's runner, as Nearzero 1.0.0-dev did; upgrading it is carrying this source's runner, VERSION,
+ * which is newer. To run it alone:
  *
  *   bun run --cwd e2e test:server-setup -t "owner rehearsal"
  */
 describe("(e) owner rehearsal (spec 32.25): the 1.0.0-dev runner on Docker 29 is updated by itself, and Railpack deploys work again", () => {
   const TAG = "v1.0.0-dev";
   const TAG_VERSION = "1.0.0-dev";
-  const NEXT = "1.1.0-dev";
   const OWNER = new TestServer(e2eName("nz1-m6-ubuntu-e"), UBUNTU.image, true);
   const tagRunners = join(
     resolve(process.env.NZ1_E2E_TAG_RUNNERS ?? join(ROOT, "e2e", ".work", "tag-runners")),
@@ -1329,7 +1328,6 @@ describe("(e) owner rehearsal (spec 32.25): the 1.0.0-dev runner on Docker 29 is
   );
   const tagBinary = join(tagRunners, `nearzero-runner-linux-${ARCH}`);
   const current = join(WORK, "runners");
-  const next = join(WORK, "runners-next");
   const APP_TEXT = "hello from the owner's app";
   let tagSha = "";
   let serverId = "";
@@ -1347,7 +1345,6 @@ describe("(e) owner rehearsal (spec 32.25): the 1.0.0-dev runner on Docker 29 is
     tagSha = new Bun.CryptoHasher("sha256")
       .update(await Bun.file(tagBinary).arrayBuffer())
       .digest("hex");
-    await buildRunnersAs(next, NEXT);
     await OWNER.start();
     const key = await harness.test.db
       .selectFrom("ssh_key")
@@ -1382,6 +1379,8 @@ describe("(e) owner rehearsal (spec 32.25): the 1.0.0-dev runner on Docker 29 is
       "io.containerd.snapshotter.v1",
     );
 
+    // Nearzero as it was before the upgrade: 1.0.0-dev, carrying the tag's runner.
+    carry(tagRunners, TAG_VERSION);
     // The tag's runner, put where setup puts the runner and restarted as setup restarts it.
     const before = Date.now();
     await $`docker cp ${tagBinary} ${OWNER.name}:/tmp/nearzero-runner.tag`.quiet();
@@ -1462,7 +1461,7 @@ describe("(e) owner rehearsal (spec 32.25): the 1.0.0-dev runner on Docker 29 is
   }, 1_800_000);
 
   test("Nearzero is upgraded: the runner is updated by itself (not with Update runner) and reports the new version", async () => {
-    carry(next, NEXT);
+    carry(current, VERSION);
     // Restarting Nearzero drops every runner's connection; this one connects again, older.
     hub().disconnect(serverId);
     const update = await updateEnded(serverId, null);
@@ -1471,16 +1470,16 @@ describe("(e) owner rehearsal (spec 32.25): the 1.0.0-dev runner on Docker 29 is
       trigger: "connected",
       requested_by: null,
       from_version: TAG_VERSION,
-      to_version: NEXT,
+      to_version: VERSION,
     });
-    expect(hub().connection(serverId)).toMatchObject({ runnerVersion: NEXT, protocol: 1 });
+    expect(hub().connection(serverId)).toMatchObject({ runnerVersion: VERSION, protocol: 1 });
     expect(await runnerOf(serverId)).toMatchObject({
       state: "online",
-      version: NEXT,
+      version: VERSION,
       outdated: false,
       update: null,
     });
-    expect(await runnerVersionOn(OWNER)).toBe(`nearzero-runner ${NEXT}`);
+    expect(await runnerVersionOn(OWNER)).toBe(`nearzero-runner ${VERSION}`);
     // The 1.0.0-dev runner is kept beside it.
     expect(
       (await OWNER.must("sha256sum /usr/local/bin/nearzero-runner.previous")).split(" ")[0],
@@ -1490,7 +1489,11 @@ describe("(e) owner rehearsal (spec 32.25): the 1.0.0-dev runner on Docker 29 is
   test("the same app deploys again with Railpack and serves", async () => {
     const started = await owner.post(`/services/${appId}/deployments`, {});
     if (started.status !== 202) throw new Error(JSON.stringify(started.body));
-    const done = await deploymentEnded(started.body.deployment.id, `owner-app-${NEXT}`, 1_700_000);
+    const done = await deploymentEnded(
+      started.body.deployment.id,
+      `owner-app-${VERSION}`,
+      1_700_000,
+    );
     if (done.status !== "active") throw new Error(done.log.slice(-4000));
     expect(done.log).toContain("Automatic build: using railpack (detected Hono)");
     expect(done.builder).toBe("railpack");

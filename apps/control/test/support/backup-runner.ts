@@ -7,6 +7,7 @@ import {
   RUNNER_PROTOCOL_MIN_SUPPORTED,
   RUNNER_PROTOCOL_VERSION,
   type RunnerMessage,
+  VERSION,
   type VolumeUserContainer,
 } from "@nearzero/shared";
 import type { Db } from "../../src/db/database.ts";
@@ -91,7 +92,7 @@ export class BackupRunner {
     );
     this.#send({
       type: "hello",
-      runnerVersion: "1.0.0-test",
+      runnerVersion: VERSION,
       protocol: RUNNER_PROTOCOL_VERSION,
       minProtocol: RUNNER_PROTOCOL_MIN_SUPPORTED,
       startedAt: Date.now(),

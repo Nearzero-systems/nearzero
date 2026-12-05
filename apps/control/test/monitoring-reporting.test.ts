@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { storagePercent } from "@nearzero/shared";
+import { storagePercent, VERSION } from "@nearzero/shared";
 import { ObjectRegistry } from "../src/access/objects.ts";
 import { registerProjectObjects } from "../src/projects/objects.ts";
 import { registerServerObjects } from "../src/servers/servers.ts";
@@ -23,7 +23,7 @@ const GB = 1024 ** 3;
 function hello(): string {
   return JSON.stringify({
     type: "hello",
-    runnerVersion: "1.0.0-dev",
+    runnerVersion: VERSION,
     protocol: 1,
     minProtocol: 1,
     startedAt: Date.now(),

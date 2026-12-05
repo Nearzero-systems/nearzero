@@ -11,6 +11,7 @@ import {
   sudoFixCommand,
   VALIDATION_STATE_LABELS,
   VALIDATION_VERDICTS,
+  VERSION,
   wrongUserMessage,
 } from "@nearzero/shared";
 import { TOOL_RELEASES } from "../../../runner/tools/pins.ts";
@@ -633,7 +634,7 @@ describe("validation verdicts (spec 9.4)", () => {
     "swap_kb=0",
     "docker_group=yes",
   ].join("\n");
-  const runner = { online: true, version: "1.0.0-dev" };
+  const runner = { online: true, version: VERSION };
 
   test("everything ready", () => {
     const checks = checksFrom(allReady, {

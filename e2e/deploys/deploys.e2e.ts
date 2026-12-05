@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { VERSION } from "@nearzero/shared";
 import { $ } from "bun";
 import { ObjectRegistry } from "../../apps/control/src/access/objects.ts";
 import { HostnameProviders } from "../../apps/control/src/deploys/hostnames.ts";
@@ -432,7 +433,7 @@ describe("deploying to a server through its runner", () => {
     expect(view.title).toBe("v1: the first page");
     expect(view.builder).toBe("dockerfile");
     const text = await deployLog(done.id);
-    expect(text.split("\n")[0]).toBe("Initializing deployment (Nearzero 1.0.0-dev)");
+    expect(text.split("\n")[0]).toBe(`Initializing deployment (Nearzero ${VERSION})`);
     expect(text).toContain("Automatic build: using the Dockerfile");
     expect(text).toContain("It's live at: http://web.test.localhost");
     const page = await eventually("the app to answer", async () => {

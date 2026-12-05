@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { VERSION } from "@nearzero/shared";
 import { $, SQL } from "bun";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
 import { FakeDns } from "../test-support/fake-dns.ts";
@@ -219,7 +220,7 @@ async function setupRunning(serverId: string): Promise<string> {
     returning id`;
   const runId = run[0].id as string;
   const lines = [
-    "Initializing server setup (Nearzero 1.0.0-dev)",
+    `Initializing server setup (Nearzero ${VERSION})`,
     "Connecting to ubuntu@198.51.100.21:22",
     "[5/15] Install Docker",
   ];
@@ -266,7 +267,7 @@ async function seedInspection(serverId: string): Promise<void> {
       check("docker_group", "Docker group", "ready", "ubuntu is a member"),
       check("network", "Private network", "ready", "nearzero-edge"),
       check("router", "Router", "ready", "Running as ubuntu (traefik:v3.7.18)"),
-      check("runner", "Runner", "ready", "Connected (1.0.0-dev)"),
+      check("runner", "Runner", "ready", `Connected (${VERSION})`),
       check("swap", "Swap", "ready", "4.00 GB", false),
     ],
   };

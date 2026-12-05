@@ -4,6 +4,7 @@ import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { processSpecs } from "../../container/supervise.ts";
+import { VERSION } from "../../packages/shared/src/version.ts";
 import { checksumLine, PATHS, sha256 } from "../scripts/files.ts";
 import { releaseFiles } from "../scripts/release.ts";
 import { runBash } from "./support/bash.ts";
@@ -1631,7 +1632,7 @@ nearzero_runner|nearzero|||true"`,
 
 describe("release files", () => {
   test("stamps the version and repository and lays out latest and pinned copies", () => {
-    const install = 'NZ_VERSION="1.0.0-dev"\nNZ_IMAGE_REPOSITORY="ghcr.io/a/b"\necho hi\n';
+    const install = `NZ_VERSION="${VERSION}"\nNZ_IMAGE_REPOSITORY="ghcr.io/a/b"\necho hi\n`;
     const files = releaseFiles({
       version: "1.2.3",
       imageRepository: "ghcr.io/owner/nearzero",

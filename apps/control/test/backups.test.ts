@@ -11,6 +11,7 @@ import {
   BACKUP_MESSAGES,
   destinationNotPublicMessage,
   SERVICE_KIND_LABELS,
+  VERSION,
 } from "@nearzero/shared";
 import { sql } from "kysely";
 import { ObjectRegistry } from "../src/access/objects.ts";
@@ -349,7 +350,7 @@ describe("database backups (spec 08 8.3, 17.2)", () => {
     expect(done.file.name).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}\.sql\.gz$/);
     expect(done.file.key.startsWith(`${db.appName}/daily/`)).toBe(true);
     const text = await logOf(started.run.id);
-    expect(text.split("\n")[0]).toBe("Initializing backup (Nearzero 1.0.0-dev)");
+    expect(text.split("\n")[0]).toBe(`Initializing backup (Nearzero ${VERSION})`);
     expect(text).toContain("Backup finished.");
     expect(text).not.toContain(SECRET);
     expect(text).toContain("[redacted]");

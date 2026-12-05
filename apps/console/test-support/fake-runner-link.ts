@@ -1,6 +1,6 @@
 import { mkdir, readFile, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { RUNNER_PROTOCOL_MIN_SUPPORTED, RUNNER_PROTOCOL_VERSION } from "@nearzero/shared";
+import { RUNNER_PROTOCOL_MIN_SUPPORTED, RUNNER_PROTOCOL_VERSION, VERSION } from "@nearzero/shared";
 import { FakeRunner } from "../../control/test/support/fake-runner.ts";
 import { type AddedServer, type AddServerOptions, addServer } from "./servers.ts";
 import type { ApiSession } from "./stack.ts";
@@ -66,7 +66,7 @@ async function connectRunner(
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       joinToken: token,
-      runnerVersion: "1.0.0-test",
+      runnerVersion: VERSION,
       protocol: RUNNER_PROTOCOL_VERSION,
       minProtocol: RUNNER_PROTOCOL_MIN_SUPPORTED,
     }),
