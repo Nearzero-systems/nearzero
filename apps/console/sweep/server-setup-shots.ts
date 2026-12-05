@@ -11,13 +11,12 @@
  * Writes test-artifacts/m6/<dialog>-<theme>-<width>.png.
  */
 
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { VERSION } from "@nearzero/shared";
 import { SQL } from "bun";
 import { chromium, type Page } from "playwright";
-import { connectFakeHost } from "../test-support/fake-runner-link.ts";
+import { joinFakeServer } from "../test-support/fake-runner-link.ts";
 import { ApiSession, startStack } from "../test-support/stack.ts";
 
 const OUT = resolve(import.meta.dir, "..", "test-artifacts", "m6");
@@ -262,11 +261,9 @@ try {
   await db`insert into docker_cleanup (target, last_local_date, last_at, last_freed_bytes)
     values (${ready}, '2026-11-24', now() - interval '8 hours', ${1_288_490_189})`;
 
-  // A pretend runner for prod-1, so it reads Ready.
-  const joinCommand = await owner.call<{ token: string }>("POST", `/servers/${ready}/join-command`);
-  const folder = await mkdtemp(join(tmpdir(), "nz-m6-shots-"));
-  await writeFile(join(folder, "host-join-token"), `${joinCommand.token}\n`);
-  const runner = await connectFakeHost(stack.controlUrl, folder);
+  // A pretend runner for prod-1, joined as a server's runner is (over HTTPS, spec 31), so it
+  // reads Ready.
+  const runner = await joinFakeServer(stack.controlUrl, owner, { id: ready, name: "prod-1" });
   await db.close();
 
   const browser = await chromium.launch();
