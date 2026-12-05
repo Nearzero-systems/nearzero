@@ -1011,6 +1011,55 @@ if kill -0 "$pid" 2>/dev/null; then echo still-running; else echo stopped; fi`,
   });
 });
 
+describe("uninstall.sh and the runner an update kept (spec 32.25)", () => {
+  const KEPT = ["usr/local/bin/nearzero-runner.previous", "usr/local/bin/nearzero-runner.new"];
+  const exists = async (path: string) =>
+    (await Bun.$`test -e ${path}`.nothrow().quiet()).exitCode === 0;
+
+  test("the runner an update kept and one it left half-way go with the runner", async () => {
+    const root = await pretendServer();
+    try {
+      for (const path of KEPT) await Bun.write(join(root, path), "binary");
+      await Bun.write(join(root, "usr/local/bin/nearzero-runner.mine"), "theirs");
+      const result = await uninstallWith(root, `${NO_DOCKER}\nmain --yes`);
+      expect(result.code).toBe(0);
+      for (const path of [...KEPT, "usr/local/bin/nearzero-runner"]) {
+        expect({ path, there: await exists(join(root, path)) }).toEqual({ path, there: false });
+      }
+      // Only those names: a file of the person's beside them stays.
+      expect(await exists(join(root, "usr/local/bin/nearzero-runner.mine"))).toBe(true);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("on a server where only one of them is left, Nearzero counts as installed, and it goes", async () => {
+    for (const path of KEPT) {
+      const root = await mkdtemp(join(tmpdir(), "nz1-runner-kept-"));
+      try {
+        await Bun.$`mkdir -p ${root}/usr/local/bin`.quiet();
+        const none = await uninstallWith(
+          root,
+          `${NO_DOCKER}\nnzu_anything_installed && echo installed || echo nothing`,
+        );
+        expect(none.out.trim()).toBe("nothing");
+        await Bun.write(join(root, path), "binary");
+        const one = await uninstallWith(
+          root,
+          `${NO_DOCKER}\nnzu_anything_installed && echo installed || echo nothing`,
+        );
+        expect({ path, out: one.out.trim() }).toEqual({ path, out: "installed" });
+        const removed = await uninstallWith(root, `${NO_DOCKER}\nmain --yes`);
+        expect(removed.code).toBe(0);
+        expect(removed.out).toContain("✓ Removed Nearzero");
+        expect(await exists(join(root, path))).toBe(false);
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    }
+  });
+});
+
 describe("uninstall.sh and what server setup added (spec 32.23b)", () => {
   /** ufw, firewall-cmd and iptables stand-ins: each call is written to $NZ1_FW. */
   const FIREWALLS = `NZ1_FW=$(mktemp)

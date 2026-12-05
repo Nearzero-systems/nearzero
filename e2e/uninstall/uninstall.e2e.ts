@@ -50,7 +50,8 @@ import { eventually } from "../runner/dind.ts";
  *   both go, while the person's unused volume stays;
  * - with the control plane and its database stopped, `uninstall.sh --yes` on the host reads the
  *   servers from the database (starting it alone) and names each with the command to run there;
- *   on the server, whose setup stopped early, that command removes /var/lib/nearzero;
+ *   on the server, whose setup stopped early, that command removes /var/lib/nearzero, and the
+ *   runner a 32.25 update kept or left half-way (`nearzero-runner.previous` and `.new`);
  * - the server joins a Swarm (a docker:29-dind manager) running 0.1.x's service: while a
  *   service of the person's runs there it stays in the Swarm; then it leaves it, and only then
  *   docker_gwbridge goes. The manager, its other server gone, leaves the Swarm in its turn.
@@ -771,11 +772,19 @@ describe("uninstalling with the control plane down (spec 32.23b)", () => {
 
   test("on the server: that command removes /var/lib/nearzero, and nothing of the person's", async () => {
     await $`docker cp ${join(ROOT, "installer", "uninstall.sh")} ${SERVER}:/root/uninstall.sh`.quiet();
+    // The runner a 32.25 update kept, and one it left half-way, as root's (spec 32.25).
+    const kept = ["/usr/local/bin/nearzero-runner.previous", "/usr/local/bin/nearzero-runner.new"];
+    await mustOnServer(
+      kept.map((path) => `printf 'runner' > ${path} && chmod 0755 ${path}`).join(" && "),
+    );
     const result = await onServer("bash /root/uninstall.sh --yes");
     await log("9-uninstall-server-stopped-early", result.out);
     expect(result.code).toBe(0);
     expect(result.out).toContain("✓ Removed Nearzero\n");
     expect((await onServer("test -e /var/lib/nearzero")).code).not.toBe(0);
+    const left: string[] = [];
+    for (const path of kept) if ((await onServer(`test -e ${path}`)).code === 0) left.push(path);
+    expect(left).toEqual([]);
     const names = lines(await mustOnServer("docker ps -a --format '{{.Names}}'"));
     expect(names).toEqual(["nz1-mine", "nz1-port80"]);
     await mustOnServer("docker rm -fv nz1-port80 >/dev/null");

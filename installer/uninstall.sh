@@ -665,13 +665,14 @@ nzu_pack_caches() {
 }
 
 # Anything of Nearzero 1.0's on this server, server setup's own files included (even after a
-# setup that stopped early, spec 32.23b), and pack's caches for its images left by an earlier
-# uninstall (spec 32.24).
+# setup that stopped early, spec 32.23b), the runner an update kept or left half-way (spec
+# 32.25), and pack's caches for its images left by an earlier uninstall (spec 32.24).
 nzu_anything_installed() {
   local path
   nzu_own_folder && return 0
-  for path in "$NZU_ETC" "$NZU_BIN" "$NZU_RUNNER_BIN" "$NZU_RUNNER_STATE_DIR" "$NZU_SETUP_DIR" "$NZU_LIB_DIR" \
-    "$NZU_SSHD_CONFIG.nearzero-backup" "$NZU_DOCKERD_LOG"; do
+  for path in "$NZU_ETC" "$NZU_BIN" "$NZU_RUNNER_BIN" "$NZU_RUNNER_BIN.previous" "$NZU_RUNNER_BIN.new" \
+    "$NZU_RUNNER_STATE_DIR" "$NZU_SETUP_DIR" "$NZU_LIB_DIR" "$NZU_SSHD_CONFIG.nearzero-backup" \
+    "$NZU_DOCKERD_LOG"; do
     [ -e "$path" ] && return 0
   done
   if nzu_docker; then
@@ -920,7 +921,8 @@ nzu_stop_runner() {
         ;;
     esac
   done < <(ps -e -o pid= -o args= 2>/dev/null)
-  rm -f "$NZU_RUNNER_BIN"
+  # With the runner an update kept and one it left half-way (spec 32.25), so none comes back.
+  rm -f "$NZU_RUNNER_BIN" "$NZU_RUNNER_BIN.previous" "$NZU_RUNNER_BIN.new"
 }
 
 # Stops one process: TERM, then KILL after 10 seconds.
@@ -973,7 +975,8 @@ nzu_remove_files() {
     NZU_KEPT_DIR="$NZU_DIR"
   fi
   rm -rf "$NZU_ETC" "$NZU_RUNNER_STATE_DIR" "$NZU_SETUP_DIR" "$NZU_LIB_DIR"
-  rm -f "$NZU_BIN" "$NZU_RUNNER_BIN" "$NZU_RUNNER_LOG" "$NZU_RUNNER_PID"
+  rm -f "$NZU_BIN" "$NZU_RUNNER_BIN" "$NZU_RUNNER_BIN.previous" "$NZU_RUNNER_BIN.new" \
+    "$NZU_RUNNER_LOG" "$NZU_RUNNER_PID"
   if [ -L "$NZU_BIN_LINK" ] && [ "$(readlink "$NZU_BIN_LINK")" = "$NZU_BIN" ]; then
     rm -f "$NZU_BIN_LINK"
   fi
