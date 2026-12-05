@@ -366,6 +366,9 @@ An independent review of 32.1 to 32.22 found the problems below. Each bullet is 
 - **The DNS tab never goes blank.** When its card can't load, it says so, with "Try again".
 - **Add user's email field.** Empty, it says "Enter their email address." Addresses with an empty or doubled dot in the domain are refused.
 - **Country names at 640 to 1279px.** The cell shows the flag and code, and the country's name on hover and focus.
+- **The Agent page at phone width (32.9).** The sweep found 46 problems at 375px:
+  - With the chat list open, the page behind it can't be reached by pointer, keyboard or screen reader, the same as behind any other sheet. The sweep counts a control behind an open sheet as covered only if it can still be reached.
+  - While a turn runs, its last step is never hidden behind the message bar. The page can scroll it above the bar.
 - **The console's browser tests pass.** Every suite in `apps/console/e2e` and the sweep's seed work with 32.21, creating services on a server and setting up "already on the host" cases directly. Every suite passes.
 
 ## 32.24 Tests run on the newest Docker too (added 2026-12-05, asked by the owner)
