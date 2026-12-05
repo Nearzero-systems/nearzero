@@ -1024,6 +1024,12 @@
     color: var(--nz-text-dim);
   }
 
+  /* Someone else's file this viewer can't open: why, beside its name (32.23a). */
+  .nz-file-note {
+    min-width: 0;
+    color: var(--nz-text-dim);
+  }
+
   /* The Agent's answer */
   .nz-answer {
     display: flex;

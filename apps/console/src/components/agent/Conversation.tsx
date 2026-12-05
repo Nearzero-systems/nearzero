@@ -49,10 +49,10 @@ function Attachments({ files }: { files: PersonMessage["files"] }) {
           >
             <img src={file.url} alt={file.name} loading="lazy" />
           </a>
-        ) : (
+        ) : file.url ? (
           <a
             key={file.id}
-            href={file.url || undefined}
+            href={file.url}
             className="nz-file-chip"
             download={file.name}
             title={file.notice ?? file.name}
@@ -61,6 +61,13 @@ function Attachments({ files }: { files: PersonMessage["files"] }) {
             <span className="nz-file-name">{file.name}</span>
             <span className="nz-file-size">{fileSize(file.sizeBytes)}</span>
           </a>
+        ) : (
+          // Someone else's file this viewer can't open: its name, and why (32.23a).
+          <span key={file.id} className="nz-file-chip" title={file.name} data-file-locked="">
+            <Icon name="docs" />
+            <span className="nz-file-name">{file.name}</span>
+            {file.notice && <span className="nz-file-note">{file.notice}</span>}
+          </span>
         ),
       )}
     </div>

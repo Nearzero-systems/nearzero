@@ -43,11 +43,22 @@ function fold(name: string): string {
   return name.toLowerCase();
 }
 
+/**
+ * A file's extension, which ends a name rather than making it part of an address: a file called
+ * "superblocks.log" or "superblocks.tar.gz" names the server Superblocks (32.23a).
+ */
+const EXTENSION =
+  "(?:txt|log|md|csv|tsv|json|ya?ml|toml|ini|conf|env|xml|html?|sql|sh|diff|patch|pem|" +
+  "png|jpe?g|webp|gif|svg|pdf|docx?|xlsx?|pptx?|zip|tar|t?gz|bz2|xz|7z|mp4|webm|mov)";
+const ENDS_IN_EXTENSION = `${EXTENSION}(?:\\.${EXTENSION})?(?![\\p{L}\\p{N}_]|\\.[\\p{L}\\p{N}_])`;
+
 function pattern(name: string): string {
   const before = WORD.test(name.charAt(0)) ? "(?<![\\p{L}\\p{N}_])" : "";
   const after = WORD.test(name.charAt(name.length - 1)) ? "(?![\\p{L}\\p{N}_])" : "";
-  // Not one label of a longer dotted name (a hostname the reader was given).
-  return `(?<![\\p{L}\\p{N}_]\\.)${before}${name.replace(SPECIAL, "\\$&")}${after}(?!\\.[\\p{L}\\p{N}_])`;
+  const whole = `${before}${name.replace(SPECIAL, "\\$&")}${after}`;
+  // Not one label of a longer dotted name (a hostname the reader was given), unless what
+  // follows is a file's extension.
+  return `(?:(?<![\\p{L}\\p{N}_]\\.)${whole}(?!\\.[\\p{L}\\p{N}_])|${whole}(?=\\.${ENDS_IN_EXTENSION}))`;
 }
 
 /**

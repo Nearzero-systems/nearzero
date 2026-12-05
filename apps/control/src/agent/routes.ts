@@ -27,6 +27,7 @@ import { keyViews, readWorkspaceKey } from "../settings/keys.ts";
 import { pendingOf } from "./capability.ts";
 import { capabilityCatalog } from "./catalog/index.ts";
 import { followTurn, readEvents, type StoredEvent } from "./events.ts";
+import { decodeText } from "./extract.ts";
 import { fileBytes, uploadFile, visibleFile } from "./files.ts";
 import { resumeAfterConnect } from "./flows/connect-return.ts";
 import { allowPolicy, answerForm, carriesSecret, sendMessage } from "./messages.ts";
@@ -363,10 +364,15 @@ export function agentRoutes(services: ControlServices): Hono<AppEnv> {
         return false;
       }
     });
-    const bytes = await fileBytes(db, row.id);
+    const saved = await fileBytes(db, row.id);
     const inline = row.kind === "image";
-    // Someone else's file is named for this viewer as their chat shows it (32.23a).
+    // Someone else's file is named, and a text file's words read, for this viewer as their chat
+    // shows them (32.23a). Any other kind of file only opens for those who see it all.
     const redact = await viewerRedactor(actor, row.uploader_id);
+    const bytes =
+      redact && row.kind === "text"
+        ? new TextEncoder().encode(redact(row.text_content ?? decodeText(saved)))
+        : saved;
     const safeName = (redact ? redact(row.name) : row.name).replace(/["\\\r\n]/g, "_");
     return new Response(bytes, {
       headers: {

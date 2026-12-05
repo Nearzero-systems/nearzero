@@ -7,7 +7,15 @@ import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { displayName } from "../identity/names.ts";
 import type { ControlServices } from "../services.ts";
 import { eventId, readEvents, type ShownEvent, type StoredEvent } from "./events.ts";
-import { FILE_COLUMNS, type FileRow, type FileView, fileView } from "./files.ts";
+import {
+  FILE_COLUMNS,
+  type FileRow,
+  type FileView,
+  fileView,
+  lockedFileView,
+  opensFor,
+} from "./files.ts";
+import { linkRedactor } from "./links.ts";
 import type { ModelInputs } from "./provider/provider.ts";
 import "./tables.ts";
 
@@ -102,8 +110,9 @@ export async function viewerRedactor(
 }
 
 async function othersRedactor(viewer: WorkspaceActor): Promise<Redactor | null> {
-  const redact = await viewer.access.unseenRedactor();
-  return redacts(redact) ? redact : null;
+  const { redact, ids } = await viewer.access.unseen();
+  // A link to something not given is words only, redacted like any other (32.23a).
+  return redacts(redact) ? linkRedactor(redact, ids) : null;
 }
 
 /** Fields of an event that hold ids and fixed words, never anything written about a thing. */
@@ -646,8 +655,9 @@ export async function sessionDetail(
           .map((fileId) => files.get(fileId))
           .filter((file): file is FileRow => !!file)
           .map((file) => {
-            const shownFile = fileView(file, inputs);
-            return { ...shownFile, name: words(shownFile.name) };
+            const shownFile = { ...fileView(file, inputs), name: words(file.name) };
+            // Only a text file opens for another viewer, through their redaction (32.23a).
+            return opensFor(actor, file) ? shownFile : lockedFileView(shownFile);
           }),
         author:
           row.author_id && row.email

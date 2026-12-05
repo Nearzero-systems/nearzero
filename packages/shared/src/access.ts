@@ -243,6 +243,7 @@ export const ACCESS_MESSAGES = {
   sshKeyUsedByUngiven: "This SSH key is used by things you weren't given, so you can't delete it.",
   serverHasUngiven: "This server runs services you weren't given, so it can't be removed.",
   sharedChatHidden: "Parts of this chat are about things you weren't given, so they're hidden.",
+  fileOnlyForAuthor: "Only the person who attached this file can open it.",
 } as const;
 
 /** Limits on access policies (spec 04 4.7). */

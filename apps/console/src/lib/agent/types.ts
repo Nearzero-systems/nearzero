@@ -58,7 +58,8 @@ export interface FileView {
   sizeBytes: number;
   sent: boolean;
   notice: string | null;
-  url: string;
+  /** Null for someone else's file this viewer can't open (32.23a); `notice` says why. */
+  url: string | null;
 }
 
 export interface PersonMessage {

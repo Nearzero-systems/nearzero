@@ -339,11 +339,15 @@ export function stripInternalIds(text: string): string {
 
 // ---- Session titles (spec 19.5)
 
-/** The title used until the generated one arrives: the first 8 words, at most 72 characters. */
+/**
+ * The title used until the generated one arrives: the first 8 words, at most 72 characters,
+ * quotes left out. An apostrophe inside a word stays ("zuluweb's"), so a name in the title is
+ * still the name another viewer's redaction takes out (32.23a).
+ */
 export function provisionalTitle(text: string, fileNames: readonly string[] = []): string | null {
   const words = text
     .replace(/^>.*$/gm, " ")
-    .replace(/["“”'‘’`]/g, "")
+    .replace(/["“”`]|(?<![\p{L}\p{N}])['‘’]|['‘’](?![\p{L}\p{N}])/gu, "")
     .split(/\s+/)
     .filter((word) => word !== "");
   if (words.length === 0) {

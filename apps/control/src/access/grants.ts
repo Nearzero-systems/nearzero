@@ -21,7 +21,7 @@ import {
 import type { Action } from "./matrix.ts";
 import type { AccessTarget, ObjectRegistry } from "./objects.ts";
 import { nameRedactor, type Redactor, redactDeep, UNSEEN_SERVER_WORDS } from "./redact.ts";
-import { loadUnseenRedactor } from "./unseen.ts";
+import { loadUnseen, type Unseen } from "./unseen.ts";
 
 /**
  * Loads what a person holds in a workspace and exposes the one question every endpoint asks:
@@ -347,19 +347,19 @@ export class WorkspaceAccess {
     return redactDeep(value, await this.serverRedactor());
   }
 
-  #unseen: Promise<Redactor> | undefined;
+  #unseen: Promise<Unseen> | undefined;
 
   /**
-   * Takes out of text the names of everything in the workspace the person wasn't given (32.23a):
-   * servers and their addresses, projects, environments, services and their hostnames,
-   * destinations, channels, DNS zones and SSH keys, in any letter case. For text someone else
-   * wrote or was shown, such as a chat shared with the workspace. Owners and admins get text
-   * unchanged.
+   * Everything in the workspace the person wasn't given (32.23a): a redactor that takes their
+   * names out of text (servers and their addresses, projects, environments, services and their
+   * hostnames, destinations, channels, DNS zones and SSH keys, in any letter case), and their
+   * ids. For text someone else wrote or was shown, such as a chat shared with the workspace.
+   * Owners and admins were given everything.
    */
-  unseenRedactor(): Promise<Redactor> {
+  unseen(): Promise<Unseen> {
     this.#unseen ??= isWorkspaceAdmin(this.role)
-      ? Promise.resolve(nameRedactor([]))
-      : loadUnseenRedactor(this.db, this);
+      ? Promise.resolve({ redact: nameRedactor([]), ids: new Set<string>() })
+      : loadUnseen(this.db, this);
     return this.#unseen;
   }
 

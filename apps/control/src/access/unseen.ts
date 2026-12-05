@@ -6,12 +6,24 @@ import type { WorkspaceAccess } from "./grants.ts";
 import type { AccessTarget } from "./objects.ts";
 import { namesRedactor, type Redactor, UNSEEN_WORDS, type UnseenName } from "./redact.ts";
 
+/** What one member wasn't given in a workspace: its names, and its ids (for links). */
+export interface Unseen {
+  /** Takes the names out of text, in any letter case. */
+  redact: Redactor;
+  /**
+   * The ids of everything they weren't given, of every kind 32.23a lists, and of the
+   * deployments of services they weren't given: a console page with one of them in its
+   * address is a page they can't open.
+   */
+  ids: ReadonlySet<string>;
+}
+
 /**
  * The names of everything in a workspace one member wasn't given, of every kind 32.23a lists,
- * for {@link WorkspaceAccess.unseenRedactor}. A name they were given something by, of any kind,
- * stays: their own service may share a name with a project they weren't given.
+ * for {@link WorkspaceAccess.unseen}. A name they were given something by, of any kind, stays:
+ * their own service may share a name with a project they weren't given.
  */
-export async function loadUnseenRedactor(db: Db, access: WorkspaceAccess): Promise<Redactor> {
+export async function loadUnseen(db: Db, access: WorkspaceAccess): Promise<Unseen> {
   const workspaceId = access.workspaceId;
   const [
     servers,
@@ -82,8 +94,10 @@ export async function loadUnseenRedactor(db: Db, access: WorkspaceAccess): Promi
 
   const unseen: UnseenName[] = [];
   const seen: string[] = [];
+  const ids = new Set<string>();
   const add = (target: AccessTarget, stand: string, ...names: (string | null)[]) => {
     const given = access.sees(target);
+    if (!given) ids.add(target.id.toLowerCase());
     for (const name of names) {
       if (!name) continue;
       if (given) seen.push(name);
@@ -128,5 +142,19 @@ export async function loadUnseenRedactor(db: Db, access: WorkspaceAccess): Promi
   }
   for (const row of zones) add({ kind: "dns_zone", id: row.id }, UNSEEN_WORDS.dns_zone, row.name);
   for (const row of keys) add({ kind: "ssh_key", id: row.id }, UNSEEN_WORDS.ssh_key, row.name);
-  return namesRedactor(unseen, seen);
+  const hiddenServices = services.filter((service) => ids.has(service.id.toLowerCase()));
+  if (hiddenServices.length > 0) {
+    const deployments = await db
+      .selectFrom("deployment")
+      .select("id")
+      .where("workspace_id", "=", workspaceId)
+      .where(
+        "service_id",
+        "in",
+        hiddenServices.map((service) => service.id),
+      )
+      .execute();
+    for (const row of deployments) ids.add(row.id.toLowerCase());
+  }
+  return { redact: namesRedactor(unseen, seen), ids };
 }

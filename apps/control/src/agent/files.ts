@@ -1,4 +1,5 @@
 import {
+  ACCESS_MESSAGES,
   AGENT_LIMITS,
   AGENT_MESSAGES,
   AppError,
@@ -12,6 +13,7 @@ import {
   NOT_TEXT_CONTENT,
 } from "@nearzero/shared";
 import { sql } from "kysely";
+import { isWorkspaceAdmin } from "../access/evaluate.ts";
 import type { Db } from "../db/database.ts";
 import type { WorkspaceActor } from "../http/actor.ts";
 import type { ControlServices } from "../services.ts";
@@ -35,7 +37,8 @@ export interface FileView {
   sizeBytes: number;
   sent: boolean;
   notice: string | null;
-  url: string;
+  /** Null for a file this viewer can't open (32.23a). */
+  url: string | null;
 }
 
 export interface FileRow {
@@ -89,6 +92,21 @@ export function fileView(row: FileRow, inputs: ModelInputs | null): FileView {
     notice: noticeFor(row.kind, inputs),
     url: `/api/v1/agent/files/${row.id}`,
   };
+}
+
+/**
+ * Whether someone may open a sent file of a chat they see (32.23a): a text file opens for anyone
+ * who sees the chat, through their own redaction; any other file (an image, a PDF, a document,
+ * a video) only for the person who attached it, owners and admins, since what it shows can't be
+ * redacted.
+ */
+export function opensFor(actor: WorkspaceActor, row: FileRow): boolean {
+  return row.kind === "text" || row.uploader_id === actor.personId || isWorkspaceAdmin(actor.role);
+}
+
+/** {@link fileView} for a viewer who can't open the file: its name and why. */
+export function lockedFileView(view: FileView): FileView {
+  return { ...view, url: null, notice: ACCESS_MESSAGES.fileOnlyForAuthor };
 }
 
 const FILE_NAME_MAX = 200;
@@ -211,7 +229,10 @@ export async function uploadFile(
   return fileView(row as FileRow, inputs);
 }
 
-/** A file the person may open: their own unsent upload, or a sent file of a session they see. */
+/**
+ * A file the person may open: their own unsent upload, or a sent file of a session they see that
+ * {@link opensFor} them. Any other answers as if it didn't exist.
+ */
 export async function visibleFile(
   db: Db,
   actor: WorkspaceActor,
@@ -232,6 +253,7 @@ export async function visibleFile(
     return row;
   }
   if (!row.session_id || !(await canSeeSession(row.session_id))) throw missing;
+  if (!opensFor(actor, row)) throw missing;
   return row;
 }
 
