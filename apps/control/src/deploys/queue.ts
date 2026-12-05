@@ -8,7 +8,7 @@ import {
 import { sql } from "kysely";
 import type { Db } from "../db/database.ts";
 import { JobQueue } from "../jobs/queue.ts";
-import { silentLogger } from "../log.ts";
+import { type Logger, silentLogger } from "../log.ts";
 import { emitDeployEvent } from "../notifications/emit.ts";
 import { runnerUpdateRunning } from "../server-setup/runner-update.ts";
 import { HOST_NAME } from "../servers/targets.ts";
@@ -246,6 +246,8 @@ export async function startBuilding(
     jobId?: number;
     /** How many deploys one server runs at once (R2-15); unlimited when left out. */
     perServer?: number;
+    /** Where ending a runner update that stopped reporting is logged. */
+    log?: Logger;
   } = {},
 ): Promise<
   | { start: true; resumed: boolean; row: DeploymentRow }
@@ -254,7 +256,7 @@ export async function startBuilding(
       serverBusy?: { serverName: string; cleanup?: boolean; runnerUpdate?: string };
     }
 > {
-  const { jobId, perServer } = options;
+  const { jobId, perServer, log } = options;
   return db.transaction().execute(async (trx) => {
     const first = await trx
       .selectFrom("deployment")
@@ -302,8 +304,9 @@ export async function startBuilding(
         serverBusy: { serverName: row.server_name ?? "this server", cleanup: true },
       };
     }
-    // The server's runner is being replaced (spec 32.25): the deploy starts on the new one.
-    const runnerUpdate = row.server_id ? await runnerUpdateRunning(trx, row.server_id) : null;
+    // The server's runner is being replaced (spec 32.25): the deploy starts on the new one. An
+    // update that stopped reporting is ended here, so it doesn't hold the deploy.
+    const runnerUpdate = row.server_id ? await runnerUpdateRunning(trx, row.server_id, log) : null;
     if (runnerUpdate) {
       return {
         start: false as const,

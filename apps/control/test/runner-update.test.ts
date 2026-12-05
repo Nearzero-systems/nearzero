@@ -921,6 +921,119 @@ describe("no recorded host key: the update doesn't connect (spec 32.25)", () => 
   });
 });
 
+describe("an update that stopped doesn't hold the server (spec 32.25)", () => {
+  async function heldDeploy(id: string, workspaceId: string) {
+    const { environments } = await makeProject(owner, "Shop");
+    const created = await makeService(owner, environments.development as string, {
+      kind: "application",
+      name: "web",
+      settings: { servicePort: 3000 },
+    });
+    await harness.test.db
+      .updateTable("service")
+      .set({ server_id: id })
+      .where("id", "=", created.service.id)
+      .execute();
+    const deploy = await requestDeploy(harness.test.db, {
+      serviceId: created.service.id,
+      workspaceId,
+      trigger: "manual",
+      requestedBy: null,
+    });
+    return deploy.deployment.id as string;
+  }
+
+  /** The update as its job left it after running out of attempts mid-update, 16 minutes ago. */
+  async function stall(update: { id: string; job_id: number | null }) {
+    await harness.test.db
+      .updateTable("job")
+      .set({ state: "failed" })
+      .where("id", "=", update.job_id as number)
+      .execute();
+    await harness.test.db
+      .updateTable("runner_update")
+      .set({
+        state: "running",
+        started_at: new Date(Date.now() - 20 * 60_000),
+        updated_at: new Date(Date.now() - 16 * 60_000),
+      })
+      .where("id", "=", update.id)
+      .execute();
+  }
+
+  test("a deploy held by an update that stopped reporting starts once that update is ended, without the daily sweep", async () => {
+    const id = await setUpServer();
+    await connect(id, OLD);
+    const update = await queued(id);
+    await stall(update);
+    const deploy = await heldDeploy(id, update.workspace_id);
+    expect(await startBuilding(harness.test.db, deploy)).toMatchObject({ start: true });
+    expect((await updatesOf(id))[0]).toMatchObject({ state: "failed", failure_kind: "stalled" });
+    expect((await auditOf(id)).at(-1)?.details).toMatchObject({
+      result: "failed",
+      kind: "stalled",
+    });
+  });
+
+  test("setup isn't refused because of it", async () => {
+    const id = await setUpServer();
+    await connect(id, OLD);
+    await stall(await queued(id));
+    const started = await owner.post(`/servers/${id}/setup`, {});
+    expect(started.status).toBe(202);
+    expect((await updatesOf(id))[0]).toMatchObject({ state: "failed", failure_kind: "stalled" });
+  });
+
+  test("another server's update doesn't wait for it (one at a time per workspace)", async () => {
+    const id = await setUpServer();
+    const other = await setUpServer("prod-2");
+    await connect(id, OLD);
+    const otherRunner = await connect(other, OLD);
+    await stall(await queued(id));
+    const next = await queued(other);
+    ssh.onSwitch = async () => restartAs(otherRunner, VERSION);
+    expect(await carryOut(next.id)).toBe("done");
+    expect((await updatesOf(other))[0]).toMatchObject({ state: "succeeded" });
+    expect((await updatesOf(id))[0]).toMatchObject({ state: "failed", failure_kind: "stalled" });
+  });
+
+  test("a runner that connects at the version the update was going to ends that update as done", async () => {
+    const id = await setUpServer();
+    const runner = await connect(id, OLD);
+    const update = await queued(id);
+    // The job gave up in the middle of the update; the new runner came up anyway.
+    await harness.test.db
+      .updateTable("job")
+      .set({ state: "failed" })
+      .where("id", "=", update.job_id as number)
+      .execute();
+    await harness.test.db
+      .updateTable("runner_update")
+      .set({ state: "running", started_at: new Date(), updated_at: new Date() })
+      .where("id", "=", update.id)
+      .execute();
+    const deploy = await heldDeploy(id, update.workspace_id);
+    expect(await startBuilding(harness.test.db, deploy)).toMatchObject({
+      start: false,
+      serverBusy: { runnerUpdate: VERSION },
+    });
+    // An older runner connecting again doesn't end it.
+    await restartAs(runner, OLD);
+    await Bun.sleep(200);
+    expect((await updatesOf(id))[0]).toMatchObject({ state: "running" });
+    await restartAs(runner, VERSION);
+    await eventually(
+      "the update to end",
+      async () => (await updatesOf(id))[0]?.state === "succeeded",
+    );
+    expect((await auditOf(id)).at(-1)?.details).toMatchObject({
+      result: "updated",
+      runnerVersion: VERSION,
+    });
+    expect(await startBuilding(harness.test.db, deploy)).toMatchObject({ start: true });
+  });
+});
+
 describe("Update runner (spec 32.25)", () => {
   test("only people who may set the server up; only when the runner is older and nothing runs", async () => {
     const id = await setUpServer();

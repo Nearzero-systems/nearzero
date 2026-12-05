@@ -18,6 +18,7 @@ import { recordAudit } from "../audit/audit.ts";
 import type { Db } from "../db/database.ts";
 import { DeferJob, defineJob, type JobContext } from "../jobs/definition.ts";
 import { JobQueue } from "../jobs/queue.ts";
+import { type Logger, silentLogger } from "../log.ts";
 import { HOST_TARGET } from "../runners/hub.ts";
 import type { ControlServices } from "../services.ts";
 import { AccessFailure, loadServerAccess, signIn } from "./connection.ts";
@@ -61,6 +62,11 @@ import {
  * the update fails; if it couldn't be put back, the failure says so and why. A failed update says
  * why in setup's words, and "Update runner" tries again. Every update, finished or failed, is in
  * the audit trail as done by Nearzero.
+ *
+ * An update that stopped reporting (its job gone, nothing heard for STALLED_MS) holds nothing:
+ * whatever waits for a running update (deploys, setup, the next server's update) ends such an
+ * update first. A runner that connects as the version an update was going to, or newer, ends that
+ * update as done.
  */
 
 export const RUNNER_UPDATE_JOB = "servers.runner-update";
@@ -239,7 +245,7 @@ export async function requestRunnerUpdate(
   if (serverId === HOST_TARGET) {
     return { update: null, queued: false, refusal: RUNNER_UPDATE_MESSAGES.hostRunner };
   }
-  await endStalled(services, serverId);
+  await endStalled(services, { serverId });
   const facts = (await updateFacts(services, [serverId])).get(serverId);
   if (!facts) return { update: null, queued: false, refusal: null };
   const carried = carriedVersion(services);
@@ -303,15 +309,57 @@ export async function requestRunnerUpdate(
   return { update: row, queued: true, refusal: null };
 }
 
-/** A runner connected, or was refused for its protocol: an older one is updated (spec 32.25). */
+/**
+ * A runner connected, or was refused for its protocol (`connected` false): an older one is updated
+ * (spec 32.25). One that connected as the version the server's open update was going to, or
+ * newer, ends that update as done, whatever became of its job.
+ */
 export async function onRunnerHello(
   services: ControlServices,
   target: string,
   runnerVersion: string,
+  connected = true,
 ): Promise<void> {
   if (target === HOST_TARGET) return;
+  if (connected) await endReached(services, target, runnerVersion);
   if (!runnerIsOlder(runnerVersion, carriedVersion(services))) return;
   await requestRunnerUpdate(services, target, { trigger: "connected" });
+}
+
+/** Ends the server's open update if its runner is now the version it was going to, or newer. */
+async function endReached(
+  services: ControlServices,
+  serverId: string,
+  runnerVersion: string,
+): Promise<void> {
+  const open = await services.db
+    .selectFrom("runner_update")
+    .selectAll()
+    .where("server_id", "=", serverId)
+    .where("state", "in", ["waiting", "running"])
+    .execute();
+  for (const row of open) {
+    // A version that can't be read ends nothing.
+    const order = compareVersions(runnerVersion, row.to_version);
+    if (order === null || order < 0) continue;
+    await endAsDone(services, row);
+  }
+}
+
+/**
+ * The runner is already the version the update was going to: a running update is done (it did
+ * it, or setup did meanwhile); one still waiting had nothing left to do and goes.
+ */
+async function endAsDone(services: ControlServices, row: RunnerUpdateRow): Promise<void> {
+  if (row.state === "running") await finish(services, row.id, { ok: true });
+  else {
+    await services.db
+      .deleteFrom("runner_update")
+      .where("id", "=", row.id)
+      .where("state", "=", "waiting")
+      .execute();
+  }
+  setupBus.emit(row.server_id, { type: "server" });
 }
 
 /** "Update runner" (spec 32.25): the same update, now. The caller checked who may press it. */
@@ -328,18 +376,33 @@ export async function updateRunnerNow(
   throw new AppError("conflict", result.refusal ?? RUNNER_UPDATE_MESSAGES.notNeeded);
 }
 
-/** Ends running updates nothing was heard from for STALLED_MS: their job is gone. */
-async function endStalled(services: ControlServices, serverId?: string): Promise<void> {
-  let query = services.db
+/** What recording an update's end needs: the database, a logger, and the hub where there is one. */
+interface Recorder {
+  db: Db;
+  log: Logger;
+  runners?: { connection(target: string): { runnerVersion: string } | null };
+}
+
+/**
+ * Ends open updates nothing was heard from for STALLED_MS whose job is gone: of one server, of a
+ * workspace, or all. Whatever waits for a running update calls it first, so such an update holds
+ * nothing (spec 32.25).
+ */
+export async function endStalled(
+  recorder: Recorder,
+  scope: { serverId?: string; workspaceId?: string } = {},
+): Promise<void> {
+  let query = recorder.db
     .selectFrom("runner_update as u")
     .leftJoin("job as j", "j.id", "u.job_id")
     .select(["u.id"])
     .where("u.state", "in", ["waiting", "running"])
     .where("u.updated_at", "<", new Date(Date.now() - STALLED_MS))
     .where((eb) => eb.or([eb("j.id", "is", null), eb("j.state", "not in", ["queued", "running"])]));
-  if (serverId) query = query.where("u.server_id", "=", serverId);
+  if (scope.serverId) query = query.where("u.server_id", "=", scope.serverId);
+  if (scope.workspaceId) query = query.where("u.workspace_id", "=", scope.workspaceId);
   for (const row of await query.execute()) {
-    await finish(services, row.id, {
+    await finish(recorder, row.id, {
       ok: false,
       kind: "stalled",
       reason: "The update stopped reporting, so Nearzero stopped waiting for it",
@@ -396,9 +459,15 @@ export async function workOnServer(db: Db, serverId: string): Promise<string | n
 
 /**
  * Whether a server's runner is being updated now (deploys wait for it, spec 32.25), and to which
- * version. Run it under the server's deploy lock.
+ * version. An update that stopped reporting is ended first, so it doesn't hold deploys until the
+ * daily sweep. Run it under the server's deploy lock.
  */
-export async function runnerUpdateRunning(db: Db, serverId: string): Promise<string | null> {
+export async function runnerUpdateRunning(
+  db: Db,
+  serverId: string,
+  log: Logger = silentLogger,
+): Promise<string | null> {
+  await endStalled({ db, log }, { serverId });
   const row = await db
     .selectFrom("runner_update")
     .select("to_version")
@@ -486,9 +555,7 @@ export async function carryOutUpdate(
   const live = hub.connection(target);
   if (live && !runnerIsOlder(live.runnerVersion, row.to_version)) {
     // Already new: this update did it before Nearzero stopped, or setup ran meanwhile.
-    if (row.state === "running") await finish(services, row.id, { ok: true });
-    else await db.deleteFrom("runner_update").where("id", "=", row.id).execute();
-    setupBus.emit(target, { type: "server" });
+    await endAsDone(services, row);
     return;
   }
   // From here until the new runner is connected, new work for the server waits (spec 32.25).
@@ -545,6 +612,11 @@ async function claim(
   return services.db.transaction().execute(async (trx) => {
     await sql`select pg_advisory_xact_lock(hashtext(${`runner-update:${row.workspace_id}`}))`.execute(
       trx,
+    );
+    // Another server's update that stopped reporting doesn't hold this one.
+    await endStalled(
+      { db: trx, log: services.log, runners: services.runners },
+      { workspaceId: row.workspace_id },
     );
     const other = await trx
       .selectFrom("runner_update")
@@ -624,8 +696,8 @@ async function loadUpdate(db: Db, id: string): Promise<RunnerUpdateRow | null> {
 }
 
 /** Records how an update ended, in its row and the audit trail, and tells viewers. */
-async function finish(services: ControlServices, id: string, outcome: Outcome): Promise<void> {
-  const { db } = services;
+async function finish(recorder: Recorder, id: string, outcome: Outcome): Promise<void> {
+  const { db } = recorder;
   const now = new Date();
   const updated = await db
     .updateTable("runner_update")
@@ -651,8 +723,8 @@ async function finish(services: ControlServices, id: string, outcome: Outcome): 
     .select("name")
     .where("id", "=", updated.server_id)
     .executeTakeFirst();
-  const live = services.runners.connection(updated.server_id);
-  await recordAudit(db, services.log, NEARZERO, {
+  const live = recorder.runners?.connection(updated.server_id) ?? null;
+  await recordAudit(db, recorder.log, NEARZERO, {
     action: "server.runner-update-finished",
     workspaceId: updated.workspace_id,
     target: { kind: "server", id: updated.server_id },
@@ -668,13 +740,13 @@ async function finish(services: ControlServices, id: string, outcome: Outcome): 
     },
   });
   if (outcome.ok) {
-    services.log.info("updated a server's runner", {
+    recorder.log.info("updated a server's runner", {
       serverId: updated.server_id,
       from: updated.from_version,
       to: updated.to_version,
     });
   } else {
-    services.log.warn("couldn't update a server's runner", {
+    recorder.log.warn("couldn't update a server's runner", {
       serverId: updated.server_id,
       from: updated.from_version,
       to: updated.to_version,

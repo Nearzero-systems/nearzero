@@ -23,6 +23,7 @@ import { HOST_TARGET } from "../runners/hub.ts";
 import type { ControlServices } from "../services.ts";
 import { SetupLog, setupBus } from "./log.ts";
 import { controlAddressView } from "./reach.ts";
+import { endStalled } from "./runner-update.ts";
 import type { SetupRunState, StoredStep } from "./tables.ts";
 
 /**
@@ -356,6 +357,8 @@ export async function startSetup(
     throw new AppError("invalid_request", SSH_USER_RULE, { fields: { sshUser: SSH_USER_RULE } });
   }
   const { db } = services;
+  // An update that stopped reporting doesn't keep setup out (spec 32.25).
+  await endStalled(services, { serverId });
   const outcome = await db.transaction().execute(async (trx) => {
     const server = await serverRow(trx, actor.workspace.id, serverId, true);
     // Setup and a runner update both replace the runner over SSH (spec 32.25): one at a time.

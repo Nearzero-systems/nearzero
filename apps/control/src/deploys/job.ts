@@ -52,6 +52,7 @@ export function runDeployJob(services: ControlServices) {
       const started = await startBuilding(db, deploymentId, {
         jobId: job.id,
         perServer: services.buildsPerServer,
+        log,
       });
       if (!started.start) {
         if (started.serverBusy) {
