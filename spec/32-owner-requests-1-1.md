@@ -466,3 +466,120 @@ This changes 10.3, 10.4, 15.1 and 16.1 where they differ. The look rules of 21 a
   - Custom domains: "No custom domains yet. Use Add domain to connect one you own."
   - Automatic hostnames: "No app has an automatic hostname yet."
 - Without a platform domain nothing is automatic. There is no switcher, and the tab is as before.
+
+## 32.27 Three things the owner hit deploying a backend from GitHub (added 2026-12-07)
+
+The owner created an Express backend from a GitHub repository on a server.
+- The first deploy failed with "could not read Username for 'https://github.com': terminal prompts disabled". Redeploying worked.
+- The app then showed Running, but its hostname answered "Bad Gateway". It has a PORT variable.
+- After changing variables, nothing said they only reach the app on its next deploy.
+
+This entry fixes each case in general, not only for that app. It changes 6.1, 6.5, 6.8, 6.9, 16 and 30b R2-01 where they differ.
+
+### 32.27a Fetching from a connected Git provider
+
+The cause of the first failure couldn't be confirmed from the code: the first deploy and later ones take the same path. So the fetch must work whichever way the host asks for credentials, recover from a refused token, and say exactly what it used.
+
+- **Credentials both ways.** With a provider's credentials, git still gets the Authorization header (only for the repository's own scheme, host and port). It also gets an askpass helper that answers git's username and password prompts with the same credentials.
+  - This way, a host that asks for credentials instead of taking the header still gets them. So does a git too old to read configuration from the environment.
+  - Neither the token nor the header ever appears in a URL, in a command's arguments, in a file's contents, or in the log.
+  - The helper is a small script that reads them from its environment. It is created for the fetch only, with mode 0700, and removed afterwards, even when the fetch fails or is cancelled.
+- **The log says which access is used:**
+  - "Fetching <branch> from <url> with the GitHub connection <account>" (likewise for GitLab, Bitbucket and Gitea, with their names).
+  - "… with the SSH key <key name>".
+  - "… without signing in" for a URL source with no key.
+- **A refused token is renewed, then tried again.** When the host refuses a provider's credentials, Nearzero forgets the cached token and asks the provider, with a new token, whether the connection can see the repository.
+  - If it can, the deploy waits 3 seconds and fetches again with the new token. If that is refused too, it waits 6 seconds and tries once more, for 3 fetches in all. Each retry says so in the log, for example: "GitHub refused the access token; trying again in 3 seconds with a new one."
+  - If it can't, the deploy fails and names the account and the repository. For GitHub: "The GitHub connection <account> can't see <owner/repo>. On GitHub, give the Nearzero app access to that repository (Settings → Applications → Configure), then deploy again." Other providers get their own words.
+  - A provider source's failure never suggests an SSH URL.
+- **Pasted private URLs.**
+  - **In New application's public URL path:** when the address can't be read without signing in, and one of the workspace's connected providers can see that repository, the wizard switches to that provider.
+    - It says so: "This repository is private. Nearzero will fetch it with your GitHub connection <account>."
+    - It loads the repository's branches as when the repository is picked from the list.
+    - Only providers the person may use count.
+  - **At deploy time:** when a URL source without an SSH key is refused and a connected provider can see that repository, the failure says: "<owner/repo> is private. Your GitHub connection <account> can see it: switch the source to it in Settings → Source." The source is never switched without the person.
+- **Older runners.** A runner without the askpass helper still works as today. The renewal and retry happen in the control plane, so they work with any runner. An auth refusal is recognized from the runner's existing words too.
+
+### 32.27b Traffic goes where the app listens, or the deploy says why not
+
+The Bad Gateway had two causes:
+- **The PORT variable.** The app has a PORT variable, so it listened on that port. Nearzero routed to 3000, because its image declares no port, and its own PORT was overridden by the person's.
+- **Create URL saves a port.** Create URL in the service header saves the service port of that moment (3000 by default) on the hostname. That hostname then keeps sending traffic there, whatever port the app later uses.
+
+In general, a hostname answers Bad Gateway whenever nothing in the container accepts connections on the routed port. That happens when:
+- the app listens on another port;
+- the app listens only on 127.0.0.1;
+- the app hasn't started its server yet, or never does.
+
+**Choosing the service port.** With no port typed in Settings, the order is now:
+1. the PORT variable, when it is a whole number from 1 to 65535 (the service's own, or shared, after references are replaced);
+2. then, as before, the first published port, the port found last time, the image's EXPOSE ports, Static's 80, and else 3000.
+
+The deploy log says which, for example: "Service port 5000: your PORT variable."
+- A typed port still wins. When it differs from the PORT variable, the log warns: "Settings say port 3000, but your PORT variable is 5000, and the app gets PORT=5000. Traffic goes to 3000."
+- Nearzero sets PORT to the service port only when the service has no PORT variable, as today.
+
+**Hostnames follow the service port unless someone chose a port for that hostname.**
+- Create URL (service header) and "Give it a hostname" no longer save a port unless one was typed.
+- A migration clears the saved port of every application's automatic hostname whose port equals the service's saved service port (3000 when none is saved). These were saved implicitly, and clearing them changes no route today. Any other saved port is left alone.
+
+**The deploy checks that the new version accepts connections before traffic moves to it.** This applies to an application with at least one route, on Deploy, Redeploy and Reload.
+- After the container is stable, the runner reports the container's listening TCP sockets: port and address, for IPv4 and IPv6.
+  - It reads them from the container's network namespace. Where that can't be read, it asks inside the container.
+  - It never needs anything installed in the image.
+- The deploy waits up to 2 minutes for a listener on every routed port. The log says once: "Waiting for the app to listen on port 5000…". Each outcome:
+  - **Listening on all addresses (0.0.0.0 or ::):** the routes are written as today.
+  - **Listening only on 127.0.0.1 or ::1:** the deploy fails: "The app listens on 127.0.0.1:5000, which only the container itself can reach. Make it listen on 0.0.0.0, for example app.listen(port, "0.0.0.0")."
+  - **Listening on another port, with no port typed:** when exactly one port listens on all addresses, traffic goes there. That port is saved as the service port, and the log says: "The app listens on 8080, not 3000, so traffic goes to 8080." With more than one, the deploy fails and lists them: "The app listens on 8080 and 9229, not on 3000. Set the service port in Settings to the one that serves web traffic."
+  - **Listening on another port, with a typed port, or a hostname with its own port:** the deploy fails and names both, for example: "api.example.com sends traffic to port 3000, but the app listens on 5000. Change the port in Settings (or that hostname's port on Domains) so they match."
+  - **Nothing listening after 2 minutes:** the deploy fails: "The new version is running, but nothing accepts connections on port 5000 after 2 minutes, so visitors would get Bad Gateway. Check its logs: it may be stuck before it starts its server, or exit its server on an error."
+  - **The sockets can't be read** (an older runner, or a refusal): the check is skipped, and the log says "Couldn't check which ports the app listens on." It never fails a deploy.
+- A failed check keeps the old version serving, as any failed start does (23.1). The failed deployment keeps its log and the container's last output.
+- An app with no route (no hostname) isn't checked.
+- **Words in Settings.** The service port field's hint becomes: "Leave it empty to use your PORT variable, or the port the image declares." The Overview shows where the port came from: "5000 · from your PORT variable", "3000 · default", or "8080 · set in Settings".
+
+### 32.27c Saved changes wait for a deploy, and the page says so
+
+- **What each deploy records.** Each successful deploy of an application or a database records what it applied. The record holds SHA-256 fingerprints of canonical JSON, one per group, and never the values:
+  - runtime variables (own and shared, after references);
+  - build variables;
+  - the source and build settings (applications);
+  - ports;
+  - mounts;
+  - the settings a database applies on deploy.
+- A Reload records the groups it applies (runtime variables, ports, mounts) and carries the others over from the version it restarted.
+- **Changes waiting.** A service has changes waiting when what is saved now differs from what its running version applied. Changing a value and changing it back means nothing is waiting.
+  - A deployment from before this change has no record. For one, variables count as waiting when the service's or environment's variables were saved after that deployment started, and the other groups don't count.
+  - Nothing is waiting:
+    - while the service has never been deployed (Deploy is already the main action);
+    - while a deploy runs;
+    - when variables can't be read or a reference is broken; the Variables tab says why.
+- **The service page shows it.**
+  - Under the header, a banner names what changed: "Variables changed since the last deploy. Redeploy to apply them." With more than one group: "Variables and ports changed since the last deploy. …"
+  - The banner has a **Redeploy** button.
+  - When only runtime-applied groups changed, the banner also offers **Reload**, with "Reload applies them without rebuilding."
+  - The header's Redeploy becomes the filled main button with a small dot, labelled for screen readers "Redeploy (changes waiting)". On a database, it's the header's Deploy.
+  - The banner and the highlight go away once a deploy that applies them succeeds.
+  - Only people who may deploy the service see the buttons. Others see the banner's words only.
+- **Saving says it too.**
+  - Saving a service's variables shows "Variables saved. Redeploy to apply them." with **Redeploy now**, which starts the redeploy and opens its log. The page then shows the banner.
+  - Ports, Mounts and Build settings say the same in their own words; their existing "Deploy now" becomes "Redeploy now" once the service has been deployed.
+  - Saving shared variables says how many deployed services in the environment use them now ("Saved. 3 deployed services get them on their next deploy."). Each of those services shows the banner.
+- **The API.** A service's detail answers `pendingChanges: { groups: [...], reloadApplies: boolean } | null`. The Agent reports it and can't start anything because of it.
+
+**Acceptance (32.27)**
+
+- **Credentials.** A runner test fetches a private repository from a server that refuses the header but answers askpass, and from one that takes only the header. Neither the token nor the header appears in the log, in the process arguments, or on disk after the fetch.
+- **Refused token.** A control test refuses the first token: the deploy forgets it, gets a new one, waits, and succeeds on the second fetch. When the provider can't see the repository, the failure names the account and the repository and doesn't mention SSH.
+- **Port.**
+  - An Express-style app with PORT=5000, no EXPOSE and no typed port deploys, and its hostname answers.
+  - Its hostname was made by Create URL before this change with port 3000 saved, and the migration clears it.
+  - An app that listens on 127.0.0.1 fails with the 0.0.0.0 message, and the old version keeps answering.
+  - An app that never listens fails after the wait, and the old version keeps answering.
+  - A typed port that differs from where the app listens fails, naming both.
+  - These run against a real runner on Docker.
+- **Changes waiting.**
+  - After a variable is saved on a deployed app, the page shows the banner and the highlighted Redeploy.
+  - Redeploy clears them, and so does changing the value back.
+  - A Reload clears a runtime-only change.
+  - Screenshots at 1280px and 375px, light and dark.
