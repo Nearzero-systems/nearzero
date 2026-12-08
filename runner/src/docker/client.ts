@@ -85,6 +85,8 @@ export interface ContainerDetails {
     FinishedAt?: string;
     OOMKilled?: boolean;
     Health?: { Status?: string } | null;
+    /** The main process's id in the Docker host's process namespace; 0 when not running. */
+    Pid?: number;
   };
   RestartCount?: number;
   HostConfig: {

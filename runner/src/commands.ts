@@ -26,6 +26,7 @@ import { removeTree } from "./compose/folder.ts";
 import { composeHandlers } from "./compose/handlers.ts";
 import { type DockerClient, DockerError, DockerUnavailableError } from "./docker/client.ts";
 import { demuxDockerStream } from "./docker/demux.ts";
+import { containerListening } from "./docker/listening.ts";
 import { createTar, type TarEntry } from "./docker/tar.ts";
 import { domainHandlers } from "./domains/handlers.ts";
 import { redact, runCommand } from "./exec/command.ts";
@@ -399,6 +400,14 @@ const handlers: { [K in CommandKind]: Handler<K> } = {
       networks: Object.keys(details.NetworkSettings.Networks ?? {}),
     };
   },
+
+  // Where a new version accepts connections, before traffic moves to it (spec 32.27b).
+  "container.listening": async (params, context) =>
+    containerListening(context.docker, {
+      id: params.id,
+      containerized: context.containerized,
+      image: context.router.settings.image,
+    }),
 
   "container.wait": async (params, context) => {
     const result = await context.docker.waitContainer(params.id, params.condition, context.signal);

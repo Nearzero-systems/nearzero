@@ -448,6 +448,13 @@ export const commandParamsSchemas = {
     timeoutSeconds: z.number().int().min(1).max(600).default(30),
     secrets: z.array(z.string()).max(100).default([]),
   }),
+  /**
+   * The TCP sockets listening in a container's network namespace, IPv4 and IPv6 (spec 32.27b):
+   * read from the host's /proc for the container's process, or by a short-lived helper container
+   * that joins the container's network. Nothing is needed in the app's image. Answers
+   * {@link ListeningAnswer}; older runners answer `unsupported`.
+   */
+  "container.listening": z.object({ id }),
   "image.list": z.object({
     labels: z.array(z.string().max(512)).max(16).default([]),
     /** Image references, like nearzero/my-app-x1y2z3 (every tag of it). */
@@ -553,6 +560,29 @@ export const commandParamsSchemas = {
   // Removing Nearzero from a server it manages (spec 32.10; runner-uninstall.ts).
   ...uninstallCommandSchemas,
 } as const;
+
+/** One listening TCP socket: its port and the address it is bound to, as text (32.27b). */
+export const listeningSocketSchema = z.object({
+  port: z.number().int().min(1).max(65535),
+  /** "0.0.0.0", "::", "127.0.0.1", "::1", "172.18.0.5", "::ffff:127.0.0.1", … */
+  address: z.string().min(2).max(64),
+});
+export type ListeningSocket = z.infer<typeof listeningSocketSchema>;
+
+/**
+ * What `container.listening` answers: the sockets, and how they were read ("namespace": the
+ * host's /proc for the container's process; "helper": a helper container in its network), or
+ * why they couldn't be read.
+ */
+export const listeningAnswerSchema = z.discriminatedUnion("readable", [
+  z.object({
+    readable: z.literal(true),
+    via: z.enum(["namespace", "helper"]),
+    sockets: z.array(listeningSocketSchema).max(10_000),
+  }),
+  z.object({ readable: z.literal(false), reason: z.string().max(2_000) }),
+]);
+export type ListeningAnswer = z.infer<typeof listeningAnswerSchema>;
 
 export type CommandKind = keyof typeof commandParamsSchemas;
 export const COMMAND_KINDS = Object.keys(commandParamsSchemas) as CommandKind[];
