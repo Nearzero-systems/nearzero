@@ -68,7 +68,8 @@ export class FakeRunner {
   headCommit = "0123456789abcdef0123456789abcdef01234567";
   /**
    * What `container.listening` answers (spec 32.27b). Unset, a running container listens on
-   * 0.0.0.0 at the PORT it was given (else 3000), as the apps in these tests do; a function
+   * 0.0.0.0 at the PORT it was given (else 3000), as the apps in these tests do, beside Docker's
+   * own DNS server on 127.0.0.11, as on any user-defined network; a function
    * answers for each container, and may throw an error with a runner `code` ("unsupported").
    */
   listeningAnswer: ((container: FakeContainer) => unknown) | null = null;
@@ -554,7 +555,10 @@ export class FakeRunner {
         return {
           readable: true,
           via: "namespace",
-          sockets: [{ port: Number(container.env.PORT) || 3000, address: "0.0.0.0" }],
+          sockets: [
+            { port: 38409, address: "127.0.0.11" },
+            { port: Number(container.env.PORT) || 3000, address: "0.0.0.0" },
+          ],
         };
       }
       default:
