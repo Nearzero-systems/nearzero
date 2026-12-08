@@ -24,7 +24,8 @@ import { isOurId, serviceTarget } from "../projects/objects.ts";
  * service: people with access to the service; a removed service's rows only owners and admins.
  */
 
-export type DeploymentRow = Selectable<DeploymentTable>;
+/** A deployment's columns as views read them; what it applied stays with "changes waiting". */
+export type DeploymentRow = Omit<Selectable<DeploymentTable>, "applied">;
 
 export interface DeploymentView {
   id: string;

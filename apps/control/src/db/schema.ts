@@ -629,6 +629,11 @@ export interface DeploymentTable {
   pipeline_outcome: ColumnType<Record<string, unknown> | null, string | null | undefined, string>;
   /** Why Nearzero started it by itself: the health watch's replacement (0984, spec 32.15). */
   reason: ColumnType<string | null, string | null | undefined, string | null>;
+  /**
+   * What a successful deploy applied (0990, spec 32.27c): a SHA-256 fingerprint per group, never
+   * values (deploys/applied.ts). Null before that, and for Compose.
+   */
+  applied: ColumnType<Record<string, unknown> | null, string | null | undefined, string | null>;
   created_at: DbTime;
   started_at: Date | null;
   finished_at: Date | null;

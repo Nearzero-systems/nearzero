@@ -8,6 +8,7 @@ import {
   checkRows,
   HOST_SERVER_ID,
   isProductionEnvironment,
+  type PendingChanges,
   publicSecretWarnings,
   SERVICE_KIND_LABELS,
   type ServiceKind,
@@ -22,6 +23,7 @@ import type { WorkspaceAccess } from "../access/grants.ts";
 import { recordAudit } from "../audit/audit.ts";
 import type { Db } from "../db/database.ts";
 import type { ServiceTable } from "../db/schema.ts";
+import { pendingChanges } from "../deploys/pending.ts";
 import { deploySummaries, type ServiceDeploySummary } from "../deploys/records.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { environmentTarget, serviceTarget } from "../projects/objects.ts";
@@ -631,6 +633,11 @@ export interface ServiceDetail extends ServiceView {
   project: { id: string; name: string };
   /** Copies in other environments the viewer can open. */
   copies: { id: string; environmentId: string; environmentName: string; status: ServiceStatus }[];
+  /**
+   * Saved changes its running version doesn't have yet (spec 32.27c): an application's or a
+   * database's; null when never deployed, while deploying, or when its variables can't be read.
+   */
+  pendingChanges: PendingChanges | null;
 }
 
 export async function getService(
@@ -656,10 +663,14 @@ export async function getService(
       .executeTakeFirstOrThrow(),
     copiesOf(db, row),
   ]);
-  const deploys = await deploySummaries(db, [row.id]);
+  const [deploys, pending] = await Promise.all([
+    deploySummaries(db, [row.id]),
+    pendingChanges(services, row),
+  ]);
   return {
     ...serviceView(row, actor.access),
     deploy: deploys.get(row.id) ?? { last: null, inProgress: null },
+    pendingChanges: pending,
     environment: { ...environment, isProduction: isProductionEnvironment(environment.name) },
     project,
     copies: copies

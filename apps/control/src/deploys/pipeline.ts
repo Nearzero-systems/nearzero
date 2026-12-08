@@ -57,8 +57,10 @@ import { cloneUpload, uploadOwner } from "../sources/uploads.ts";
 import { openPrivateKey } from "../ssh-keys/keys.ts";
 import { variablesForDeploy } from "../variables/deploy.ts";
 import { isInstanceAdmin } from "../workspaces/workspaces.ts";
+import { applicationApplied, databaseApplied } from "./applied.ts";
 import { HEALTH_RELOAD_TITLE, healthReloadLine } from "./health-watch.ts";
 import type { DeployLog } from "./log.ts";
+import { recordApplied } from "./pending.ts";
 import type { DeployOutcome } from "./queue.ts";
 import type { DeploymentRow } from "./records.ts";
 import { chooseServicePort } from "./service-port.ts";
@@ -1013,6 +1015,19 @@ async function deployApplication(
       .execute();
   }
   await pruneImages(ctx, service, image).catch(() => {});
+  // What this version applied, as fingerprints (spec 32.27c), from what this deploy read. A
+  // record that can't be saved only leaves the older "variables saved since" comparison.
+  await recordApplied(
+    db,
+    deployment,
+    applicationApplied({
+      serviceId: service.id,
+      settings: { ...settings, source },
+      runtime,
+      build: source.type === "image" ? null : buildVariables,
+      files: secrets?.files ?? {},
+    }),
+  ).catch(() => {});
 
   if (urls.length > 0) {
     log.line(`Deployment complete. It's live at: ${urls.join(", ")}`);
@@ -1179,6 +1194,16 @@ async function deployDatabase(ctx: PipelineContext, service: FullService): Promi
     }.`,
   );
   await pruneImages(ctx, service, pulled.image).catch(() => {});
+  await recordApplied(
+    db(ctx),
+    deployment,
+    databaseApplied({
+      serviceId: service.id,
+      settings,
+      publicPort: service.public_port,
+      runtime: variables,
+    }),
+  ).catch(() => {});
   return { status: "active", containerName, image: pulled.image };
 }
 

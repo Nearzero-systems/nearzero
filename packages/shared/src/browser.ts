@@ -19,6 +19,7 @@ export * from "./email-address.ts";
 export * from "./git-provider-rules.ts";
 export * from "./monitoring-rules.ts";
 export * from "./notification-rules.ts";
+export * from "./pending-changes.ts";
 export * from "./project-rules.ts";
 export * from "./router-file-rules.ts";
 export * from "./runner-update-rules.ts";

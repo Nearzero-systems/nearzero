@@ -15,6 +15,20 @@ export async function variablesForDeploy(
   serviceId: string,
   target: "runtime" | "build",
 ): Promise<ResolveResult> {
+  const [result] = await variablesForTargets(db, box, serviceId, [target]);
+  return result as ResolveResult;
+}
+
+/**
+ * The same for several targets from one read: the two sealed texts are opened once and
+ * resolved for each target in turn (a service's "changes waiting" reads runtime and build).
+ */
+export async function variablesForTargets(
+  db: Db,
+  box: SecretBox,
+  serviceId: string,
+  targets: readonly ("runtime" | "build")[],
+): Promise<ResolveResult[]> {
   const service = await db
     .selectFrom("service")
     .select(["id", "workspace_id", "environment_id", "kind"])
@@ -29,14 +43,21 @@ export async function variablesForDeploy(
     readVariables(db, box, { kind: "service", id: service.id, workspaceId: service.workspace_id }),
   ]);
   if (shared.text === null || own.text === null) {
-    return { ok: false, errors: [{ name: "", message: UNREADABLE_VARIABLES }] };
+    return targets.map(() => ({
+      ok: false,
+      errors: [{ name: "", message: UNREADABLE_VARIABLES }],
+    }));
   }
   const values = (text: string) =>
     parseEnv(text).variables.map((variable) => ({ name: variable.name, value: variable.value }));
-  return resolveVariables({
-    shared: values(shared.text),
-    own: values(own.text),
-    target,
-    compose: service.kind === "compose",
-  });
+  const sharedValues = values(shared.text);
+  const ownValues = values(own.text);
+  return targets.map((target) =>
+    resolveVariables({
+      shared: sharedValues,
+      own: ownValues,
+      target,
+      compose: service.kind === "compose",
+    }),
+  );
 }

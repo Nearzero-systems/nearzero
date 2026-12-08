@@ -14,6 +14,7 @@ import {
 import type { z } from "zod";
 import { recordAudit } from "../audit/audit.ts";
 import type { Db } from "../db/database.ts";
+import { deployedServicesIn, hasDeployedVersion } from "../deploys/pending.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { displayName } from "../identity/names.ts";
 import { environmentTarget, serviceTarget } from "../projects/objects.ts";
@@ -366,10 +367,14 @@ export async function saveSharedVariables(
 ) {
   await requireSharedVariablesEdit(actor, environmentId);
   const environment = await environmentRow(services.db, actor.workspace.id, environmentId);
-  return save(services, actor, environmentOwner(environment), input, {
+  const saved = await save(services, actor, environmentOwner(environment), input, {
     target: { kind: "environment", id: environment.id },
     details: { scope: "shared" },
   });
+  // "Saved. 3 deployed services get them on their next deploy." (spec 32.27c): applications and
+  // databases here with a running version. Editing needs the whole environment, so the count
+  // names nothing the person can't see.
+  return { ...saved, deployedServices: await deployedServicesIn(services.db, environment.id) };
 }
 
 export async function saveServiceVariables(
@@ -382,8 +387,10 @@ export async function saveServiceVariables(
   const row = await loadService(services.db, actor.workspace.id, serviceId);
   if (!row)
     throw new AppError("not_found", "This service doesn't exist in this workspace any more.");
-  return save(services, actor, serviceOwner(row), input, {
+  const saved = await save(services, actor, serviceOwner(row), input, {
     target: { kind: "service", id: row.id },
     details: { scope: "own" },
   });
+  // A deployed service's save says "Redeploy to apply them." (spec 32.27c).
+  return { ...saved, deployed: await hasDeployedVersion(services.db, row.id) };
 }

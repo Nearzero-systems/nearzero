@@ -4,9 +4,12 @@ import {
   DEPLOYMENT_STATUS_LABELS,
   type DeploymentStatus,
   GIT_PROVIDER_LABELS,
+  PENDING_RELOAD_TEXT,
+  pendingChangesText,
 } from "@nearzero/shared";
 import { z } from "zod";
 import { composeSourceOf, describeComposeSource } from "../../compose-runtime/source.ts";
+import { pendingChanges } from "../../deploys/pending.ts";
 import { serviceHostnames } from "../../domains/hostnames.ts";
 import { type AppSource, readAppSettings } from "../../service-runtime/app-settings.ts";
 import { readDatabaseSettings } from "../../service-runtime/databases.ts";
@@ -74,7 +77,7 @@ export const readServiceCapability = defineCapability({
   name: "read_service",
   area: "finding",
   description:
-    "Read one service's settings: where it builds from (repository or Git URL, branch, folder, or image), its builder and install/build/start commands, push deploys (autodeploy and trigger), its hostnames and its last 5 deployments. Read-only; secrets are never included.",
+    "Read one service's settings: where it builds from (repository or Git URL, branch, folder, or image), its builder and install/build/start commands, push deploys (autodeploy and trigger), its hostnames, its last 5 deployments, and its saved changes that wait for a deploy (changesWaiting). Read-only; secrets are never included.",
   input: z.object(serviceInput),
   policies: [],
   changes: false,
@@ -151,10 +154,25 @@ export const readServiceCapability = defineCapability({
           finishedAt: deployment.finished_at?.toISOString() ?? null,
         }))
       : "You need permission to see this service's deployments.";
+    // Saved changes the running version doesn't have (spec 32.27c), reported only: whether to
+    // redeploy is the person's call.
+    const pending = await pendingChanges(ctx.services, row).catch(() => null);
+    const changesWaiting =
+      pending === null
+        ? null
+        : pending.groups.length === 0
+          ? "None: the running version has every saved change."
+          : `${pendingChangesText(pending.groups)}${pending.reloadApplies ? ` ${PENDING_RELOAD_TEXT}` : ""}`;
     return {
       target: onServer(service),
       refs: serviceRefs(service),
-      result: { service: describeService(service), ...build, hostnames, deployments },
+      result: {
+        service: describeService(service),
+        ...build,
+        hostnames,
+        deployments,
+        changesWaiting,
+      },
     };
   },
 });
