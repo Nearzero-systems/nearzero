@@ -92,7 +92,7 @@ Needs domain rights on the service (`service.hostnames`: members have them for t
 | --- | --- |
 | `GET /services/:id/hostnames` | `{ hostnames: Hostname[], composeServices: { name, port }[], servicePort, canAdd }` |
 | `GET /services/:id/hostnames/suggestion` | Generate a domain's preview: `{ available: true, hostname, base: "platform" \| "zone", message: "It will be live at https://…", record (when the server's record is missing: { type, name, value, proxy, status, message: "It loads once <server> has this DNS record." }), composeServices, servicePort }` or `{ available: false, message: "No domain to generate hostnames under yet — Add a DNS zone under Domains, or use your own domain.", openDomains: true }` |
-| `POST /services/:id/hostnames/generate` | `{ port?, path?, composeService? }` → 201 `{ hostname, message: "Added <host>. HTTPS starts working in a minute.", missingRecord: { record, status, message: "It loads once <server> has this DNS record: …" } \| null }` |
+| `POST /services/:id/hostnames/generate` | `{ port?, path?, composeService? }` (the console sends a port only when one was typed: a hostname without one follows the service port, spec 32.27b) → 201 `{ hostname, message: "Added <host>. HTTPS starts working in a minute.", missingRecord: { record, status, message: "It loads once <server> has this DNS record: …" } \| null }` |
 
 "Use my own domain" is `POST /domains/hostnames` with `connect`.
 
