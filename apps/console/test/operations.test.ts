@@ -6,6 +6,8 @@ import {
   confirmText,
   deploymentPill,
   durationLabel,
+  hasPendingChanges,
+  hasRunningVersion,
   headerActions,
   liveAtFromLog,
   liveUrl,
@@ -114,6 +116,67 @@ describe("the service header's actions (spec 6.2, 7.2, 8.2)", () => {
     expect(
       headerActions({ kind: "compose", status: "running", can: { deploy: true } }).runtime,
     ).toEqual(["stop"]);
+  });
+
+  test("changes waiting: a running database offers Deploy again, as a redeploy (spec 32.27c)", () => {
+    const waiting = { groups: ["variables"], reloadApplies: false };
+    expect(
+      headerActions({
+        kind: "postgres",
+        status: "running",
+        can: { deploy: true },
+        pendingChanges: waiting,
+      }),
+    ).toEqual({
+      primary: "redeploy",
+      runtime: ["stop"],
+      terminal: true,
+      redeploy: false,
+      busy: false,
+    });
+    expect(
+      headerActions({
+        kind: "postgres",
+        status: "running",
+        can: { deploy: true },
+        pendingChanges: { groups: [], reloadApplies: false },
+      }).primary,
+    ).toBeNull();
+    // Without deploy rights, or while a deploy runs, still nothing.
+    expect(
+      headerActions({
+        kind: "postgres",
+        status: "running",
+        can: { deploy: false },
+        pendingChanges: waiting,
+      }).primary,
+    ).toBeNull();
+    expect(
+      headerActions({
+        kind: "postgres",
+        status: "deploying",
+        can: { deploy: true },
+        pendingChanges: waiting,
+      }).primary,
+    ).toBeNull();
+    // An app's main action is Redeploy either way.
+    expect(headerActions(app("running", { pendingChanges: waiting })).primary).toBe("redeploy");
+    expect(hasPendingChanges({ pendingChanges: waiting })).toBe(true);
+    expect(hasPendingChanges({ pendingChanges: null })).toBe(false);
+    expect(hasPendingChanges({})).toBe(false);
+  });
+
+  test("a running version: running or stopped, or deploying over one that succeeded (spec 32.27c)", () => {
+    expect(hasRunningVersion({ status: "running" })).toBe(true);
+    expect(hasRunningVersion({ status: "stopped" })).toBe(true);
+    expect(hasRunningVersion({ status: "idle" })).toBe(false);
+    expect(hasRunningVersion({ status: "deploying", deploy: { last: null } })).toBe(false);
+    expect(hasRunningVersion({ status: "deploying", deploy: { last: { succeeded: true } } })).toBe(
+      true,
+    );
+    expect(hasRunningVersion({ status: "deploying", deploy: { last: { succeeded: false } } })).toBe(
+      false,
+    );
   });
 
   test("Compose: Deploy and Reload (redeploy), disabled while deploying; Stacks have no Start (spec 7.2)", () => {

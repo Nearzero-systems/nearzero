@@ -55,6 +55,17 @@ interface ServiceDeploySummary {
 // ServiceView & { deploy: ServiceDeploySummary }
 ```
 
+**Changes waiting** (spec 32.27c). Each successful deploy of an application or a database records in `deployment.applied` what it applied: one SHA-256 fingerprint of canonical JSON (keys sorted, salted with the group and the service id) per group, never the values (`apps/control/src/deploys/applied.ts`). The groups:
+
+- `variables`: the runtime variables, own and shared, after references; not the `PORT` Nearzero adds.
+- `buildVariables`: the build variables (applications that build; not image sources).
+- `build`: the source and build settings. Git: URL, branch, build path, SSH key, submodules; provider: provider, repository, branch, build path, submodules; image: image and registry address and username; upload: build path and the archive's SHA-256 (not its upload id). Builder, commands, the start command of an image, and the typed port where a static build bakes it in. Never the trigger, watch paths, or what the pipeline saves itself (a port it found, `servicePortAuto`).
+- `ports`: published ports and the typed service port.
+- `mounts`: volume, bind and file mounts, a file's content included.
+- `database`: the image, port, data volume, database name, user, replica set and node settings a database deploy applies.
+
+A Reload records `variables`, `ports` and `mounts` and carries the others over from the version it restarted. `GET /services/:id` (not the lists) answers `pendingChanges: { groups, reloadApplies } | null`: the groups whose saved value differs from the running version's record; `reloadApplies` when the service is an application and a Reload applies every waiting group (so not for a variable of an app that builds: its build variables wait too). Changing a value back means nothing waits. A deployment from before this has no record: then only `variables` (and `buildVariables` for an app that builds) count, when the service's or environment's variables were saved after it started. `null` when the service was never deployed, while a deploy is queued or runs, when its variables can't be read or a reference is broken, and for Compose. The Agent's `read_service` reports it as `changesWaiting`.
+
 Rows outlive their service: deleting a service marks its rows `removed` (service id `null`, names kept) and they are pruned after 30 days. Each service keeps its newest 50 deployments with their logs. Deleting a server deletes its rows.
 
 ## Deploying (spec 6.2, 6.5, 8.2)
@@ -130,7 +141,7 @@ Application `settings` (public, `serviceView`): `source` (git: url, branch, buil
 | `GET /services/:serviceId/runtime` | | `{ status, containers: { id, name, image, state, status, deploymentId, current, createdAt }[] }`: the container picker |
 | `GET /services/:serviceId/logs?tail=100\|500\|1000\|all&since=<iso>&search=&follow=1\|0&container=` | | SSE as the servers' log stream: `open { streamId }`, `output { text, offset }` (id `<stream id>:<end>`), `status { connected, message }`, `gap { from, to, message }`, `end { exitCode, error }`. `search` keeps only lines containing it (case-insensitive). Resume with `Last-Event-ID` within 30 s. A container the health watch put in place of an unhealthy one gets Nearzero's own line first, as an `output` event right after `open` with no id (so a resumed stream doesn't repeat it): `<time the replacement started, ISO> Nearzero replaced the previous container with this one. The container <name> kept failing its health check for <N minutes>.` `search` and `since` apply to it as to any line (spec 32.15). The Agent's `read_service_logs` includes the same line. |
 | `GET /services/:serviceId/terminal?container=&shell=sh\|bash&cols=80&rows=24` | WebSocket | Frames as the servers' terminal: binary in = keystrokes, text in = `{ type: "resize", cols, rows }` or `{ type: "input", data }`; binary out = output, text out = `{ type: "status", connected }` and `{ type: "exit", exitCode, error }`. `bash` falls back to `sh` with a note. Audited (`terminal.opened`). The console's proxy must pass WebSocket upgrades through. |
-| `PUT /services/:serviceId/ports` | `{ ports: { containerPort, publishedPort, protocol?: "tcp" \| "udp", mode?: "routed" \| "host" }[] }` | `{ service, notes }` with "Published ports are not needed for web traffic, …" and "Deploy to apply the change." |
+| `PUT /services/:serviceId/ports` | `{ ports: { containerPort, publishedPort, protocol?: "tcp" \| "udp", mode?: "routed" \| "host" }[] }` | `{ service, notes }` with "Published ports are not needed for web traffic, …" and "Deploy to apply the change." ("Redeploy to apply the change." once the service has a deployed version; mounts too) |
 | `PUT /services/:serviceId/mounts` | `{ mounts: ({ type: "volume", id?, name, containerPath } \| { type: "bind", id?, hostPath, containerPath, readOnly? } \| { type: "file", id?, containerPath, content? })[], deleteVolumeData?: string[] }` | `{ service, notes }` |
 
 - Published ports are unique per server and protocol, counting other apps' ports and databases' public ports: 409 `Port N/TCP is already published by "X" on this server. Pick another port.`; 22, 80 and 443 (and on the host 53, 3000 and 4321) are refused: "Port N is used by Nearzero on this server. Pick another." Both modes publish through Docker on the server (see Spec questions).

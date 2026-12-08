@@ -159,7 +159,7 @@ Creating an environment copies **every** service of the project into it: idle, n
 | --- | --- | --- |
 | `GET /environments/:environmentId/services` | | `{ services: ServiceView[], can: { create } }` |
 | `POST /environments/:environmentId/services` | `{ kind, name, serverId, appName?, description?, settings?, variables?: { name, value }[] }`, settings per kind below | 201 `{ service, alsoAddedTo: { environmentId, environmentName, serviceId }[], notAddedTo: { environmentId, environmentName, reason }[], message, notes }` |
-| `GET /services/:serviceId` | | `{ service: ServiceView & { environment: { id, name, isProduction }, project: { id, name }, copies: { id, environmentId, environmentName, status }[] } }`; copies are the ones the viewer can open |
+| `GET /services/:serviceId` | | `{ service: ServiceView & { environment: { id, name, isProduction }, project: { id, name }, copies: { id, environmentId, environmentName, status }[] } }`; copies are the ones the viewer can open; `pendingChanges: { groups, reloadApplies } \| null` says which saved changes the running version lacks (deploys.md, spec 32.27c) |
 | `PATCH /services/:serviceId` | `{ description?, settings? }`: application `{ image?, servicePort? }`, compose `{ composeFile? }`, databases `{ image? }` | `{ service, notes }`; a database image change notes that it applies on the next deploy and may need a manual data upgrade |
 | `POST /services/:serviceId/credentials/reveal` | | `{ credentials: { user, password, rootPassword, databaseName } }`, databases only ("Show password") |
 | `GET /services/:serviceId/delete-plan` | | `{ plan: { service, canDelete, blockers, copies: { id, environmentId, environmentName, label: "env (name)", production, canDelete, deploying }[], copiesHint, confirmText } }` |
@@ -184,10 +184,10 @@ Rules:
 | --- | --- | --- |
 | `GET /environments/:environmentId/variables` | | `{ environment: { id, name, isProduction }, shared: MaskedVariables, notice, services: { id, name, kind, count }[], can: { edit }, message }`; `notice` on production: "This is production. Saved changes reach services when they next deploy." Anyone who can see the environment gets the names; without access to the whole environment `can.edit` is false and `message` says "You can see the names. Their values reach every service in this environment, so seeing and editing them needs access to all of it. Ask an owner or admin."; reveal and save then answer 403 "You can't read or edit this environment's shared variables: they reach every service in it, and your access covers only some of them. …" |
 | `POST /environments/:environmentId/variables/reveal` | | `RevealedVariables` ("Show values") |
-| `PUT /environments/:environmentId/variables` | `SaveVariables` | `{ message: "Variables saved", detail: "They reach the service on its next deploy.", variables: MaskedVariables }` |
+| `PUT /environments/:environmentId/variables` | `SaveVariables` | `{ message: "Variables saved", detail: "They reach the service on its next deploy.", variables: MaskedVariables, deployedServices }`; `deployedServices` counts the environment's applications and databases that have a deployed version (the console says "Saved. 3 deployed services get them on their next deploy.") |
 | `GET /services/:serviceId/variables` | | `{ service, environment, own: MaskedVariables, shared: { variables: { name, empty, overridden }[], count } \| null, can: { edit, editShared } }`; `overridden` is "(its own wins)"; `shared` (names only) is null when the environment can't be seen; `editShared` needs the whole environment |
 | `POST /services/:serviceId/variables/reveal` | | `RevealedVariables` |
-| `PUT /services/:serviceId/variables` | `SaveVariables` | as for shared |
+| `PUT /services/:serviceId/variables` | `SaveVariables` | as for shared, with `deployed: boolean` (the service has a deployed version; the console then says "Variables saved. Redeploy to apply them." with Redeploy now) in place of `deployedServices` |
 
 ```ts
 interface MaskedVariables {

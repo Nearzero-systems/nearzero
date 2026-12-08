@@ -34,6 +34,9 @@ import {
   formProblems,
   pasteRows,
   problemLabel,
+  REDEPLOY_NOW,
+  SAVED_REDEPLOY,
+  sharedSavedMessage,
   sizeLabel,
   startEditing,
   textOfRows,
@@ -466,6 +469,19 @@ describe("creating an application (spec 06 6.1)", () => {
     expect(servicePath("acme", "p", "e", "s", "variables")).toBe(
       "/acme/dashboard/projects/p/e/services/s/variables",
     );
+  });
+});
+
+describe("saving variables says when they apply (spec 32.27c)", () => {
+  test("a deployed service's save says to redeploy, with Redeploy now", () => {
+    expect(SAVED_REDEPLOY).toBe("Variables saved. Redeploy to apply them.");
+    expect(REDEPLOY_NOW).toBe("Redeploy now");
+  });
+
+  test("shared variables count the deployed services that get them", () => {
+    expect(sharedSavedMessage(0)).toBe("Saved. No service in this environment is deployed yet.");
+    expect(sharedSavedMessage(1)).toBe("Saved. 1 deployed service gets them on its next deploy.");
+    expect(sharedSavedMessage(3)).toBe("Saved. 3 deployed services get them on their next deploy.");
   });
 });
 

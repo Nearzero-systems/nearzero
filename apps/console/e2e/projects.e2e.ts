@@ -10,7 +10,8 @@ import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
  * an environment, renames it, is refused "prod", deletes it; adds production, then a Postgres
  * database whose copy in production has its own password and port; reveals the password; edits
  * the service's and the environment's variables with comments and sees "(its own wins)"; is
- * blocked by a name set twice; deletes the service with its copy; deletes the project. Services go
+ * blocked by a name set twice; sees a deployed app's saved variable wait for Redeploy now (spec
+ * 32.27c); deletes the service with its copy; deletes the project. Services go
  * on a server, as new services do (spec 32.21), whose runner is a pretend one over the real
  * WebSocket (test-support/fake-runner-link.ts), so the database's first deploy finishes and
  * deleting it reaches its server.
@@ -359,8 +360,19 @@ describe("projects, environments, services and variables, end to end", () => {
     await own.getByRole("button", { name: "Edit as .env" }).click();
     await own.locator("[data-vars-text]").fill(OWN);
     await own.getByRole("button", { name: "Save variables" }).click();
-    expect(await toast("Variables saved")).toContain("They reach the service on its next deploy.");
+    // The database runs, so the save says to redeploy, and the page says what waits (32.27c).
+    const saved = await toast("Variables saved");
+    expect(saved).toContain("Redeploy to apply them.");
+    expect(saved).toContain("Redeploy now");
     await page.locator(`#nz-own-variables-${database} [data-var-name="RETRIES"]`).waitFor();
+    await page
+      .locator("[data-pending-changes]", {
+        hasText: "Variables changed since the last deploy. Redeploy to apply them.",
+      })
+      .waitFor();
+    expect(
+      await page.locator("[data-service-action][data-changes-waiting]").getAttribute("aria-label"),
+    ).toBe("Deploy (changes waiting)");
 
     await page
       .locator(`#nz-own-variables-${database}`)
@@ -393,7 +405,8 @@ describe("projects, environments, services and variables, end to end", () => {
     await shared.getByRole("button", { name: "Edit as .env" }).click();
     await shared.locator("[data-vars-text]").fill(SHARED);
     await shared.getByRole("button", { name: "Save variables" }).click();
-    await toast("Variables saved");
+    // The running database is the environment's one deployed service (spec 32.27c).
+    await toast("Saved. 1 deployed service gets them on its next deploy.");
     await page.locator('#nz-shared-variables [data-var-name="LOG_LEVEL"]').waitFor();
     await page.locator(".nz-var-row", { hasText: "db" }).getByRole("link").click();
     await page.waitForURL(/\/variables$/);
@@ -554,6 +567,98 @@ describe("projects, environments, services and variables, end to end", () => {
     }
     await page.goto(back);
   }, 90_000);
+
+  test("a variable saved on a deployed app waits for Redeploy now, which applies it (spec 32.27c)", async () => {
+    const created = await api.call<{ service: { id: string } }>(
+      "POST",
+      `/environments/${development}/services`,
+      {
+        serverId: server?.id,
+        kind: "application",
+        name: "waiting",
+        settings: { image: "nginx:alpine", servicePort: 80 },
+      },
+    );
+    const id = created.service.id;
+    /** Waits for the service's deploy number `count` to end, and gives its status. */
+    const ended = async (count: number): Promise<string> => {
+      for (let tries = 0; tries < 120; tries++) {
+        const { deployments } = await api.call<{ deployments: { status: string }[] }>(
+          "GET",
+          `/services/${id}/deployments`,
+        );
+        const newest = deployments[0];
+        if (
+          deployments.length >= count &&
+          newest &&
+          !["queued", "building"].includes(newest.status)
+        )
+          return newest.status;
+        await Bun.sleep(500);
+      }
+      throw new Error(`Deploy ${count} of the app didn't end.`);
+    };
+    await api.call("PATCH", `/services/${id}/deploy-settings`, { stabilitySeconds: 1 });
+    await api.call("POST", `/services/${id}/deployments`, {});
+    expect(await ended(1)).toBe("active");
+
+    const back = page.url();
+    const variables = `${stack.consoleUrl}/acme/dashboard/projects/${project}/${development}/services/${id}/variables`;
+    await page.goto(variables);
+    const own = page.locator(`#nz-own-variables-${id}`);
+    await own.locator("text=No variables of its own yet.").waitFor();
+    expect(await page.locator("[data-pending-changes]").count()).toBe(0);
+    expect(await page.locator("[data-changes-waiting]").count()).toBe(0);
+    await own.getByRole("button", { name: "Add variable" }).click();
+    await own.getByRole("button", { name: "Edit as .env" }).click();
+    await own.locator("[data-vars-text]").fill("GREETING=hello\n");
+    await own.getByRole("button", { name: "Save variables" }).click();
+    const saved = page
+      .locator(".nz-toast", { hasText: "Variables saved. Redeploy to apply them." })
+      .last();
+    await saved.waitFor();
+
+    // The page names what waits; an image app's variables need no build, so Reload is offered.
+    const banner = page.locator("[data-pending-changes]");
+    await banner
+      .locator(
+        "text=Variables changed since the last deploy. Redeploy to apply them. Reload applies them without rebuilding.",
+      )
+      .waitFor();
+    expect((await banner.getByRole("button").allTextContents()).map((text) => text.trim())).toEqual(
+      ["Redeploy", "Reload"],
+    );
+    const header = page.locator("[data-service-action][data-changes-waiting]");
+    expect(await header.getAttribute("aria-label")).toBe("Redeploy (changes waiting)");
+    expect(await header.getAttribute("class")).toContain("nz-btn--primary");
+    expect(await header.locator(".nz-btn-dot").count()).toBe(1);
+
+    // Redeploy now starts the redeploy; once it succeeds nothing waits.
+    await saved.getByRole("button", { name: "Redeploy now" }).click();
+    expect(await ended(2)).toBe("active");
+    await page.goto(variables);
+    await own.locator('[data-var-name="GREETING"]').waitFor();
+    expect(await page.locator("[data-pending-changes]").count()).toBe(0);
+    expect(await page.locator("[data-changes-waiting]").count()).toBe(0);
+
+    const plan = await api.call<{ plan: { copies: { id: string }[] } }>(
+      "GET",
+      `/services/${id}/delete-plan`,
+    );
+    await api.call("POST", `/services/${id}/delete`, {
+      confirm: "waiting",
+      alsoDeleteCopyIds: plan.plan.copies.map((copy) => copy.id),
+    });
+    for (let tries = 0; tries < 60; tries++) {
+      const left = await api.call<{ project: { serviceCount: number } }>(
+        "GET",
+        `/projects/${project}`,
+      );
+      if (left.project.serviceCount === 0) break;
+      await Bun.sleep(500);
+    }
+    await page.goto(back);
+  }, 120_000);
 
   test("the project is deleted from its card, in the background", async () => {
     await page.goto(`${stack.consoleUrl}/acme/dashboard/projects`);
