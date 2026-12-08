@@ -25,9 +25,16 @@ import {
 import type { ControlServices } from "../services.ts";
 import { currentWebhookToken, replaceWebhookToken, webhookUrl } from "../webhooks/tokens.ts";
 import type { CloneAccess, RepositorySummary } from "./client.ts";
-import { clientFor, withProvider } from "./clients.ts";
+import { clientFor, forgetProviderToken, withProvider } from "./clients.ts";
 import { ProviderError } from "./http.ts";
-import { loadProviderRow, type ProviderRow, providerTarget, usableProvider } from "./records.ts";
+import {
+  loadProviderRow,
+  type OAuthSettings,
+  type ProviderRow,
+  providerTarget,
+  settingsOf,
+  usableProvider,
+} from "./records.ts";
 
 /**
  * Services that deploy from a connected provider (spec 6.3 provider tabs, 7.1 "From a
@@ -47,15 +54,37 @@ function isHookKind(kind: GitProviderKind): kind is HookKind {
 export const PROVIDER_GONE =
   "This service's Git provider was deleted, so it has no Git source. Pick an account in its Source panel, then deploy.";
 
-/**
- * The deploy engine's seam (docs/api/deploys.md, "Git providers"): short-lived credentials and
- * the clean clone address for one deploy. Throws an Error whose message is for the deploy log.
- */
-export async function providerCloneAccess(
+/** Who a provider source fetches as, for the deploy log and its messages (spec 32.27a). */
+export interface ProviderConnection {
+  kind: GitProviderKind;
+  /** GitHub, GitLab, Bitbucket or Gitea. */
+  label: string;
+  /** The account the connection acts as (its login), or its name in Nearzero. */
+  account: string;
+  /** Whether a refused token can be swapped for a new one (GitHub, GitLab and Gitea OAuth). */
+  renewable: boolean;
+}
+
+/** The repository a provider source names: the provider and the repository's full name. */
+export type ProviderRepository = Pick<ProviderSource, "providerId" | "repository">;
+
+export function providerConnection(row: ProviderRow): ProviderConnection {
+  const kind = row.kind as GitProviderKind;
+  return {
+    kind,
+    label: GIT_PROVIDER_LABELS[kind],
+    account: row.account_login || row.name,
+    renewable:
+      kind === "github" ||
+      ((kind === "gitlab" || kind === "gitea") && settingsOf<OAuthSettings>(row).auth !== "token"),
+  };
+}
+
+async function readyRow(
   services: ControlServices,
   workspaceId: string,
-  source: ProviderSource,
-): Promise<CloneAccess> {
+  source: ProviderRepository,
+): Promise<ProviderRow> {
   if (!source.providerId) throw new Error(PROVIDER_GONE);
   const row = await loadProviderRow(services.db, workspaceId, source.providerId);
   if (!row) throw new Error(PROVIDER_GONE);
@@ -64,13 +93,71 @@ export async function providerCloneAccess(
       `The ${GIT_PROVIDER_LABELS[row.kind]} provider "${row.name}" isn't connected right now. Finish connecting it in Settings → Git providers, then deploy.`,
     );
   }
+  return row;
+}
+
+/** The provider's refusal in its own words, as an Error for the deploy log. */
+function plainError(error: unknown): unknown {
+  return error instanceof ProviderError || error instanceof AppError
+    ? new Error((error as Error).message)
+    : error;
+}
+
+/**
+ * The deploy engine's seam (docs/api/deploys.md, "Git providers"): short-lived credentials and
+ * the clean clone address for one deploy, with who they act as. Throws an Error whose message is
+ * for the deploy log.
+ */
+export async function providerFetchAccess(
+  services: ControlServices,
+  workspaceId: string,
+  source: ProviderRepository,
+): Promise<CloneAccess & { connection: ProviderConnection }> {
+  const row = await readyRow(services, workspaceId, source);
   try {
     const client = clientFor(services, row);
     const repository = await client.getRepository(source.repository);
-    return await client.cloneAccess(repository);
+    return { ...(await client.cloneAccess(repository)), connection: providerConnection(row) };
   } catch (error) {
+    throw plainError(error);
+  }
+}
+
+/** {@link providerFetchAccess} without who the credentials act as. */
+export async function providerCloneAccess(
+  services: ControlServices,
+  workspaceId: string,
+  source: ProviderRepository,
+): Promise<CloneAccess> {
+  const { url, username, password } = await providerFetchAccess(services, workspaceId, source);
+  return { url, username, password };
+}
+
+/**
+ * After the Git host refused a provider's token (spec 32.27a): forgets it, then asks the provider
+ * with a new one whether the connection can see the repository. `hidden`: it can't (the host
+ * says there is no such repository for it); `failed`: the question itself failed, with the
+ * provider's words (an uninstalled app, an ended authorization, an unreachable host).
+ */
+export async function recheckProviderSource(
+  services: ControlServices,
+  workspaceId: string,
+  source: ProviderRepository,
+): Promise<{ state: "sees" } | { state: "hidden" } | { state: "failed"; message: string }> {
+  let row: ProviderRow;
+  try {
+    row = await readyRow(services, workspaceId, source);
+  } catch (error) {
+    return { state: "failed", message: (error as Error).message };
+  }
+  forgetProviderToken(row);
+  try {
+    await clientFor(services, row).getRepository(source.repository);
+    return { state: "sees" };
+  } catch (error) {
+    if (error instanceof ProviderError && error.failure === "not_found") return { state: "hidden" };
     if (error instanceof ProviderError || error instanceof AppError) {
-      throw new Error((error as Error).message);
+      return { state: "failed", message: (error as Error).message };
     }
     throw error;
   }

@@ -126,6 +126,8 @@ export function refreshTokens(
  */
 export class TokenSource {
   #pending: Promise<string> | null = null;
+  /** Set when the host refused the current token: the next call refreshes it (spec 32.27a). */
+  #refused = false;
 
   constructor(
     private readonly http: HttpFetch,
@@ -145,7 +147,8 @@ export class TokenSource {
         `This ${LABELS[this.kind]} connection isn't authorized yet. Choose Authorize in Settings → Git providers.`,
       );
     }
-    if (!expiresAt || expiresAt - 60_000 > this.now() || !refreshToken) return accessToken;
+    if (!refreshToken) return accessToken;
+    if (!this.#refused && (!expiresAt || expiresAt - 60_000 > this.now())) return accessToken;
     this.#pending ??= (async () => {
       try {
         const next = await refreshTokens(
@@ -157,6 +160,7 @@ export class TokenSource {
           this.now(),
         );
         this.secrets = { ...this.secrets, ...next };
+        this.#refused = false;
         await this.save(this.secrets);
         return next.accessToken as string;
       } finally {
@@ -164,5 +168,13 @@ export class TokenSource {
       }
     })();
     return this.#pending;
+  }
+
+  /**
+   * The host refused the current access token: the next call refreshes it, when there is a
+   * refresh token (an access token typed in has nothing to renew).
+   */
+  forget(): void {
+    this.#refused = true;
   }
 }

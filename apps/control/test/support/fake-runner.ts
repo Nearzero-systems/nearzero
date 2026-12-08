@@ -284,7 +284,11 @@ export class FakeRunner {
         resolve();
       });
     });
-    const finish = (ok: boolean, data: unknown, error?: { code: string; message: string }) => {
+    const finish = (
+      ok: boolean,
+      data: unknown,
+      error?: { code: string; message: string; reason?: string },
+    ) => {
       if (streamId) {
         this.#send({
           type: "stream.end",
@@ -309,7 +313,13 @@ export class FakeRunner {
       else finish(true, data);
     } catch (error) {
       const code = (error as { code?: string }).code ?? "failed";
-      finish(false, null, { code, message: (error as Error).message });
+      // Why, as a runner says it (RUNNER_FAILURE_REASONS), when the handler gave one.
+      const reason = (error as { reason?: string }).reason;
+      finish(false, null, {
+        code,
+        message: (error as Error).message,
+        ...(reason ? { reason } : {}),
+      });
     }
   }
 
@@ -355,7 +365,9 @@ export class FakeRunner {
         };
       }
       case "source.git":
-        write(`Fetching ${params.commit ?? params.branch} from ${params.url}\n`);
+        // Like the real runner: no Fetching line of its own when the control plane logged one.
+        if (!params.announced)
+          write(`Fetching ${params.commit ?? params.branch} from ${params.url}\n`);
         this.folders.add(String(params.appKey));
         return {
           commit: params.commit ? String(params.commit) : this.headCommit,

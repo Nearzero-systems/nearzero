@@ -132,6 +132,14 @@ export function forgetInstallationTokens(): void {
   tokens.clear();
 }
 
+/**
+ * Forgets one installation's token, so the next call asks GitHub for a new one: after a clone
+ * was refused with it (spec 32.27a). Other installations keep theirs.
+ */
+export function forgetInstallationToken(appId: number, installationId: number): void {
+  tokens.delete(`${appId}:${installationId}`);
+}
+
 function repositoryOf(item: Record<string, unknown>): RepositorySummary {
   const owner = (item.owner as Record<string, unknown> | undefined)?.login;
   const fullName = String(item.full_name ?? "");

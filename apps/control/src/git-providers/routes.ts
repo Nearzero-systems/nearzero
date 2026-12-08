@@ -19,7 +19,7 @@ import {
   providerSourceRequestSchema,
 } from "@nearzero/shared";
 import { Hono } from "hono";
-import type { z } from "zod";
+import { z } from "zod";
 import { type WorkspaceActor, workspaceActorFor } from "../http/actor.ts";
 import type { AppEnv } from "../http/context.ts";
 import { check, readBody } from "../http/validate.ts";
@@ -41,6 +41,7 @@ import {
   updateProvider,
   viewDefaults,
 } from "./connect.ts";
+import { lookUpRepository } from "./lookup.ts";
 import { handleGithubWebhook } from "./push.ts";
 import {
   getRepository,
@@ -133,6 +134,13 @@ export function gitProviderRoutes(services: ControlServices): Hono<AppEnv> {
       providers: await usableProviders(services, actor, parsed?.success ? parsed.data : undefined),
       can: { connect: actor.access.can("git-accounts.connect-own") },
     });
+  });
+
+  // ---- Which provider this person may use sees a pasted repository address (spec 32.27a).
+  app.post("/git-providers/lookup", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    const input = await readBody(c, z.object({ url: z.string().max(1000) }));
+    return c.json(await lookUpRepository(services, actor, input.url));
   });
 
   // ---- Connecting (spec 16.2–16.5).

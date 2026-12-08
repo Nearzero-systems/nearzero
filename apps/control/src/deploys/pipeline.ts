@@ -22,7 +22,6 @@ import {
 import { sql } from "kysely";
 import { composePublishedPorts } from "../compose-runtime/plan.ts";
 import type { Db } from "../db/database.ts";
-import { providerCloneAccess } from "../git-providers/sources.ts";
 import { removeRoute, upsertRoute } from "../routing/routes.ts";
 import { HOST_TARGET, RunnerCommandError } from "../runners/hub.ts";
 import { syncPublishedPorts } from "../servers/firewall.ts";
@@ -54,10 +53,10 @@ import { Cancelled, type ServerOps } from "../service-runtime/server-ops.ts";
 import { copiesOf, loadService, secretsContext } from "../services/records.ts";
 import type { ControlServices } from "../services.ts";
 import { cloneUpload, uploadOwner } from "../sources/uploads.ts";
-import { openPrivateKey } from "../ssh-keys/keys.ts";
 import { variablesForDeploy } from "../variables/deploy.ts";
 import { isInstanceAdmin } from "../workspaces/workspaces.ts";
 import { applicationApplied, databaseApplied } from "./applied.ts";
+import { fetchGitSource } from "./git-fetch.ts";
 import { HEALTH_RELOAD_TITLE, healthReloadLine } from "./health-watch.ts";
 import type { HostnameAnswer } from "./hostnames.ts";
 import { checkListening } from "./listen-check.ts";
@@ -762,42 +761,14 @@ async function deployApplication(
     exposedPorts = pulled.exposedPorts ?? [];
   } else {
     if (source.type === "git" || source.type === "provider") {
-      let sshPrivateKey: string | undefined;
-      let url = source.type === "git" ? source.url : "";
-      let httpAuth: { username: string; password: string } | undefined;
-      if (source.type === "provider") {
-        // A connected provider (spec 16): short-lived credentials, sent as a header only.
-        const access = await providerCloneAccess(services, service.workspace_id, source).catch(
-          (error: Error) => {
-            throw new DeployFailure(error.message);
-          },
-        );
-        url = access.url;
-        httpAuth = { username: access.username, password: access.password };
-      } else if (source.sshKeyId) {
-        sshPrivateKey = await openPrivateKey(services, service.workspace_id, source.sshKeyId).catch(
-          () => {
-            throw new DeployFailure(
-              "The SSH key this source uses is gone. Pick another key in the Git URL source, then deploy.",
-            );
-          },
-        );
-      }
-      const fetched = (await ops.stream(
-        "source.git",
-        {
-          appKey: service.app_name,
-          url,
-          branch: source.branch,
-          ...(deployment.requested_commit ? { commit: deployment.requested_commit } : {}),
-          ...(deployment.requested_tag ? { tag: deployment.requested_tag } : {}),
-          ...(sshPrivateKey ? { sshPrivateKey } : {}),
-          ...(httpAuth ? { httpAuth } : {}),
-          submodules: source.submodules,
-        },
-        out,
-        20 * 60_000,
-      )) as { commit: string; subject: string };
+      // Which access, a refused token renewed and tried again, a hint for a private URL (32.27a).
+      const fetched = await fetchGitSource(ctx, {
+        workspaceId: service.workspace_id,
+        appKey: service.app_name,
+        source,
+        keyGone:
+          "The SSH key this source uses is gone. Pick another key in the Git URL source, then deploy.",
+      });
       await setFields(db, deployment.id, {
         commit_hash: fetched.commit,
         title: fetched.subject.slice(0, 300) || deployment.title,

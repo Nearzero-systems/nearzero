@@ -4,7 +4,7 @@ import type { ControlServices } from "../services.ts";
 import { BitbucketClient } from "./bitbucket.ts";
 import type { ProviderClient } from "./client.ts";
 import { GiteaClient } from "./gitea.ts";
-import { GithubClient } from "./github.ts";
+import { forgetInstallationToken, GithubClient } from "./github.ts";
 import { GitlabClient } from "./gitlab.ts";
 import { ProviderError } from "./http.ts";
 import { type OAuthKind, TokenSource } from "./oauth.ts";
@@ -115,6 +115,22 @@ export function clientFor(services: ControlServices, row: ProviderRow): Provider
         openProviderSecrets<BitbucketSecrets>(services, row),
       );
   }
+}
+
+/**
+ * Forgets the token a provider's calls and clones use, after the host refused it (spec 32.27a):
+ * GitHub mints a new installation token, GitLab and Gitea refresh their OAuth token. Bitbucket's
+ * token and typed-in access tokens have nothing to renew.
+ */
+export function forgetProviderToken(row: ProviderRow): void {
+  if (row.kind === "github") {
+    const settings = settingsOf<GithubSettings>(row);
+    if (row.installation_id && settings.appId) {
+      forgetInstallationToken(settings.appId, Number(row.installation_id));
+    }
+    return;
+  }
+  if (row.kind === "gitlab" || row.kind === "gitea") sharedSources.get(row.id)?.source.forget();
 }
 
 /**

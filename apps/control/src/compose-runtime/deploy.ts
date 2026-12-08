@@ -7,6 +7,7 @@ import {
   PRIVATE_NETWORK,
 } from "@nearzero/shared";
 import { sql } from "kysely";
+import { fetchGitSource } from "../deploys/git-fetch.ts";
 import type { HostnameRoute } from "../deploys/hostnames.ts";
 import type { DeployLog } from "../deploys/log.ts";
 import {
@@ -17,7 +18,6 @@ import {
   writeLateNotes,
 } from "../deploys/pipeline.ts";
 import type { DeployOutcome } from "../deploys/queue.ts";
-import { providerCloneAccess } from "../git-providers/sources.ts";
 import { movedNotFinalized } from "../migration/moves.ts";
 import { removeRoute, upsertRoute } from "../routing/routes.ts";
 import { HOST_TARGET } from "../runners/hub.ts";
@@ -25,7 +25,6 @@ import { readAppSettings } from "../service-runtime/app-settings.ts";
 import { Cancelled, ServerOps } from "../service-runtime/server-ops.ts";
 import type { ServiceRow } from "../services/records.ts";
 import type { ControlServices } from "../services.ts";
-import { openPrivateKey } from "../ssh-keys/keys.ts";
 import { variablesForDeploy } from "../variables/deploy.ts";
 import { hostDecision, recordApproval } from "./host-policy.ts";
 import { parseComposeFile, servicesOf } from "./model.ts";
@@ -111,61 +110,22 @@ export async function stackVariables(
   };
 }
 
-/** Fetches a repository source onto the server (the app pipeline's source.git, same rules). */
+/** Fetches a repository source onto the server (the app pipeline's fetch, same rules). */
 async function fetchRepository(
   ctx: PipelineContext,
   service: ServiceRow,
   source: Exclude<ComposeSource, { type: "raw" }>,
 ): Promise<void> {
-  const { services, deployment, log, ops } = ctx;
-  let url = source.type === "git" ? source.url : "";
-  let httpAuth: { username: string; password: string } | undefined;
-  let sshPrivateKey: string | undefined;
-  if (source.type === "provider") {
-    const access = await providerCloneAccess(services, service.workspace_id, {
-      type: "provider",
-      providerId: source.providerId,
-      provider: source.provider,
-      repository: source.repository,
-      repositoryId: null,
-      branch: source.branch,
-      buildPath: "",
-      composePath: source.composePath,
-      trigger: "push",
-      watchPaths: [],
-      submodules: source.submodules,
-    }).catch((error: Error) => {
-      throw new DeployFailure(error.message);
-    });
-    url = access.url;
-    httpAuth = { username: access.username, password: access.password };
-  } else if (source.sshKeyId) {
-    sshPrivateKey = await openPrivateKey(services, service.workspace_id, source.sshKeyId).catch(
-      () => {
-        throw new DeployFailure(
-          "The SSH key this source uses is gone. Pick another key for the repository, then deploy.",
-        );
-      },
-    );
-  }
-  const fetched = (await ops.stream(
-    "source.git",
-    {
-      appKey: service.app_name,
-      url,
-      branch: source.branch,
-      ...(deployment.requested_commit ? { commit: deployment.requested_commit } : {}),
-      ...(deployment.requested_tag ? { tag: deployment.requested_tag } : {}),
-      ...(sshPrivateKey ? { sshPrivateKey } : {}),
-      ...(httpAuth ? { httpAuth } : {}),
-      submodules: source.submodules,
-    },
-    (text) => log.output(text),
-    20 * 60_000,
-  )) as { commit: string; subject: string };
+  const fetched = await fetchGitSource(ctx, {
+    workspaceId: service.workspace_id,
+    appKey: service.app_name,
+    source,
+    keyGone:
+      "The SSH key this source uses is gone. Pick another key for the repository, then deploy.",
+  });
   await setFields(ctx, {
     commit_hash: fetched.commit,
-    title: fetched.subject.slice(0, 300) || deployment.title,
+    title: fetched.subject.slice(0, 300) || ctx.deployment.title,
   });
 }
 

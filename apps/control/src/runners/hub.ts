@@ -95,6 +95,8 @@ export function targetOf(serverId: string | null): string {
 /** A command the runner couldn't carry out; the message is the runner's, in plain words. */
 export class RunnerCommandError extends AppError {
   readonly runnerCode: RunnerError["code"];
+  /** Why, when the runner says (RUNNER_FAILURE_REASONS; older runners never do). */
+  readonly reason: string | null;
   constructor(error: RunnerError) {
     const code =
       error.code === "not_found"
@@ -108,6 +110,7 @@ export class RunnerCommandError extends AppError {
               : "conflict";
     super(code, error.message);
     this.runnerCode = error.code;
+    this.reason = error.reason ?? null;
   }
 }
 
