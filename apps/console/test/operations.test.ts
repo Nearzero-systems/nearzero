@@ -139,7 +139,7 @@ describe("the service header's actions (spec 6.2, 7.2, 8.2)", () => {
         kind: "postgres",
         status: "running",
         can: { deploy: true },
-        pendingChanges: { groups: [], reloadApplies: false },
+        pendingChanges: { groups: [] },
       }).primary,
     ).toBeNull();
     // Without deploy rights, or while a deploy runs, still nothing.
