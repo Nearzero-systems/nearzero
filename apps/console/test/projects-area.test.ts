@@ -16,10 +16,12 @@ import {
   databaseSettings,
   NO_SERVER_MESSAGE,
   onCanvas,
+  SERVICE_PORT_HINT,
   SERVICE_STATUS,
   serverChoices,
   serverOptions,
   serviceKindName,
+  servicePortFact,
   serviceTypeLabel,
 } from "../src/lib/projects.ts";
 import { newApplicationPath, servicePath } from "../src/lib/routes.ts";
@@ -451,6 +453,31 @@ describe("creating an application (spec 06 6.1)", () => {
     expect(isPublicGitUrl("github.com/acme/shop")).toBe(false);
     expect(repositoryName("https://github.com/acme/shop.git/")).toBe("shop");
     expect(repositoryName("git@host:acme/api")).toBe("api");
+  });
+
+  test("the Overview says where the service port came from (32.27b)", () => {
+    const fact = (settings: Record<string, unknown>) => servicePortFact({ settings });
+    expect(fact({ servicePort: 5000, servicePortAuto: true, servicePortSource: "variable" })).toBe(
+      "5000 · from your PORT variable",
+    );
+    expect(fact({ servicePort: 3000, servicePortAuto: true, servicePortSource: "default" })).toBe(
+      "3000 · default",
+    );
+    expect(fact({ servicePort: 8080 })).toBe("8080 · set in Settings");
+    // A typed port wins whatever an earlier deploy found.
+    expect(fact({ servicePort: 8080, servicePortSource: "variable" })).toBe(
+      "8080 · set in Settings",
+    );
+    expect(fact({ servicePort: 80, servicePortAuto: true, servicePortSource: "image" })).toBe(
+      "80 · declared by the image",
+    );
+    expect(fact({ servicePort: 8080, servicePortAuto: true, servicePortSource: "listening" })).toBe(
+      "8080 · where the app listens",
+    );
+    expect(fact({ servicePortAuto: true })).toBe("3000 · worked out at each deploy");
+    expect(SERVICE_PORT_HINT).toBe(
+      "Leave it empty to use your PORT variable, or the port the image declares.",
+    );
   });
 
   test("ports and images", () => {

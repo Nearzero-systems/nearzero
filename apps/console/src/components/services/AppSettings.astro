@@ -1,6 +1,6 @@
 ---
 import type { ServiceDetail, ServiceHostnames, WebhookView } from "../../lib/data/index.ts";
-import { servicePort } from "../../lib/projects.ts";
+import { SERVICE_PORT_HINT, servicePort } from "../../lib/projects.ts";
 import { dashboardPath } from "../../lib/routes.ts";
 import { appSource, deploySettings } from "../../lib/runtime-rules.ts";
 import Button from "../ui/Button.astro";
@@ -35,7 +35,10 @@ const image = source.type === "image";
 const hooks = git || image;
 const settings = deploySettings(service.settings);
 const port = servicePort(service);
-/** No port was typed: deploys use the one the image declares (30b R2-01). */
+/**
+ * No port was typed: each deploy works it out, the PORT variable first (30b R2-01, 32.27b). The
+ * field is then empty, with the port found last as its placeholder; leaving it empty keeps it so.
+ */
 const detected = service.settings.servicePortAuto === true;
 const configure = service.can.configure;
 const list = hostnames?.hostnames ?? [];
@@ -145,11 +148,8 @@ const domainsHref = dashboardPath(workspace, "domains");
         <input type="hidden" name="serviceId" value={service.id} />
         <div class="nz-fold-row-text">
           <label class="nz-fold-row-label" for="nz-service-port">Service port</label>
-          <span class="nz-fold-row-value">
-            Traffic is routed to container port {port}.{
-              detected && " Nobody set one, so each deploy uses the port the image declares."
-            }
-          </span>
+          <span class="nz-fold-row-value">Traffic is routed to container port {port}.</span>
+          <span id="nz-service-port-hint" class="nz-fold-row-value nz-dim">{SERVICE_PORT_HINT}</span>
           <p class="nz-field-error" data-field-error hidden></p>
           <FormError />
         </div>
@@ -165,16 +165,13 @@ const domainsHref = dashboardPath(workspace, "domains");
             id="nz-service-port"
             name="settings.servicePort"
             class="nz-input nz-port-input"
-            value={String(port)}
+            value={detected ? "" : String(port)}
+            placeholder={detected ? String(port) : undefined}
             inputmode="numeric"
             data-json="number"
-            data-required="Enter a valid service port (1–65535)."
             aria-describedby="nz-service-port-hint"
             disabled={!configure}
           />
-        </span>
-        <span id="nz-service-port-hint" class="nz-visually-hidden">
-          Traffic is routed to container port {port}.
         </span>
       </form>
       {

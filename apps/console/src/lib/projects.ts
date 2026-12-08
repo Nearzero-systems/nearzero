@@ -164,6 +164,33 @@ export function servicePort(service: Pick<ServiceView, "settings">): number {
   return typeof port === "number" ? port : 3000;
 }
 
+/** Where an untyped service port came from, as the deploy saved it (spec 32.27b). */
+const PORT_SOURCE_WORDS: Record<string, string> = {
+  variable: "from your PORT variable",
+  default: "default",
+  image: "declared by the image",
+  mapping: "its first published port",
+  static: "the Static builder's server",
+  listening: "where the app listens",
+};
+
+/**
+ * An application's port with where it came from, for its Overview (spec 32.27b): "5000 · from
+ * your PORT variable", "3000 · default", "8080 · set in Settings". A port nobody typed that no
+ * deploy has worked out yet says so.
+ */
+export function servicePortFact(service: Pick<ServiceView, "settings">): string {
+  const port = servicePort(service);
+  if (service.settings.servicePortAuto !== true) return `${port} · set in Settings`;
+  const source = service.settings.servicePortSource;
+  const words = typeof source === "string" ? PORT_SOURCE_WORDS[source] : undefined;
+  return `${port} · ${words ?? "worked out at each deploy"}`;
+}
+
+/** The service port field's hint in Settings (spec 32.27b). */
+export const SERVICE_PORT_HINT =
+  "Leave it empty to use your PORT variable, or the port the image declares.";
+
 const BUILD_LABELS: Record<string, string> = {
   dockerfile: "Dockerfile",
   railpack: "Railpack",

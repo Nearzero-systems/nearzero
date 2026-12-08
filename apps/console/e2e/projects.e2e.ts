@@ -511,6 +511,66 @@ describe("projects, environments, services and variables, end to end", () => {
     await page.goto(back);
   }, 90_000);
 
+  test("the service port: its hint, where it came from on the Overview, and left empty (32.27b)", async () => {
+    const created = await api.call<{ service: { id: string } }>(
+      "POST",
+      `/environments/${development}/services`,
+      {
+        serverId: server?.id,
+        kind: "application",
+        name: "ported",
+        settings: { image: "nginx:alpine", servicePort: 8080 },
+      },
+    );
+    const back = page.url();
+    const base = `${stack.consoleUrl}/acme/dashboard/projects/${project}/${development}/services/${created.service.id}`;
+    const fact = page.locator("[data-service-port-fact]");
+    await page.goto(base);
+    expect((await fact.textContent())?.trim()).toBe("8080 · set in Settings");
+
+    await page.goto(`${base}/settings`);
+    const input = page.locator("#nz-service-port");
+    expect(await input.inputValue()).toBe("8080");
+    expect((await page.locator("#nz-service-port-hint").textContent())?.trim()).toBe(
+      "Leave it empty to use your PORT variable, or the port the image declares.",
+    );
+    expect(await input.getAttribute("aria-describedby")).toBe("nz-service-port-hint");
+    // Left empty, deploys work it out again: the field shows what they found as its placeholder.
+    await input.fill("");
+    await page.locator(".nz-port-form").getByRole("button", { name: "Save port" }).click();
+    await toast(/Service port saved/);
+    await page.goto(`${base}/settings`);
+    expect(await input.inputValue()).toBe("");
+    expect(await input.getAttribute("placeholder")).toBe("8080");
+    await page.goto(base);
+    expect((await fact.textContent())?.trim()).toBe("8080 · worked out at each deploy");
+    // On a phone the Port sits on its own line, whole.
+    await page.setViewportSize({ width: 375, height: 800 });
+    await page.goto(base);
+    const box = await fact.boundingBox();
+    expect(box && box.x + box.width).toBeLessThanOrEqual(375);
+    expect(await fact.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+    await page.setViewportSize({ width: 1280, height: 900 });
+
+    const plan = await api.call<{ plan: { copies: { id: string }[] } }>(
+      "GET",
+      `/services/${created.service.id}/delete-plan`,
+    );
+    await api.call("POST", `/services/${created.service.id}/delete`, {
+      confirm: "ported",
+      alsoDeleteCopyIds: plan.plan.copies.map((copy) => copy.id),
+    });
+    for (let tries = 0; tries < 60; tries++) {
+      const left = await api.call<{ project: { serviceCount: number } }>(
+        "GET",
+        `/projects/${project}`,
+      );
+      if (left.project.serviceCount === 0) break;
+      await Bun.sleep(500);
+    }
+    await page.goto(back);
+  }, 90_000);
+
   test("an app mounts another app's volume from its Advanced tab (G2-08)", async () => {
     const make = (name: string) =>
       api.call<{ service: { id: string } }>("POST", `/environments/${development}/services`, {

@@ -700,6 +700,15 @@
     border-top: 1px solid var(--nz-line);
   }
 
+  /* An app's Container under its Domain, and its Port from under Status to the end (32.27b). */
+  .nz-summary-row--below.nz-summary-row--app {
+    grid-template-columns: minmax(0, 2.2fr) repeat(4, minmax(0, 1fr));
+  }
+
+  .nz-fact--port {
+    grid-column: span 4;
+  }
+
   .nz-fact-status {
     display: inline-flex;
     align-items: center;
@@ -1130,9 +1139,14 @@
     }
 
     .nz-summary-row,
-    .nz-summary-row--app {
+    .nz-summary-row--app,
+    .nz-summary-row--below.nz-summary-row--app {
       grid-template-columns: minmax(0, 1fr);
       gap: 16px;
+    }
+
+    .nz-fact--port {
+      grid-column: auto;
     }
 
     .nz-fold .nz-deploy-row {
