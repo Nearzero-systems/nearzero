@@ -528,6 +528,7 @@ const handlers: { [K in CommandKind]: Handler<K> } = {
         ...(params.sshPrivateKey ? { sshPrivateKey: params.sshPrivateKey } : {}),
         ...(params.httpAuth ? { httpAuth: params.httpAuth } : {}),
         submodules: params.submodules,
+        announced: params.announced,
       },
       {
         folder,
@@ -767,9 +768,16 @@ export function toRunnerError(error: unknown, signal: AbortSignal): RunnerError 
   if (signal.aborted && (error instanceof BuildError || error instanceof GitError)) {
     return { code: "cancelled", message: "The command was cancelled." };
   }
+  if (error instanceof GitError) {
+    // The reason lets the control plane act on a refusal without reading the words (32.27a).
+    return {
+      code: "failed",
+      message: error.message,
+      ...(error.reason ? { reason: error.reason } : {}),
+    };
+  }
   if (
     error instanceof BuildError ||
-    error instanceof GitError ||
     error instanceof ArchiveError ||
     error instanceof MissingToolError
   ) {

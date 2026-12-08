@@ -477,13 +477,19 @@ export const commandParamsSchemas = {
     sshPrivateKey: z.string().max(16_384).optional(),
     /**
      * Secret, short-lived credentials from a connected Git provider (spec 16): sent to the
-     * repository's own host as an HTTP Authorization header for this fetch only, never put in
-     * the URL, and cut out of anything printed.
+     * repository's own host as an HTTP Authorization header for this fetch only, and given to
+     * git's username and password prompts by an askpass helper made for the fetch (spec
+     * 32.27a). Never put in the URL, an argument or a file, and cut out of anything printed.
      */
     httpAuth: z
       .object({ username: z.string().min(1).max(255), password: z.string().min(1).max(8192) })
       .optional(),
     submodules: z.boolean().default(false),
+    /**
+     * The control plane already logged the "Fetching <ref> from <url> with …" line, naming the
+     * access it uses (spec 32.27a), so the runner doesn't print its own. Older runners ignore it.
+     */
+    announced: z.boolean().default(false),
   }),
   /**
    * Downloads an uploaded .zip from the control plane (with the runner's credential), checks its
@@ -622,9 +628,24 @@ export const RUNNER_ERROR_CODES = [
 ] as const;
 export type RunnerErrorCode = (typeof RUNNER_ERROR_CODES)[number];
 
+/**
+ * Why a command failed, for the control plane to act on without reading the words (spec 32.27a).
+ * `source.git`: `git_auth` (the host refused the credentials, or asked for some and got none),
+ * `git_not_found` (the host says the repository doesn't exist; private ones look like that to
+ * credentials that can't see them) and `git_ssh_key` (the SSH key was refused). New reasons may
+ * come; a control plane ignores the ones it doesn't know.
+ */
+export const RUNNER_FAILURE_REASONS = {
+  gitAuth: "git_auth",
+  gitNotFound: "git_not_found",
+  gitSshKey: "git_ssh_key",
+} as const;
+
 const runnerError = z.object({
   code: z.enum(RUNNER_ERROR_CODES),
   message: z.string().max(8_000),
+  /** One of RUNNER_FAILURE_REASONS, or a newer one; older runners never send it. */
+  reason: z.string().max(64).optional().catch(undefined),
 });
 export type RunnerError = z.infer<typeof runnerError>;
 

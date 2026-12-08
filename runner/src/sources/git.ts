@@ -1,5 +1,6 @@
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { RUNNER_FAILURE_REASONS } from "@nearzero/shared";
 import {
   looksTransient,
   MAX_ATTEMPTS,
@@ -14,7 +15,11 @@ import { dropOutsideLinks } from "./links.ts";
  * Fetching a repository into a service's source folder (spec 6.1, 6.3): a shallow fetch of the
  * branch's newest commit, a given commit, or a tag, then a checkout of exactly that. Over SSH a
  * saved deploy key is written to a 0600 file for the fetch only, with this service's own known
- * hosts file (new hosts are remembered on first use, a changed host key is refused).
+ * hosts file (new hosts are remembered on first use, a changed host key is refused). A connected
+ * provider's credentials go both ways (spec 32.27a): as an Authorization header for the
+ * repository's own origin, and through an askpass helper made for the fetch, so a host that asks
+ * for credentials instead of taking the header still gets them, and so does a git too old to
+ * read configuration from the environment.
  *
  * Every git call goes through the one command runner: no shell, standard input closed, a
  * timeout, and the key's text cut out of anything printed.
@@ -33,6 +38,8 @@ export interface GitFetch {
   /** A connected provider's short-lived credentials for an HTTPS URL (never in the URL). */
   httpAuth?: { username: string; password: string };
   submodules: boolean;
+  /** The control plane logged the Fetching line itself, naming the access it uses. */
+  announced?: boolean;
 }
 
 /**
@@ -62,10 +69,56 @@ export interface GitFetched {
   branch: string;
 }
 
+/**
+ * The askpass helper (spec 32.27a): git runs it with its prompt ("Username for 'https://host': ",
+ * then "Password for 'https://user@host': ") and reads the answer from its output. The script
+ * holds no secret: it reads them from the environment git passes on. Like the header, it answers
+ * only for the repository's own scheme, host and port, so a redirect elsewhere gets nothing.
+ */
+export const ASKPASS_SCRIPT = `#!/bin/sh
+url=\${1#*\\'}
+url=\${url%\\'*}
+scheme=\${url%%://*}
+host=\${url#*://}
+host=\${host#*@}
+[ "$scheme://$host" = "$NEARZERO_GIT_ORIGIN" ] || exit 1
+case "$1" in
+  Username*) printf '%s\\n' "$NEARZERO_GIT_USERNAME" ;;
+  Password*) printf '%s\\n' "$NEARZERO_GIT_PASSWORD" ;;
+  *) exit 1 ;;
+esac
+`;
+
+/** The name of a fetch's askpass helper in the service's folder. */
+export const ASKPASS_PREFIX = ".git-askpass-";
+
+/**
+ * What the helper needs, through the environment: where it is, the origin it answers for, and
+ * the credentials it answers with. The password is listed for redaction.
+ */
+export function askpassEnv(
+  file: string,
+  url: string,
+  auth: { username: string; password: string },
+): { env: Record<string, string>; secrets: string[] } {
+  return {
+    env: {
+      GIT_ASKPASS: file,
+      NEARZERO_GIT_ORIGIN: new URL(url).origin,
+      NEARZERO_GIT_USERNAME: auth.username,
+      NEARZERO_GIT_PASSWORD: auth.password,
+    },
+    secrets: [auth.password],
+  };
+}
+
 export class GitError extends Error {
-  constructor(message: string) {
+  /** Why, for the control plane (RUNNER_FAILURE_REASONS), when the output says so. */
+  readonly reason: string | null;
+  constructor(message: string, reason: string | null = null) {
     super(message);
     this.name = "GitError";
+    this.reason = reason;
   }
 }
 
@@ -79,25 +132,60 @@ export interface GitContext {
   onOutput: (text: string) => void;
 }
 
-function explain(result: CommandResult, what: string): string {
+/** A refusal of the credentials, or a prompt for some that got none. */
+const AUTH_REFUSED =
+  /could not read (Username|Password)|Authentication failed|terminal prompts disabled|Invalid username or password|HTTP Basic: Access denied|returned error: 40[13]\b/i;
+const NOT_FOUND = /Repository not found|repository '[^']*' not found/i;
+
+function explain(
+  result: CommandResult,
+  what: string,
+  withProvider: boolean,
+): { message: string; reason: string | null } {
   const output = result.output.trim();
-  if (/could not read Username|Authentication failed|terminal prompts disabled/i.test(output)) {
-    return `${what} failed: the repository is private or doesn't exist. Use an SSH URL with a deploy key, or connect a Git provider.`;
+  if (AUTH_REFUSED.test(output)) {
+    // A connected provider's token was refused: an SSH URL is never the answer (spec 32.27a).
+    return withProvider
+      ? {
+          message: `${what} failed: the Git host refused the connected Git provider's access token.`,
+          reason: RUNNER_FAILURE_REASONS.gitAuth,
+        }
+      : {
+          message: `${what} failed: the repository is private or doesn't exist. Use an SSH URL with a deploy key, or connect a Git provider.`,
+          reason: RUNNER_FAILURE_REASONS.gitAuth,
+        };
   }
   if (/Permission denied \(publickey\)/i.test(output)) {
-    return `${what} failed: the server refused the SSH key. Add the key's public half as a deploy key on the repository.`;
+    return {
+      message: `${what} failed: the server refused the SSH key. Add the key's public half as a deploy key on the repository.`,
+      reason: RUNNER_FAILURE_REASONS.gitSshKey,
+    };
   }
+  if (NOT_FOUND.test(output)) {
+    return withProvider
+      ? {
+          message: `${what} failed: the Git host says the repository doesn't exist, or the connected Git provider's access token can't see it.`,
+          reason: RUNNER_FAILURE_REASONS.gitNotFound,
+        }
+      : {
+          message: `${what} failed: the repository is private or doesn't exist. Use an SSH URL with a deploy key, or connect a Git provider.`,
+          reason: RUNNER_FAILURE_REASONS.gitNotFound,
+        };
+  }
+  const plain = (message: string) => ({ message, reason: null });
   if (/Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED/i.test(output)) {
-    return `${what} failed: the Git host's key changed since the last deploy. If that's expected, remove the service's saved host key by changing its source, then deploy again.`;
+    return plain(
+      `${what} failed: the Git host's key changed since the last deploy. If that's expected, remove the service's saved host key by changing its source, then deploy again.`,
+    );
   }
   if (/couldn't find remote ref|Remote branch .* not found|not our ref/i.test(output)) {
-    return `${what} failed: the branch, tag or commit doesn't exist in the repository.`;
+    return plain(`${what} failed: the branch, tag or commit doesn't exist in the repository.`);
   }
   if (/Could not resolve host|Connection timed out|Connection refused/i.test(output)) {
-    return `${what} failed: the Git host can't be reached from this server.`;
+    return plain(`${what} failed: the Git host can't be reached from this server.`);
   }
-  if (result.timedOut) return `${what} took more than 15 minutes and was stopped.`;
-  return `${what} failed (exit code ${result.exitCode ?? "none"}).`;
+  if (result.timedOut) return plain(`${what} took more than 15 minutes and was stopped.`);
+  return plain(`${what} failed (exit code ${result.exitCode ?? "none"}).`);
 }
 
 export async function fetchRepository(spec: GitFetch, context: GitContext): Promise<GitFetched> {
@@ -112,34 +200,14 @@ export async function fetchRepository(spec: GitFetch, context: GitContext): Prom
     GIT_ASKPASS: "/bin/false",
     GIT_CONFIG_NOSYSTEM: "1",
   };
-  if (spec.httpAuth && /^https?:\/\//.test(spec.url)) {
-    const auth = httpAuthConfig(spec.url, spec.httpAuth);
+  const httpAuth = spec.httpAuth && /^https?:\/\//.test(spec.url) ? spec.httpAuth : null;
+  if (httpAuth) {
+    const auth = httpAuthConfig(spec.url, httpAuth);
     Object.assign(env, auth.env);
     secrets.push(...auth.secrets);
   }
   let keyFile: string | null = null;
-  if (spec.sshPrivateKey) {
-    keyFile = join(context.folder, `.deploy-key-${crypto.randomUUID()}`);
-    const key = spec.sshPrivateKey.endsWith("\n") ? spec.sshPrivateKey : `${spec.sshPrivateKey}\n`;
-    await writeFile(keyFile, key, { mode: 0o600 });
-    env.GIT_SSH_COMMAND = [
-      "ssh",
-      "-i",
-      keyFile,
-      "-o",
-      "IdentitiesOnly=yes",
-      "-o",
-      "BatchMode=yes",
-      "-o",
-      "StrictHostKeyChecking=accept-new",
-      "-o",
-      `UserKnownHostsFile=${join(context.folder, "known_hosts")}`,
-      "-o",
-      "ConnectTimeout=20",
-    ].join(" ");
-  } else {
-    env.GIT_SSH_COMMAND = "ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20";
-  }
+  let askpassFile: string | null = null;
   const git = async (args: string[], what: string, quiet = false, retry = false) => {
     for (let next = 2; ; next++) {
       const result = await runCommand({
@@ -162,17 +230,51 @@ export async function fetchRepository(spec: GitFetch, context: GitContext): Prom
         if (context.signal.aborted) throw new GitError("Cancelled.");
         continue;
       }
-      throw new GitError(explain(result, what));
+      const explained = explain(result, what, httpAuth !== null);
+      throw new GitError(explained.message, explained.reason);
     }
   };
   try {
+    if (httpAuth) {
+      // Made for this fetch only and removed below, whatever happens (spec 32.27a).
+      askpassFile = join(context.folder, `${ASKPASS_PREFIX}${crypto.randomUUID()}`);
+      await writeFile(askpassFile, ASKPASS_SCRIPT, { mode: 0o700 });
+      const helper = askpassEnv(askpassFile, spec.url, httpAuth);
+      Object.assign(env, helper.env);
+      secrets.push(...helper.secrets);
+    }
+    if (spec.sshPrivateKey) {
+      keyFile = join(context.folder, `.deploy-key-${crypto.randomUUID()}`);
+      const key = spec.sshPrivateKey.endsWith("\n")
+        ? spec.sshPrivateKey
+        : `${spec.sshPrivateKey}\n`;
+      await writeFile(keyFile, key, { mode: 0o600 });
+      env.GIT_SSH_COMMAND = [
+        "ssh",
+        "-i",
+        keyFile,
+        "-o",
+        "IdentitiesOnly=yes",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "StrictHostKeyChecking=accept-new",
+        "-o",
+        `UserKnownHostsFile=${join(context.folder, "known_hosts")}`,
+        "-o",
+        "ConnectTimeout=20",
+      ].join(" ");
+    } else {
+      env.GIT_SSH_COMMAND =
+        "ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20";
+    }
     const ref = spec.commit ?? (spec.tag ? `refs/tags/${spec.tag}` : `refs/heads/${spec.branch}`);
     const shown = spec.commit
       ? spec.commit.slice(0, 7)
       : spec.tag
         ? `tag ${spec.tag}`
         : spec.branch;
-    context.onOutput(`Fetching ${shown} from ${spec.url}\n`);
+    if (!spec.announced) context.onOutput(`Fetching ${shown} from ${spec.url}\n`);
     await git(["init", "--quiet"], "Preparing the source folder", true);
     await git(["remote", "add", "origin", "--", spec.url], "Preparing the source folder", true);
     try {
@@ -220,5 +322,6 @@ export async function fetchRepository(spec: GitFetch, context: GitContext): Prom
     return { commit, subject, branch: spec.branch };
   } finally {
     if (keyFile) await rm(keyFile, { force: true });
+    if (askpassFile) await rm(askpassFile, { force: true });
   }
 }
