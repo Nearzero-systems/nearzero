@@ -38,15 +38,21 @@ export const applicationKind: KindModule = {
     return { settings: copyAppSettings(settings), secrets: null };
   },
   update(settings, raw) {
-    const input = raw as { image?: string; servicePort?: number };
+    const input = raw as { image?: string; servicePort?: number | null };
     const next: Settings = { ...settings };
     if (input.image !== undefined) {
       next.source = input.image ? { type: "image", image: input.image, registry: null } : null;
     }
-    if (input.servicePort !== undefined) {
-      // Typed now: it wins over what the image declares.
+    if (input.servicePort === null) {
+      // Left empty (32.27b): each deploy works it out again, the PORT variable first. The port
+      // stays as it is until then.
+      next.servicePortAuto = true;
+      delete next.servicePortSource;
+    } else if (input.servicePort !== undefined) {
+      // Typed now: it wins over the PORT variable and what the image declares.
       next.servicePort = input.servicePort;
       delete next.servicePortAuto;
+      delete next.servicePortSource;
     }
     return { settings: next, notes: [] };
   },

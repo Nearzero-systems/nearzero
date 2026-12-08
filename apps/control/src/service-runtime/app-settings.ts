@@ -87,6 +87,12 @@ export interface AppSettings {
    * `servicePort` holds what the last deploy found.
    */
   servicePortAuto: boolean;
+  /**
+   * Where the last deploy found an untyped service port (spec 32.27b): "variable" (the PORT
+   * variable), "mapping", "image", "static", "default" or "listening" (where the app was found
+   * listening); null when typed, or before a deploy said.
+   */
+  servicePortSource: string | null;
   ports: PortMapping[];
   mounts: AppMount[];
   deploy: { autodeploy: boolean; cleanCache: boolean; stabilitySeconds: number };
@@ -256,6 +262,10 @@ export function readAppSettings(settings: Record<string, unknown> | null): AppSe
         ? raw.servicePort
         : 3000,
     servicePortAuto: raw.servicePortAuto === true,
+    servicePortSource:
+      raw.servicePortAuto === true && typeof raw.servicePortSource === "string"
+        ? raw.servicePortSource
+        : null,
     ports,
     mounts: readMounts(raw.mounts),
     deploy: {
@@ -327,6 +337,7 @@ export function publicAppSettings(
     commands: app.commands,
     servicePort: app.servicePort,
     servicePortAuto: app.servicePortAuto,
+    servicePortSource: app.servicePortSource,
     ports: app.ports,
     mounts: app.mounts,
     deploy: app.deploy,

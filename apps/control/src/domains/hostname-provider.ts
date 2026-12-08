@@ -162,6 +162,7 @@ export async function hostnamesForDeploy(
       host: row.host,
       path: row.path,
       port: portOf(row, service, input.port),
+      ...(row.port ? { ownPort: true } : {}),
       ...(row.compose_service ? { composeService: row.compose_service } : {}),
       https: true,
     });

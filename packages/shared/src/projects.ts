@@ -263,7 +263,11 @@ export type CreateServiceRequest = z.output<typeof createServiceRequestSchema>;
 
 /** What can change on a service after creation, per kind. Fixed choices are left out. */
 export const serviceSettingsUpdateSchemas = {
-  application: z.object({ image: imageField.optional(), servicePort: portField.optional() }),
+  application: z.object({
+    image: imageField.optional(),
+    /** null: nobody chose one, so each deploy works it out (the PORT variable first, 32.27b). */
+    servicePort: portField.nullable().optional(),
+  }),
   compose: z.object({ composeFile: composeSettingsInputSchema.shape.composeFile.optional() }),
   postgres: z.object({ image: imageField.optional() }),
   mysql: z.object({ image: imageField.optional() }),

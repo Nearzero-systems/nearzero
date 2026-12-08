@@ -1,4 +1,11 @@
-import { AppError, type CommandKind, type CommandParams, NEARZERO_LABELS } from "@nearzero/shared";
+import {
+  AppError,
+  type CommandKind,
+  type CommandParams,
+  type ListeningAnswer,
+  listeningAnswerSchema,
+  NEARZERO_LABELS,
+} from "@nearzero/shared";
 import { RunnerCommandError } from "../runners/hub.ts";
 import type { ControlServices } from "../services.ts";
 
@@ -50,6 +57,10 @@ export class Cancelled extends Error {
     this.name = "Cancelled";
   }
 }
+
+/** Why the sockets couldn't be read on a runner from before spec 32.27b. */
+export const OLD_RUNNER_LISTENING =
+  "This server's runner is older than this check. It updates itself after Nearzero is upgraded, or use Update runner on the server's page.";
 
 export class ServerOps {
   readonly target: string;
@@ -150,6 +161,29 @@ export class ServerOps {
       if (error instanceof RunnerCommandError && error.runnerCode === "not_found") return null;
       throw error;
     }
+  }
+
+  /**
+   * The container's listening TCP sockets (spec 32.27b), or why they can't be read. Never
+   * throws for a refusal: a runner older than this question (it answers `unsupported`), a
+   * failure on the server or an answer that can't be read all come back as unreadable, so a
+   * deploy goes on without the check. Only a cancel throws.
+   */
+  async listening(id: string): Promise<ListeningAnswer> {
+    let answer: unknown;
+    try {
+      answer = await this.command("container.listening", { id }, 60_000);
+    } catch (error) {
+      if (error instanceof Cancelled) throw error;
+      if (error instanceof RunnerCommandError && error.runnerCode === "unsupported") {
+        return { readable: false, reason: OLD_RUNNER_LISTENING };
+      }
+      return { readable: false, reason: reasonOf(error) };
+    }
+    const parsed = listeningAnswerSchema.safeParse(answer);
+    return parsed.success
+      ? parsed.data
+      : { readable: false, reason: "The runner's answer couldn't be read." };
   }
 
   /** The service's containers on this server, newest first. */

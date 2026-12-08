@@ -66,6 +66,12 @@ export class FakeRunner {
   builtExposedPorts: string[] = [];
   /** The commit source.git checks out when it isn't asked for one: the branch's newest. */
   headCommit = "0123456789abcdef0123456789abcdef01234567";
+  /**
+   * What `container.listening` answers (spec 32.27b). Unset, a running container listens on
+   * 0.0.0.0 at the PORT it was given (else 3000), as the apps in these tests do; a function
+   * answers for each container, and may throw an error with a runner `code` ("unsupported").
+   */
+  listeningAnswer: ((container: FakeContainer) => unknown) | null = null;
   /** Set to make the next builds fail with this message. */
   buildFailure: string | null = null;
   /** While set, builds wait until it resolves (or the build is cancelled). */
@@ -539,6 +545,18 @@ export class FakeRunner {
       }
       case "container.exec-capture":
         return { exitCode: 0, output: "1\n" };
+      case "container.listening": {
+        const container = this.#container(String(params.id));
+        if (this.listeningAnswer) return this.listeningAnswer(container);
+        if (container.state !== "running") {
+          return { readable: false, reason: "The container isn't running." };
+        }
+        return {
+          readable: true,
+          via: "namespace",
+          sockets: [{ port: Number(container.env.PORT) || 3000, address: "0.0.0.0" }],
+        };
+      }
       default:
         return {};
     }

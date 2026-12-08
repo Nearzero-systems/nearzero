@@ -19,6 +19,11 @@ export interface HostnameRoute {
   host: string;
   path: string;
   port: number;
+  /**
+   * True when the hostname has a port of its own (chosen for it on Domains). Otherwise it follows
+   * the service port, which a deploy may still move to where the app listens (spec 32.27b).
+   */
+  ownPort?: boolean;
   /** For Compose services: which service of the stack the route reaches. */
   composeService?: string;
   https: boolean;

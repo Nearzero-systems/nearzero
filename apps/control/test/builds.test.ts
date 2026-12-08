@@ -11,7 +11,8 @@ import { BUILD_CACHE_COMPONENT, NEARZERO_LABELS, packVolumeText } from "@nearzer
 import { sql } from "kysely";
 import { ObjectRegistry } from "../src/access/objects.ts";
 import { HostnameProviders } from "../src/deploys/hostnames.ts";
-import { chooseServicePort } from "../src/deploys/service-port.ts";
+import { listenWait } from "../src/deploys/listen-check.ts";
+import { chooseServicePort, PORT_VARIABLE_NOT_A_PORT } from "../src/deploys/service-port.ts";
 import { createJobCatalog } from "../src/jobs/catalog.ts";
 import { JobQueue } from "../src/jobs/queue.ts";
 import { JobWorker } from "../src/jobs/worker.ts";
@@ -58,7 +59,14 @@ beforeAll(async () => {
   });
 });
 
+const deployWait = { ...listenWait };
+beforeAll(() => {
+  // The listen check looks every 50 ms here and gives up after 2 seconds (32.27b).
+  Object.assign(listenWait, { timeoutMs: 2_000, pollMs: 50, settleMs: 200 });
+});
+
 afterAll(async () => {
+  Object.assign(listenWait, deployWait);
   h.services.runners.stop();
   await h.drop();
 });
@@ -75,6 +83,7 @@ beforeEach(async () => {
   runner.builtExposedPorts = [];
   runner.headCommit = "0123456789abcdef0123456789abcdef01234567";
   runner.buildFailure = null;
+  runner.listeningAnswer = null;
   h.services.hostnameProviders = new HostnameProviders();
   h.services.hostnameProviders.register("test", async (request) => ({
     routes: [{ host: "web.example.test", path: "/", port: request.port, https: false }],
@@ -180,11 +189,35 @@ describe("the service port comes from the image unless one was typed (R2-01)", (
     expect(routedPort()).toBe(8081);
   });
 
+  test("a port left empty in Settings is worked out again, the PORT variable first (32.27b)", async () => {
+    const service = await app({ image: "nginx:alpine", servicePort: 8081 });
+    await owner.put(`/services/${service.id}/variables`, { text: "PORT=5000\n" });
+    const cleared = await owner.patch(`/services/${service.id}`, {
+      settings: { servicePort: null },
+    });
+    expect(cleared.status).toBe(200);
+    expect(await settingsOf(service.id)).toMatchObject({
+      servicePort: 8081,
+      servicePortAuto: true,
+    });
+    const done = await deployAndRun(service.id);
+    expect(done.status).toBe("active");
+    expect(routedPort()).toBe(5000);
+    // Typed again: Settings win, and the Overview's "from your PORT variable" goes.
+    await owner.patch(`/services/${service.id}`, { settings: { servicePort: 5000 } });
+    const settings = await settingsOf(service.id);
+    expect(settings.servicePortAuto).toBeUndefined();
+    expect(settings.servicePortSource).toBeUndefined();
+    const refused = await owner.patch(`/services/${service.id}`, { settings: { servicePort: 0 } });
+    expect(refused.status).toBe(400);
+  });
+
   test("which declared port, and the fallbacks", () => {
     const base = { typed: null, mappings: [], builder: "dockerfile", previous: 3000 };
     expect(chooseServicePort({ ...base, exposed: ["443/tcp", "8080/tcp", "9000/udp"] })).toEqual({
       port: 8080,
       why: "the image declares 443/tcp, 8080/tcp, and 8080 is the usual web port among them",
+      source: "image",
     });
     expect(chooseServicePort({ ...base, exposed: ["9001/tcp", "9000/tcp"] }).port).toBe(9000);
     expect(chooseServicePort({ ...base, exposed: ["53/udp"] }).port).toBe(3000);
@@ -196,7 +229,224 @@ describe("the service port comes from the image unless one was typed (R2-01)", (
         mappings: [{ containerPort: 9090, publishedPort: 19090, protocol: "tcp", mode: "routed" }],
       }).port,
     ).toBe(9090);
-    expect(chooseServicePort({ ...base, exposed: null, previous: 8080 }).port).toBe(8080);
+    expect(chooseServicePort({ ...base, exposed: null, previous: 8080 })).toMatchObject({
+      port: 8080,
+      source: "previous",
+    });
+    expect(chooseServicePort({ ...base, exposed: [] })).toMatchObject({
+      port: 3000,
+      source: "default",
+    });
+  });
+
+  test("the PORT variable comes first after a typed port (32.27b)", () => {
+    const base = { typed: null, mappings: [], builder: "dockerfile", previous: 3000 };
+    const declared = { ...base, exposed: ["80/tcp"] };
+    expect(chooseServicePort({ ...declared, variable: "5000" })).toEqual({
+      port: 5000,
+      why: "your PORT variable",
+      source: "variable",
+    });
+    // Before published ports, the port found last time (a Reload), and Static's 80.
+    expect(
+      chooseServicePort({
+        ...declared,
+        variable: "5000",
+        mappings: [{ containerPort: 9090, publishedPort: 19090, protocol: "tcp", mode: "routed" }],
+      }).port,
+    ).toBe(5000);
+    expect(
+      chooseServicePort({ ...base, exposed: null, previous: 8080, variable: "5000" }).port,
+    ).toBe(5000);
+    expect(
+      chooseServicePort({ ...base, exposed: [], builder: "static", variable: "8000" }).port,
+    ).toBe(8000);
+    // Only a whole number from 1 to 65535 counts; anything else is passed over, and said so.
+    for (const value of ["0", "65536", "50.5", " 5000", "5000 ", "-1", "abc", "", "0x50", "1e3"]) {
+      expect(chooseServicePort({ ...declared, variable: value })).toEqual({
+        port: 80,
+        why: "the image declares 80/tcp",
+        source: "image",
+        warning: PORT_VARIABLE_NOT_A_PORT,
+      });
+    }
+    expect(chooseServicePort({ ...declared, variable: "1" }).port).toBe(1);
+    expect(chooseServicePort({ ...declared, variable: "65535" }).port).toBe(65535);
+    expect(chooseServicePort({ ...declared, variable: "08080" }).port).toBe(8080);
+  });
+
+  test("a typed port still wins, with a warning when the PORT variable differs", () => {
+    const base = { mappings: [], exposed: ["80/tcp"], builder: "dockerfile", previous: 3000 };
+    expect(chooseServicePort({ ...base, typed: 3000, variable: "5000" })).toEqual({
+      port: 3000,
+      why: "the service port set in Settings",
+      source: "typed",
+      warning:
+        "Settings say port 3000, but your PORT variable is 5000, and the app gets PORT=5000. Traffic goes to 3000.",
+    });
+    expect(chooseServicePort({ ...base, typed: 5000, variable: "5000" }).warning).toBeUndefined();
+    expect(chooseServicePort({ ...base, typed: 5000, variable: "web" }).warning).toBeUndefined();
+    expect(chooseServicePort({ ...base, typed: 5000 }).warning).toBeUndefined();
+  });
+});
+
+describe("traffic goes where the app listens, or the deploy says why not (32.27b)", () => {
+  /** The service's running containers (the version serving), by deployment. */
+  function running(serviceId: string) {
+    return runner
+      .serviceContainers(serviceId)
+      .filter((container) => container.state === "running")
+      .map((container) => container.labels[NEARZERO_LABELS.deployment]);
+  }
+
+  function routedTo(): string | undefined {
+    const route = [...runner.routes.values()][0] as { upstream: { host: string } } | undefined;
+    return route?.upstream.host;
+  }
+
+  test("an app with PORT=5000, no EXPOSE and no typed port is live on 5000", async () => {
+    const service = await app({ image: "node:24-alpine" });
+    await owner.put(`/services/${service.id}/variables`, { text: "PORT=5000\n" });
+    const done = await deployAndRun(service.id);
+    expect(done.status).toBe("active");
+    expect(routedPort()).toBe(5000);
+    // Nearzero's own PORT is set only when the service has none.
+    expect(runner.serviceContainers(service.id)[0]?.env.PORT).toBe("5000");
+    const text = await logOf(done.id);
+    expect(text).toContain("Service port 5000: your PORT variable.");
+    expect(text).toContain("Waiting for the app to listen on port 5000…");
+    expect(await settingsOf(service.id)).toMatchObject({
+      servicePort: 5000,
+      servicePortAuto: true,
+      servicePortSource: "variable",
+    });
+    const view = (await owner.get(`/services/${service.id}`)).body.service;
+    expect(view.settings).toMatchObject({ servicePort: 5000, servicePortSource: "variable" });
+    // The listen check asked about the new container, before its route was written.
+    const kinds = runner.commands.map((command) => command.kind);
+    expect(kinds.lastIndexOf("container.listening")).toBeLessThan(
+      kinds.lastIndexOf("router.write"),
+    );
+  });
+
+  test("a typed port the app doesn't listen on fails naming both; the old version keeps serving", async () => {
+    const service = await app({ image: "node:24-alpine", servicePort: 3000 });
+    const first = await deployAndRun(service.id);
+    expect(first.status).toBe("active");
+    const firstHost = routedTo();
+    await owner.put(`/services/${service.id}/variables`, { text: "PORT=5000\n" });
+    const done = await deployAndRun(service.id);
+    expect(done.status).toBe("failed");
+    expect(done.error).toBe(
+      "web.example.test sends traffic to port 3000, but the app listens on 5000. Change the port in Settings (or that hostname's port on Domains) so they match.",
+    );
+    const text = await logOf(done.id);
+    expect(text).toContain(
+      "Settings say port 3000, but your PORT variable is 5000, and the app gets PORT=5000. Traffic goes to 3000.",
+    );
+    expect(text).toContain("Its last output:");
+    expect(running(service.id)).toEqual([first.id]);
+    expect(runner.serviceContainers(service.id)).toHaveLength(1);
+    expect(routedTo()).toBe(firstHost);
+    expect(routedPort()).toBe(3000);
+
+    // Reload checks too, and keeps the version that serves.
+    const reloaded = await owner.post(`/services/${service.id}/reload`, {});
+    expect(reloaded.status).toBe(200);
+    await runJobs();
+    const after = (await owner.get(`/deployments/${reloaded.body.deploymentId}`)).body.deployment;
+    expect(after).toMatchObject({ status: "failed", trigger: "reload" });
+    expect(running(service.id)).toEqual([first.id]);
+  });
+
+  test("an app listening only on 127.0.0.1 fails with how to fix it", async () => {
+    const service = await app({ image: "node:24-alpine" });
+    runner.listeningAnswer = (container) => ({
+      readable: true,
+      via: "helper",
+      sockets: [
+        { port: Number(container.env.PORT), address: "::1" },
+        { port: Number(container.env.PORT), address: "127.0.0.1" },
+      ],
+    });
+    const done = await deployAndRun(service.id);
+    expect(done.status).toBe("failed");
+    expect(done.error).toBe(
+      'The app listens on 127.0.0.1:3000, which only the container itself can reach. Make it listen on 0.0.0.0, for example app.listen(port, "0.0.0.0").',
+    );
+    expect(runner.serviceContainers(service.id)).toEqual([]);
+    expect(runner.routes.size).toBe(0);
+  });
+
+  test("an untyped port moves to the one port the app listens on, and is saved", async () => {
+    const service = await app({ image: "node:24-alpine" });
+    runner.listeningAnswer = () => ({
+      readable: true,
+      via: "namespace",
+      sockets: [
+        { port: 8080, address: "::" },
+        { port: 9229, address: "127.0.0.1" },
+      ],
+    });
+    const done = await deployAndRun(service.id);
+    expect(done.status).toBe("active");
+    expect(routedPort()).toBe(8080);
+    expect(await logOf(done.id)).toContain(
+      "The app listens on 8080, not 3000, so traffic goes to 8080.",
+    );
+    expect(await settingsOf(service.id)).toMatchObject({
+      servicePort: 8080,
+      servicePortSource: "listening",
+    });
+  });
+
+  test("several other ports fail, listed", async () => {
+    const service = await app({ image: "node:24-alpine" });
+    runner.listeningAnswer = () => ({
+      readable: true,
+      via: "namespace",
+      sockets: [
+        { port: 9229, address: "0.0.0.0" },
+        { port: 8080, address: "0.0.0.0" },
+      ],
+    });
+    const done = await deployAndRun(service.id);
+    expect(done.status).toBe("failed");
+    expect(done.error).toBe(
+      "The app listens on 8080 and 9229, not on 3000. Set the service port in Settings to the one that serves web traffic.",
+    );
+  });
+
+  test("nothing listening after the wait fails, and says so", async () => {
+    const service = await app({ image: "node:24-alpine" });
+    runner.listeningAnswer = () => ({ readable: true, via: "namespace", sockets: [] });
+    const done = await deployAndRun(service.id);
+    expect(done.status).toBe("failed");
+    expect(done.error).toBe(
+      "The new version is running, but nothing accepts connections on port 3000 after 2 seconds, so visitors would get Bad Gateway. Check its logs: it may be stuck before it starts its server, or exit its server on an error.",
+    );
+    expect(await logOf(done.id)).toContain("listening on 3000");
+  });
+
+  test("a runner that can't tell skips the check and says so; an app with no route isn't checked", async () => {
+    const service = await app({ image: "node:24-alpine" });
+    runner.listeningAnswer = () => {
+      throw Object.assign(new Error("This runner doesn't know the command."), {
+        code: "unsupported",
+      });
+    };
+    const done = await deployAndRun(service.id);
+    expect(done.status).toBe("active");
+    expect(await logOf(done.id)).toContain(
+      "Couldn't check which ports the app listens on. This server's runner is older than this check.",
+    );
+
+    h.services.hostnameProviders = new HostnameProviders();
+    runner.commands.length = 0;
+    const unrouted = await deployAndRun(service.id);
+    expect(unrouted.status).toBe("active");
+    expect(runner.commandsOf("container.listening")).toEqual([]);
+    expect(await logOf(unrouted.id)).not.toContain("Waiting for the app to listen");
   });
 });
 

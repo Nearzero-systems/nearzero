@@ -59,11 +59,13 @@ import { variablesForDeploy } from "../variables/deploy.ts";
 import { isInstanceAdmin } from "../workspaces/workspaces.ts";
 import { applicationApplied, databaseApplied } from "./applied.ts";
 import { HEALTH_RELOAD_TITLE, healthReloadLine } from "./health-watch.ts";
+import type { HostnameAnswer } from "./hostnames.ts";
+import { checkListening } from "./listen-check.ts";
 import type { DeployLog } from "./log.ts";
 import { recordApplied } from "./pending.ts";
 import type { DeployOutcome } from "./queue.ts";
 import type { DeploymentRow } from "./records.ts";
-import { chooseServicePort } from "./service-port.ts";
+import { chooseServicePort, type ServicePortSource } from "./service-port.ts";
 
 /**
  * One deploy, start to end (spec 6.5, 8.1, 23.1): fetch the source (clone at the commit, unpack
@@ -471,6 +473,31 @@ async function failStart(
   throw new DeployFailure(reason);
 }
 
+/** The new version didn't accept connections where its routes send them (32.27b). */
+class ListenFailure extends Error {}
+
+/**
+ * While the deploy waits for the new version to listen: why it stopped or restarted, or null
+ * while it keeps running.
+ */
+function stoppedSince(ops: ServerOps, id: string): () => Promise<string | null> {
+  let restarts: number | null = null;
+  return async () => {
+    const info = await ops.inspect(id);
+    if (!info) return "The new container disappeared.";
+    if (info.oomKilled && !info.running)
+      return "The new version ran out of memory and was stopped.";
+    if (!info.running || info.state === "restarting") {
+      return `The new version exited with code ${info.exitCode}.`;
+    }
+    restarts ??= info.restartCount;
+    if (info.restartCount !== restarts) {
+      return "The new version exited and restarted while Nearzero waited for it to listen.";
+    }
+    return null;
+  };
+}
+
 async function removeLeftovers(ctx: PipelineContext, serviceId: string): Promise<void> {
   const containers = await ctx.ops.serviceContainers(serviceId);
   for (const container of containers) {
@@ -494,20 +521,73 @@ export function writeLateNotes(log: DeployLog, later: Promise<string[]> | undefi
     .catch(() => {});
 }
 
+type CollectedRoutes = HostnameAnswer & { failed: string[] };
+
+/**
+ * The service's routes from the hostname providers, once per deploy: collecting can give the
+ * service its automatic hostname or replace one (spec 10.2), so the listen check and the routes
+ * written use the same answer (32.27b).
+ */
+async function collectRoutes(
+  ctx: PipelineContext,
+  service: FullService,
+  port: number,
+): Promise<CollectedRoutes> {
+  const answer = await ctx.services.hostnameProviders.collect({
+    serviceId: service.id,
+    serverId: ctx.ops.target,
+    port,
+  });
+  for (const note of answer.notes) ctx.log.line(note);
+  writeLateNotes(ctx.log, answer.later);
+  return answer;
+}
+
+/**
+ * Saves where an untyped service port came from (settings.servicePortSource, for the Overview),
+ * merged in so nothing else saved meanwhile is overwritten. Hostnames route to the service port,
+ * read from the settings. A Reload keeping the last port keeps its source too.
+ */
+async function saveServicePort(
+  db: Db,
+  service: FullService,
+  port: number,
+  source: ServicePortSource,
+): Promise<void> {
+  const saved = service.settings?.servicePortSource;
+  const settings = readAppSettings(service.settings);
+  if (
+    source === "previous"
+      ? port === settings.servicePort
+      : port === settings.servicePort && saved === source
+  )
+    return;
+  const change =
+    source === "previous"
+      ? sql`jsonb_build_object('servicePort', ${port}::int)`
+      : sql`jsonb_build_object('servicePort', ${port}::int, 'servicePortSource', ${source}::text)`;
+  await db
+    .updateTable("service")
+    .set({
+      settings: sql`coalesce(settings, '{}'::jsonb) || ${change}`,
+      updated_at: new Date(),
+    })
+    .where("id", "=", service.id)
+    .execute();
+  service.settings = {
+    ...(service.settings ?? {}),
+    servicePort: port,
+    ...(source === "previous" ? {} : { servicePortSource: source }),
+  };
+}
+
 async function writeRoutes(
   ctx: PipelineContext,
   service: FullService,
   containerName: string,
-  port: number,
+  answer: CollectedRoutes,
 ): Promise<string[]> {
-  const { services, log, ops } = ctx;
-  const answer = await services.hostnameProviders.collect({
-    serviceId: service.id,
-    serverId: ops.target,
-    port,
-  });
-  for (const note of answer.notes) log.line(note);
-  writeLateNotes(log, answer.later);
+  const { services, ops } = ctx;
   const keep = new Set<string>();
   const urls: string[] = [];
   for (const route of answer.routes) {
@@ -784,9 +864,11 @@ async function deployApplication(
   if (source.type === "image" && !reload) await setFields(db, deployment.id, { image, builder });
   ops.checkCancelled();
 
-  // Where traffic goes in the container (R2-01): a typed port, else what the image declares.
+  // Where traffic goes in the container (R2-01, 32.27b): a typed port, else the PORT variable,
+  // else what the image declares.
   const chosen = chooseServicePort({
     typed: typedPort,
+    variable: runtime.PORT,
     mappings: settings.ports,
     exposed: exposedPorts,
     builder: settings.builder.type,
@@ -794,18 +876,8 @@ async function deployApplication(
   });
   const servicePort = chosen.port;
   log.line(`Service port ${servicePort}: ${chosen.why}.`);
-  if (typedPort === null && servicePort !== settings.servicePort) {
-    // Hostnames route to the service port, read from the settings (merged in, so nothing else
-    // saved meanwhile is overwritten).
-    await db
-      .updateTable("service")
-      .set({
-        settings: sql`coalesce(settings, '{}'::jsonb) || jsonb_build_object('servicePort', ${servicePort}::int)`,
-        updated_at: new Date(),
-      })
-      .where("id", "=", service.id)
-      .execute();
-  }
+  if (chosen.warning) log.line(chosen.warning);
+  if (typedPort === null) await saveServicePort(db, service, servicePort, chosen.source);
 
   const conflicts = await portConflicts(db, service, settings.ports);
   if (conflicts.length > 0) throw new DeployFailure(conflicts.join(" "));
@@ -946,8 +1018,40 @@ async function deployApplication(
 
   let urls: string[];
   try {
-    urls = await writeRoutes(ctx, service, containerName, servicePort);
+    const answer = await collectRoutes(ctx, service, servicePort);
+    // Traffic moves only to a version that accepts connections where it is sent (32.27b).
+    const listened = await checkListening({
+      routes: answer.routes.map((route) => ({
+        host: route.host,
+        port: route.port,
+        ownPort: route.ownPort === true,
+      })),
+      servicePort,
+      typed: typedPort !== null,
+      read: () => ops.listening(containerId),
+      stopped: stoppedSince(ops, containerId),
+      log: (line) => log.line(line),
+      checkCancelled: () => ops.checkCancelled(),
+    });
+    if (listened.kind === "failed") throw new ListenFailure(listened.reason);
+    if (listened.kind === "skipped") log.line(listened.line);
+    if (listened.kind === "moved") {
+      log.line(listened.line);
+      await saveServicePort(db, service, listened.port, "listening");
+      answer.routes = answer.routes.map((route) =>
+        route.ownPort ? route : { ...route, port: listened.port },
+      );
+    }
+    urls = await writeRoutes(ctx, service, containerName, answer);
   } catch (error) {
+    if (error instanceof ListenFailure) {
+      // As any failed start (23.1): its last output, the new container removed, the old back.
+      try {
+        await failStart(ctx, containerId, error.message, Object.values(runtime));
+      } finally {
+        await restoreOld();
+      }
+    }
     await ops.stopAndRemove(containerId, 5).catch(() => {});
     await restoreOld();
     if (error instanceof Cancelled) throw error;

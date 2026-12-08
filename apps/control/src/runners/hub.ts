@@ -67,6 +67,8 @@ const REPEATABLE = new Set<CommandKind>([
   "system.info",
   "container.inspect",
   "container.list",
+  // Reads sockets; its helper container (on the Nearzero host) is removed again (32.27b).
+  "container.listening",
   "volume.list",
   "image.list",
   "router.files",
