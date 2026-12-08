@@ -429,11 +429,9 @@ async function assignZoneHostname(form: HTMLFormElement, serviceId: string): Pro
   try {
     await callApi("POST", "/domains/hostnames", {
       hostname,
-      // Without a typed port the hostname follows the service port the deploy finds.
-      connect: {
-        serviceId,
-        ...(value(form, "servicePort") ? { port: Number(value(form, "servicePort")) } : {}),
-      },
+      // No port of its own: the hostname follows the service port, typed or found by the
+      // deploy, so changing it in Settings later moves the hostname too (spec 32.27b).
+      connect: { serviceId },
       dns: "managed",
     });
   } catch (error) {

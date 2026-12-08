@@ -176,8 +176,11 @@ function sync(box: HTMLFormElement, serviceChanged: boolean): void {
 
 function placement(box: HTMLFormElement): Record<string, unknown> {
   const body: Record<string, unknown> = {};
-  const port = box.querySelector<HTMLInputElement>("[data-domain-port]")?.value.trim();
-  if (port) body.port = Number(port);
+  // Only a port the person typed is saved on the hostname; the service port shown there is
+  // followed instead, so it keeps up when the service port changes (spec 32.27b).
+  const field = box.querySelector<HTMLInputElement>("[data-domain-port]");
+  const port = field?.value.trim();
+  if (port && field?.dataset.edited) body.port = Number(port);
   const path = box.querySelector<HTMLInputElement>('input[name="path"]')?.value.trim();
   if (path) body.path = path;
   if (serviceOf(box).kind === "compose") {

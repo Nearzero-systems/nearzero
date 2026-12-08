@@ -2,7 +2,7 @@
 import { PENDING_REDEPLOY_LABEL } from "@nearzero/shared/browser";
 import type { ServiceDetail, ServiceHostnames } from "../../lib/data/index.ts";
 import { confirmText, hasPendingChanges, headerActions, liveUrl } from "../../lib/deploys.ts";
-import { composeFormat, isDatabase, isRoutable, servicePort } from "../../lib/projects.ts";
+import { composeFormat, isDatabase, isRoutable } from "../../lib/projects.ts";
 import Button from "../ui/Button.astro";
 import Icon from "../ui/Icon.astro";
 import LinkTabs from "../ui/LinkTabs.astro";
@@ -44,7 +44,6 @@ const routable = isRoutable(service);
 const createUrl = routable && !visit && canGenerate && (hostnames?.canAdd ?? false);
 const labels = { deploy: "Deploy", redeploy: "Redeploy" } as const;
 const runtimeLabels = { start: "Start", stop: "Stop", reload: "Reload" } as const;
-const port = service.kind === "application" ? servicePort(service) : null;
 const inProgress = service.deploy?.inProgress ?? null;
 // Saved changes wait for a deploy (spec 32.27c): the main action is the filled button.
 const waiting = hasPendingChanges(service) && actions.primary !== null;
@@ -137,7 +136,7 @@ const primaryVariant = waiting ? "primary" : database ? "secondary" : "outline";
     {visit && <Button variant="outline" href={visit} target="_blank">Visit</Button>}
     {
       createUrl && (
-        <Button variant="outline" data-create-url={service.id} data-port={port ?? undefined}>
+        <Button variant="outline" data-create-url={service.id}>
           Create URL
         </Button>
       )

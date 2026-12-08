@@ -122,6 +122,7 @@ async function serviceChosen(picker: HTMLElement): Promise<void> {
   if (composeWrap) composeWrap.hidden = service?.kind !== "compose";
   if (port) {
     const servicePort = service?.settings?.servicePort;
+    delete port.dataset.edited;
     port.value =
       service?.kind === "application"
         ? String(typeof servicePort === "number" ? servicePort : 3000)
@@ -186,8 +187,11 @@ function placement(picker: HTMLElement): Record<string, unknown> {
   const body: Record<string, unknown> = {
     serviceId: element<HTMLSelectElement>(picker, '[data-pick="service"]')?.value ?? "",
   };
-  const port = element<HTMLInputElement>(picker, '[data-pick="port"]')?.value.trim();
-  if (port) body.port = Number(port);
+  // Only a port the person typed is saved on the hostname; the service port shown there is
+  // followed instead, so it keeps up when the service port changes (spec 32.27b).
+  const field = element<HTMLInputElement>(picker, '[data-pick="port"]');
+  const port = field?.value.trim();
+  if (port && field?.dataset.edited) body.port = Number(port);
   const path = element<HTMLInputElement>(picker, '[data-pick="path"]')?.value.trim();
   if (path) body.path = path;
   const composeWrap = element<HTMLElement>(picker, "[data-pick-compose-wrap]");
@@ -865,6 +869,12 @@ export function initDomainsPage(): void {
         if (preview) paintPreview(dialog, preview);
       });
     }
+  });
+
+  document.addEventListener("input", (event) => {
+    const target = event.target as HTMLElement | null;
+    if (target instanceof HTMLInputElement && target.matches('[data-pick="port"]'))
+      target.dataset.edited = "true";
   });
 
   document.addEventListener("change", (event) => {

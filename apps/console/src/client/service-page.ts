@@ -56,16 +56,12 @@ async function createUrl(button: HTMLElement): Promise<void> {
   const serviceId = button.dataset.createUrl ?? "";
   button.setAttribute("aria-disabled", "true");
   try {
-    const port = Number(button.dataset.port);
+    // No port: the hostname follows the service port, wherever deploys find it (spec 32.27b).
     const answer = await callApi<{
       hostname: { url: string; hostname: string };
       message: string;
       missingRecord: { message: string } | null;
-    }>(
-      "POST",
-      `/services/${encodeURIComponent(serviceId)}/hostnames/generate`,
-      Number.isInteger(port) && port > 0 ? { port } : {},
-    );
+    }>("POST", `/services/${encodeURIComponent(serviceId)}/hostnames/generate`, {});
     showToast(answer.message, { tone: "success" });
     if (answer.missingRecord)
       showToast(answer.missingRecord.message, { tone: "info", persist: true });
