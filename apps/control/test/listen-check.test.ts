@@ -176,6 +176,34 @@ describe("the check", () => {
     expect(result.outcome).toEqual({ kind: "ok" });
   });
 
+  test("Docker's own DNS server in the container (127.0.0.11) is never taken for the app", async () => {
+    // As read from a real container on a user-defined network that never listened.
+    const resolver = all(38409, "127.0.0.11");
+    const never = await run([[resolver]], {
+      wait: { timeoutMs: 20_000, pollMs: 2_500, settleMs: 10_000 },
+    });
+    expect(never.outcome).toEqual({
+      kind: "failed",
+      reason:
+        "The new version is running, but nothing accepts connections on port 3000 after 20 seconds, so visitors would get Bad Gateway. Check its logs: it may be stuck before it starts its server, or exit its server on an error.",
+    });
+    expect((await run([[resolver, all(3000, "::")]])).outcome).toEqual({ kind: "ok" });
+    expect((await run([[resolver, all(8080)]])).outcome).toMatchObject({
+      kind: "moved",
+      port: 8080,
+    });
+    expect(
+      (
+        await run([[all(38409, "::ffff:127.0.0.11")]], {
+          wait: { timeoutMs: 5_000, pollMs: 2_500, settleMs: 0 },
+        })
+      ).outcome,
+    ).toMatchObject({
+      kind: "failed",
+      reason: expect.stringContaining("nothing accepts connections on port 3000"),
+    });
+  });
+
   test("nothing listening after the wait fails", async () => {
     const result = await run([[]]);
     expect(result.outcome).toEqual({

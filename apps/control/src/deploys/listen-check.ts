@@ -47,6 +47,20 @@ export type ListenOutcome =
 export const NOT_CHECKED = "Couldn't check which ports the app listens on.";
 
 /** 127.0.0.0/8, ::1, and IPv4-mapped loopback: only the container itself reaches them. */
+/**
+ * Docker's own DNS server for the container's networks: on a user-defined network (nearzero-edge
+ * is one) Docker starts it inside every container's network namespace, on 127.0.0.11 and a random
+ * TCP port. It is Docker's, never the app's, so the check doesn't count it.
+ */
+export const DOCKER_RESOLVER = "127.0.0.11";
+
+/** The sockets the app opened: all but Docker's DNS server. */
+export function appSockets(sockets: readonly ListeningSocket[]): ListeningSocket[] {
+  return sockets.filter(
+    (item) => item.address.toLowerCase().replace(/^::ffff:/, "") !== DOCKER_RESOLVER,
+  );
+}
+
 export function isLoopback(address: string): boolean {
   const plain = address.toLowerCase().replace(/^::ffff:(?=\d+\.)/, "");
   return /^127\./.test(plain) || plain === "::1";
@@ -108,11 +122,12 @@ export function judge(
     timeoutMs: number;
   },
 ): Verdict {
+  const own = appSockets(sockets);
   const reachable = [
-    ...new Set(sockets.filter((item) => !isLoopback(item.address)).map((item) => item.port)),
+    ...new Set(own.filter((item) => !isLoopback(item.address)).map((item) => item.port)),
   ].sort((a, b) => a - b);
   // IPv4 first, so the message names 127.0.0.1 before ::1.
-  const loopback = sockets
+  const loopback = own
     .filter((item) => isLoopback(item.address))
     .sort((a, b) => Number(a.address.includes(":")) - Number(b.address.includes(":")));
   const missing = routedPorts(input.routes).filter((port) => !reachable.includes(port));
