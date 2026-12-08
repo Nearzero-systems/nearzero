@@ -73,6 +73,8 @@ const overridden = shared
     canEdit={variables.can.edit}
     emptyTitle="No variables of its own yet."
     variant="inline"
+    serviceId={service.id}
+    canDeploy={service.can.deploy}
   />
   {
     sharedMasked ? (

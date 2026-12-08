@@ -25,7 +25,21 @@ import {
 export { FORM_COMMENTS_NOTE, TEXT_MODE_HINT };
 
 export const SAVED_MESSAGE = "Variables saved";
+/** A service never deployed: the words before 32.27c. */
 export const SAVED_DETAIL = "They reach the service on its next deploy.";
+/** A deployed service (spec 32.27c), with "Redeploy now" for people who may deploy it. */
+export const SAVED_REDEPLOY = "Variables saved. Redeploy to apply them.";
+export const REDEPLOY_NOW = "Redeploy now";
+
+/**
+ * Saving shared variables (spec 32.27c): "Saved. 3 deployed services get them on their next
+ * deploy." The count is the environment's deployed applications and databases.
+ */
+export function sharedSavedMessage(deployed: number): string {
+  if (deployed <= 0) return "Saved. No service in this environment is deployed yet.";
+  if (deployed === 1) return "Saved. 1 deployed service gets them on its next deploy.";
+  return `Saved. ${deployed} deployed services get them on their next deploy.`;
+}
 
 export interface EditorRow extends EnvRowInput {
   /** Comment and empty lines right above it, exactly as saved. Shown, never edited, in the form. */

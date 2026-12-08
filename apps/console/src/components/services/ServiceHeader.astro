@@ -1,11 +1,13 @@
 ---
+import { PENDING_REDEPLOY_LABEL } from "@nearzero/shared/browser";
 import type { ServiceDetail, ServiceHostnames } from "../../lib/data/index.ts";
-import { confirmText, headerActions, liveUrl } from "../../lib/deploys.ts";
+import { confirmText, hasPendingChanges, headerActions, liveUrl } from "../../lib/deploys.ts";
 import { composeFormat, isDatabase, isRoutable, servicePort } from "../../lib/projects.ts";
 import Button from "../ui/Button.astro";
 import Icon from "../ui/Icon.astro";
 import LinkTabs from "../ui/LinkTabs.astro";
 import LiveAt from "./LiveAt.astro";
+import PendingChanges from "./PendingChanges.astro";
 
 /**
  * A service page's header (spec 6.2, 7.2, 8.2, 21.10), as two strips: a 48px title strip with a
@@ -15,6 +17,10 @@ import LiveAt from "./LiveAt.astro";
  * action asks "Confirm action" first (client/deploys.ts). Visit opens the first hostname; Create
  * URL gives the service a generated one when it has none and one can be generated. Below it, the
  * "Live at" banner shows once after the creation page or Create URL.
+ *
+ * With saved changes waiting for a deploy (spec 32.27c), Redeploy (a database's Deploy) becomes
+ * the filled main button with a small dot, named "Redeploy (changes waiting)" for screen readers,
+ * and the "changes waiting" banner shows under the strip.
  */
 interface Props {
   service: ServiceDetail;
@@ -40,6 +46,10 @@ const labels = { deploy: "Deploy", redeploy: "Redeploy" } as const;
 const runtimeLabels = { start: "Start", stop: "Stop", reload: "Reload" } as const;
 const port = service.kind === "application" ? servicePort(service) : null;
 const inProgress = service.deploy?.inProgress ?? null;
+// Saved changes wait for a deploy (spec 32.27c): the main action is the filled button.
+const waiting = hasPendingChanges(service) && actions.primary !== null;
+const primaryLabel = database ? "Deploy" : actions.primary ? labels[actions.primary] : "";
+const primaryVariant = waiting ? "primary" : database ? "secondary" : "outline";
 ---
 
 <div class="nz-strip nz-strip--service nz-service-head nz-service-strip">
@@ -61,14 +71,17 @@ const inProgress = service.deploy?.inProgress ?? null;
     {
       actions.primary && (
         <Button
-          variant={database ? "secondary" : "outline"}
+          variant={primaryVariant}
+          label={waiting ? (database ? "Deploy (changes waiting)" : PENDING_REDEPLOY_LABEL) : undefined}
           data-service-action={actions.primary}
           data-service-id={service.id}
           data-confirm-text={confirmText(actions.primary, service, environment)}
-          data-confirm-label={labels[actions.primary]}
+          data-confirm-label={primaryLabel}
+          data-changes-waiting={waiting ? "true" : undefined}
           disabled={actions.busy}
         >
-          {database ? "Deploy" : labels[actions.primary]}
+          {primaryLabel}
+          {waiting && <span class="nz-btn-dot" aria-hidden="true"></span>}
         </Button>
       )
     }
@@ -131,4 +144,5 @@ const inProgress = service.deploy?.inProgress ?? null;
     }
   </div>
 </div>
+<PendingChanges service={service} />
 <LiveAt serviceId={service.id} />

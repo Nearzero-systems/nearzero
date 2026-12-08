@@ -1,6 +1,7 @@
 ---
 import { PORTS_NOTE } from "@nearzero/shared/browser";
 import type { ServiceDetail, ShareableVolume } from "../../lib/data/index.ts";
+import { hasRunningVersion } from "../../lib/deploys.ts";
 import { mountRows, portRows } from "../../lib/runtime-rules.ts";
 import Button from "../ui/Button.astro";
 import Fold from "../ui/Fold.astro";
@@ -28,11 +29,13 @@ const mounts = mountRows(service.settings);
 const appNames = new Map(shareable.map((item) => [item.serviceId, item.serviceName]));
 const edit = service.can.configure;
 const offerDeploy = service.can.deploy ? service.id : "";
+// "Redeploy now" once the service has a version that ran (spec 32.27c).
+const deployed = hasRunningVersion(service) ? "true" : "false";
 ---
 
 <div class="nz-folds">
   <Fold title="Ports" info="Container ports published on the server, for protocols other than web traffic." open>
-    <form class="nz-form nz-form--flush" data-ports-form data-service-id={service.id} data-offer-deploy={offerDeploy} data-scripted novalidate>
+    <form class="nz-form nz-form--flush" data-ports-form data-service-id={service.id} data-offer-deploy={offerDeploy} data-deployed={deployed} data-scripted novalidate>
       <div class="nz-fold-tools">
         <p class="nz-dim">{PORTS_NOTE} Publish a port only for other protocols. Changes apply on the next deploy.</p>
         {edit && <Button variant="outline" data-row-add="port">Add port</Button>}
@@ -93,7 +96,7 @@ const offerDeploy = service.can.deploy ? service.id : "";
   </Fold>
 
   <Fold title="Mounts" info="Volumes, bind mounts and secret files the container sees." open>
-    <form class="nz-form nz-form--flush" data-mounts-form data-service-id={service.id} data-offer-deploy={offerDeploy} data-scripted novalidate>
+    <form class="nz-form nz-form--flush" data-mounts-form data-service-id={service.id} data-offer-deploy={offerDeploy} data-deployed={deployed} data-scripted novalidate>
       <div class="nz-fold-tools">
         <p class="nz-dim">
           A named volume, a bind mount from the server, or a file whose content is kept as a secret. Changes apply on the

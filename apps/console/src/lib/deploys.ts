@@ -99,6 +99,25 @@ export interface HeaderActions {
   busy: boolean;
 }
 
+/**
+ * Whether a service has a version that ran (running or stopped), so a saved change waits for a
+ * redeploy rather than a first deploy (spec 32.27c). While a deploy runs, the last one decides.
+ */
+export function hasRunningVersion(service: {
+  status: string;
+  deploy?: { last: { succeeded: boolean } | null } | undefined;
+}): boolean {
+  if (service.status === "running" || service.status === "stopped") return true;
+  return service.status === "deploying" && service.deploy?.last?.succeeded === true;
+}
+
+/** Saved changes its running version doesn't have yet (spec 32.27c). */
+export function hasPendingChanges(service: {
+  pendingChanges?: { groups: readonly string[] } | null | undefined;
+}): boolean {
+  return (service.pendingChanges?.groups.length ?? 0) > 0;
+}
+
 /** Which header actions a service shows for its state (spec 6.2, 7.2, 8.2). */
 export function headerActions(service: {
   kind: string;
@@ -107,6 +126,7 @@ export function headerActions(service: {
   deploy?: { inProgress: unknown | null } | undefined;
   /** A Compose service's format; Stacks have no Start (spec 7.2). */
   format?: "compose" | "stack";
+  pendingChanges?: { groups: readonly string[] } | null | undefined;
 }): HeaderActions {
   const none: HeaderActions = {
     primary: null,
@@ -138,8 +158,10 @@ export function headerActions(service: {
   let primary: "deploy" | "redeploy" | null = null;
   if (!deploying) {
     // A database offers Deploy only when it isn't running (spec 8.2; B3-22): a deploy stops it
-    // first, so one click on a plain "Deploy" mustn't take a running database down.
-    if (database) primary = running ? null : "deploy";
+    // first, so one click on a plain "Deploy" mustn't take a running database down. With saved
+    // changes waiting it offers it again, as a redeploy whose confirmation says it stops for a
+    // moment (spec 32.27c).
+    if (database) primary = running ? (hasPendingChanges(service) ? "redeploy" : null) : "deploy";
     else primary = deployed ? "redeploy" : "deploy";
   }
   if (!deploying && running && service.kind === "application") {

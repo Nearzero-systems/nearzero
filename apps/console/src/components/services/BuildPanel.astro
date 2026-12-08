@@ -6,6 +6,7 @@ import {
   RAILPACK_VERSIONS,
 } from "@nearzero/shared/browser";
 import type { ServiceDetail } from "../../lib/data/index.ts";
+import { hasRunningVersion } from "../../lib/deploys.ts";
 import Button from "../ui/Button.astro";
 import Field from "../ui/Field.astro";
 import Fold from "../ui/Fold.astro";
@@ -29,7 +30,15 @@ const disabled = !service.can.configure;
 ---
 
 <Fold title="Build" info="How the image is built from the repository: the builder and its commands.">
-  <form class="nz-form" data-build-form data-service-id={service.id} data-scripted novalidate>
+  <form
+    class="nz-form"
+    data-build-form
+    data-service-id={service.id}
+    data-offer-deploy={service.can.deploy ? service.id : ""}
+    data-deployed={hasRunningVersion(service) ? "true" : "false"}
+    data-scripted
+    novalidate
+  >
     <div class="nz-form-grid-2">
       <Field
         id="nz-build-type"

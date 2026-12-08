@@ -12,6 +12,7 @@ import {
 import type { z } from "zod";
 import { UNSEEN_WORDS } from "../access/redact.ts";
 import { recordAudit } from "../audit/audit.ts";
+import { hasDeployedVersion } from "../deploys/pending.ts";
 import { portConflicts } from "../deploys/pipeline.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { serviceTarget } from "../projects/objects.ts";
@@ -300,6 +301,13 @@ export async function saveBuild(
   });
 }
 
+/** A deployed app's change waits for a redeploy (spec 32.27c); a new one's, for its first deploy. */
+async function applyNote(services: ControlServices, serviceId: string): Promise<string> {
+  return (await hasDeployedVersion(services.db, serviceId))
+    ? "Redeploy to apply the change."
+    : "Deploy to apply the change.";
+}
+
 export async function savePorts(
   services: ControlServices,
   actor: WorkspaceActor,
@@ -320,7 +328,7 @@ export async function savePorts(
   const service = await save(services, actor, row.id, settings, null, "service.ports-changed", {
     count: input.ports.length,
   });
-  return { service, notes: [PORTS_NOTE, "Deploy to apply the change."] };
+  return { service, notes: [PORTS_NOTE, await applyNote(services, row.id)] };
 }
 
 export async function saveMounts(
@@ -440,7 +448,7 @@ export async function saveMounts(
     "service.mounts-changed",
     { count: mounts.length, deleteVolumeData: toDelete },
   );
-  const notes = [...warnings, "Deploy to apply the change."];
+  const notes = [...warnings, await applyNote(services, row.id)];
   const keptData = removedVolumes
     .filter((mount) => !input.deleteVolumeData.includes(mount.name))
     .map((mount) => mount.name);

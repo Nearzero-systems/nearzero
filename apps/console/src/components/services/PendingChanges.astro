@@ -1,0 +1,63 @@
+---
+import { PENDING_RELOAD_TEXT, pendingChangesText } from "@nearzero/shared/browser";
+import type { ServiceDetail } from "../../lib/data/index.ts";
+import { confirmText, hasPendingChanges } from "../../lib/deploys.ts";
+import Button from "../ui/Button.astro";
+import Icon from "../ui/Icon.astro";
+
+/**
+ * "Changes waiting" under a service's header (spec 32.27c): what was saved since the running
+ * version deployed ("Variables and ports changed since the last deploy. Redeploy to apply them."),
+ * with Redeploy, and Reload when a Reload applies every change. The buttons go through the
+ * header's "Confirm action" (client/deploys.ts) and show only to people who may deploy; others
+ * read the words. It goes away once a deploy that applies the changes succeeds.
+ */
+interface Props {
+  service: ServiceDetail;
+}
+
+const { service } = Astro.props;
+const pending = service.pendingChanges ?? null;
+const show = pending !== null && hasPendingChanges(service);
+const environment = service.environment.name;
+const canDeploy = service.can.deploy;
+// Reload is the running app's (spec 6.2): offered when it applies everything that waits.
+const reload =
+  show && pending.reloadApplies && service.kind === "application" && service.status === "running";
+---
+
+{
+  show && (
+    <div class="nz-pending" role="status" data-pending-changes={service.id}>
+      <Icon name="info" />
+      <p class="nz-pending-text">
+        {pendingChangesText(pending.groups)}
+        {reload && ` ${PENDING_RELOAD_TEXT}`}
+      </p>
+      {canDeploy && (
+        <span class="nz-pending-tools">
+          <Button
+            variant="outline"
+            data-service-action="redeploy"
+            data-service-id={service.id}
+            data-confirm-text={confirmText("redeploy", service, environment)}
+            data-confirm-label="Redeploy"
+          >
+            Redeploy
+          </Button>
+          {reload && (
+            <Button
+              variant="outline"
+              data-service-action="reload"
+              data-service-id={service.id}
+              data-confirm-text={confirmText("reload", service, environment)}
+              data-confirm-label="Reload"
+            >
+              Reload
+            </Button>
+          )}
+        </span>
+      )}
+    </div>
+  )
+}

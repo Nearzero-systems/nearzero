@@ -8,8 +8,11 @@ import {
   formProblems,
   pasteRows,
   problemLabel,
+  REDEPLOY_NOW,
   SAVED_DETAIL,
   SAVED_MESSAGE,
+  SAVED_REDEPLOY,
+  sharedSavedMessage,
   shouldMergePaste,
   sizeLabel,
   startEditing,
@@ -19,6 +22,7 @@ import {
   warningsFor,
 } from "../lib/variables-editor.ts";
 import { asApiError, callApi, refreshPage } from "./api.ts";
+import { redeployAndFollow } from "./deploys.ts";
 import { showToast } from "./toasts.ts";
 
 /**
@@ -332,11 +336,12 @@ async function save(editor: Editor): Promise<void> {
   const saveButton = editor.host.querySelector<HTMLButtonElement>("[data-vars-save]");
   saveButton?.setAttribute("aria-disabled", "true");
   try {
-    await callApi("PUT", editor.root.dataset.apiPath ?? "", {
-      text: currentText(editor),
-      baseVersion: editor.version,
-    });
-    showToast(`${SAVED_MESSAGE}. ${SAVED_DETAIL}`, { tone: "success" });
+    const answer = await callApi<{ deployed?: boolean; deployedServices?: number }>(
+      "PUT",
+      editor.root.dataset.apiPath ?? "",
+      { text: currentText(editor), baseVersion: editor.version },
+    );
+    announceSaved(editor.root, answer);
     closeEditor(editor);
     await refreshPage();
   } catch (error) {
@@ -346,6 +351,32 @@ async function save(editor: Editor): Promise<void> {
   } finally {
     saveButton?.removeAttribute("aria-disabled");
   }
+}
+
+/**
+ * What a save says (spec 32.27c): shared variables, how many deployed services get them; a
+ * deployed service's, "Redeploy to apply them." with Redeploy now for people who may deploy it;
+ * a service never deployed, the words from before.
+ */
+function announceSaved(
+  root: HTMLElement,
+  answer: { deployed?: boolean; deployedServices?: number },
+): void {
+  if (typeof answer.deployedServices === "number") {
+    showToast(sharedSavedMessage(answer.deployedServices), { tone: "success" });
+    return;
+  }
+  const serviceId = root.dataset.serviceId;
+  if (!answer.deployed || !serviceId) {
+    showToast(`${SAVED_MESSAGE}. ${SAVED_DETAIL}`, { tone: "success" });
+    return;
+  }
+  showToast(SAVED_REDEPLOY, {
+    tone: "success",
+    ...(root.dataset.canDeploy === "true"
+      ? { action: { label: REDEPLOY_NOW, run: () => void redeployAndFollow(serviceId) } }
+      : {}),
+  });
 }
 
 function editorOf(element: Element | null): Editor | null {

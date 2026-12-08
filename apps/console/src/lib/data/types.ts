@@ -4,6 +4,7 @@ import type {
   AvatarKind,
   Capability,
   InvitableRole,
+  PendingChanges,
   Role,
 } from "@nearzero/shared";
 import type { AstroCookies } from "astro";
@@ -407,6 +408,11 @@ export interface ServiceDetail extends ServiceView {
   project: { id: string; name: string };
   /** Copies in other environments the viewer can open. */
   copies: ServiceCopy[];
+  /**
+   * Saved changes its running version doesn't have (spec 32.27c): null when never deployed, while
+   * deploying, when its variables can't be read, and for Compose; absent from older answers.
+   */
+  pendingChanges?: PendingChanges | null;
 }
 
 /**

@@ -31,6 +31,9 @@ interface Props {
   variant?: "card" | "inline";
   editHref?: string;
   note?: string;
+  /** A service's own variables: saving offers "Redeploy now" when it may be deployed (32.27c). */
+  serviceId?: string;
+  canDeploy?: boolean;
 }
 
 const {
@@ -46,6 +49,8 @@ const {
   variant = "card",
   editHref,
   note,
+  serviceId,
+  canDeploy = false,
 } = Astro.props;
 const count = variables.count;
 const editable = canEdit && !readOnly && !variables.unreadable;
@@ -59,6 +64,8 @@ const editable = canEdit && !readOnly && !variables.unreadable;
       data-vars
       data-api-path={apiPath}
       data-version={variables.version}
+      data-service-id={serviceId}
+      data-can-deploy={serviceId ? String(canDeploy) : undefined}
       aria-labelledby={`${id}-title`}
     >
       <div class="nz-vars-head">
@@ -122,6 +129,8 @@ const editable = canEdit && !readOnly && !variables.unreadable;
   data-vars
   data-api-path={apiPath}
   data-version={variables.version}
+  data-service-id={serviceId}
+  data-can-deploy={serviceId ? String(canDeploy) : undefined}
   aria-labelledby={`${id}-title`}
 >
   <div class="nz-section-head">

@@ -38,6 +38,42 @@ export async function deployAndTell(serviceId: string, redeploy = false): Promis
   return result;
 }
 
+/**
+ * Opens a deploy's live log on the page: the service page's live panel when it shows one (after
+ * a refresh it follows the new deploy), else the "Deployment logs" dialog.
+ */
+function openLiveLog(deploymentId: string): void {
+  const live = document.querySelector<HTMLDetailsElement>("details[data-deploy-watch]");
+  if (live) {
+    live.open = true;
+    live.scrollIntoView({ block: "nearest" });
+    return;
+  }
+  const dialog = document.querySelector<HTMLDialogElement>("#nz-deployment-log");
+  const root = dialog?.querySelector<HTMLElement>("[data-deploy-log]");
+  if (!dialog || !root) return;
+  for (const [name, text] of [
+    ["title", "Redeploy"],
+    ["status", "Queued"],
+  ] as const) {
+    const slot = dialog.querySelector<HTMLElement>(`[data-fill-text="${name}"]`);
+    if (slot) slot.textContent = text;
+  }
+  openDialog(dialog);
+  openDeployLog(root, deploymentId, { live: true });
+}
+
+/**
+ * "Redeploy now" after a save (spec 32.27c): the person chose it in the toast, so it starts at
+ * once, then the page refreshes (the banner gives way to the running deploy) and its log opens.
+ */
+export async function redeployAndFollow(serviceId: string): Promise<void> {
+  const result = await deployAndTell(serviceId, true);
+  if (result.status !== "started") return;
+  await refreshPage();
+  openLiveLog(result.deploymentId);
+}
+
 /** Remembers an address for the service page's "Live at" banner (shown once). */
 export function rememberLiveAt(serviceId: string, url: string): void {
   try {

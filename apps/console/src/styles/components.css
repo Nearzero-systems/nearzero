@@ -41,6 +41,15 @@
     margin-right: -2px;
   }
 
+  /* The small dot on the header's main button while saved changes wait (spec 32.27c). */
+  .nz-btn-dot {
+    width: 6px;
+    height: 6px;
+    flex: none;
+    border-radius: 9999px;
+    background: var(--nz-warn-dot);
+  }
+
   .nz-btn:disabled,
   .nz-btn[aria-disabled="true"] {
     opacity: 0.5;

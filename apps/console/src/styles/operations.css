@@ -586,6 +586,46 @@
     gap: 4px;
   }
 
+  /* ---------- Changes waiting for a deploy (spec 32.27c) ----------
+     Under the service strip, like "Live at": amber hairline and tint, the words, then Redeploy
+     (and Reload) for people who may deploy. */
+  .nz-pending {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    margin: 12px 12px 0;
+    padding: 6px 10px;
+    border: 1px solid var(--nz-pending-line);
+    border-radius: 6px;
+    background: var(--nz-pending-fill);
+  }
+
+  .nz-pending > svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    color: var(--nz-warn);
+  }
+
+  .nz-pending-text {
+    flex: 1 1 16rem;
+    min-width: 0;
+    margin: 0;
+    color: var(--nz-text);
+    overflow-wrap: anywhere;
+  }
+
+  .nz-pending-tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .nz-pending + .nz-live-at {
+    margin: 8px 12px 0;
+  }
+
   /* ---------- Overview facts, hostnames, webhook ---------- */
   .nz-domain-fact {
     display: flex;
