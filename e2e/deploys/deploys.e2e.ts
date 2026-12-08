@@ -5,6 +5,7 @@ import { VERSION } from "@nearzero/shared";
 import { $ } from "bun";
 import { ObjectRegistry } from "../../apps/control/src/access/objects.ts";
 import { HostnameProviders } from "../../apps/control/src/deploys/hostnames.ts";
+import { listenWait } from "../../apps/control/src/deploys/listen-check.ts";
 import { createJobCatalog } from "../../apps/control/src/jobs/catalog.ts";
 import { JobQueue } from "../../apps/control/src/jobs/queue.ts";
 import { JobWorker } from "../../apps/control/src/jobs/worker.ts";
@@ -20,6 +21,7 @@ import {
   type Harness,
   setUpOwner,
 } from "../../apps/control/test/support/harness.ts";
+import { parseListening } from "../../runner/src/docker/listening.ts";
 import { CONTROL_LISTEN, DindHost, eventually, PLATFORM } from "../runner/dind.ts";
 
 /**
@@ -37,6 +39,9 @@ import { CONTROL_LISTEN, DindHost, eventually, PLATFORM } from "../runner/dind.t
  * the old version serving, two webhook calls during a running build make exactly two deploys,
  * a cancel stops a build, a Nixpacks build that fails on its Node.js version is tried once more
  * with the next one (spec 32.15), and deleting the project leaves nothing behind on the host.
+ * Traffic goes where an app listens (spec 32.27b): its PORT variable, the one other port it
+ * listens on, or a failed deploy that leaves the old version serving when it listens only on
+ * 127.0.0.1, never listens, or listens elsewhere than a typed port.
  */
 
 const ROOT = resolve(import.meta.dir, "..", "..");
@@ -520,6 +525,121 @@ describe("deploying to a server through its runner", () => {
     expect(done.status).toBe("active");
     expect(await deployLog(done.id)).toContain("Service port 80: the image declares 80/tcp.");
     await serves("nginx-auto.test.localhost", "Welcome to nginx!");
+  }, 600_000);
+
+  /** A start command for node:24-alpine: a server answering `text`, listening as `listen` says. */
+  const nodeServer = (text: string, listen: string) =>
+    `node -e "require('http').createServer((q, s) => s.end('${text}')).listen(${listen}, () => console.log('${text} is listening'))"`;
+
+  async function startCommand(service: string, start: string): Promise<void> {
+    const saved = await owner.put(`/services/${ids[service]}/build`, {
+      builder: { type: "automatic" },
+      commands: { install: "", build: "", start },
+    });
+    expect(saved.status).toBe(200);
+  }
+
+  test("an Express-style app with PORT=5000, no EXPOSE and no typed port answers at its hostname (32.27b)", async () => {
+    await createApp("port-var", { image: "node:24-alpine" });
+    await owner.put(`/services/${ids["port-var"]}/variables`, { text: "PORT=5000\n" });
+    await startCommand("port-var", nodeServer("port app v1", "process.env.PORT"));
+    const done = await deployAndWait("port-var");
+    expect(done.status).toBe("active");
+    const text = await deployLog(done.id);
+    expect(text).toContain("Service port 5000: your PORT variable.");
+    expect(text).toContain("Waiting for the app to listen on port 5000…");
+    await serves("port-var.test.localhost", "port app v1");
+    // What the runner reads, and how: in a container's network namespace, with nothing in the
+    // image. The helper it may start is gone again.
+    const container = (
+      await HOST.must(
+        `docker ps --filter label=dev.nearzero.deployment=${done.id} --format '{{.ID}}' | head -n 1`,
+      )
+    ).trim();
+    const answer = (await harness.services.runners.command(
+      serverId,
+      "container.listening",
+      { id: container },
+      { timeoutMs: 60_000 },
+    )) as { readable: boolean; via?: string; sockets?: { port: number; address: string }[] };
+    console.log(`container.listening read the sockets through: ${answer.via}`);
+    expect(answer.readable).toBe(true);
+    // Node listens on :: (every address, IPv6 and IPv4) where the container has IPv6, else 0.0.0.0.
+    const everywhere = (sockets: { port: number; address: string }[] | undefined) =>
+      (sockets ?? []).some(
+        (socket) => socket.port === 5000 && ["::", "0.0.0.0"].includes(socket.address),
+      );
+    expect(everywhere(answer.sockets)).toBe(true);
+    expect((await HOST.must("docker ps -aq --filter name=nearzero-router-listen")).trim()).toBe("");
+    // The same tables as the server's own /proc has them for the container's process.
+    const pid = (await HOST.must(`docker inspect --format '{{.State.Pid}}' ${container}`)).trim();
+    const tables = await HOST.must(`cat /proc/${pid}/net/tcp /proc/${pid}/net/tcp6`);
+    expect(parseListening(tables)).toEqual(answer.sockets ?? []);
+    expect(everywhere(parseListening(tables))).toBe(true);
+  }, 600_000);
+
+  test("an app that listens only on 127.0.0.1 fails with how to fix it, and the old version keeps answering", async () => {
+    await startCommand("port-var", nodeServer("port app v2", "process.env.PORT, '127.0.0.1'"));
+    const done = await deployAndWait("port-var");
+    expect(done.status).toBe("failed");
+    expect(done.error).toBe(
+      'The app listens on 127.0.0.1:5000, which only the container itself can reach. Make it listen on 0.0.0.0, for example app.listen(port, "0.0.0.0").',
+    );
+    // The failed deployment keeps its log and the container's last output.
+    expect(await deployLog(done.id)).toContain("port app v2 is listening");
+    await serves("port-var.test.localhost", "port app v1");
+    expect(
+      (await HOST.must(`docker ps -aq --filter label=dev.nearzero.deployment=${done.id}`)).trim(),
+    ).toBe("");
+  }, 600_000);
+
+  test("an app that never listens fails after the wait, and the old version keeps answering", async () => {
+    await startCommand("port-var", "echo 'port app v3 is warming up'; exec sleep 3600");
+    const before = { ...listenWait };
+    // Deploys wait 2 minutes; the suite waits 20 seconds.
+    listenWait.timeoutMs = 20_000;
+    let done: Awaited<ReturnType<typeof deployAndWait>>;
+    try {
+      done = await deployAndWait("port-var");
+    } finally {
+      Object.assign(listenWait, before);
+    }
+    expect(done.status).toBe("failed");
+    expect(done.error).toBe(
+      "The new version is running, but nothing accepts connections on port 5000 after 20 seconds, so visitors would get Bad Gateway. Check its logs: it may be stuck before it starts its server, or exit its server on an error.",
+    );
+    expect(await deployLog(done.id)).toContain("port app v3 is warming up");
+    await serves("port-var.test.localhost", "port app v1");
+  }, 600_000);
+
+  test("a typed port the app doesn't listen on fails naming both", async () => {
+    const typed = await owner.patch(`/services/${ids["port-var"]}`, {
+      settings: { servicePort: 3000 },
+    });
+    expect(typed.status).toBe(200);
+    await startCommand("port-var", nodeServer("port app v4", "process.env.PORT"));
+    const done = await deployAndWait("port-var");
+    expect(done.status).toBe("failed");
+    expect(done.error).toBe(
+      "port-var.test.localhost sends traffic to port 3000, but the app listens on 5000. Change the port in Settings (or that hostname's port on Domains) so they match.",
+    );
+    expect(await deployLog(done.id)).toContain(
+      "Settings say port 3000, but your PORT variable is 5000, and the app gets PORT=5000. Traffic goes to 3000.",
+    );
+    await serves("port-var.test.localhost", "port app v1");
+  }, 600_000);
+
+  test("an app that listens on one other port, with none typed, gets its traffic there", async () => {
+    await createApp("port-moved", { image: "node:24-alpine" });
+    await startCommand("port-moved", nodeServer("moved app", "8080"));
+    const done = await deployAndWait("port-moved");
+    expect(done.status).toBe("active");
+    expect(await deployLog(done.id)).toContain(
+      "The app listens on 8080, not 3000, so traffic goes to 8080.",
+    );
+    await serves("port-moved.test.localhost", "moved app");
+    const view = (await owner.get(`/services/${ids["port-moved"]}`)).body.service;
+    expect(view.settings).toMatchObject({ servicePort: 8080, servicePortSource: "listening" });
   }, 600_000);
 
   test("a Postgres is reached by its internal URL from the app and by its public port from outside", async () => {
