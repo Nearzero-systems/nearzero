@@ -204,6 +204,51 @@ describe("connecting Gitea and importing a repository", () => {
     expect(deployment.deployment).toMatchObject({ title: "Push from Gitea", trigger: "push" });
   });
 
+  test("a pasted private address the Gitea connection sees is fetched through it (spec 32.27a)", async () => {
+    await page.goto(newApp());
+    const url = page.locator("#nz-app-repo-url");
+    await url.waitFor();
+    // Nearzero can't read it without signing in; the connected Gitea sees it.
+    await url.fill(`${gitea.base.replace(/^http:/, "https:")}/team/docs.git`);
+    await page.locator("[data-app-public-url]").getByRole("button", { name: "Continue" }).click();
+    const configure = page.locator("[data-app-configure]");
+    await configure.waitFor({ state: "visible", timeout: 30_000 });
+    expect(await configure.locator("[data-branch-note]").textContent()).toBe(
+      "This repository is private. Nearzero will fetch it with your Gitea connection gitea-user.",
+    );
+    expect(await configure.locator("#nz-app-repo").inputValue()).toBe("team/docs");
+    expect(await configure.locator("#nz-app-branch").inputValue()).toBe("main");
+    // Its branches and app folders come from Gitea, as when the repository is picked.
+    await page.waitForFunction(() =>
+      Array.from(document.querySelectorAll("[data-git-branches] option")).some(
+        (option) => (option as HTMLOptionElement).value === "develop",
+      ),
+    );
+    await page.waitForFunction(() =>
+      Array.from(
+        (document.querySelector("[data-git-build-path]") as HTMLSelectElement).options,
+      ).some((option) => option.value === "apps/api"),
+    );
+    expect(
+      await configure.evaluate((form) => ({ ...(form as HTMLFormElement).dataset })),
+    ).toMatchObject({ gitSource: "provider", repository: "team/docs" });
+    // Created, the application's source is the Gitea repository, not the address.
+    await Promise.all([
+      page.waitForURL(/\/services\/[0-9a-f-]{36}$/, { timeout: 30_000 }),
+      page.getByRole("button", { name: "Create application" }).click(),
+    ]);
+    const serviceId = page.url().split("/").pop() ?? "";
+    const saved = await api.call<{ source: Record<string, unknown> | null }>(
+      "GET",
+      `/services/${serviceId}/git-source`,
+    );
+    expect(saved.source).toMatchObject({
+      type: "provider",
+      provider: "gitea",
+      repository: "team/docs",
+    });
+  }, 90_000);
+
   test("no script errors, and no code or token in any address", () => {
     expect(problems).toEqual([]);
   });

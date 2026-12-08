@@ -8,7 +8,10 @@ import { nameHint, variablesHint } from "../src/lib/environments.ts";
 import {
   imageProblem,
   isPublicGitUrl,
+  mayBeConnectedRepository,
   portProblem,
+  privateRepositoryNote,
+  type RepositoryMatch,
   repositoryName,
 } from "../src/lib/new-application.ts";
 import {
@@ -478,6 +481,24 @@ describe("creating an application (spec 06 6.1)", () => {
     expect(SERVICE_PORT_HINT).toBe(
       "Leave it empty to use your PORT variable, or the port the image declares.",
     );
+  });
+
+  test("a pasted private repository a connected provider sees (spec 32.27a)", () => {
+    const match = (account: string | null): RepositoryMatch => ({
+      provider: { id: "p1", kind: "github", kindLabel: "GitHub", name: "Acme on GitHub", account },
+      repository: { fullName: "acme/web", name: "web", private: true, defaultBranch: "main" },
+    });
+    expect(privateRepositoryNote(match("acme"))).toBe(
+      "This repository is private. Nearzero will fetch it with your GitHub connection acme.",
+    );
+    // A connection without an account name is called by its own name.
+    expect(privateRepositoryNote(match(null))).toBe(
+      "This repository is private. Nearzero will fetch it with your GitHub connection Acme on GitHub.",
+    );
+    // Only HTTPS addresses are offered to the providers; SSH ones start at main as before.
+    expect(mayBeConnectedRepository(" https://github.com/acme/web ")).toBe(true);
+    expect(mayBeConnectedRepository("HTTPS://github.com/acme/web")).toBe(true);
+    expect(mayBeConnectedRepository("git@github.com:acme/web.git")).toBe(false);
   });
 
   test("ports and images", () => {

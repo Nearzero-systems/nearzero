@@ -5,8 +5,16 @@ import {
   suggestAppNameBase,
 } from "@nearzero/shared/browser";
 import { iconSvg } from "../lib/icons.ts";
-import { isPublicGitUrl, portProblem, repositoryName } from "../lib/new-application.ts";
+import {
+  isPublicGitUrl,
+  mayBeConnectedRepository,
+  portProblem,
+  privateRepositoryNote,
+  type RepositoryMatch,
+  repositoryName,
+} from "../lib/new-application.ts";
 import { asApiError, callApi } from "./api.ts";
+import { loadRepositoryDetails, setBuildPaths } from "./git-repository.ts";
 
 /**
  * The new-application page (spec 06 6.1): "Create without Git" swaps in the image form (sent by
@@ -88,11 +96,46 @@ export const BRANCH_FALLBACK_NOTE =
   "The default branch couldn't be looked up, so the branch is main. Change it if the repository uses another.";
 
 /**
+ * A connected provider this person may use that sees the repository at a pasted address (POST
+ * /git-providers/lookup), or null; a failed question is no answer.
+ */
+async function connectedRepository(address: string): Promise<RepositoryMatch | null> {
+  try {
+    const answer = await callApi<{ match: RepositoryMatch | null }>(
+      "POST",
+      "/git-providers/lookup",
+      { url: address },
+    );
+    return answer.match;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The Configure step fetches through the provider instead of the address (spec 32.27a), as when
+ * the repository is picked from the list: its branches and app folders are loaded.
+ */
+function fetchThroughProvider(
+  page: HTMLElement,
+  configure: HTMLFormElement,
+  match: RepositoryMatch,
+): void {
+  configure.dataset.gitSource = "provider";
+  configure.dataset.providerId = match.provider.id;
+  configure.dataset.repository = match.repository.fullName;
+  setBuildPaths(configure, []);
+  void loadRepositoryDetails(page, configure, match.provider.id, match.repository.fullName);
+}
+
+/**
  * Continue on "Public repository URL": the host is asked for the repository's default branch
  * (POST /git/default-branch; SSH addresses start at main), which fills the Branch field. When it
  * can't be looked up (a missing repository, a host without smart HTTP, a timeout) the branch is
  * "main", stays editable, and a note says so (spec 6.1; B3-29). Only an address that isn't a
- * repository URL at all keeps the person on this step.
+ * repository URL at all keeps the person on this step. An HTTPS address that can't be read
+ * without signing in is offered to the connected providers this person may use: when one sees
+ * the repository, the app fetches it through that provider, and the note says so (spec 32.27a).
  */
 async function continuePublic(page: HTMLElement, form: HTMLFormElement): Promise<void> {
   const input = form.querySelector<HTMLInputElement>('input[name="repositoryUrl"]');
@@ -108,12 +151,14 @@ async function continuePublic(page: HTMLElement, form: HTMLFormElement): Promise
   const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]');
   form.setAttribute("data-busy", "");
   submit?.setAttribute("aria-disabled", "true");
+  const address = input.value.trim();
   let branch: string;
   let fellBack = false;
+  let match: RepositoryMatch | null = null;
   try {
     branch = (
       await callApi<{ branch: string; lookedUp: boolean }>("POST", "/git/default-branch", {
-        url: input.value.trim(),
+        url: address,
       })
     ).branch;
   } catch (error) {
@@ -126,22 +171,25 @@ async function continuePublic(page: HTMLElement, form: HTMLFormElement): Promise
     }
     branch = "main";
     fellBack = true;
+    // It can't be read without signing in: maybe a connected provider sees it (spec 32.27a).
+    if (mayBeConnectedRepository(address)) match = await connectedRepository(address);
   } finally {
     form.removeAttribute("data-busy");
     submit?.removeAttribute("aria-disabled");
   }
   const note = configure.querySelector<HTMLElement>("[data-branch-note]");
   if (note) {
-    note.textContent = fellBack ? BRANCH_FALLBACK_NOTE : "";
-    note.hidden = !fellBack;
+    note.textContent = match ? privateRepositoryNote(match) : fellBack ? BRANCH_FALLBACK_NOTE : "";
+    note.hidden = !match && !fellBack;
   }
   const repository = configure.querySelector<HTMLInputElement>('input[name="repository"]');
-  if (repository) repository.value = input.value.trim();
+  if (repository) repository.value = match ? match.repository.fullName : address;
   const branchInput = configure.querySelector<HTMLInputElement>('input[name="branch"]');
-  if (branchInput) branchInput.value = branch;
+  if (branchInput) branchInput.value = match ? (match.repository.defaultBranch ?? "main") : branch;
   const display = configure.querySelector<HTMLInputElement>('input[name="name"]');
-  if (display && !display.value) display.value = repositoryName(input.value);
+  if (display && !display.value) display.value = repositoryName(address);
   syncAppName(configure, page.dataset.projectName ?? "");
+  if (match) fetchThroughProvider(page, configure, match);
   showStep(page, "configure");
   void refreshDomainPreview(page);
   display?.focus();

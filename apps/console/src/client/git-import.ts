@@ -14,6 +14,7 @@ import { portProblem } from "../lib/new-application.ts";
 import { asApiError, callApi, clearErrors, showErrors, showFormError } from "./api.ts";
 import { followCreatedDeploy } from "./build-panel.ts";
 import { tellCreated } from "./create-service.ts";
+import { loadRepositoryDetails, setBuildPaths, syncCustomPath } from "./git-repository.ts";
 import { refreshDomainPreview } from "./new-application.ts";
 import { showToast } from "./toasts.ts";
 
@@ -170,39 +171,6 @@ function chooseKind(page: HTMLElement, kind: GitProviderKind): void {
   filter?.focus();
 }
 
-function setBuildPaths(
-  form: HTMLFormElement,
-  folders: { path: string; dockerfile: boolean }[],
-): void {
-  const select = form.querySelector<HTMLSelectElement>("[data-git-build-path]");
-  if (!select) return;
-  const options = [{ value: "/", label: "/ (repository root)" }];
-  for (const folder of folders) {
-    if (folder.path === "") continue;
-    options.push({
-      value: folder.path,
-      label: folder.dockerfile ? `${folder.path} (Dockerfile)` : folder.path,
-    });
-  }
-  options.push({ value: "custom", label: "Custom build path" });
-  select.replaceChildren(
-    ...options.map((item) => {
-      const option = document.createElement("option");
-      option.value = item.value;
-      option.textContent = item.label;
-      return option;
-    }),
-  );
-  select.value = "/";
-  syncCustomPath(form);
-}
-
-function syncCustomPath(form: HTMLFormElement): void {
-  const select = form.querySelector<HTMLSelectElement>("[data-git-build-path]");
-  const custom = form.querySelector<HTMLElement>("[data-git-custom-path]");
-  if (custom) custom.hidden = select?.value !== "custom";
-}
-
 function syncAppName(form: HTMLFormElement, projectName: string): void {
   const appName = form.querySelector<HTMLInputElement>("[data-app-name]");
   if (!appName || appName.dataset.edited === "true") return;
@@ -219,6 +187,9 @@ async function pickRepository(page: HTMLElement, repository: Repository): Promis
   form.dataset.repository = repository.fullName;
   const repoField = form.querySelector<HTMLInputElement>('input[name="repository"]');
   if (repoField) repoField.value = repository.fullName;
+  // A note left by the public URL path is about another address.
+  const note = form.querySelector<HTMLElement>("[data-branch-note]");
+  if (note) note.hidden = true;
   const branch = form.querySelector<HTMLInputElement>("[data-git-branch]");
   if (branch) branch.value = repository.defaultBranch ?? "main";
   const display = form.querySelector<HTMLInputElement>('input[name="name"]');
@@ -230,27 +201,7 @@ async function pickRepository(page: HTMLElement, repository: Repository): Promis
   setBuildPaths(form, []);
   showStep(page, "configure");
   display?.focus();
-  const base = `/git-providers/${encodeURIComponent(account)}`;
-  const name = encodeURIComponent(repository.fullName);
-  const [branches, inspected] = await Promise.allSettled([
-    callApi<{ branches: { name: string }[] }>("GET", `${base}/branches?repository=${name}`),
-    callApi<{ appFolders: { path: string; dockerfile: boolean }[] }>(
-      "GET",
-      `${base}/inspect?repository=${name}`,
-    ),
-  ]);
-  if (form.dataset.repository !== repository.fullName) return;
-  const list = page.querySelector<HTMLDataListElement>("[data-git-branches]");
-  if (branches.status === "fulfilled" && list) {
-    list.replaceChildren(
-      ...branches.value.branches.map((item) => {
-        const option = document.createElement("option");
-        option.value = item.name;
-        return option;
-      }),
-    );
-  }
-  if (inspected.status === "fulfilled") setBuildPaths(form, inspected.value.appFolders);
+  await loadRepositoryDetails(page, form, account, repository.fullName);
 }
 
 function fieldProblem(form: HTMLFormElement, name: string, message: string): boolean {
