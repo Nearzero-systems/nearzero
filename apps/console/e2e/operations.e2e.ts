@@ -29,7 +29,9 @@ import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
  *   that table: the label is cut with an ellipsis inside its column, whole in its title, and on
  *   phones its note has a line of its own (spec 32.29d); screenshots go to SHOTS_32_29D (default
  *   test-artifacts/32-29d/);
- * - the Deployments page lists the deploy and its detail shows the build log.
+ * - the Deployments page lists the deploy and its detail shows the build log;
+ * - a server delete that keeps the server (a service couldn't be removed) keeps its reasons in
+ *   the dialog until it is closed, and the page refreshes then (spec 32.29d).
  *
  *   bun test e2e/operations.e2e.ts --timeout=300000      (builds the console first)
  *   E2E_CONSOLE=dev bun test e2e/operations.e2e.ts ...   (uses the dev server)
@@ -974,6 +976,81 @@ describe("deploys, domains, servers and deployments, end to end", () => {
     await page.getByRole("link", { name: "Open service" }).click();
     await page.waitForURL(serviceUrl, { waitUntil: "commit" });
   }, 90_000);
+
+  test("a server delete that keeps the server keeps its reasons until the dialog is closed (spec 32.29d)", async () => {
+    // A second server with a deployed app whose folder its runner can't remove: deleting the
+    // server with its services can't remove that app, so the server is kept, and the dialog
+    // says why.
+    const spare = await addFakeServer(stack.controlUrl, api, { name: "spare-1" });
+    const project = await api.call<{ project: { id: string }; environmentId: string }>(
+      "POST",
+      "/projects",
+      { name: "kept-server" },
+    );
+    const created = await api.call<{ service: { id: string } }>(
+      "POST",
+      `/environments/${project.environmentId}/services`,
+      {
+        serverId: spare.id,
+        kind: "application",
+        name: "stuck",
+        settings: { image: "nginx:alpine", servicePort: 80 },
+      },
+    );
+    const id = created.service.id;
+    try {
+      await api.call("PATCH", `/services/${id}/deploy-settings`, { stabilitySeconds: 1 });
+      await api.call("POST", `/services/${id}/deployments`, {});
+      for (let tries = 0; ; tries++) {
+        const { deployments } = await api.call<{ deployments: { status: string }[] }>(
+          "GET",
+          `/services/${id}/deployments`,
+        );
+        // A deploy that went live is the active one.
+        if (deployments[0]?.status === "active") break;
+        if (tries > 240) throw new Error(`The deploy didn't succeed (${deployments[0]?.status}).`);
+        await Bun.sleep(250);
+      }
+      spare.runner.extraHandlers.set("workdir.remove", async () => {
+        throw new Error("The disk is read-only.");
+      });
+      await page.goto(`${base}/servers`);
+      await page.getByRole("button", { name: "Actions for spare-1" }).click();
+      await page.getByRole("menuitem", { name: "Delete" }).click();
+      const dialog = page.locator("#nz-server-delete");
+      await dialog.locator("[data-server-delete-tick]").check();
+      await dialog.getByRole("button", { name: "Delete services and server" }).click();
+      const message = dialog.locator("[data-server-removal-message]");
+      await message.filter({ hasText: "The server was kept" }).waitFor({ timeout: 30_000 });
+      const reason = "Couldn't remove it from its server:";
+      const items = dialog.locator("[data-server-removal-items]");
+      await items.filter({ hasText: reason }).waitFor();
+      // The reasons stay on screen: the page doesn't refresh under the open dialog, which used
+      // to replace it with a fresh, closed one.
+      await page.waitForTimeout(5000);
+      expect(await dialog.evaluate((element) => (element as HTMLDialogElement).open)).toBe(true);
+      expect(await message.textContent()).toContain("The server was kept");
+      expect(await items.textContent()).toContain(reason);
+      // Closing it refreshes the page (the old list goes), where the server is still listed.
+      const actions = page.getByRole("button", { name: "Actions for spare-1" });
+      await actions.evaluate((element) => element.setAttribute("data-before-close", ""));
+      await dialog.locator("[data-server-removal-close]").click();
+      await dialog.waitFor({ state: "hidden" });
+      await page.waitForFunction(() => !document.querySelector("[data-before-close]"), null, {
+        timeout: 20_000,
+      });
+      await actions.waitFor({ timeout: 20_000 });
+    } finally {
+      spare.runner.extraHandlers.delete("workdir.remove");
+      await api.call("DELETE", `/servers/${spare.id}?deleteServices=true`).catch(() => null);
+      for (let tries = 0; tries < 120; tries++) {
+        const { servers } = await api.call<{ servers: { id: string }[] }>("GET", "/servers");
+        if (!servers.some((item) => item.id === spare.id)) break;
+        await Bun.sleep(500);
+      }
+      await spare.close();
+    }
+  }, 240_000);
 
   test("no page logged a script error or put a secret in an address", () => {
     expect(problems).toEqual([]);

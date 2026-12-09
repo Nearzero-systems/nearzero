@@ -399,8 +399,8 @@ function paintRemoval(dialog: HTMLElement, removal: Removal): void {
 
 /**
  * Follows a server's removal (spec 9.6, 32.28e) until it ends: every service removed, then
- * Nearzero removed from the server and the server deleted, or some service couldn't be. A deleted
- * server's result stays in the dialog until it is closed; the page refreshes then.
+ * Nearzero removed from the server and the server deleted, or some service couldn't be. The
+ * result, deleted or kept, stays in the dialog until it is closed; the page refreshes then.
  */
 async function followRemoval(dialog: HTMLElement, serverId: string, first: Removal): Promise<void> {
   const toggle = (selector: string, shown: boolean) => {
@@ -428,12 +428,12 @@ async function followRemoval(dialog: HTMLElement, serverId: string, first: Remov
     }
     paintRemoval(dialog, removal);
   }
-  if (removal.state === "succeeded") {
-    showToast("Server deleted", { tone: "success" });
-    if ((dialog as HTMLDialogElement).open) {
-      dialog.addEventListener("close", () => void refreshPage(), { once: true });
-      return;
-    }
+  if (removal.state === "succeeded") showToast("Server deleted", { tone: "success" });
+  // Deleted or kept, the page refreshes once the dialog is closed, so the result stays on screen
+  // until then: what was removed, or why each service couldn't be (spec 32.28e, 32.29d).
+  if ((dialog as HTMLDialogElement).open) {
+    dialog.addEventListener("close", () => void refreshPage(), { once: true });
+    return;
   }
   await refreshPage();
 }
