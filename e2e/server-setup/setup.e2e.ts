@@ -916,11 +916,12 @@ describe("(a) a cloud image that refuses root", () => {
         await UBUNTU.must("docker ps -a --filter label=dev.nearzero.service --format '{{.ID}}'")
       ).trim(),
     ).toBe("");
+    // The runner removes its service and files a few seconds after it answered.
+    await nothingOfNearzeroOn(UBUNTU);
     expect((await UBUNTU.exec("systemctl is-enabled nearzero-runner")).out.trim()).not.toBe(
       "enabled",
     );
     expect((await UBUNTU.exec("test -e /var/lib/nearzero-runner/credential")).code).not.toBe(0);
-    await nothingOfNearzeroOn(UBUNTU);
   }, 900_000);
 });
 
