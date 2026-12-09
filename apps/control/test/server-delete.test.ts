@@ -1,0 +1,600 @@
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
+import {
+  alsoHostRemovalNote,
+  FIREWALL_CLOSE_COMMANDS,
+  firewallKeptLine,
+  refusedRemovalNote,
+  SETUP_MESSAGES,
+  UNINSTALL_COMMAND,
+  unreachableRemovalNote,
+} from "@nearzero/shared";
+import { sql } from "kysely";
+import { ObjectRegistry } from "../src/access/objects.ts";
+import { registerProjectObjects } from "../src/projects/objects.ts";
+import { verifyCredential } from "../src/runners/credentials.ts";
+import {
+  fromRunnerAnswer,
+  parseServerDeleteOutput,
+  serverDeleteScript,
+  unrecordedSetup,
+} from "../src/server-setup/server-delete.ts";
+import { configureServerSetup } from "../src/server-setup/settings.ts";
+import {
+  type CommandResult,
+  type ExecOptions,
+  type HostKeyPolicy,
+  SshFailure,
+  type SshSession,
+  type SshTarget,
+} from "../src/server-setup/ssh.ts";
+import { registerServerObjects } from "../src/servers/servers.ts";
+import { FakeRunner } from "./support/fake-runner.ts";
+import {
+  type Browser,
+  createHarness,
+  type Harness,
+  INSTANCE_RESEND,
+  setUpNamedOwner,
+} from "./support/harness.ts";
+import { deleteServerNow, runRemovals } from "./support/server-delete.ts";
+
+/**
+ * Deleting a server removes Nearzero from it (spec 32.28e): its runner does it, or, when the
+ * runner can't, the uninstaller of this version over SSH (the stored key and the recorded host
+ * key only); when neither can, the server is deleted all the same and the result names the
+ * command to run there. Nothing is ever removed from the Nearzero host's machine. The removal
+ * itself runs against real servers in e2e/server-setup.
+ */
+
+setDefaultTimeout(60_000);
+
+const FINGERPRINT = "SHA256:Zk0rbqH3s1Q6s3o8V5mJmQm2d2S0QjG4mS4nE3bVb8A";
+const UBUNTU = `PRETTY_NAME="Ubuntu 24.04.3 LTS"\nID=ubuntu\nID_LIKE=debian\nVERSION_CODENAME=noble\n`;
+
+/** The server SSH reaches, as these tests script it. */
+const ssh = {
+  /** "ok" signs in; "unreachable" never answers; "reject" refuses the key. */
+  mode: "ok" as "ok" | "unreachable" | "reject",
+  /** What the uninstaller answers: its output, exit code and errors. */
+  uninstaller: { stdout: "", code: 0, stderr: "" },
+  /** Every sign-in, with the host key it expected. */
+  connects: [] as { user: string; expected: string | null }[],
+  /** Every script the uninstaller ran with (its first line). */
+  runs: [] as string[],
+};
+
+function result(stdout: string, code = 0, stderr = ""): CommandResult {
+  return { code, signal: null, stdout, stderr };
+}
+
+function connector() {
+  return {
+    async connect(target: SshTarget, policy: HostKeyPolicy): Promise<SshSession> {
+      ssh.connects.push({ user: target.user, expected: policy.expected });
+      if (ssh.mode === "unreachable") throw new SshFailure("unreachable", "connection refused");
+      if (ssh.mode === "reject") throw new SshFailure("key_rejected", "refused");
+      if (policy.expected && policy.expected !== FINGERPRINT) {
+        throw new SshFailure("host_key_changed", "changed", FINGERPRINT);
+      }
+      return {
+        fingerprint: FINGERPRINT,
+        close() {},
+        async shell() {
+          throw new SshFailure("closed", "no pty");
+        },
+        async exec(command: string, options: ExecOptions = {}) {
+          const input = typeof options.stdin === "string" ? options.stdin : "";
+          if (command.startsWith("echo ::nz-ok::")) return result("::nz-ok::\n");
+          if (command === "sudo -n true") return result("");
+          if (input.includes("::os-release::begin")) {
+            return result(
+              `uid=0\nuser=root\narch=x86_64\nbash=/bin/bash\nsudo=/usr/bin/sudo\nsystemd=yes\nmem_kb=2000000\nswap_kb=0\ndisk_free_kb=40000000\n::os-release::begin\n${UBUNTU}::os-release::end\n`,
+            );
+          }
+          if (input.startsWith("set -- --yes --server-delete")) {
+            ssh.runs.push(input.slice(0, input.indexOf("\n")));
+            const { stdout, code, stderr } = ssh.uninstaller;
+            return result(stdout, code, stderr);
+          }
+          return result("");
+        },
+      };
+    },
+  };
+}
+
+let harness: Harness;
+let owner: Browser;
+let keyId = "";
+let runners: FakeRunner[] = [];
+
+beforeAll(async () => {
+  const objects = new ObjectRegistry();
+  registerProjectObjects(objects);
+  registerServerObjects(objects);
+  harness = await createHarness({ instanceEmail: INSTANCE_RESEND, extra: { objects } });
+  configureServerSetup(harness.services, { connector: connector(), strictHostKeyChecking: true });
+});
+
+afterAll(async () => {
+  harness?.services.runners.stop();
+  await harness?.drop();
+});
+
+beforeEach(async () => {
+  for (const runner of runners) runner.disconnect();
+  runners = [];
+  await harness.reset();
+  await sql`truncate ssh_key, server, runner, server_setup_run, server_removal, job cascade`.execute(
+    harness.test.db,
+  );
+  owner = await setUpNamedOwner(harness);
+  const generated = await owner.post("/ssh-keys/generate", { type: "ed25519", name: "deploy" });
+  const key = await owner.post("/ssh-keys", {
+    name: "deploy",
+    publicKey: generated.body.publicKey,
+    privateKey: generated.body.privateKey,
+  });
+  keyId = key.body.key.id;
+  ssh.mode = "ok";
+  ssh.uninstaller = { stdout: "", code: 0, stderr: "" };
+  ssh.connects = [];
+  ssh.runs = [];
+});
+
+/** A server setup signed in to (its host key recorded), as a finished setup leaves it. */
+async function addServer(name = "edge-1", options: { signedIn?: boolean } = {}): Promise<string> {
+  const added = await owner.post("/servers", {
+    name,
+    sshKeyId: keyId,
+    address: "198.51.100.61",
+    sshUser: "root",
+  });
+  expect(added.status).toBe(201);
+  const id = added.body.server.id as string;
+  if (options.signedIn !== false) {
+    await harness.test.db
+      .updateTable("server")
+      .set({ host_key_fingerprint: FINGERPRINT, setup_state: "ready" })
+      .where("id", "=", id)
+      .execute();
+  }
+  return id;
+}
+
+async function connect(serverId: string): Promise<FakeRunner> {
+  const runner = await FakeRunner.connect(harness.test.db, harness.services.runners, serverId);
+  runners.push(runner);
+  for (let i = 0; i < 200 && !harness.services.runners.connection(serverId); i++)
+    await Bun.sleep(5);
+  return runner;
+}
+
+/** What the runner was asked while the server was removed (not what it gets when it connects). */
+function removalCommands(runner: FakeRunner) {
+  return runner.commands.filter(
+    (command) => command.kind === "container.list" || command.kind === "server.uninstall",
+  );
+}
+
+/** A setup run of the given version, whose log holds these lines after its first. */
+async function setupRun(serverId: string, version: string, lines: string[]): Promise<void> {
+  const workspace = await harness.test.db
+    .selectFrom("server")
+    .select("workspace_id")
+    .where("id", "=", serverId)
+    .executeTakeFirstOrThrow();
+  const run = await harness.test.db
+    .insertInto("server_setup_run")
+    .values({
+      server_id: serverId,
+      workspace_id: workspace.workspace_id,
+      state: "succeeded",
+      steps: JSON.stringify([]),
+      ssh_user: "root",
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const text = [`Initializing server setup (Nearzero ${version})`, ...lines];
+  await harness.test.db
+    .insertInto("server_setup_log")
+    .values(text.map((line, index) => ({ run_id: run.id, seq: index + 1, text: line })))
+    .execute();
+}
+
+const ANSWER = {
+  removed: { containers: 4, volumes: 2, networks: 1, images: 3, buildCache: 5, firewallRules: 1 },
+  kept: ["the image nginx:mine, which a container that isn't Nearzero's uses"],
+  files: "removing",
+  setupRemoved: ["the ufw rule allowing 80/tcp", "the Docker CLI plugin docker-compose"],
+};
+
+describe("deleting a server removes Nearzero from it (spec 32.28e)", () => {
+  test("its runner removes Nearzero, then the server's records go; the result lists both", async () => {
+    const id = await addServer();
+    const runner = await connect(id);
+    runner.extraHandlers.set("server.uninstall", async () => ANSWER);
+    const deleted = await deleteServerNow(harness, owner, id);
+    expect(deleted.status).toBe(202);
+    expect(deleted.body.message).toBe(SETUP_MESSAGES.removalStartedEmpty);
+    expect(deleted.removal).toMatchObject({
+      state: "succeeded",
+      message: SETUP_MESSAGES.serverDeleted,
+      items: [],
+      uninstall: {
+        outcome: "removed",
+        via: "runner",
+        note: null,
+        removed: [
+          "4 containers",
+          "2 volumes",
+          "1 network",
+          "3 images",
+          "5 build cache records",
+          "1 firewall rule for the ports apps published",
+          "the ufw rule allowing 80/tcp",
+          "the Docker CLI plugin docker-compose",
+          "the runner and its service, and Nearzero's folders and files",
+        ],
+        kept: ["the image nginx:mine, which a container that isn't Nearzero's uses"],
+        commands: [],
+      },
+    });
+    // It looked for the Nearzero host's containers first, then asked the runner.
+    expect(removalCommands(runner).map((command) => command.kind)).toEqual([
+      "container.list",
+      "server.uninstall",
+    ]);
+    expect(removalCommands(runner)[0]?.params).toEqual({
+      all: true,
+      labels: ["dev.nearzero.component=control"],
+    });
+    expect(removalCommands(runner)[1]?.params).toEqual({
+      delaySeconds: 5,
+      apps: [],
+      setupPlugins: [],
+    });
+    // SSH wasn't needed; the server and its runner's credential are gone.
+    expect(ssh.connects).toEqual([]);
+    expect((await owner.get(`/servers/${id}`)).status).toBe(404);
+    expect(await verifyCredential(harness.test.db, "0".repeat(64))).toBeNull();
+    const audit = await harness.test.db
+      .selectFrom("audit_event")
+      .select(["action", "details"])
+      .where("action", "=", "server.deleted")
+      .executeTakeFirstOrThrow();
+    expect(audit.details).toMatchObject({
+      withServices: false,
+      nearzero: "removed",
+      via: "runner",
+    });
+  });
+
+  test("a runner too old for server.uninstall: the uninstaller of this version runs over SSH", async () => {
+    const id = await addServer();
+    const runner = await connect(id);
+    runner.extraHandlers.set("server.uninstall", async () => {
+      throw Object.assign(new Error("Unknown command."), { code: "unsupported" });
+    });
+    ssh.uninstaller = {
+      stdout: [
+        "  Removing Nearzero and what it deployed...",
+        "nzu-delete=removed",
+        "nzu-delete-removed=Nearzero's containers, volumes, networks and images, and the build cache its builds made",
+        "nzu-delete-removed=the Docker CLI plugin docker-buildx",
+        "nzu-delete-removed=the runner and its service, and Nearzero's folders and files",
+        "nzu-delete-kept=the image nginx:mine, which was on this server before Nearzero, or something else still uses it",
+        "",
+      ].join("\n"),
+      code: 0,
+      stderr: "",
+    };
+    // Set up before 1.1.0, which kept no record: its log names the plugin and the firewall.
+    await setupRun(id, "1.0.4", [
+      "  Installed the buildx plugin 0.29.1.",
+      "  Opened 80/tcp, 443/tcp and 443/udp in ufw.",
+    ]);
+    const deleted = await deleteServerNow(harness, owner, id);
+    expect(deleted.removal).toMatchObject({
+      state: "succeeded",
+      message: SETUP_MESSAGES.serverDeleted,
+      uninstall: {
+        outcome: "removed",
+        via: "ssh",
+        removed: [
+          "Nearzero's containers, volumes, networks and images, and the build cache its builds made",
+          "the Docker CLI plugin docker-buildx",
+          "the runner and its service, and Nearzero's folders and files",
+        ],
+        kept: [
+          "the image nginx:mine, which was on this server before Nearzero, or something else still uses it",
+          firewallKeptLine("ufw"),
+        ],
+        commands: [
+          {
+            what: "Close 80/tcp, 443/tcp and 443/udp in ufw",
+            command: FIREWALL_CLOSE_COMMANDS.ufw,
+          },
+        ],
+      },
+    });
+    // The recorded host key only, and the plugin by name.
+    expect(ssh.connects).toEqual([{ user: "root", expected: FINGERPRINT }]);
+    expect(ssh.runs).toEqual(["set -- --yes --server-delete --setup-plugins=docker-buildx"]);
+    expect((await owner.get(`/servers/${id}`)).status).toBe(404);
+  });
+
+  test("an offline runner: SSH; the uninstaller there refusing is reported, and the server still goes", async () => {
+    const id = await addServer();
+    await harness.test.db
+      .insertInto("runner")
+      .values({ server_id: id, credential_hash: "1".repeat(64) })
+      .execute();
+    ssh.uninstaller = {
+      stdout:
+        "nzu-delete-refused=Docker is installed but isn't running, so Nearzero's containers, volumes and images can't be removed, and nothing was.\nnzu-delete-refused=Start Docker (for example: sudo systemctl start docker), then run this uninstaller again.\n",
+      code: 1,
+      stderr: "Docker is installed but isn't running…\n",
+    };
+    const deleted = await deleteServerNow(harness, owner, id);
+    const note = refusedRemovalNote(
+      "edge-1",
+      "Docker is installed but isn't running, so Nearzero's containers, volumes and images can't be removed, and nothing was. Start Docker (for example: sudo systemctl start docker), then run this uninstaller again.",
+    );
+    expect(note).toEndWith(`To remove it later, run this on the server: ${UNINSTALL_COMMAND}`);
+    expect(deleted.removal).toMatchObject({
+      state: "succeeded",
+      message: `${SETUP_MESSAGES.serverDeleted}. ${note}`,
+      uninstall: {
+        outcome: "refused",
+        via: "ssh",
+        note,
+        commands: [{ what: "Remove Nearzero from the server", command: UNINSTALL_COMMAND }],
+      },
+    });
+    expect((await owner.get(`/servers/${id}`)).status).toBe(404);
+  });
+
+  test("neither the runner nor SSH reaches it: it is deleted, and the result names the command", async () => {
+    const id = await addServer();
+    ssh.mode = "unreachable";
+    const deleted = await deleteServerNow(harness, owner, id);
+    expect(unreachableRemovalNote("edge-1")).toBe(
+      "Couldn't reach edge-1 to remove Nearzero from it. To remove it later, run this on the server: curl -fsSL https://cdn.nearzero.dev/uninstall.sh | sudo bash",
+    );
+    expect(deleted.removal).toMatchObject({
+      state: "succeeded",
+      message: `${SETUP_MESSAGES.serverDeleted}. ${unreachableRemovalNote("edge-1")}`,
+      uninstall: { outcome: "unreachable", via: null, removed: [], kept: [] },
+    });
+    expect(ssh.connects).toHaveLength(1);
+    expect((await owner.get(`/servers/${id}`)).status).toBe(404);
+  });
+
+  test("SSH uses the recorded host key only: without one, it isn't tried", async () => {
+    const id = await addServer("edge-1", { signedIn: false });
+    // A runner that joined with the join command, now offline: Nearzero was there.
+    await harness.test.db
+      .insertInto("runner")
+      .values({ server_id: id, credential_hash: "2".repeat(64) })
+      .execute();
+    const deleted = await deleteServerNow(harness, owner, id);
+    expect(deleted.removal).toMatchObject({ uninstall: { outcome: "unreachable" } });
+    expect(ssh.connects).toEqual([]);
+    // No host key was recorded on the way.
+    expect(
+      await harness.test.db.selectFrom("server").select("id").where("id", "=", id).execute(),
+    ).toEqual([]);
+  });
+
+  test("a server setup never signed in to, with no runner: nothing is tried", async () => {
+    const id = await addServer("edge-1", { signedIn: false });
+    const deleted = await deleteServerNow(harness, owner, id);
+    expect(deleted.removal).toMatchObject({
+      state: "succeeded",
+      message: SETUP_MESSAGES.serverDeleted,
+      uninstall: { outcome: "nothing", via: null, removed: [], kept: [], commands: [] },
+    });
+    expect(ssh.connects).toEqual([]);
+  });
+
+  test("the Nearzero host's machine keeps everything: its runner is never asked to remove", async () => {
+    const id = await addServer();
+    const runner = await connect(id);
+    runner.containers.set("control-1", {
+      id: "control-1",
+      name: "nearzero-control",
+      image: "ghcr.io/nearzero/control:1.1.3",
+      labels: { "dev.nearzero.component": "control", "dev.nearzero.edition": "1" },
+      env: {},
+      state: "running",
+      exitCode: 0,
+      startedAt: new Date().toISOString(),
+      restartCount: 0,
+      output: "",
+      ports: [],
+      files: [],
+      mounts: [],
+      createdAt: Date.now(),
+    });
+    const deleted = await deleteServerNow(harness, owner, id);
+    expect(deleted.removal).toMatchObject({
+      state: "succeeded",
+      message: `${SETUP_MESSAGES.serverDeleted}. ${alsoHostRemovalNote("edge-1")}`,
+      uninstall: { outcome: "host", via: "runner", removed: [], kept: [] },
+    });
+    expect(alsoHostRemovalNote("edge-1")).toBe(
+      "edge-1 is also the Nearzero host, so nothing was removed from it.",
+    );
+    expect(removalCommands(runner).map((command) => command.kind)).toEqual(["container.list"]);
+    expect(ssh.connects).toEqual([]);
+  });
+
+  test("the uninstaller over SSH finds the Nearzero host there: nothing removed, and said", async () => {
+    const id = await addServer();
+    ssh.uninstaller = {
+      stdout:
+        "This server is also the Nearzero host, so nothing was removed from it.\nnzu-delete=host\n",
+      code: 0,
+      stderr: "",
+    };
+    const deleted = await deleteServerNow(harness, owner, id);
+    expect(deleted.removal).toMatchObject({
+      message: `${SETUP_MESSAGES.serverDeleted}. ${alsoHostRemovalNote("edge-1")}`,
+      uninstall: { outcome: "host", via: "ssh" },
+    });
+  });
+
+  test("a job that runs again goes on to the records: Nearzero isn't removed twice", async () => {
+    const id = await addServer();
+    const runner = await connect(id);
+    runner.extraHandlers.set("server.uninstall", async () => ANSWER);
+    const started = await owner.delete(`/servers/${id}`);
+    expect(started.status).toBe(202);
+    // As if an earlier attempt removed Nearzero and stopped before the records went.
+    const written = {
+      outcome: "removed",
+      via: "runner",
+      note: null,
+      removed: ["x"],
+      kept: [],
+      commands: [],
+    };
+    await harness.test.db
+      .updateTable("server_removal")
+      .set({ uninstall: JSON.stringify(written) })
+      .where("server_id", "=", id)
+      .execute();
+    await runRemovals(harness);
+    expect(runner.commands.filter((command) => command.kind === "server.uninstall")).toEqual([]);
+    const followed = (await owner.get(`/servers/${id}/removal`)).body.removal;
+    expect(followed).toMatchObject({ state: "succeeded", uninstall: written });
+  });
+
+  test("with services, the tick is still needed, and they go before Nearzero does", async () => {
+    const id = await addServer();
+    const runner = await connect(id);
+    runner.extraHandlers.set("server.uninstall", async () => ANSWER);
+    const project = await owner.post("/projects", { name: "shop" });
+    const service = await owner.post(`/environments/${project.body.environmentId}/services`, {
+      kind: "redis",
+      name: "cache",
+      serverId: id,
+    });
+    expect(service.status).toBe(201);
+    const refused = await owner.delete(`/servers/${id}`);
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.message).toBe("Server has active services, please delete them first");
+    const deleted = await deleteServerNow(harness, owner, id, "?deleteServices=true");
+    expect(deleted.body.message).toBe(SETUP_MESSAGES.removalStarted);
+    expect(deleted.removal).toMatchObject({
+      state: "succeeded",
+      items: [{ name: "cache", state: "removed" }],
+      uninstall: { outcome: "removed", via: "runner" },
+    });
+    // The service's app is one Nearzero ran there, for its pack caches (32.28f).
+    const asked = runner.commands.find((command) => command.kind === "server.uninstall");
+    expect(asked?.params.apps).toEqual([service.body.service.appName]);
+    const kinds = removalCommands(runner).map((command) => command.kind);
+    expect(kinds.lastIndexOf("container.list")).toBeLessThan(kinds.indexOf("server.uninstall"));
+  });
+});
+
+describe("what the removal reads and writes (spec 32.28e)", () => {
+  test("only setups before 1.1.0 count: later ones recorded what they added", async () => {
+    const id = await addServer();
+    await setupRun(id, "1.0.0", [
+      "  Installed the compose plugin 2.39.1.",
+      "  Opened 80/tcp, 443/tcp and 443/udp in iptables. Save the rules with your distribution's tool to keep them after a reboot.",
+    ]);
+    await setupRun(id, "1.1.0-dev", ["  Installed the buildx plugin 0.29.1."]);
+    await setupRun(id, "1.1.2", [
+      "  Installed the buildx plugin 0.29.1.",
+      "  Opened 80/tcp, 443/tcp and 443/udp in firewalld.",
+    ]);
+    expect(await unrecordedSetup(harness.test.db, id)).toEqual({
+      plugins: ["docker-compose", "docker-buildx"],
+      firewalls: ["iptables"],
+    });
+  });
+
+  test("the uninstaller is this version's, with only names it takes", () => {
+    const script = serverDeleteScript(
+      ["web-abc123", "Bad Name", "x;rm -rf /", "shop-q1w2e3"],
+      ["docker-compose", "../../etc/passwd"],
+    );
+    expect(script.split("\n")[0]).toBe(
+      "set -- --yes --server-delete --apps=web-abc123,shop-q1w2e3 --setup-plugins=docker-compose",
+    );
+    expect(script).toContain("\nNZU_SERVER_DELETE=0\n");
+    expect(script).toEndWith('\nmain "$@"\n');
+  });
+
+  test("the uninstaller's lines are read; anything else it says is not", () => {
+    expect(
+      parseServerDeleteOutput(
+        "noise\nnzu-delete=removed\nnzu-delete-removed=a\u001b[2J thing\nnzu-delete-kept=b\nnzu-delete=other\n",
+      ),
+    ).toEqual({ status: "removed", removed: ["a [2J thing"], kept: ["b"], refused: [] });
+  });
+
+  test("a runner that can't use sudo: its files stay, with the command", () => {
+    const result = fromRunnerAnswer(
+      {
+        removed: {
+          containers: 1,
+          volumes: 0,
+          networks: 0,
+          images: 0,
+          buildCache: 0,
+          firewallRules: 0,
+        },
+        kept: [],
+        files: "no_rights",
+      },
+      "edge-1",
+      [],
+    );
+    expect(result.removed).toEqual(["1 container"]);
+    expect(result.kept).toEqual([
+      "the runner, its folders and files, and what server setup added, because the runner can't use sudo",
+    ]);
+    expect(result.commands).toEqual([
+      { what: "Remove Nearzero from the server", command: UNINSTALL_COMMAND },
+    ]);
+  });
+
+  test("a runner from before 32.28e removes setup's list after answering, and not the old plugins", () => {
+    const result = fromRunnerAnswer(
+      {
+        removed: {
+          containers: 0,
+          volumes: 0,
+          networks: 0,
+          images: 0,
+          buildCache: 0,
+          firewallRules: 0,
+        },
+        kept: [],
+        files: "removing",
+      },
+      "edge-1",
+      ["docker-compose"],
+    );
+    expect(result.removed).toEqual([
+      "what server setup listed adding (firewall rules, Docker CLI plugins)",
+      "the runner and its service, and Nearzero's folders and files",
+    ]);
+    expect(result.kept).toEqual([
+      "the Docker CLI plugin docker-compose, which this runner's version can't remove",
+    ]);
+  });
+});

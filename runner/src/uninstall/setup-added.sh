@@ -10,6 +10,9 @@
 #   firewall ufw|firewalld|iptables 80/tcp|443/tcp|443/udp   a rule it opened (none already there)
 #   cli-plugin docker-compose|docker-buildx                   a Docker CLI plugin it installed
 #   folder /usr/local/lib/docker[/cli-plugins]                a folder it made for them
+# A setup before 1.1.0 kept no list: Nearzero's server delete names the plugins its log shows it
+# installed (NZU_SETUP_PLUGINS, docker-compose and docker-buildx only; spec 32.28e), and the
+# firewall rules it may have opened stay.
 # Its SSH configuration backup and Nearzero's Docker daemon log carry Nearzero's name and go
 # whatever the list says. Docker, the Docker group and the hardened SSH settings stay. Plain sh:
 # the runner's removal script carries this block too (runner/src/uninstall), so a server loses
@@ -20,6 +23,7 @@ NZU_DOCKERD_LOG="/var/log/nearzero-dockerd.log"
 NZU_CLI_PLUGINS="/usr/local/lib/docker/cli-plugins"
 # What was removed, one line each, for the uninstaller's last lines.
 NZU_SETUP_REMOVED=""
+NZU_SETUP_PLUGINS=""
 
 nzu_setup_removed() {
   NZU_SETUP_REMOVED="${NZU_SETUP_REMOVED}$1
@@ -55,6 +59,14 @@ nzu_remove_setup_added() {
     if grep -qx "folder $NZU_CLI_PLUGINS" "$NZU_SETUP_ADDED"; then rmdir "$NZU_CLI_PLUGINS" 2>/dev/null; fi
     if grep -qx "folder ${NZU_CLI_PLUGINS%/*}" "$NZU_SETUP_ADDED"; then rmdir "${NZU_CLI_PLUGINS%/*}" 2>/dev/null; fi
   fi
+  for nzu_what in $NZU_SETUP_PLUGINS; do
+    case "$nzu_what" in
+      docker-compose | docker-buildx)
+        [ -f "$NZU_CLI_PLUGINS/$nzu_what" ] && rm -f "$NZU_CLI_PLUGINS/$nzu_what" &&
+          nzu_setup_removed "the Docker CLI plugin $nzu_what"
+        ;;
+    esac
+  done
   if [ -e "$NZU_SSHD_CONFIG.nearzero-backup" ]; then
     rm -f "$NZU_SSHD_CONFIG.nearzero-backup" && nzu_setup_removed "the SSH configuration backup ($NZU_SSHD_CONFIG.nearzero-backup)"
   fi

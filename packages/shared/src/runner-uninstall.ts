@@ -20,7 +20,16 @@ import { z } from "zod";
  *   credential, state and work folders, the router's folder and the builders.
  *
  * The Nearzero host's runner (in a container) refuses: the uninstaller on the host removes it.
+ * A server's runner on the same machine as the Nearzero host (its Docker runs the control
+ * plane's containers) removes nothing and answers `nearzeroHost` (spec 32.28e).
+ *
+ * Deleting a server sends it too (spec 32.28e), and so does the host's uninstaller for each server
+ * it manages (spec 32.10).
  */
+
+/** The Docker CLI plugins server setup installs, by their file names (scripts.ts pluginInstall). */
+export const SETUP_PLUGIN_FILES = ["docker-compose", "docker-buildx"] as const;
+export type SetupPluginFile = (typeof SETUP_PLUGIN_FILES)[number];
 
 /** An app's name as Nearzero gives it (the image is `nearzero/<app name>`, spec 32.28f). */
 export const UNINSTALL_APP_NAME = /^[a-z][a-z0-9-]{0,62}$/;
@@ -35,6 +44,12 @@ export const uninstallCommandSchemas = {
      * Nearzero's goes only for one of these (spec 32.28f). Older runners ignore it.
      */
     apps: z.array(z.string().regex(UNINSTALL_APP_NAME)).max(2_000).default([]),
+    /**
+     * The Docker CLI plugins a setup from before 1.1.0 installed, as its log shows: that setup
+     * kept no list of what it added, so they go by these names (spec 32.28e). Older runners
+     * ignore it.
+     */
+    setupPlugins: z.array(z.enum(SETUP_PLUGIN_FILES)).max(SETUP_PLUGIN_FILES.length).default([]),
   }),
 } as const;
 
@@ -56,6 +71,18 @@ export interface ServerUninstallAnswer {
    * `removing`: the runner stops and removes its files and service after answering.
    * `no_rights`: it runs as a user who can't (no root, no passwordless sudo), so they stay and
    * the uninstaller on the server removes them.
+   * `kept`: it removed nothing, the server being the Nearzero host too (`nearzeroHost`).
    */
-  files: "removing" | "no_rights";
+  files: "removing" | "no_rights" | "kept";
+  /**
+   * What server setup added that it removed before answering, each in plain words ("the ufw rule
+   * allowing 80/tcp", "the Docker CLI plugin docker-compose"; spec 32.28e). Older runners leave it
+   * out: their removal script removes those after answering.
+   */
+  setupRemoved?: string[];
+  /**
+   * The server is the Nearzero host too: its Docker runs the control plane's containers, so
+   * nothing was removed (spec 32.28e).
+   */
+  nearzeroHost?: boolean;
 }

@@ -153,7 +153,7 @@ describe("servers-uninstall (spec 32.10)", () => {
       "result\tremoved\tweb-1\t198.51.100.41\tkept the image nginx:alpine, which a container of yours uses",
     ]);
     expect(removed.commands.filter((command) => command.kind === "server.uninstall")).toEqual([
-      { kind: "server.uninstall", params: { delaySeconds: 5, apps: [] } },
+      { kind: "server.uninstall", params: { delaySeconds: 5, apps: [], setupPlugins: [] } },
     ]);
     const rows = await h.test.db.selectFrom("server_uninstall").selectAll().execute();
     expect(rows.map((row) => [row.server_name, row.state]).sort()).toEqual([
@@ -346,7 +346,7 @@ describe("servers-uninstall (spec 32.10)", () => {
       expect(removed.commands.filter((command) => command.kind === "server.uninstall")).toEqual([
         {
           kind: "server.uninstall",
-          params: { delaySeconds: 5, apps: ["cache-abc123", "gone-q1w2e3"] },
+          params: { delaySeconds: 5, apps: ["cache-abc123", "gone-q1w2e3"], setupPlugins: [] },
         },
       ]);
     } finally {

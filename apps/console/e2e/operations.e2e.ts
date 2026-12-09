@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { SERVER_DELETE_SENTENCE } from "@nearzero/shared/browser";
 import { $ } from "bun";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
 import { addFakeServer, type FakeServer } from "../test-support/fake-runner-link.ts";
@@ -297,8 +298,19 @@ describe("deploys, domains, servers and deployments, end to end", () => {
     await page.getByRole("menuitem", { name: "Delete" }).click();
     const dialog = page.locator("#nz-server-delete");
     await dialog.locator("text=This will delete the server and all associated data.").waitFor();
+    // It says first that Nearzero removes itself from the server (spec 32.28e).
+    expect(await dialog.locator("[data-server-delete-removes]").textContent()).toBe(
+      SERVER_DELETE_SENTENCE,
+    );
     await dialog.getByRole("button", { name: "Delete server" }).click();
     expect(await toast("Server deleted")).toContain("Server deleted");
+    // Every delete follows its removal; the result stays until the dialog is closed. Setup never
+    // signed in to this one, so nothing was on it to remove.
+    const message = dialog.locator("[data-server-removal-message]");
+    await message.filter({ hasText: /^Server deleted$/ }).waitFor({ timeout: 20_000 });
+    expect(await dialog.locator("[data-server-removal-result]").isVisible()).toBe(true);
+    expect(await dialog.locator("[data-server-removal-kept]").isVisible()).toBe(false);
+    await dialog.getByRole("button", { name: "Close" }).click();
     await page.locator("text=No servers yet").first().waitFor({ timeout: 20_000 });
   }, 60_000);
 

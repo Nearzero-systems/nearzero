@@ -17,6 +17,7 @@ import { Router } from "../src/router/router.ts";
 import {
   removalScript,
   SERVER_FILES,
+  setupAddedScript,
   type UninstallDeps,
   uninstallServer,
 } from "../src/uninstall/handlers.ts";
@@ -190,10 +191,11 @@ function context(world: ReturnType<typeof pretendDocker>, containerized = false)
   } as unknown as CommandContext;
 }
 
-function deps(overrides: Partial<UninstallDeps> = {}) {
+function deps(overrides: Partial<UninstallDeps> = {}, setupSays = "") {
   const ran: string[][] = [];
   const detached: string[][] = [];
   const scripts: string[] = [];
+  const captured: string[][] = [];
   const value: UninstallDeps = {
     uid: () => 0,
     run: async (argv) => {
@@ -208,12 +210,16 @@ function deps(overrides: Partial<UninstallDeps> = {}) {
       scripts.push(text);
       return "/tmp/nearzero-uninstall-test.sh";
     },
+    capture: async (argv) => {
+      captured.push([...argv]);
+      return setupSays;
+    },
     systemd: async () => true,
     firewall: async () => ({ removed: [{ port: 8080 }], notRemoved: [] }),
     pid: 4242,
     ...overrides,
   };
-  return { value, ran, detached, scripts };
+  return { value, ran, detached, scripts, captured };
 }
 
 async function recorded(world: ReturnType<typeof pretendDocker>) {
@@ -257,10 +263,11 @@ describe("server.uninstall (spec 32.10)", () => {
       },
       kept: ["the image nginx:mine, which a container that isn't Nearzero's uses"],
       files: "removing",
+      setupRemoved: [],
     });
     // Its files go after it answered, in a unit of their own (stopping its service would stop
     // a child of it).
-    expect(scripts[0]).toBe(removalScript({ delaySeconds: 5, runnerPid: 4242 }));
+    expect(scripts[1]).toBe(removalScript({ delaySeconds: 5, runnerPid: 4242, setupPlugins: [] }));
     expect(ran).toHaveLength(1);
     expect(ran[0]?.slice(0, 2)).toEqual(["systemd-run", "--unit"]);
     expect(ran[0]?.slice(-2)).toEqual(["/bin/sh", "/tmp/nearzero-uninstall-test.sh"]);
@@ -337,6 +344,69 @@ describe("server.uninstall (spec 32.10)", () => {
     expect(answer.kept.some((line) => line.startsWith(`the volume ${ours}, named like`))).toBe(
       true,
     );
+  });
+
+  test("32.28e: what setup added goes before it answers, and the answer names it", async () => {
+    const world = pretendDocker();
+    const { value, scripts, captured } = deps(
+      {},
+      "nzu-setup-removed=the ufw rule allowing 80/tcp\nnoise\nnzu-setup-removed=the Docker CLI plugin docker-compose\n",
+    );
+    const answer = await uninstallServer(
+      { delaySeconds: 0, setupPlugins: ["docker-compose"] },
+      context(world),
+      value,
+    );
+    expect(answer.setupRemoved).toEqual([
+      "the ufw rule allowing 80/tcp",
+      "the Docker CLI plugin docker-compose",
+    ]);
+    // Run as root, now, before the removal script that runs after the answer.
+    expect(captured).toEqual([["/bin/sh", "/tmp/nearzero-uninstall-test.sh"]]);
+    expect(scripts[0]).toBe(setupAddedScript({ setupPlugins: ["docker-compose"] }));
+    expect(scripts[0]).toContain(SETUP_ADDED_BLOCK);
+    expect(scripts[0]).toContain("NZU_SETUP_PLUGINS='docker-compose'\nnzu_remove_setup_added\n");
+    // The plugins a setup before 1.1.0 installed go in the removal script too.
+    expect(scripts[1]).toContain("NZU_SETUP_PLUGINS='docker-compose'\nnzu_remove_setup_added\n");
+    const parsed = Bun.spawnSync(["sh", "-n"], { stdin: new TextEncoder().encode(scripts[0]) });
+    expect(parsed.exitCode).toBe(0);
+  });
+
+  test("32.28e: only the plugins setup installs are ever named to the script", () => {
+    const script = setupAddedScript({
+      setupPlugins: ["docker-buildx", "../../bin/sh", "docker-compose'; rm -rf /"],
+    });
+    expect(script).toContain("NZU_SETUP_PLUGINS='docker-buildx'\n");
+    expect(removalScript({ delaySeconds: 0, runnerPid: 0 })).toContain("NZU_SETUP_PLUGINS=''\n");
+  });
+
+  test("32.28e: on the Nearzero host's machine, a server's runner removes nothing", async () => {
+    const world = pretendDocker();
+    world.containers.push({
+      id: "c9",
+      name: "nearzero-control",
+      labels: { ...EDITION, "dev.nearzero.component": "control" },
+      image: "ghcr.io/nearzero/control:1",
+    });
+    const { value, scripts, detached, ran } = deps();
+    const answer = await uninstallServer({ delaySeconds: 0 }, context(world), value);
+    expect(answer).toEqual({
+      removed: {
+        containers: 0,
+        volumes: 0,
+        networks: 0,
+        images: 0,
+        buildCache: 0,
+        firewallRules: 0,
+      },
+      kept: [],
+      files: "kept",
+      nearzeroHost: true,
+    });
+    expect(world.calls).toEqual([]);
+    expect(world.containers).toHaveLength(5);
+    expect(retired).toBe(0);
+    expect([scripts, detached, ran]).toEqual([[], [], []]);
   });
 
   test("the Nearzero host's runner refuses: the uninstaller there removes it", async () => {

@@ -32,6 +32,7 @@ export * from "./runner-protocol.ts";
 export * from "./runner-tasks.ts";
 export * from "./runner-uninstall.ts";
 export * from "./runner-update-rules.ts";
+export * from "./server-removal.ts";
 export * from "./server-setup-rules.ts";
 export * from "./server-status.ts";
 export * from "./servers.ts";

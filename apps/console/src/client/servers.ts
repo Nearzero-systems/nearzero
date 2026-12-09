@@ -1,4 +1,4 @@
-import { attachedServicesText } from "@nearzero/shared/browser";
+import { attachedServicesText, type ServerRemovalResult } from "@nearzero/shared/browser";
 import {
   browserCopyEnvironment,
   COPIED_MESSAGE,
@@ -304,6 +304,8 @@ function resetDelete(dialog: HTMLElement): void {
 interface Removal {
   state: "running" | "succeeded" | "failed";
   message: string;
+  /** What removing Nearzero from the server did, once it ran (spec 32.28e). */
+  uninstall?: ServerRemovalResult | null;
   items: {
     name: string | null;
     projectName: string | null;
@@ -320,9 +322,59 @@ const ITEM_WORDS: Record<Removal["items"][number]["state"], { pill: string; labe
   not_removed: { pill: "fail", label: "Not removed" },
 };
 
+/** One line each, or the list hidden when there are none. */
+function paintList(dialog: HTMLElement, name: string, lines: readonly string[]): void {
+  const block = dialog.querySelector<HTMLElement>(`[data-server-removal-${name}]`);
+  if (block) block.hidden = lines.length === 0;
+  dialog.querySelector(`[data-server-removal-${name}-list]`)?.replaceChildren(
+    ...lines.map((line) => {
+      const item = document.createElement("li");
+      item.textContent = line;
+      return item;
+    }),
+  );
+}
+
+/**
+ * What removing Nearzero from the server removed and what stayed, with why, and the commands that
+ * remove the rest (spec 32.28e). A command the message already gives isn't repeated.
+ */
+function paintResult(dialog: HTMLElement, removal: Removal): void {
+  const result = removal.uninstall ?? null;
+  const block = dialog.querySelector<HTMLElement>("[data-server-removal-result]");
+  if (block) block.hidden = result === null;
+  paintList(dialog, "removed", result?.removed ?? []);
+  paintList(dialog, "kept", result?.kept ?? []);
+  dialog.querySelector("[data-server-removal-commands]")?.replaceChildren(
+    ...(result?.commands ?? [])
+      .filter((step) => !removal.message.includes(step.command))
+      .map((step) => {
+        const row = document.createElement("div");
+        row.className = "nz-stack-sm";
+        const what = document.createElement("p");
+        what.className = "nz-small";
+        what.textContent = `${step.what}:`;
+        const fix = document.createElement("div");
+        fix.className = "nz-setup-fix";
+        const code = document.createElement("code");
+        code.className = "nz-code nz-setup-fix-code";
+        code.textContent = step.command;
+        const copy = document.createElement("button");
+        copy.type = "button";
+        copy.className = "nz-btn nz-btn--outline";
+        copy.dataset.copy = step.command;
+        copy.textContent = "Copy";
+        fix.append(code, copy);
+        row.append(what, fix);
+        return row;
+      }),
+  );
+}
+
 function paintRemoval(dialog: HTMLElement, removal: Removal): void {
   const message = dialog.querySelector<HTMLElement>("[data-server-removal-message]");
   if (message) message.textContent = removal.message;
+  paintResult(dialog, removal);
   dialog.querySelector("[data-server-removal-items]")?.replaceChildren(
     ...removal.items.map((item) => {
       const row = document.createElement("div");
@@ -345,7 +397,11 @@ function paintRemoval(dialog: HTMLElement, removal: Removal): void {
   );
 }
 
-/** Follows a server's removal (spec 9.6) until every service is removed, or some couldn't be. */
+/**
+ * Follows a server's removal (spec 9.6, 32.28e) until it ends: every service removed, then
+ * Nearzero removed from the server and the server deleted, or some service couldn't be. A deleted
+ * server's result stays in the dialog until it is closed; the page refreshes then.
+ */
 async function followRemoval(dialog: HTMLElement, serverId: string, first: Removal): Promise<void> {
   const toggle = (selector: string, shown: boolean) => {
     const element = dialog.querySelector<HTMLElement>(selector);
@@ -373,8 +429,11 @@ async function followRemoval(dialog: HTMLElement, serverId: string, first: Remov
     paintRemoval(dialog, removal);
   }
   if (removal.state === "succeeded") {
-    showToast(removal.message || "Server deleted", { tone: "success" });
-    (dialog as HTMLDialogElement).close();
+    showToast("Server deleted", { tone: "success" });
+    if ((dialog as HTMLDialogElement).open) {
+      dialog.addEventListener("close", () => void refreshPage(), { once: true });
+      return;
+    }
   }
   await refreshPage();
 }
@@ -392,6 +451,8 @@ async function deleteServer(form: HTMLFormElement): Promise<void> {
       "DELETE",
       `/servers/${encodeURIComponent(serverId)}${withServices ? "?deleteServices=true" : ""}`,
     );
+    // Every delete answers with its removal to follow now; a plain answer is an older control
+    // plane's.
     if (answer.deleted || !answer.removal) {
       showToast(answer.message || "Server deleted", { tone: "success" });
       (dialog as HTMLDialogElement).close();

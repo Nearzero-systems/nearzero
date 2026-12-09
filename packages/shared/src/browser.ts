@@ -23,6 +23,7 @@ export * from "./pending-changes.ts";
 export * from "./project-rules.ts";
 export * from "./router-file-rules.ts";
 export * from "./runner-update-rules.ts";
+export * from "./server-removal.ts";
 export * from "./server-setup-rules.ts";
 export * from "./server-status.ts";
 export * from "./slugs.ts";

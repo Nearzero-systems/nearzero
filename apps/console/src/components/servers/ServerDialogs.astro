@@ -1,5 +1,10 @@
 ---
-import { type ControlAddressView, SSH_USER_HINT, SSH_USER_PLACEHOLDER } from "@nearzero/shared";
+import {
+  type ControlAddressView,
+  SERVER_DELETE_SENTENCE,
+  SSH_USER_HINT,
+  SSH_USER_PLACEHOLDER,
+} from "@nearzero/shared";
 import type { SshKeyRecord } from "../../lib/data/index.ts";
 import Button from "../ui/Button.astro";
 import Dialog from "../ui/Dialog.astro";
@@ -10,7 +15,8 @@ import ControlAddress from "./ControlAddress.astro";
 /**
  * The Servers page's dialogs (spec 9.2, 9.6, 9.1): Add server, Edit server, Delete server with
  * "Also delete all attached services on this server" and each service's removal as it happens
- * (docs/api/server-setup.md, GET /servers/:id/removal), the read-only Router files tree, and a
+ * (docs/api/server-setup.md, GET /servers/:id/removal), then what removing Nearzero from the server
+ * removed and what stayed (spec 32.28e), the read-only Router files tree, and a
  * fallback that shows the server's join command and details while the setup and details dialogs
  * (the server setup milestone) aren't on the page. Every refusal shows the API's own words.
  */
@@ -94,6 +100,7 @@ const keyOptions = [
   <form class="nz-form" data-scripted data-server-delete-form novalidate>
     <input type="hidden" name="serverId" value="" />
     <div class="nz-stack-sm" data-server-delete-ask>
+      <p data-server-delete-removes>{SERVER_DELETE_SENTENCE}</p>
       <p class="nz-dim" data-server-delete-none>This will delete the server and all associated data.</p>
       <div class="nz-stack-sm" data-server-delete-some hidden>
         <span data-fill-text="services" hidden></span>
@@ -111,6 +118,17 @@ const keyOptions = [
     <div class="nz-stack-sm" data-server-removal hidden aria-live="polite">
       <p data-server-removal-message></p>
       <div class="nz-teardown-list" data-server-removal-items></div>
+      <div class="nz-stack-sm" data-server-removal-result hidden>
+        <div class="nz-stack-sm" data-server-removal-removed hidden>
+          <p class="nz-small font-medium">Removed from the server</p>
+          <ul class="nz-small nz-setup-hints" data-server-removal-removed-list></ul>
+        </div>
+        <div class="nz-stack-sm" data-server-removal-kept hidden>
+          <p class="nz-small font-medium">Stayed on the server</p>
+          <ul class="nz-small nz-setup-hints" data-server-removal-kept-list></ul>
+        </div>
+        <div class="nz-stack-sm" data-server-removal-commands></div>
+      </div>
     </div>
     <FormError />
     <div class="nz-dialog-foot">

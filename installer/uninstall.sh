@@ -511,6 +511,9 @@ NZU_MARK_OK="✓"
 #   firewall ufw|firewalld|iptables 80/tcp|443/tcp|443/udp   a rule it opened (none already there)
 #   cli-plugin docker-compose|docker-buildx                   a Docker CLI plugin it installed
 #   folder /usr/local/lib/docker[/cli-plugins]                a folder it made for them
+# A setup before 1.1.0 kept no list: Nearzero's server delete names the plugins its log shows it
+# installed (NZU_SETUP_PLUGINS, docker-compose and docker-buildx only; spec 32.28e), and the
+# firewall rules it may have opened stay.
 # Its SSH configuration backup and Nearzero's Docker daemon log carry Nearzero's name and go
 # whatever the list says. Docker, the Docker group and the hardened SSH settings stay. Plain sh:
 # the runner's removal script carries this block too (runner/src/uninstall), so a server loses
@@ -521,6 +524,7 @@ NZU_DOCKERD_LOG="/var/log/nearzero-dockerd.log"
 NZU_CLI_PLUGINS="/usr/local/lib/docker/cli-plugins"
 # What was removed, one line each, for the uninstaller's last lines.
 NZU_SETUP_REMOVED=""
+NZU_SETUP_PLUGINS=""
 
 nzu_setup_removed() {
   NZU_SETUP_REMOVED="${NZU_SETUP_REMOVED}$1
@@ -556,6 +560,14 @@ nzu_remove_setup_added() {
     if grep -qx "folder $NZU_CLI_PLUGINS" "$NZU_SETUP_ADDED"; then rmdir "$NZU_CLI_PLUGINS" 2>/dev/null; fi
     if grep -qx "folder ${NZU_CLI_PLUGINS%/*}" "$NZU_SETUP_ADDED"; then rmdir "${NZU_CLI_PLUGINS%/*}" 2>/dev/null; fi
   fi
+  for nzu_what in $NZU_SETUP_PLUGINS; do
+    case "$nzu_what" in
+      docker-compose | docker-buildx)
+        [ -f "$NZU_CLI_PLUGINS/$nzu_what" ] && rm -f "$NZU_CLI_PLUGINS/$nzu_what" &&
+          nzu_setup_removed "the Docker CLI plugin $nzu_what"
+        ;;
+    esac
+  done
   if [ -e "$NZU_SSHD_CONFIG.nearzero-backup" ]; then
     rm -f "$NZU_SSHD_CONFIG.nearzero-backup" && nzu_setup_removed "the SSH configuration backup ($NZU_SSHD_CONFIG.nearzero-backup)"
   fi
@@ -625,8 +637,73 @@ nzu_choose_dir() {
 
 nzu_die() {
   local line
-  for line in "$@"; do printf '%s\n' "$line" >&2; done
+  for line in "$@"; do
+    printf '%s\n' "$line" >&2
+    [ "$NZU_SERVER_DELETE" != 1 ] || printf 'nzu-delete-refused=%s\n' "$line"
+  done
   exit 1
+}
+
+# Nearzero's server delete (spec 32.28e) runs this uninstaller on the server over SSH with
+# --server-delete: it removes nothing from the Nearzero host, and writes what it removed and kept
+# in lines Nearzero reads (nzu-delete=…, nzu-delete-removed=…, nzu-delete-kept=…,
+# nzu-delete-refused=…).
+NZU_SERVER_DELETE=0
+
+nzu_delete_line() {
+  [ "$NZU_SERVER_DELETE" = 1 ] || return 0
+  printf 'nzu-delete%s\n' "$1"
+}
+
+# Whether this machine runs Nearzero's control plane: its install folder, or a container carrying
+# the control plane's label on this Docker, whatever its name.
+nzu_control_plane_here() {
+  nzu_is_host && return 0
+  nzu_has docker && [ -n "$(docker ps -aq --filter label=dev.nearzero.component=control 2>/dev/null)" ]
+}
+
+# --apps=a,b and --setup-plugins=docker-compose,docker-buildx, from Nearzero's server delete: only
+# names written as Nearzero writes them are taken.
+nzu_take_apps() {
+  local app
+  for app in ${1//,/ }; do
+    case "$app" in [a-z]*) ;; *) continue ;; esac
+    case "$app" in *[!a-z0-9-]*) continue ;; esac
+    [ "${#app}" -le 63 ] || continue
+    NZU_APPS=$(nzu_add "$NZU_APPS" "$app")
+  done
+}
+
+nzu_take_setup_plugins() {
+  local plugin
+  for plugin in ${1//,/ }; do
+    case "$plugin" in docker-compose | docker-buildx) NZU_SETUP_PLUGINS=$(nzu_add "$NZU_SETUP_PLUGINS" "$plugin") ;; esac
+  done
+}
+
+# What a server delete removed and kept, for Nearzero to show (spec 32.28e).
+nzu_delete_report() {
+  local docker_ok="$1" leftover="$2" line
+  [ "$NZU_SERVER_DELETE" = 1 ] || return 0
+  nzu_delete_line "=removed"
+  [ "$docker_ok" != 1 ] || nzu_delete_line "-removed=Nearzero's containers, volumes, networks and images, and the build cache its builds made"
+  while IFS= read -r line; do
+    [ -z "$line" ] || nzu_delete_line "-removed=$line"
+  done <<<"$NZU_SETUP_REMOVED"
+  nzu_delete_line "-removed=the runner and its service, and Nearzero's folders and files"
+  while IFS= read -r line; do
+    [ -z "$line" ] || nzu_delete_line "-kept=the image $line, which was on this server before Nearzero, or something else still uses it"
+  done <<<"$leftover"
+  while IFS= read -r line; do
+    line="${line#  }"
+    [ -z "$line" ] || nzu_delete_line "-kept=the volume $line, which something else still uses"
+  done <<<"$NZU_KEPT_VOLUMES"
+  while IFS= read -r line; do
+    line="${line#  }"
+    [ -z "$line" ] || nzu_delete_line "-kept=the volume $line, named like a build cache of Nearzero's but for an app Nearzero didn't run on this server"
+  done <<<"$NZU_KEPT_UNKNOWN_CACHES"
+  [ -z "$NZU_KEPT_DIR" ] || nzu_delete_line "-kept=$NZU_KEPT_DIR, which holds files that aren't Nearzero's"
+  return 0
 }
 
 nzu_compose() {
@@ -1446,6 +1523,10 @@ main() {
       # For Nearzero's server setup (spec 32.10): list 0.1.x's parts, or remove only those.
       --list-0.1.x) list_legacy=1 ;;
       --only-0.1.x) only_legacy=1 ;;
+      # For Nearzero's server delete (spec 32.28e).
+      --server-delete) NZU_SERVER_DELETE=1 ;;
+      --apps=*) nzu_take_apps "${argument#--apps=}" ;;
+      --setup-plugins=*) nzu_take_setup_plugins "${argument#--setup-plugins=}" ;;
       -h | --help)
         nzu_say "Usage: $NZU_COMMAND_URL [-s -- [--yes] [--remove-0.1.x] [--keep-servers]]"
         nzu_say "  --yes           Remove Nearzero without the questions. On the Nearzero host this also removes"
@@ -1461,6 +1542,14 @@ main() {
   [ "$(id -u)" = 0 ] || nzu_die "Run the uninstaller as root: $NZU_COMMAND_URL"
   nzu_choose_dir
 
+  # A server delete never removes anything from the Nearzero host (spec 32.28e): a server that is
+  # the same machine keeps everything.
+  if [ "$NZU_SERVER_DELETE" = 1 ] && nzu_control_plane_here; then
+    nzu_say "This server is also the Nearzero host, so nothing was removed from it."
+    nzu_delete_line "=host"
+    exit 0
+  fi
+
   # Server setup reads 0.1.x's parts with these same rules, changing nothing (spec 32.10).
   if [ "$list_legacy" = 1 ]; then
     nzu_legacy_inventory
@@ -1473,6 +1562,14 @@ main() {
     nzu_legacy_inventory
     if [ -z "$NZU_LEGACY_FOUND" ]; then
       nzu_say "Nearzero isn't installed on this server, so nothing was removed."
+      if [ "$NZU_SERVER_DELETE" = 1 ]; then
+        # What an older setup added may still be there (spec 32.28e).
+        nzu_remove_setup_added
+        nzu_delete_line "=none"
+        while IFS= read -r argument; do
+          [ -z "$argument" ] || nzu_delete_line "-removed=$argument"
+        done <<<"$NZU_SETUP_REMOVED"
+      fi
       exit 0
     fi
   fi
@@ -1493,6 +1590,11 @@ main() {
 
   # Nearzero 0.1.x first (spec 32.8): named, asked for (or --remove-0.1.x), then removed.
   nzu_legacy_inventory
+  # A server delete never removes 0.1.x, whose apps and data it would delete with it.
+  if [ -n "$NZU_LEGACY_FOUND" ] && [ "$NZU_SERVER_DELETE" = 1 ]; then
+    nzu_die "Nearzero 0.1.x is on this server too, so nothing was removed." \
+      "Run the uninstaller there to remove both: it asks before it removes 0.1.x and its apps and data."
+  fi
   if [ -n "$NZU_LEGACY_FOUND" ]; then
     nzu_legacy_describe
     if [ "$remove_legacy" = 0 ] && [ "$yes" = 1 ]; then
@@ -1572,6 +1674,7 @@ main() {
     nzu_say "These volumes are named like build caches pack made for Nearzero, but for apps Nearzero"
     nzu_say "didn't run here, so they were kept:$NZU_KEPT_UNKNOWN_CACHES"
   fi
+  nzu_delete_report "$docker_ok" "$leftover"
 }
 
 main "$@"

@@ -115,9 +115,10 @@ export const serverSetupPort: ServerSetupPort = {
   async remove(services, actor, serverId, refuse) {
     noHost(serverId);
     await startServerRemoval(services, actor, serverId, { onlyEmpty: refuse });
+    // The same removal as the console's delete (spec 32.28e).
     return {
       message:
-        "Removing the server. Its runner is uninstalled and its records deleted in the background.",
+        "Removing the server in the background: Nearzero removes itself from it (its router, its files, and the firewall rules and Docker plugins setup added; Docker and anything of the person's stay), then its records are deleted. Its delete in Servers shows what was removed and what stayed.",
     };
   },
 };

@@ -619,10 +619,6 @@ async function afterAddressChange(
 }
 
 /**
- * Deletes a server and revokes its runner. A server with services is refused (spec 9.6); deleting
- * them together arrives with remote-server teardown.
- */
-/**
  * What a deleted server leaves under Domains goes with it (spec 23.1 "Teardown is complete",
  * 09 9.6; B1-45, R3-20): its hostnames, with their managed DNS records, and its uploaded
  * certificates with their sealed keys. Returns the zones whose records changed, to publish once
@@ -636,52 +632,6 @@ export async function forgetServerDomains(db: Db, serverId: string): Promise<str
     .execute();
   await db.deleteFrom("uploaded_certificate").where("target", "=", serverId).execute();
   return [...new Set(removed.map((row) => row.zone_id).filter((zone) => zone !== null))];
-}
-
-export async function deleteServer(
-  services: ControlServices,
-  actor: WorkspaceActor,
-  id: string,
-  onDeleted: (serverId: string) => Promise<void>,
-): Promise<void> {
-  await actor.access.require("server.manage", { kind: "server", id });
-  const current = await loadView(services, actor.workspace.id, id);
-  if (current.services > 0) {
-    // Services the person wasn't given are neither named nor counted (32.23a).
-    const seen = await loadView(services, actor.workspace.id, id, actor.access);
-    throw new AppError(
-      "conflict",
-      seen.services < current.services
-        ? ACCESS_MESSAGES.serverHasUngiven
-        : SERVER_MESSAGES.hasServices,
-    );
-  }
-  let zones: string[] = [];
-  try {
-    await services.db.transaction().execute(async (trx) => {
-      zones = await forgetServerDomains(trx, id);
-      await trx.deleteFrom("router_route").where("target", "=", id).execute();
-      await trx.deleteFrom("server_metric").where("target", "=", id).execute();
-      await trx
-        .deleteFrom("server")
-        .where("id", "=", id)
-        .where("workspace_id", "=", actor.workspace.id)
-        .execute();
-      await recordAudit(trx, services.log, auditActor(actor), {
-        action: "server.deleted",
-        workspaceId: actor.workspace.id,
-        target: { kind: "server", id },
-        details: { name: current.name, address: `${current.address}:${current.port}` },
-      });
-    });
-  } catch (error) {
-    if ((error as { code?: string }).code === "23503") {
-      throw new AppError("conflict", SERVER_MESSAGES.hasServices);
-    }
-    throw error;
-  }
-  if (zones.length > 0) await publishZones(services, zones).catch(() => {});
-  await onDeleted(id);
 }
 
 /**

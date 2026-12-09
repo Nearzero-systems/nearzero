@@ -2,8 +2,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import {
   ACCESS_MESSAGES,
   SERVER_MESSAGES,
+  SETUP_MESSAGES,
   SSH_KEY_MESSAGES,
   sshKeyInUseMessage,
+  unreachableRemovalNote,
   VERSION,
 } from "@nearzero/shared";
 import { sql } from "kysely";
@@ -28,6 +30,7 @@ import {
   setUpNamedOwner,
 } from "./support/harness.ts";
 import { giveAccess } from "./support/projects.ts";
+import { deleteServerNow } from "./support/server-delete.ts";
 
 /**
  * Servers and SSH keys as records (spec 09 9.2, 9.6, 9.7, 9.8; 10.2 labels; 22.3; 24 G3), the
@@ -393,7 +396,10 @@ describe("servers (spec 9.2, 9.6, 10.2)", () => {
     );
     // Servers they didn't add stay out of reach.
     expect((await member.get(`/servers/${others.body.server.id}`)).status).toBe(404);
-    expect((await member.delete(`/servers/${id}`)).status).toBe(200);
+    expect((await deleteServerNow(harness, member, id)).removal).toMatchObject({
+      state: "succeeded",
+      uninstall: { outcome: "nothing" },
+    });
   });
 
   test('G3-06: "Add and remove servers" alone covers choosing a saved key in the server forms', async () => {
@@ -520,9 +526,22 @@ describe("servers (spec 9.2, 9.6, 10.2)", () => {
     expect(refused.status).toBe(409);
     expect(refused.body.error.message).toBe(SERVER_MESSAGES.hasServices);
     await harness.test.db.deleteFrom("service").execute();
-    const deleted = await owner.delete(`/servers/${server.id}`);
-    expect(deleted.body).toEqual({ deleted: true, message: "Server deleted" });
+    // Every delete is a removal to follow (spec 32.28e): this one's runner never connected and
+    // setup never signed in, so nothing reaches the server, and it is deleted all the same.
+    const deleted = await deleteServerNow(harness, owner, server.id);
+    expect(deleted.status).toBe(202);
+    expect(deleted.body).toMatchObject({
+      deleted: false,
+      message: SETUP_MESSAGES.removalStartedEmpty,
+      removal: { state: "running", items: [] },
+    });
+    expect(deleted.removal).toMatchObject({
+      state: "succeeded",
+      message: `Server deleted. ${unreachableRemovalNote(server.name)}`,
+      uninstall: { outcome: "unreachable", via: null },
+    });
     expect(await verifyCredential(harness.test.db, enrolled.credential)).toBeNull();
+    expect((await owner.get(`/servers/${server.id}`)).status).toBe(404);
   });
 
   test("members: hidden without scope, read-only without the capability, allowed with both", async () => {

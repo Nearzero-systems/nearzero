@@ -1,4 +1,9 @@
-import type { RunnerUpdateState, RunnerUpdateTrigger, RunnerUpdateWait } from "@nearzero/shared";
+import type {
+  RunnerUpdateState,
+  RunnerUpdateTrigger,
+  RunnerUpdateWait,
+  ServerRemovalResult,
+} from "@nearzero/shared";
 import type { ColumnType, Generated } from "kysely";
 
 /**
@@ -73,6 +78,8 @@ export interface ServerRemovalTable {
   requested_by: string | null;
   created_at: DbTime;
   finished_at: Date | null;
+  /** What removing Nearzero from it did (0991, spec 32.28e): a ServerRemovalResult. */
+  uninstall: ColumnType<ServerRemovalResult | null, string | null | undefined, string | null>;
 }
 
 export type ServerUninstallState = "waiting" | "removing" | "removed" | "failed" | "offline";

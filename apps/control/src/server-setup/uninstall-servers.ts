@@ -7,6 +7,7 @@ import { defineJob } from "../jobs/definition.ts";
 import { JobQueue } from "../jobs/queue.ts";
 import type { ControlServices } from "../services.ts";
 import { knownAppNames } from "./known-apps.ts";
+import { unrecordedSetup } from "./server-delete.ts";
 import type { ServerUninstallState } from "./tables.ts";
 
 /**
@@ -106,6 +107,11 @@ export async function managedServers(db: Db, now = Date.now()): Promise<ManagedS
 
 /** What a runner's answer says, in a few words for the uninstaller's line. */
 export function answerMessage(answer: ServerUninstallAnswer): string {
+  // The same machine as the Nearzero host (spec 32.28e): its runner removed nothing, and the
+  // uninstaller running there removes Nearzero with the host's.
+  if (answer.nearzeroHost) {
+    return "it is also the Nearzero host, so Nearzero is removed from it with the host";
+  }
   return answer.kept.length > 0 ? `kept ${answer.kept.join("; ")}` : "";
 }
 
@@ -146,8 +152,13 @@ async function uninstallOne(
     const answer = (await services.runners.command(
       serverId,
       "server.uninstall",
-      // The apps Nearzero ran there, whose pack caches are its own (spec 32.28f).
-      { delaySeconds: RUNNER_DELAY_SECONDS, apps: await knownAppNames(db, serverId) },
+      // The apps Nearzero ran there, whose pack caches are its own (spec 32.28f), and the
+      // plugins a setup before 1.1.0 installed there (spec 32.28e).
+      {
+        delaySeconds: RUNNER_DELAY_SECONDS,
+        apps: await knownAppNames(db, serverId),
+        setupPlugins: (await unrecordedSetup(db, serverId)).plugins,
+      },
       { timeoutMs: SERVER_TIMEOUT_MS },
     )) as ServerUninstallAnswer;
     if (answer.files === "no_rights") {

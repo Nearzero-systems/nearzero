@@ -34,6 +34,7 @@ import {
   setUpNamedOwner,
 } from "./support/harness.ts";
 import { addMember, makeProject, makeService } from "./support/projects.ts";
+import { deleteServerNow } from "./support/server-delete.ts";
 
 /**
  * Hostnames, certificates and managed DNS (spec 10) against a real database, with runners that
@@ -749,7 +750,7 @@ describe("hostnames at deploy (spec 10.2)", () => {
       });
     } finally {
       records.delete(`*.${nolimit}.${DOMAIN}`);
-      await owner.delete(`/servers/${id}`);
+      await deleteServerNow(harness, owner, id);
     }
   });
 
@@ -1520,8 +1521,8 @@ describe("servers added by hostname or a private address (R3-10, B1-18, B2-05)",
       serverId: id,
     });
     expect(spare.status).toBe(201);
-    const removed = await owner.delete(`/servers/${id}`);
-    expect(removed.status).toBe(200);
+    const removed = await deleteServerNow(harness, owner, id);
+    expect(removed.removal).toMatchObject({ state: "succeeded" });
     expect(
       await harness.test.db.selectFrom("uploaded_certificate").select("id").execute(),
     ).toHaveLength(0);

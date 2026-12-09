@@ -77,6 +77,8 @@ export const SETUP_MESSAGES = {
     "Setup needs an encrypted address servers reach Nearzero at, and this Nearzero has none yet: servers never get a plain http:// address. Run the install command again on the Nearzero host so it knows its public IP address (or give it a domain), then run setup again.",
   hostOpensDetails: "The Nearzero host is set up by the installer, not over SSH.",
   removalStarted: "Deleting the server's services, then the server.",
+  /** A delete of a server without services, while Nearzero removes itself from it (32.28e). */
+  removalStartedEmpty: "Removing Nearzero from the server, then deleting it.",
   serverDeleted: "Server deleted",
   /** A run nothing was heard from for 10 minutes (spec 32.23c). */
   stoppedReporting: "Setup stopped reporting.",

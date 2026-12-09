@@ -10,6 +10,7 @@ import {
   runnerUpdatingMessage,
   SETUP_MESSAGES,
   SETUP_STEPS,
+  unreachableRemovalNote,
   VALIDATION_VERDICTS,
   VERSION,
   wrongUserMessage,
@@ -57,7 +58,11 @@ import { describeServerDocker, serverDockerFrom } from "../test-docker.ts";
  * (b) Alpine without bash or an init system, as root, whose tasks run as root in /root; given an
  *     address it can't reach (its own loopback), setup stops before installing anything
  *     (spec 32.14), and with the real one BusyBox nc finds Nearzero;
- * (c) a user without passwordless sudo, who gets the exact fix.
+ * (c) a user without passwordless sudo, who gets the exact fix;
+ * (f) spec 32.28e: deleting a server removes Nearzero from it, Docker and the person's container
+ *     staying: through its runner (the end of (a)), over SSH with the uninstaller of this
+ *     version when the runner is stopped, and a server neither reaches is deleted with the
+ *     command to run there in its result.
  * Servers reach the control plane only over its own TLS port (4211 here, 3443 on an install),
  * pinning the certificate's fingerprint that setup writes beside the address (spec 31 "Remote
  * runners are always encrypted", G3-01); a runner left with only a plain address doesn't connect
@@ -354,6 +359,66 @@ async function deleteService(id: string, name: string) {
   );
 }
 
+/** Waits for a server's delete to end, and answers its removal (spec 9.6, 32.28e). */
+async function removalOf(id: string) {
+  const removal = await eventually(
+    "the server's removal",
+    async () => {
+      const view = (await owner.get(`/servers/${id}/removal`)).body.removal;
+      return view && view.state !== "running" ? view : null;
+    },
+    600_000,
+    2_000,
+  );
+  await log(`removal-${id.slice(0, 8)}`, JSON.stringify(removal, null, 2));
+  return removal;
+}
+
+/** Nothing of Nearzero is left on the server; Docker, its group and the person's container stay. */
+async function nothingOfNearzeroOn(host: TestServer): Promise<void> {
+  await eventually(
+    "Nearzero's files to go",
+    async () =>
+      (
+        await host.exec(
+          "ls -d /etc/nearzero /var/lib/nearzero-runner /var/lib/nearzero /usr/local/lib/nearzero /usr/local/bin/nearzero-runner /etc/systemd/system/nearzero-runner.service 2>/dev/null",
+        )
+      ).out.trim() === "",
+    120_000,
+    2_000,
+  );
+  for (const kind of ["ps -a", "volume ls", "network ls", "images"]) {
+    expect({
+      kind,
+      left: (await host.must(`docker ${kind} -q --filter label=dev.nearzero.edition=1`)).trim(),
+    }).toEqual({ kind, left: "" });
+  }
+  expect((await host.must("docker ps -a --format '{{.Names}}'")).trim().split("\n")).toEqual([
+    "nz1-mine",
+  ]);
+  expect((await host.must("docker inspect nz1-mine --format '{{.State.Running}}'")).trim()).toBe(
+    "true",
+  );
+  expect((await host.exec("docker image inspect nginx:alpine")).code).toBe(0);
+  expect((await host.exec("getent group docker")).code).toBe(0);
+  expect(await runnerProcesses(host)).toBe(0);
+  expect(
+    (await host.exec("ls /etc/ssh/sshd_config.nearzero-backup /var/log/nearzero-dockerd.log")).code,
+  ).not.toBe(0);
+  // The firewall rules setup added go; the person's own stay.
+  const ufw = await host.must("ufw status");
+  expect(ufw).not.toMatch(/^(80\/tcp|443\/tcp|443\/udp)\s/m);
+  expect(ufw).toMatch(/^22\/tcp\s+ALLOW\s+Anywhere\s*$/m);
+  expect(ufw).toMatch(/^7000\/tcp\s+ALLOW\s+Anywhere\s*$/m);
+}
+
+/** A container of the person's own, on the image the apps here use, which must stay. */
+async function personsContainer(host: TestServer): Promise<void> {
+  await host.must(
+    "docker inspect nz1-mine >/dev/null 2>&1 || docker run -d --name nz1-mine --restart unless-stopped nginx:alpine >/dev/null",
+  );
+}
+
 /** Runs a server task now and answers the finished run with its log. */
 async function runTask(serverId: string, name: string, script: string) {
   const created = await owner.post("/tasks", {
@@ -522,8 +587,16 @@ describe("(a) a cloud image that refuses root", () => {
     expect(view.run.failure.fixCommand).toBe(
       "echo 'nosudo ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/nosudo",
     );
-    expect((await owner.request("DELETE", `/servers/${id}`)).status).toBe(200);
-  }, 120_000);
+    // Deleting it: SSH signs in, but its user can't use sudo, so nothing was removed (spec
+    // 32.28e); nothing of Nearzero was there yet either.
+    expect((await owner.request("DELETE", `/servers/${id}`)).status).toBe(202);
+    const removal = await removalOf(id);
+    expect(removal).toMatchObject({
+      state: "succeeded",
+      uninstall: { outcome: "unreachable" },
+      message: `Server deleted. ${unreachableRemovalNote("no-sudo")}`,
+    });
+  }, 300_000);
 
   test("Use ubuntu and run setup again: setup completes and the runner connects", async () => {
     const id = ids["cloud-1"] as string;
@@ -818,24 +891,25 @@ describe("(a) a cloud image that refuses root", () => {
     expect(byId.intrusion_ban.state).toBe("attention");
   }, 120_000);
 
-  test("deleting it with its services leaves nothing of them or the runner", async () => {
+  test("deleting it with its services removes Nearzero from it; Docker and the person's container stay (32.28e)", async () => {
     const id = ids["cloud-1"] as string;
+    await personsContainer(UBUNTU);
     const refused = await owner.request("DELETE", `/servers/${id}`);
     expect(refused.status).toBe(409);
     const started = await owner.request("DELETE", `/servers/${id}?deleteServices=true`);
     expect(started.status).toBe(202);
-    const removal = await eventually(
-      "the server's removal",
-      async () => {
-        const view = (await owner.get(`/servers/${id}/removal`)).body.removal;
-        return view && view.state !== "running" ? view : null;
-      },
-      300_000,
-      2_000,
-    );
-    await log("removal", JSON.stringify(removal, null, 2));
+    const removal = await removalOf(id);
     expect(removal.state).toBe("succeeded");
+    expect(removal.message).toBe("Server deleted");
     expect(removal.items.map((item: { state: string }) => item.state)).toEqual(["removed"]);
+    // Its runner removed Nearzero, and said what went: setup's firewall rules among it.
+    expect(removal.uninstall).toMatchObject({ outcome: "removed", via: "runner", commands: [] });
+    for (const rule of ["80/tcp", "443/tcp", "443/udp"]) {
+      expect(removal.uninstall.removed).toContain(`the ufw rule allowing ${rule}`);
+    }
+    expect(removal.uninstall.removed).toContain(
+      "the runner and its service, and Nearzero's folders and files",
+    );
     expect((await owner.get(`/servers/${id}`)).status).toBe(404);
     expect(
       (
@@ -846,7 +920,8 @@ describe("(a) a cloud image that refuses root", () => {
       "enabled",
     );
     expect((await UBUNTU.exec("test -e /var/lib/nearzero-runner/credential")).code).not.toBe(0);
-  }, 600_000);
+    await nothingOfNearzeroOn(UBUNTU);
+  }, 900_000);
 });
 
 describe("(b) Alpine without bash or an init system", () => {
@@ -937,6 +1012,70 @@ describe("(b) Alpine without bash or an init system", () => {
     if (run.status !== "succeeded") throw new Error(`${run.error}\n${run.log}`);
     expect(run.log.split("\n").slice(0, 2)).toEqual(["root", "/root"]);
   }, 1_800_000);
+});
+
+describe("(f) spec 32.28e: deleting a server removes Nearzero from it", () => {
+  afterAll(async () => {
+    // (d) sets the same machine up again, as it was before.
+    await UBUNTU.exec("docker rm -fv nz1-mine >/dev/null 2>&1");
+  }, 120_000);
+
+  test("its runner stopped: Nearzero signs in over SSH and runs the uninstaller of its own version", async () => {
+    const id = await addServer("cloud-3", UBUNTU, "ubuntu");
+    const { view, log: text } = await runSetup(id);
+    if (view.run.state !== "succeeded")
+      throw new Error(`${view.run.failure?.message}\n\n${text.slice(-4000)}`);
+    await personsContainer(UBUNTU);
+    await UBUNTU.must("systemctl stop nearzero-runner");
+    await eventually(
+      "the runner to be offline",
+      async () => !harness.services.runners.connection(id),
+      60_000,
+      1_000,
+    );
+    const started = await owner.request("DELETE", `/servers/${id}`);
+    expect(started.status).toBe(202);
+    expect(started.body.message).toBe(SETUP_MESSAGES.removalStartedEmpty);
+    const removal = await removalOf(id);
+    expect(removal).toMatchObject({
+      state: "succeeded",
+      message: "Server deleted",
+      uninstall: { outcome: "removed", via: "ssh", commands: [] },
+    });
+    for (const line of [
+      "Nearzero's containers, volumes, networks and images, and the build cache its builds made",
+      "the ufw rule allowing 80/tcp",
+      "the runner and its service, and Nearzero's folders and files",
+    ]) {
+      expect(removal.uninstall.removed).toContain(line);
+    }
+    expect((await owner.get(`/servers/${id}`)).status).toBe(404);
+    await nothingOfNearzeroOn(UBUNTU);
+  }, 1_800_000);
+
+  test("a server neither its runner nor SSH reaches is deleted, and its result names the command", async () => {
+    // Nothing listens on this port; setup signed in once and a runner joined, so Nearzero was
+    // there.
+    const id = await addServer("gone-1", UBUNTU, "root", freePort([UBUNTU.port, UBUNTU.otherPort]));
+    await harness.test.db
+      .updateTable("server")
+      .set({ host_key_fingerprint: "SHA256:Zk0rbqH3s1Q6s3o8V5mJmQm2d2S0QjG4mS4nE3bVb8A" })
+      .where("id", "=", id)
+      .execute();
+    await harness.test.db
+      .insertInto("runner")
+      .values({ server_id: id, credential_hash: "3".repeat(64) })
+      .execute();
+    expect((await owner.request("DELETE", `/servers/${id}`)).status).toBe(202);
+    const removal = await removalOf(id);
+    expect(removal).toMatchObject({
+      state: "succeeded",
+      message:
+        "Server deleted. Couldn't reach gone-1 to remove Nearzero from it. To remove it later, run this on the server: curl -fsSL https://cdn.nearzero.dev/uninstall.sh | sudo bash",
+      uninstall: { outcome: "unreachable", via: null, removed: [], kept: [] },
+    });
+    expect((await owner.get(`/servers/${id}`)).status).toBe(404);
+  }, 300_000);
 });
 
 /**

@@ -3,10 +3,12 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  CONTROL_PLANE_LABEL,
   isNearzeroPackCache,
   NEARZERO_LABELS,
   type ParsedCommandParams,
   packCacheApp,
+  SETUP_PLUGIN_FILES,
   type ServerUninstallAnswer,
   type UninstallCommandKind,
 } from "@nearzero/shared";
@@ -42,8 +44,15 @@ import { SETUP_ADDED_BLOCK } from "./setup-added.ts";
  *   Docker daemon log (spec 32.23b), by a short script it starts outside its own service, so
  *   stopping the service doesn't stop the removal.
  *
+ * What server setup added goes before it answers too, so the answer names it (`setupRemoved`,
+ * spec 32.28e), and again in the removal script, which also removes the SSH configuration backup
+ * and the daemon log should anything have come back. The plugins a setup from before 1.1.0
+ * installed, which it kept no list of, are named by the control plane (`setupPlugins`).
+ *
  * The router stops being kept first, so it isn't put back while this runs. The Nearzero host's
- * runner refuses: the uninstaller on the host removes it with everything else.
+ * runner refuses: the uninstaller on the host removes it with everything else. A server's runner
+ * on the same machine as the Nearzero host (a container carrying the control plane's label runs on
+ * its Docker) removes nothing and says so (`nearzeroHost`, spec 32.28e).
  */
 
 type Handler<K extends UninstallCommandKind> = (
@@ -77,8 +86,38 @@ const COMPOSE_PROJECT = "com.docker.compose.project";
 /** A Compose project name as the runner writes them (runner-protocol's compose.up rule). */
 const PROJECT_NAME = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 
+/** The plugin names the block takes, as one shell word list (SETUP_PLUGIN_FILES only). */
+function pluginList(plugins: readonly string[] = []): string {
+  return plugins
+    .filter((plugin) => (SETUP_PLUGIN_FILES as readonly string[]).includes(plugin))
+    .join(" ");
+}
+
+/**
+ * Removes what server setup added, now, and prints each thing it removed on a line of its own
+ * (spec 32.28e): the same block the removal script and the uninstaller run.
+ */
+export function setupAddedScript(options: { setupPlugins?: readonly string[] } = {}): string {
+  return `#!/bin/sh
+# Nearzero: removes what server setup added to this server (spec 32.23b, 32.28e).
+exec </dev/null 2>/dev/null
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+${SETUP_ADDED_BLOCK}NZU_SETUP_PLUGINS='${pluginList(options.setupPlugins)}'
+nzu_remove_setup_added
+printf '%s' "$NZU_SETUP_REMOVED" | while IFS= read -r line; do
+  [ -z "$line" ] || printf 'nzu-setup-removed=%s\n' "$line"
+done
+rm -f "$0"
+`;
+}
+
 /** The shell script that removes the runner's service and files after it answered. */
-export function removalScript(options: { delaySeconds: number; runnerPid: number }): string {
+export function removalScript(options: {
+  delaySeconds: number;
+  runnerPid: number;
+  setupPlugins?: readonly string[];
+}): string {
   const { folders, files, systemdUnit, openrcService, pidFile } = SERVER_FILES;
   return `#!/bin/sh
 # Nearzero: removes the runner's service and files from this server (spec 32.10).
@@ -102,7 +141,8 @@ for pid in $(cat ${pidFile} 2>/dev/null) ${Math.floor(options.runnerPid)}; do
   while kill -0 "$pid" 2>/dev/null && [ "$n" -lt 15 ]; do sleep 1; n=$((n + 1)); done
   kill -9 "$pid" 2>/dev/null
 done
-${SETUP_ADDED_BLOCK}nzu_remove_setup_added
+${SETUP_ADDED_BLOCK}NZU_SETUP_PLUGINS='${pluginList(options.setupPlugins)}'
+nzu_remove_setup_added
 rm -rf ${folders.join(" ")}
 rm -f ${files.join(" ")}
 rm -f "$0"
@@ -118,6 +158,8 @@ export interface UninstallDeps {
   detach: (argv: readonly string[]) => Promise<boolean>;
   /** Writes the removal script and answers its path. */
   writeScript: (text: string) => Promise<string>;
+  /** Runs a program to its end and answers what it printed, or null when it failed. */
+  capture: (argv: readonly string[]) => Promise<string | null>;
   /** Whether systemd runs this server (its services are stopped with their whole group). */
   systemd: () => Promise<boolean>;
   /** Removes the firewall rules Nearzero added (firewall.sync with nothing published). */
@@ -152,6 +194,10 @@ export const systemDeps: UninstallDeps = {
     const path = join(tmpdir(), `nearzero-uninstall-${crypto.randomUUID().slice(0, 12)}.sh`);
     await writeFile(path, text, { mode: 0o700 });
     return path;
+  },
+  capture: async (argv) => {
+    const result = await runCommand({ argv, timeoutMs: 120_000 }).catch(() => null);
+    return result?.exitCode === 0 ? result.output : null;
   },
   systemd: async () =>
     readdir("/run/systemd/system")
@@ -225,6 +271,13 @@ export async function uninstallServer(
     firewallRules: 0,
   };
   const kept: string[] = [];
+
+  // The same machine as the Nearzero host: everything stays (spec 32.28e).
+  const controlPlane = await docker.listContainers({ all: true, labels: [CONTROL_PLANE_LABEL] });
+  if (controlPlane.length > 0) {
+    context.log.info("this server is the Nearzero host too, so nothing was removed");
+    return { removed, kept, files: "kept", nearzeroHost: true };
+  }
 
   // Nothing is put back from here on: the router isn't kept any more.
   await context.router.retire();
@@ -362,22 +415,45 @@ export async function uninstallServer(
     kept.push("some firewall rules Nearzero added, which couldn't be removed");
   }
 
-  // Then its files and itself, after this answer is on its way.
-  const files = await scheduleRemoval(params.delaySeconds, deps);
+  // What server setup added, now, so the answer names it; then its files and itself, after this
+  // answer is on its way. Both need root.
+  const prefix = await rootPrefix(deps);
+  if (prefix === null) {
+    context.log.info("removed Nearzero from this server", { ...removed, kept: kept.length });
+    return { removed, kept, files: "no_rights" };
+  }
+  const setupPlugins = params.setupPlugins ?? [];
+  const said = await deps.capture([
+    ...prefix,
+    "/bin/sh",
+    await deps.writeScript(setupAddedScript({ setupPlugins })),
+  ]);
+  const setupRemoved = (said ?? "")
+    .split("\n")
+    .filter((line) => line.startsWith("nzu-setup-removed="))
+    .map((line) => line.slice("nzu-setup-removed=".length).trim())
+    .filter(Boolean);
+  if (said === null) kept.push("some of what server setup added, which couldn't be removed");
+  const files = await scheduleRemoval(params.delaySeconds, deps, prefix, setupPlugins);
   context.log.info("removed Nearzero from this server", { ...removed, kept: kept.length, files });
-  return { removed, kept, files };
+  return { removed, kept, files, setupRemoved };
+}
+
+/** What runs a program as root: nothing as root, sudo -n when it works, else null. */
+async function rootPrefix(deps: UninstallDeps): Promise<string[] | null> {
+  if (deps.uid() === 0) return [];
+  return (await deps.run(["sudo", "-n", "true"])) ? ["sudo", "-n", "--"] : null;
 }
 
 async function scheduleRemoval(
   delaySeconds: number,
   deps: UninstallDeps,
+  prefix: string[],
+  setupPlugins: readonly string[],
 ): Promise<ServerUninstallAnswer["files"]> {
-  let prefix: string[] = [];
-  if (deps.uid() !== 0) {
-    if (!(await deps.run(["sudo", "-n", "true"]))) return "no_rights";
-    prefix = ["sudo", "-n", "--"];
-  }
-  const script = await deps.writeScript(removalScript({ delaySeconds, runnerPid: deps.pid }));
+  const script = await deps.writeScript(
+    removalScript({ delaySeconds, runnerPid: deps.pid, setupPlugins }),
+  );
   // Under systemd the script runs as a unit of its own: stopping the runner's service stops
   // everything in its group, the script too if it were started from here.
   if (await deps.systemd()) {

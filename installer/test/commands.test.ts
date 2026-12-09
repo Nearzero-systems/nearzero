@@ -1251,6 +1251,30 @@ iptables() { printf '%s\\n' "iptables $*" >>"$NZ1_FW"; }`;
     }
   });
 
+  test("32.28e: without the list, the plugins Nearzero's server delete names go, and only those", async () => {
+    const root = await setUpServer([]);
+    try {
+      await Bun.$`rm -f ${root}/var/lib/nearzero/setup-added`.quiet();
+      const result = await uninstallWith(
+        root,
+        `${NO_DOCKER}\n${FIREWALLS}\nmain --yes --server-delete --setup-plugins=docker-buildx,docker-scan,../../../bin/sh\necho "---"; cat "$NZ1_FW"`,
+      );
+      expect(result.code).toBe(0);
+      const [out = "", calls = ""] = result.out.split("---\n");
+      // No firewall rule: whether setup added them is unknown.
+      expect(calls).toBe("");
+      expect(out).toContain("nzu-delete-removed=the Docker CLI plugin docker-buildx\n");
+      expect(await exists(join(root, "usr/local/lib/docker/cli-plugins/docker-buildx"))).toBe(
+        false,
+      );
+      for (const kept of ["docker-compose", "docker-scan"]) {
+        expect(await exists(join(root, "usr/local/lib/docker/cli-plugins", kept))).toBe(true);
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   test("the block the runner carries is plain sh and writes nothing", async () => {
     const source = await Bun.file(PATHS.uninstall).text();
     const start = source.indexOf("# >>> NEARZERO_SETUP_ADDED\n");
@@ -1261,6 +1285,159 @@ iptables() { printf '%s\\n' "iptables $*" >>"$NZ1_FW"; }`;
     expect(code).not.toMatch(/^\s*local\s|\[\[|\$'|<<<|\bprintf\b|\becho\b/m);
     const parsed = Bun.spawnSync(["sh", "-n"], { stdin: new TextEncoder().encode(block) });
     expect(parsed.exitCode).toBe(0);
+  });
+});
+
+describe("uninstall.sh for Nearzero's server delete (spec 32.28e)", () => {
+  /** Docker running, with the control plane's container when `host`. */
+  const DOCKER = (host: boolean) => `calls=""
+docker() {
+  calls="$calls
+docker $*"
+  case "$*" in
+    "info") return 0 ;;
+    "ps -aq --filter label=dev.nearzero.component=control") ${host ? "printf 'c0ffee\\n'" : ":"} ;;
+    *inspect*) return 1 ;;
+  esac
+  return 0
+}`;
+  const lines = (out: string, prefix: string) =>
+    out
+      .split("\n")
+      .filter((line) => line.startsWith(prefix))
+      .map((line) => line.slice(prefix.length));
+
+  test("on the Nearzero host's machine, it removes nothing and says so", async () => {
+    const root = await pretendServer();
+    try {
+      const result = await uninstallWith(root, `${DOCKER(true)}\nmain --yes --server-delete`);
+      expect(result.code).toBe(0);
+      expect(result.out).toContain(
+        "This server is also the Nearzero host, so nothing was removed from it.\nnzu-delete=host\n",
+      );
+      expect(result.out).not.toContain("rm ");
+      expect(await Bun.file(join(root, "usr/local/bin/nearzero-runner")).exists()).toBe(true);
+      // Its install folder says so too, with Docker stopped.
+      await Bun.write(join(root, "opt/nearzero/compose.yml"), "name: nearzero1\n");
+      const stopped = await uninstallWith(
+        root,
+        `docker() { return 1; }\nmain --yes --server-delete`,
+      );
+      expect(stopped.out).toContain("nzu-delete=host\n");
+      expect(await Bun.file(join(root, "opt/nearzero/.env")).exists()).toBe(true);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("it removes Nearzero and writes what it removed and kept, for Nearzero to show", async () => {
+    const root = await pretendServer();
+    try {
+      await Bun.$`rm -f ${root}/opt/nearzero/.env ${root}/opt/nearzero/nearzero-db-20261127-101500.sql`.quiet();
+      await Bun.write(join(root, "opt/nearzero/notes.txt"), "mine\n");
+      const result = await uninstallWith(root, `${DOCKER(false)}\nmain --yes --server-delete`);
+      expect(result.code).toBe(0);
+      expect(lines(result.out, "nzu-delete=")).toEqual(["removed"]);
+      expect(lines(result.out, "nzu-delete-removed=")).toEqual([
+        "Nearzero's containers, volumes, networks and images, and the build cache its builds made",
+        "the runner and its service, and Nearzero's folders and files",
+      ]);
+      expect(lines(result.out, "nzu-delete-kept=")).toEqual([
+        `${root}/opt/nearzero, which holds files that aren't Nearzero's`,
+      ]);
+      expect(await Bun.file(join(root, "usr/local/bin/nearzero-runner")).exists()).toBe(false);
+      // Without --server-delete, none of those lines.
+      const plain = await uninstallWith(await pretendServer(), `${DOCKER(false)}\nmain --yes`);
+      expect(plain.out).not.toContain("nzu-delete");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("the apps Nearzero's server delete names count for their pack caches (32.28f)", async () => {
+    const root = await pretendServer();
+    try {
+      const cache = "pack-cache-nearzero_web-abc123_1a2b3c4d-0123456789ab.launch";
+      const result = await uninstallWith(
+        root,
+        `calls=""
+docker() {
+  calls="$calls
+docker $*"
+  case "$*" in
+    "info") return 0 ;;
+    "volume ls -q") printf '%s\\n' ${cache} ;;
+    *inspect*) return 1 ;;
+  esac
+  return 0
+}
+main --yes --server-delete '--apps=web-abc123,Bad;name'
+printf '%s\\n' "$calls" | grep 'volume rm'`,
+      );
+      expect(result.code).toBe(0);
+      expect(result.out).toContain(`docker volume rm ${cache}\n`);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("what makes it remove nothing is written for Nearzero to show: Docker stopped, 0.1.x, a move", async () => {
+    const root = await pretendServer();
+    try {
+      const stopped = await uninstallWith(
+        root,
+        `docker() { return 1; }\nmain --yes --server-delete`,
+      );
+      expect(stopped.code).toBe(1);
+      expect(lines(stopped.out, "nzu-delete-refused=")).toEqual([
+        "Docker is installed but isn't running, so Nearzero's containers, volumes and images can't be removed, and nothing was.",
+        "Start Docker (for example: sudo systemctl start docker), then run this uninstaller again.",
+      ]);
+      await Bun.$`mkdir -p ${root}/opt/nearzero/migration`.quiet();
+      await Bun.write(join(root, "opt/nearzero/migration/state"), "moved 2026-11-27\n");
+      const moving = await uninstallWith(root, `${NO_DOCKER}\nmain --yes --server-delete`);
+      expect(moving.code).toBe(1);
+      expect(lines(moving.out, "nzu-delete-refused=")[0]).toBe(
+        "A move from Nearzero 0.1.x on this server isn't finalized (moved), so nothing was removed.",
+      );
+      expect(await Bun.file(join(root, "opt/nearzero/.env")).exists()).toBe(true);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+    const legacy = await pretendLegacyServer();
+    try {
+      const result = await uninstallWith(
+        legacy,
+        `${legacyWorld(legacy)}\ntrap "calls 'rm|leave'" EXIT\nmain --yes --server-delete`,
+      );
+      expect(result.code).toBe(1);
+      expect(lines(result.out, "nzu-delete-refused=")).toEqual([
+        "Nearzero 0.1.x is on this server too, so nothing was removed.",
+        "Run the uninstaller there to remove both: it asks before it removes 0.1.x and its apps and data.",
+      ]);
+      expect(result.out).not.toMatch(/^(service rm|rm |swarm leave|volume rm|network rm)/m);
+    } finally {
+      await rm(legacy, { recursive: true, force: true });
+    }
+  });
+
+  test("with nothing of Nearzero's left, it says none, and still removes the plugins named", async () => {
+    const root = await mkdtemp(join(tmpdir(), "nz1-none-"));
+    try {
+      await Bun.$`mkdir -p ${root}/usr/local/lib/docker/cli-plugins`.quiet();
+      await Bun.write(join(root, "usr/local/lib/docker/cli-plugins/docker-compose"), "plugin");
+      const result = await uninstallWith(
+        root,
+        `${NO_DOCKER}\nmain --yes --server-delete --setup-plugins=docker-compose`,
+      );
+      expect(result.code).toBe(0);
+      expect(lines(result.out, "nzu-delete=")).toEqual(["none"]);
+      expect(lines(result.out, "nzu-delete-removed=")).toEqual([
+        "the Docker CLI plugin docker-compose",
+      ]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });
 

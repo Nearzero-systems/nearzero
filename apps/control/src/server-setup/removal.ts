@@ -3,7 +3,9 @@ import {
   AppError,
   isProductionEnvironment,
   RUNNER_CLOSE,
+  SERVER_MESSAGES,
   SETUP_MESSAGES,
+  type ServerRemovalResult,
 } from "@nearzero/shared";
 import { z } from "zod";
 import { recordAudit } from "../audit/audit.ts";
@@ -23,14 +25,16 @@ import { forgetServerDomains } from "../servers/servers.ts";
 import type { ControlServices } from "../services.ts";
 import { AccessFailure, loadServerAccess, type ServerAccess, signIn } from "./connection.ts";
 import { remoteCommand, uninstallRunnerScript } from "./scripts.ts";
+import { removeNearzeroFrom } from "./server-delete.ts";
 
 /**
- * Deleting a server (spec 09 9.6). With attached services, the person ticks "Also delete all
- * attached services on this server": each service is torn down like a project delete (one
- * delete run per project, with a result per service, through the same teardown), and the server
- * is deleted only once every one of them is gone. Then, and for a server without services, the
- * runner's service and credential are removed from the server over SSH when it can be reached;
- * an unreachable server only loses its records (its credential is revoked either way).
+ * Deleting a server (spec 09 9.6, 32.28e). Every delete is a removal the person follows. With
+ * attached services, the person ticks "Also delete all attached services on this server": each
+ * service is torn down like a project delete (one delete run per project, with a result per
+ * service, through the same teardown), and the server is deleted only once every one of them is
+ * gone. Then Nearzero removes itself from the server (server-delete.ts: its runner, else the
+ * uninstaller over SSH), and the server's records go, even when neither could reach it; the
+ * result says what was removed and what stayed, with why.
  */
 
 export const REMOVAL_JOB = "servers.remove";
@@ -41,6 +45,8 @@ export interface RemovalView {
   state: "running" | "succeeded" | "failed";
   server: { id: string; name: string };
   message: string;
+  /** What removing Nearzero from the server did, once it ran (spec 32.28e). */
+  uninstall: ServerRemovalResult | null;
   items: {
     serviceId: string;
     name: string;
@@ -65,6 +71,7 @@ interface RemovalRow {
   job_id: number | null;
   created_at: Date;
   finished_at: Date | null;
+  uninstall: ServerRemovalResult | null;
 }
 
 const COLUMNS = [
@@ -78,6 +85,7 @@ const COLUMNS = [
   "job_id",
   "created_at",
   "finished_at",
+  "uninstall",
 ] as const;
 
 const KEPT_MESSAGE =
@@ -138,10 +146,13 @@ export async function removalView(
     message:
       row.message ??
       (row.state === "running"
-        ? SETUP_MESSAGES.removalStarted
+        ? row.run_ids.length > 0
+          ? SETUP_MESSAGES.removalStarted
+          : SETUP_MESSAGES.removalStartedEmpty
         : row.state === "succeeded"
           ? SETUP_MESSAGES.serverDeleted
           : KEPT_MESSAGE),
+    uninstall: row.uninstall,
     items: items.map((item) => ({
       serviceId: item.service_id,
       name: item.service_name,
@@ -181,18 +192,29 @@ export async function latestRemoval(
 }
 
 /**
- * Starts deleting a server together with every service on it. With `onlyEmpty` (the Agent's
- * removal, spec 9.6 and the G4-01 decision in spec 31) a server that still has any service, in
- * any state, is refused instead, checked with the server row locked so no service can be added
- * in between.
+ * Starts deleting a server, and every service on it when `deleteServices` (the dialog's tick);
+ * without it, a server with services is refused. With `onlyEmpty` (the Agent's removal, spec 9.6
+ * and the G4-01 decision in spec 31) a server that still has any service, in any state, is
+ * refused through it instead. Both are checked with the server row locked so no service can be
+ * added in between.
  */
 export async function startServerRemoval(
   services: ControlServices,
   actor: WorkspaceActor,
   serverId: string,
-  options: { onlyEmpty?: (serviceIds: string[]) => Promise<never> } = {},
+  options: {
+    onlyEmpty?: (serviceIds: string[]) => Promise<never>;
+    deleteServices?: boolean;
+  } = {},
 ): Promise<RemovalView> {
   await actor.access.require("server.manage", { kind: "server", id: serverId });
+  // A malformed id is simply not found (B1-36): it never reaches the uuid column.
+  if (!isOurId(serverId)) {
+    throw new AppError(
+      "not_found",
+      "This server doesn't exist in this workspace, or you don't have access to it.",
+    );
+  }
   const { db } = services;
   const row = await db.transaction().execute(async (trx) => {
     const server = await trx
@@ -232,6 +254,9 @@ export async function startServerRemoval(
     // One the person wasn't given keeps the server, and is neither named nor counted (32.23a).
     if (candidates.some((item) => !actor.access.can("service.see", serviceTarget(item)))) {
       throw new AppError("conflict", ACCESS_MESSAGES.serverHasUngiven);
+    }
+    if (candidates.length > 0 && options.deleteServices === false) {
+      throw new AppError("conflict", SERVER_MESSAGES.hasServices);
     }
     const refused = candidates.filter(
       (item) => !actor.access.can("service.delete", serviceTarget(item)),
@@ -352,8 +377,11 @@ export async function startServerRemoval(
   return removalView(db, actor, row);
 }
 
-/** Removes the runner's service and credential over SSH, when the server can be reached. */
-export async function uninstallRunner(
+/**
+ * Removes the runner's service and credential over SSH, when the server can be reached: what a
+ * delete did before spec 32.28e, kept for the jobs such a delete queued.
+ */
+async function uninstallRunner(
   services: ControlServices,
   log: Logger,
   server: ServerAccess,
@@ -386,7 +414,14 @@ export async function uninstallRunner(
 export async function deleteServerRecords(
   services: ControlServices,
   serverId: string,
-  audit: { actorLabel: string | null; personId: string | null; workspaceId: string; name: string },
+  audit: {
+    actorLabel: string | null;
+    personId: string | null;
+    workspaceId: string;
+    name: string;
+    withServices: boolean;
+    uninstall: ServerRemovalResult | null;
+  },
 ): Promise<void> {
   await revokeRunner(services.db, serverId);
   services.runners.disconnect(serverId, RUNNER_CLOSE.revoked, "server deleted");
@@ -405,7 +440,13 @@ export async function deleteServerRecords(
         action: "server.deleted",
         workspaceId: audit.workspaceId,
         target: { kind: "server", id: serverId },
-        details: { name: audit.name, withServices: true },
+        details: {
+          name: audit.name,
+          withServices: audit.withServices,
+          // How removing Nearzero from it went (spec 32.28e).
+          nearzero: audit.uninstall?.outcome ?? null,
+          via: audit.uninstall?.via ?? null,
+        },
       },
     );
   });
@@ -452,9 +493,18 @@ export function removeServerJob(services: ControlServices, teardown: ServiceTear
         return;
       }
       const server = await loadServerAccess(db, removal.server_id);
-      let note = "";
+      let result = removal.uninstall;
       if (server) {
-        note = await uninstallRunner(services, log, server);
+        // Nearzero removes itself from the server first (spec 32.28e), once: a job that runs
+        // again after this was written goes straight on to the records.
+        if (!result) {
+          result = await removeNearzeroFrom(services, log, server, signal);
+          await db
+            .updateTable("server_removal")
+            .set({ uninstall: JSON.stringify(result) })
+            .where("id", "=", removal.id)
+            .execute();
+        }
         const person = removal.requested_by
           ? await db
               .selectFrom("person")
@@ -467,6 +517,8 @@ export function removeServerJob(services: ControlServices, teardown: ServiceTear
           personId: removal.requested_by,
           workspaceId: removal.workspace_id,
           name: removal.server_name,
+          withServices: removal.run_ids.length > 0,
+          uninstall: result,
         });
       }
       await db
@@ -474,7 +526,9 @@ export function removeServerJob(services: ControlServices, teardown: ServiceTear
         .set({
           state: "succeeded",
           finished_at: new Date(),
-          message: note ? `${SETUP_MESSAGES.serverDeleted}. ${note}` : SETUP_MESSAGES.serverDeleted,
+          message: result?.note
+            ? `${SETUP_MESSAGES.serverDeleted}. ${result.note}`
+            : SETUP_MESSAGES.serverDeleted,
         })
         .where("id", "=", removal.id)
         .execute();
@@ -492,7 +546,11 @@ const uninstallPayload = z.object({
   hostKeyFingerprint: z.string().nullable(),
 });
 
-/** After a server without services was deleted: remove its runner when it can be reached. */
+/**
+ * After a server without services was deleted, before spec 32.28e: remove its runner when it can
+ * be reached. Nothing queues it any more (a delete is a removal now); it runs what an earlier
+ * version queued.
+ */
 export function uninstallRunnerJob(services: ControlServices) {
   return defineJob({
     kind: UNINSTALL_JOB,
@@ -511,22 +569,5 @@ export function uninstallRunnerJob(services: ControlServices) {
         hostKeyFingerprint: payload.hostKeyFingerprint,
       });
     },
-  });
-}
-
-export async function queueRunnerUninstall(db: Db, server: ServerAccess): Promise<void> {
-  if (!server.hostKeyFingerprint) return; // Never signed in: nothing of Nearzero is there.
-  await new JobQueue(db, { workerId: "control-api" }).enqueue({
-    kind: UNINSTALL_JOB,
-    payload: uninstallPayload.parse({
-      workspaceId: server.workspaceId,
-      name: server.name,
-      sshKeyId: server.sshKeyId,
-      address: server.address,
-      port: server.port,
-      user: server.user,
-      hostKeyFingerprint: server.hostKeyFingerprint,
-    }),
-    maxAttempts: 1,
   });
 }

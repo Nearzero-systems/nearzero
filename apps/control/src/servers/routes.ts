@@ -21,7 +21,7 @@ import { recordAudit } from "../audit/audit.ts";
 import { auditActor, type WorkspaceActor, workspaceActorFor } from "../http/actor.ts";
 import type { AppEnv } from "../http/context.ts";
 import { readBody } from "../http/validate.ts";
-import { isOurId, serviceTarget } from "../projects/objects.ts";
+import { serviceTarget } from "../projects/objects.ts";
 import { checkRouterFile, describeRouterFileProblem } from "../routing/router-file-check.ts";
 import { listRoutes, removeRoute, upsertRoute } from "../routing/routes.ts";
 import { createJoinToken, revokeRunner } from "../runners/credentials.ts";
@@ -37,17 +37,10 @@ import { hostRunnerView } from "../runners/records.ts";
 import type { StreamEvent } from "../runners/streams.ts";
 import { loadServerAccess } from "../server-setup/connection.ts";
 import { controlAddressView } from "../server-setup/reach.ts";
-import { queueRunnerUninstall, startServerRemoval } from "../server-setup/removal.ts";
+import { startServerRemoval } from "../server-setup/removal.ts";
 import type { ControlServices } from "../services.ts";
 import { hostView, listHostAllowances, setHostAllowance } from "./host.ts";
-import {
-  createServer,
-  deleteServer,
-  getServer,
-  listServers,
-  loadView,
-  updateServer,
-} from "./servers.ts";
+import { createServer, getServer, listServers, loadView, updateServer } from "./servers.ts";
 import { sshTerminal } from "./ssh-terminal.ts";
 import { reachableContainer, resolveRouteTarget, resolveTarget, type Target } from "./targets.ts";
 
@@ -227,10 +220,10 @@ export function serverRoutes(services: ControlServices): Hono<AppEnv> {
   });
 
   /**
-   * Deletes a server (spec 9.6). One with services needs ?deleteServices=true (the dialog's
-   * "Also delete all attached services on this server"): the services are torn down first, in the
-   * background, and the answer is the removal to follow (202). Either way the runner's service
-   * and credential are then removed from the server over SSH when it can be reached.
+   * Deletes a server (spec 9.6, 32.28e). One with services needs ?deleteServices=true (the
+   * dialog's "Also delete all attached services on this server"). Every delete is a removal to
+   * follow (202): the services go first, then Nearzero removes itself from the server, then the
+   * server's records go; GET /servers/:id/removal says how it went.
    */
   app.delete("/servers/:id", async (c) => {
     const actor = await workspaceActorFor(c, services);
@@ -241,23 +234,10 @@ export function serverRoutes(services: ControlServices): Hono<AppEnv> {
       const body = (await c.req.json().catch(() => null)) as { deleteServices?: unknown } | null;
       withServices = [true, "true", "on"].includes(body?.deleteServices as never);
     }
-    if (withServices && id !== HOST_TARGET) {
-      await actor.access.require("server.manage", { kind: "server", id });
-      const view = await loadView(services, actor.workspace.id, id);
-      if (view.services > 0) {
-        const removal = await startServerRemoval(services, actor, id);
-        return c.json({ deleted: false, removal, message: removal.message }, 202);
-      }
-    }
-    // A malformed id is simply not found (B1-36): it never reaches the uuid column.
-    const access =
-      id === HOST_TARGET || !isOurId(id) ? null : await loadServerAccess(services.db, id);
-    await deleteServer(services, actor, id, async (serverId) => {
-      hub.disconnect(serverId, RUNNER_CLOSE.revoked, "server deleted");
-      await services.db.deleteFrom("docker_cleanup").where("target", "=", serverId).execute();
-      if (access) await queueRunnerUninstall(services.db, access);
+    const removal = await startServerRemoval(services, actor, id, {
+      deleteServices: withServices,
     });
-    return c.json({ deleted: true, message: "Server deleted" });
+    return c.json({ deleted: false, removal, message: removal.message }, 202);
   });
 
   /**
