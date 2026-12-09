@@ -153,7 +153,7 @@ async function uninstallOne(
       serverId,
       "server.uninstall",
       // The apps Nearzero ran there, whose pack caches are its own (spec 32.28f), and the
-      // plugins a setup before 1.1.0 installed there (spec 32.28e).
+      // plugins a setup before 1.1.0-dev installed there (spec 32.28e).
       {
         delaySeconds: RUNNER_DELAY_SECONDS,
         apps: await knownAppNames(db, serverId),

@@ -511,8 +511,8 @@ NZU_MARK_OK="✓"
 #   firewall ufw|firewalld|iptables 80/tcp|443/tcp|443/udp   a rule it opened (none already there)
 #   cli-plugin docker-compose|docker-buildx                   a Docker CLI plugin it installed
 #   folder /usr/local/lib/docker[/cli-plugins]                a folder it made for them
-# A setup before 1.1.0 kept no list: Nearzero's server delete names the plugins its log shows it
-# installed (NZU_SETUP_PLUGINS, docker-compose and docker-buildx only; spec 32.28e), and the
+# A setup before 1.1.0-dev kept no list: Nearzero's server delete names the plugins its log shows
+# it installed (NZU_SETUP_PLUGINS, docker-compose and docker-buildx only; spec 32.28e), and the
 # firewall rules it may have opened stay.
 # Its SSH configuration backup and Nearzero's Docker daemon log carry Nearzero's name and go
 # whatever the list says. Docker, the Docker group and the hardened SSH settings stay. Plain sh:

@@ -45,7 +45,7 @@ export const uninstallCommandSchemas = {
      */
     apps: z.array(z.string().regex(UNINSTALL_APP_NAME)).max(2_000).default([]),
     /**
-     * The Docker CLI plugins a setup from before 1.1.0 installed, as its log shows: that setup
+     * The Docker CLI plugins a setup from before 1.1.0-dev installed, as its log shows: that setup
      * kept no list of what it added, so they go by these names (spec 32.28e). Older runners
      * ignore it.
      */

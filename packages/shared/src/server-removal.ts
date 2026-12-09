@@ -64,8 +64,8 @@ export type SetupFirewall = (typeof SETUP_FIREWALLS)[number];
 
 /**
  * What closes 80/tcp, 443/tcp and 443/udp again in each firewall setup opens them in
- * (apps/control/src/server-setup/scripts.ts firewallScript), for servers set up before 1.1.0,
- * which kept no record of whether setup added them.
+ * (apps/control/src/server-setup/scripts.ts firewallScript), for servers set up before
+ * 1.1.0-dev, which kept no record of whether setup added them.
  */
 export const FIREWALL_CLOSE_COMMANDS: Record<SetupFirewall, string> = {
   ufw: "sudo ufw delete allow 80/tcp; sudo ufw delete allow 443/tcp; sudo ufw delete allow 443/udp",
@@ -75,7 +75,7 @@ export const FIREWALL_CLOSE_COMMANDS: Record<SetupFirewall, string> = {
     "sudo iptables -D INPUT -p tcp --dport 80 -j ACCEPT; sudo iptables -D INPUT -p tcp --dport 443 -j ACCEPT; sudo iptables -D INPUT -p udp --dport 443 -j ACCEPT",
 };
 
-/** The kept line for the web ports a setup before 1.1.0 opened in a firewall. */
+/** The kept line for the web ports a setup before 1.1.0-dev opened in a firewall. */
 export function firewallKeptLine(firewall: SetupFirewall): string {
-  return `the ${firewall} rules allowing 80/tcp, 443/tcp and 443/udp, because Nearzero can't tell whether its setup added them (it was set up before 1.1.0, which kept no record)`;
+  return `the ${firewall} rules allowing 80/tcp, 443/tcp and 443/udp, because Nearzero can't tell whether its setup added them (it was set up before 1.1.0-dev, which kept no record)`;
 }

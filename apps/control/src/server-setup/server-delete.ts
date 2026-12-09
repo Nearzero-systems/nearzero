@@ -40,7 +40,7 @@ import { remoteCommand } from "./scripts.ts";
  *   its own version with --server-delete, which removes nothing from the Nearzero host either.
  * - When neither works, the result names the command to run on the server.
  *
- * A server set up before 1.1.0 kept no record of what setup added: the Docker CLI plugins its
+ * A server set up before 1.1.0-dev kept no record of what setup added: the Docker CLI plugins its
  * setup log shows Nearzero installed are removed by name, and the firewall rules for 80 and 443
  * stay, with the commands that close them for the firewall its log names.
  */
@@ -51,10 +51,13 @@ const RUNNER_DELAY_SECONDS = 5;
 const RUNNER_TIMEOUT_MS = 15 * 60_000;
 /** How long the uninstaller over SSH may take. */
 const SSH_TIMEOUT_MS = 20 * 60_000;
-/** The version that started recording what setup added (spec 32.23b). */
-const RECORDING_SINCE = "1.1.0";
+/**
+ * The version that started recording what setup added (spec 32.23b): 1.1.0-dev already did, and
+ * every later version, its pre-releases included, sorts at or after it (spec 32.29b).
+ */
+const RECORDING_SINCE = "1.1.0-dev";
 
-/** What the setup logs of a server set up before 1.1.0 show Nearzero added there. */
+/** What the setup logs of a server set up before 1.1.0-dev show Nearzero added there. */
 export interface UnrecordedSetup {
   plugins: SetupPluginFile[];
   firewalls: SetupFirewall[];
@@ -65,7 +68,7 @@ const FIREWALL_NOTE = /^\s*Opened 80\/tcp, 443\/tcp and 443\/udp in (ufw|firewal
 const FIRST_LINE = /^Initializing server setup \(Nearzero (\S+)\)$/;
 
 /**
- * Reads the setup logs of a server's runs from before 1.1.0 (by their first line; a run whose
+ * Reads the setup logs of a server's runs from before 1.1.0-dev (by their first line; a run whose
  * version can't be read counts as one) for the plugins they installed and the firewall they opened
  * 80 and 443 in.
  */
@@ -407,7 +410,7 @@ export async function removeNearzeroFrom(
     (await throughRunner(services, log, server, apps, setup)) ??
     (await throughSsh(services, log, server, apps, setup, signal)) ??
     unreachableResult(server.name);
-  // The web ports a setup before 1.1.0 opened stay: whether it added them is unknown.
+  // The web ports a setup before 1.1.0-dev opened stay: whether it added them is unknown.
   if (result.outcome === "removed") {
     for (const firewall of setup.firewalls) {
       result.kept.push(firewallKeptLine(firewall));

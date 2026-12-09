@@ -159,12 +159,12 @@ beforeEach(async () => {
 /** A server setup signed in to (its host key recorded), as a finished setup leaves it. */
 async function addServer(
   name = "edge-1",
-  options: { signedIn?: boolean; user?: string } = {},
+  options: { signedIn?: boolean; user?: string; address?: string } = {},
 ): Promise<string> {
   const added = await owner.post("/servers", {
     name,
     sshKeyId: keyId,
-    address: "198.51.100.61",
+    address: options.address ?? "198.51.100.61",
     sshUser: options.user ?? "root",
   });
   expect(added.status).toBe(201);
@@ -537,13 +537,18 @@ describe("deleting a server removes Nearzero from it (spec 32.28e)", () => {
 });
 
 describe("what the removal reads and writes (spec 32.28e)", () => {
-  test("only setups before 1.1.0 count: later ones recorded what they added", async () => {
+  test("only setups before 1.1.0-dev count: 1.1.0-dev and later recorded what they added (32.29b)", async () => {
     const id = await addServer();
     await setupRun(id, "1.0.0", [
       "  Installed the compose plugin 2.39.1.",
       "  Opened 80/tcp, 443/tcp and 443/udp in iptables. Save the rules with your distribution's tool to keep them after a reboot.",
     ]);
-    await setupRun(id, "1.1.0-dev", ["  Installed the buildx plugin 0.29.1."]);
+    // 1.0 was released as 1.0.0-dev: it kept no record either.
+    await setupRun(id, "1.0.0-dev", ["  Installed the buildx plugin 0.29.1."]);
+    await setupRun(id, "1.1.0-dev", [
+      "  Installed the buildx plugin 0.29.1.",
+      "  Opened 80/tcp, 443/tcp and 443/udp in ufw.",
+    ]);
     await setupRun(id, "1.1.2", [
       "  Installed the buildx plugin 0.29.1.",
       "  Opened 80/tcp, 443/tcp and 443/udp in firewalld.",
@@ -551,6 +556,39 @@ describe("what the removal reads and writes (spec 32.28e)", () => {
     expect(await unrecordedSetup(harness.test.db, id)).toEqual({
       plugins: ["docker-compose", "docker-buildx"],
       firewalls: ["iptables"],
+    });
+  });
+
+  test("32.29b: a server set up by 1.1.0-dev gets no close-yourself commands; one set up by 1.0.x does", async () => {
+    const recorded = await addServer("edge-1");
+    const older = await addServer("edge-2", { address: "198.51.100.62" });
+    for (const id of [recorded, older]) {
+      const runner = await connect(id);
+      runner.extraHandlers.set("server.uninstall", async () => ANSWER);
+    }
+    const opened = "  Opened 80/tcp, 443/tcp and 443/udp in ufw.";
+    await setupRun(recorded, "1.1.0-dev", [opened]);
+    await setupRun(older, "1.0.4", [opened]);
+    const fromRecorded = await deleteServerNow(harness, owner, recorded);
+    // What it recorded was removed: nothing is left for the person to close.
+    expect(fromRecorded.removal).toMatchObject({
+      state: "succeeded",
+      uninstall: { outcome: "removed", via: "runner", kept: ANSWER.kept, commands: [] },
+    });
+    const fromOlder = await deleteServerNow(harness, owner, older);
+    expect(fromOlder.removal).toMatchObject({
+      state: "succeeded",
+      uninstall: {
+        outcome: "removed",
+        via: "runner",
+        kept: [...ANSWER.kept, firewallKeptLine("ufw")],
+        commands: [
+          {
+            what: "Close 80/tcp, 443/tcp and 443/udp in ufw",
+            command: FIREWALL_CLOSE_COMMANDS.ufw,
+          },
+        ],
+      },
     });
   });
 

@@ -46,7 +46,7 @@ import { SETUP_ADDED_BLOCK } from "./setup-added.ts";
  *
  * What server setup added goes before it answers too, so the answer names it (`setupRemoved`,
  * spec 32.28e), and again in the removal script, which also removes the SSH configuration backup
- * and the daemon log should anything have come back. The plugins a setup from before 1.1.0
+ * and the daemon log should anything have come back. The plugins a setup from before 1.1.0-dev
  * installed, which it kept no list of, are named by the control plane (`setupPlugins`).
  *
  * The router stops being kept first, so it isn't put back while this runs. The Nearzero host's
