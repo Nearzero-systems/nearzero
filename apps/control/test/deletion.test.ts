@@ -11,6 +11,7 @@ import { sql } from "kysely";
 import { carryOutRun } from "../src/deletion/job.ts";
 import { DEPLOYED_TEARDOWN_UNAVAILABLE, recordsOnlyTeardown } from "../src/deletion/teardown.ts";
 import { silentLogger } from "../src/log.ts";
+import { HubStopping } from "../src/runners/hub.ts";
 import { type Browser, setUpNamedOwner } from "./support/harness.ts";
 import {
   createProjectsHarness,
@@ -290,6 +291,45 @@ describe("deleting a project (spec 05 5.1)", () => {
     );
     expect(stuck.reason).toBe(DEPLOYED_TEARDOWN_UNAVAILABLE);
     expect((await owner.get(`/services/${web.service.id}`)).status).toBe(200);
+  });
+});
+
+describe("a delete Nearzero stops in the middle of runs again (spec 32.29b)", () => {
+  test("a teardown cut short by the runners going away records nothing; the next run finishes", async () => {
+    const owner = await setUpNamedOwner(p.h);
+    const { projectId, web } = await twoServerProject(owner);
+    const plan = (await owner.get(`/projects/${projectId}/delete-plan`)).body.plan;
+    const started = await owner.post(`/projects/${projectId}/delete`, {
+      fingerprint: plan.fingerprint,
+      confirm: "Shop",
+    });
+    const runId = started.body.run.id as string;
+    const stopping = {
+      async remove(target: { name: string }) {
+        if (target.name === "web") throw new HubStopping();
+        return { removed: true as const };
+      },
+    };
+    await expect(
+      carryOutRun(p.h.test.db, silentLogger, stopping, runId, new AbortController().signal),
+    ).rejects.toBeInstanceOf(HubStopping);
+    const run = (await owner.get(`/delete-runs/${runId}`)).body.run;
+    expect(run.state).toBe("running");
+    const stuck = run.items.find(
+      (item: { serviceId: string }) => item.serviceId === web.service.id,
+    );
+    expect(stuck).toMatchObject({ state: "removing", reason: null });
+    const service = await p.h.test.db
+      .selectFrom("service")
+      .select("deleting_run_id")
+      .where("id", "=", web.service.id)
+      .executeTakeFirstOrThrow();
+    expect(service.deleting_run_id).toBe(runId);
+
+    // Nearzero is back: the job runs again and finishes the delete.
+    await carryOutRun(p.h.test.db, silentLogger, p.teardown, runId, new AbortController().signal);
+    expect((await owner.get(`/delete-runs/${runId}`)).body.run.state).toBe("succeeded");
+    expect((await owner.get(`/projects/${projectId}`)).status).toBe(404);
   });
 });
 

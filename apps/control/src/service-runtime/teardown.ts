@@ -6,7 +6,7 @@ import { cancelDeployment } from "../deploys/queue.ts";
 import { removeServiceWebhook } from "../git-providers/sources.ts";
 import { movedNotFinalized } from "../migration/moves.ts";
 import { removeRoute } from "../routing/routes.ts";
-import { HOST_TARGET, RunnerCommandError } from "../runners/hub.ts";
+import { HOST_TARGET, HubStopping, RunnerCommandError } from "../runners/hub.ts";
 import { syncPublishedPorts } from "../servers/firewall.ts";
 import type { ControlServices } from "../services.ts";
 import { mountVolume, readAppSettings } from "./app-settings.ts";
@@ -17,7 +17,8 @@ import { reasonOf, ServerOps } from "./server-ops.ts";
  * 23.1 "Teardown is complete"): its containers (stopped first), its images, its folders in the
  * runner's work folder, its volumes when asked (always for Compose) and its routes. A server
  * that can't be reached is "not removed" with the reason, so the delete fails visibly and can be
- * retried; nothing is reported removed while anything of it is left running or routed.
+ * retried; nothing is reported removed while anything of it is left running or routed. When
+ * Nearzero stops meanwhile, it throws {@link HubStopping} instead, so the delete runs again.
  *
  * Safe to repeat: whatever is already gone counts as removed. Deployment rows stay, marked
  * "removed", for 30 days.
@@ -218,6 +219,10 @@ export function runnerTeardown(services: ControlServices): ServiceTeardown {
         }
       } catch (error) {
         if (options.signal.aborted) throw error;
+        // Nearzero stopping took the runner away, not the server: the delete's job runs again
+        // once it is back, and nothing is recorded meanwhile (spec 32.29b).
+        if (error instanceof HubStopping) throw error;
+        if (services.runners.stopping) throw new HubStopping();
         return {
           removed: false,
           reason: `Couldn't remove it from its server: ${reasonOf(error)} Nothing was reported removed; delete it again once the server is reachable.`,

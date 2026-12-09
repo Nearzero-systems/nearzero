@@ -649,6 +649,70 @@ describe("a delete interrupted by a restart runs again (spec 32.29b)", () => {
     expect(ssh.connects).toEqual([]);
   });
 
+  test("stopping while its services are removed records nothing; the job runs again and finishes", async () => {
+    const id = await addServer();
+    ssh.mode = "unreachable";
+    const project = await owner.post("/projects", { name: "shop" });
+    const made = await owner.post(`/environments/${project.body.environmentId}/services`, {
+      kind: "redis",
+      name: "cache",
+      serverId: id,
+    });
+    const serviceId = made.body.service.id as string;
+    // It ran once, so its teardown asks the runner.
+    await harness.test.db
+      .updateTable("service")
+      .set({ status: "stopped" })
+      .where("id", "=", serviceId)
+      .execute();
+    await withOwnHub(async (hub) => {
+      const runner = await FakeRunner.connect(harness.test.db, hub, id);
+      runners.push(runner);
+      for (let i = 0; i < 200 && !hub.connection(id); i++) await Bun.sleep(5);
+      let asked = () => {};
+      const reached = new Promise<void>((resolve) => {
+        asked = resolve;
+      });
+      runner.extraHandlers.set("container.list", () => {
+        asked();
+        return new Promise(() => {});
+      });
+      expect((await owner.delete(`/servers/${id}?deleteServices=true`)).status).toBe(202);
+      const ran = runRemovals(harness);
+      await reached;
+      hub.stop();
+      await ran;
+    });
+    const stopped = await followed(id);
+    expect(stopped.removal).toMatchObject({
+      state: "running",
+      uninstall: null,
+      items: [{ name: "cache", state: "removing", reason: null }],
+    });
+    expect(stopped.there).toBe(true);
+    expect(await removalJob()).toEqual({ state: "queued", attempts: 1 });
+    const service = await harness.test.db
+      .selectFrom("service")
+      .select("deleting_run_id")
+      .where("id", "=", serviceId)
+      .executeTakeFirst();
+    expect(service?.deleting_run_id).not.toBeNull();
+
+    // Nearzero is back, and so is the runner: the service goes, then Nearzero, then the server.
+    await harness.test.db.deleteFrom("runner").where("server_id", "=", id).execute();
+    const back = await connect(id);
+    back.extraHandlers.set("server.uninstall", async () => ANSWER);
+    await dueNow();
+    await runRemovals(harness);
+    const done = await followed(id);
+    expect(done.removal).toMatchObject({
+      state: "succeeded",
+      items: [{ name: "cache", state: "removed" }],
+      uninstall: { outcome: "removed", via: "runner" },
+    });
+    expect(done.there).toBe(false);
+  });
+
   test("stopping while the uninstaller runs over SSH records nothing; the job runs again", async () => {
     const id = await addServer();
     ssh.hang = true;

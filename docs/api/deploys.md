@@ -197,7 +197,7 @@ Builder tools are pinned with checksums in `runner/tools/pins.ts` (Railpack 0.43
 
 ## Teardown (spec 23.1)
 
-`runnerTeardown(services)` (`apps/control/src/service-runtime/teardown.ts`) is the delete job's teardown: queued deploys are cancelled; then on the service's server it removes the containers (stopping them first), the images (by label and by `nearzero/<app name>`), the volumes when asked (always for Compose, after `compose down --volumes`), the service's work folders, and its routes; it checks no container is left. An unreachable server gives "not removed" with the reason ("Couldn't remove it from its server: … delete it again once the server is reachable."). A never-deployed service is removed without contacting a server. Deployment rows are marked `removed`.
+`runnerTeardown(services)` (`apps/control/src/service-runtime/teardown.ts`) is the delete job's teardown: queued deploys are cancelled; then on the service's server it removes the containers (stopping them first), the images (by label and by `nearzero/<app name>`), the volumes when asked (always for Compose, after `compose down --volumes`), the service's work folders, and its routes; it checks no container is left. An unreachable server gives "not removed" with the reason ("Couldn't remove it from its server: … delete it again once the server is reachable."). A teardown that the control plane stopping cuts short (the job told to stop, or its runner hub stopping) is no answer: it throws, the service stays "removing" with nothing recorded, and the delete's job runs again after the restart (spec 32.29b). A never-deployed service is removed without contacting a server. Deployment rows are marked `removed`.
 
 ## For other milestones
 

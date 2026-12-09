@@ -219,7 +219,7 @@ type SaveVariables =
 
 ## For later milestones
 
-- **Teardown** (`apps/control/src/deletion/teardown.ts`): `ServiceTeardown.remove(target, { stopFirst, removeVolumes, signal })` returns `{ removed: true }` or `{ removed: false, reason }`. It must be safe to repeat and never report "removed" while anything of the service is left running or routed. Since M3c the job catalog uses `runnerTeardown` (see [deploys.md](deploys.md), Teardown); `recordsOnlyTeardown` remains for tests.
+- **Teardown** (`apps/control/src/deletion/teardown.ts`): `ServiceTeardown.remove(target, { stopFirst, removeVolumes, signal })` returns `{ removed: true }` or `{ removed: false, reason }`. It must be safe to repeat and never report "removed" while anything of the service is left running or routed. When the control plane stops meanwhile it throws (`HubStopping`, or with the aborted signal) instead of answering: the delete job then records nothing for that service, which stays "removing", and runs again after the restart (spec 32.29b). Since M3c the job catalog uses `runnerTeardown` (see [deploys.md](deploys.md), Teardown); `recordsOnlyTeardown` remains for tests.
 - **Servers** register `server` objects with the permission module; service creation already resolves `serverId` through it. Add the `service.server_id` foreign key when the server table exists.
 - **Settings**: Git sources, builders, ports and mounts extend the kind modules (`apps/control/src/services/kinds/`); each module lists what is public.
 - **Workspace deletion** is refused while projects exist (`projectsBlockWorkspaceDeletion`, also enforced by the database).

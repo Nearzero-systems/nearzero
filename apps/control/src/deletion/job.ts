@@ -6,6 +6,7 @@ import type { Db } from "../db/database.ts";
 import { defineJob } from "../jobs/definition.ts";
 import type { Logger } from "../log.ts";
 import { pruneScopes } from "../projects/scope.ts";
+import { HubStopping } from "../runners/hub.ts";
 import { DEPLOYING_REFUSAL } from "./plan.ts";
 import { REMOVE_SERVICES_JOB } from "./runs.ts";
 import { RUN_COLUMNS, type RunRow } from "./state.ts";
@@ -17,7 +18,9 @@ import type { ServiceTeardown, TeardownResult } from "./teardown.ts";
  * every service was removed (otherwise "The project was kept", with the reason per service).
  *
  * Safe to repeat: services already removed are skipped, and one left "removing" by a stopped
- * process is torn down again (teardowns are safe to repeat too).
+ * process is torn down again (teardowns are safe to repeat too). A teardown that Nearzero
+ * stopping cut short (the job's signal, or {@link HubStopping}) throws out of here, so the job
+ * runs again after the restart instead of recording the service as not removed.
  */
 
 const payload = z.object({ runId: z.string().regex(/^[0-9a-f-]{36}$/) });
@@ -147,7 +150,10 @@ export async function carryOutRun(
         { stopFirst: service.status === "running" || item.stop_first, removeVolumes: true, signal },
       );
     } catch (error) {
-      if (signal.aborted) throw error;
+      // Nearzero stopping (the job told to stop, or its runners gone) isn't a failure of this
+      // service: nothing is recorded, it stays "removing", and the job runs again once Nearzero
+      // is back (spec 32.29b).
+      if (signal.aborted || error instanceof HubStopping) throw error;
       log.warn("a service teardown failed", { serviceId: service.id, error });
       result = { removed: false, reason: reasonOf(error) };
     }

@@ -14,7 +14,9 @@ import type { ServiceKind, ServiceStatus } from "@nearzero/shared";
  * - A running service is stopped first when `stopFirst` is set.
  * - Never report "removed" while anything of the service is left running or routed. A server
  *   that can't be reached is "not removed" with a reason the person can act on.
- * - Watch `signal`: it is aborted when the control plane stops; return or throw promptly.
+ * - Watch `signal`: it is aborted when the control plane stops; return or throw promptly. When
+ *   the control plane's runners stop before that, throw HubStopping (runners/hub.ts) rather than
+ *   answer "not removed": the delete runs again after the restart (spec 32.29b).
  */
 
 export interface TeardownTarget {
