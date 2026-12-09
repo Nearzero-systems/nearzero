@@ -12,7 +12,7 @@ Each server's runner is its monitoring service (decision D1): it samples every 5
 | --- | --- | --- | --- |
 | `GET /servers/:id/alerts` | Server access (host: instance administrator) | | `{ alerts: { target, cpuThreshold, memoryThreshold, canEdit, channels } }` |
 | `PUT /servers/:id/alerts` | Manage rights on the server (host: instance administrator) | `{ cpuThreshold: number \| null, memoryThreshold: number \| null }` | `{ alerts, message: "Alert settings saved" }`; audited |
-| `POST /servers/:id/alerts/test` | same | | `{ channels, message: "Test alert sent to 2 channels." }` or `{ channels: 0, message: "No notification channel subscribes to Server alerts yet. Add one in Settings → Channels." }` |
+| `POST /servers/:id/alerts/test` | same | | `{ channels, message: "Test alert sent to 2 channels." }` or `{ channels: 0, message: "No notification channel subscribes to Server alerts yet. Add one in Settings → Channels." }`; over the test-message limit (10 an hour, 50 a day per person, shared with channel tests; each channel it would reach counts, a workspace-email channel once per address) `{ channels: 0, limited: true, message: "You've sent a lot of test messages. Try again in <N> minutes." }` and nothing is sent (spec 32.28f, [notifications.md](notifications.md)) |
 
 - A threshold is a whole percentage from 1 to 100; null (blank) is off, the default. Memory is used ÷ total.
 - **The rule** (`stepAlert` in `packages/shared/src/monitoring-rules.ts`): an alert fires when the value is above the threshold for 3 consecutive samples; then not again for 30 minutes unless the value drops to or below the threshold and rises again (which needs 3 samples above it once more). A 30-second load sends exactly one alert.

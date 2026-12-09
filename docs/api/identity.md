@@ -191,7 +191,8 @@ Owners and admins only (members get 403 "Only owners and admins can … Ask one 
 | `GET /workspace/members` | | `{ members: Member[], count, canSetEmail }`; `canSetEmail` is true for an instance administrator while the server can't send email |
 | `PUT /workspace/members/:personId/email` | `{ email }` | `{ member: Member, changed, sessionsEnded, message }`: an instance administrator vouches for a member's address on a server that can't send email (31a G1-02). It counts as confirmed; a changed address ends all of their sessions; the same unconfirmed address is confirmed. Audited as `person.email-set` or `person.email-confirmed` |
 | `PATCH /workspace/members/:personId` | `{ role: "admin" \| "member" }` | `{ updated: true }` |
-| `DELETE /workspace/members/:personId` | | `{ removed: true }`; the account isn't deleted |
+| `DELETE /workspace/members/:personId` | | `{ removed: true, stopped: StoppedThing[] }`; the account isn't deleted. `stopped` lists, by name, what stops because they leave (spec 32.28f, below) |
+| `GET /workspace/stopped` | | `{ stopped: (StoppedThing & { personName, place: { projectId, environmentId } \| null })[] }`: everything stopped because its person left, for the bell; owners and admins only, anyone else gets `[]` |
 | `POST /workspace/members` | `{ email, role, policyIds?, password }` (add with a password) | 201 `{ member: Member, signIn: { address, email } }`; the password isn't echoed |
 | `GET /workspace/access/servers` | | `{ servers: { id, name, detail, host }[] }`: what the member and policy access dialogs list (spec 32.11): the Nearzero host first (`id: "host"`) when the workspace may use it, then every server of the workspace |
 | `GET /workspace/access/things` | | `{ backupDestinations, notificationChannels, dnsZones, sshKeys }`, each `{ id, name, detail }[]` sorted by name: every one of the workspace, for the access dialogs to give one by one (spec 32.13). `detail` is the provider and bucket, the channel's type, `""` for a zone, or the key type. Needs `members.manage` (owners and admins); another workspace's items are never listed |
@@ -208,6 +209,12 @@ interface Member {
   person: { id; email; name; firstName; lastName; avatar: Avatar };
   role: Role; joinedAt: string; isYou: boolean; emailConfirmed: boolean;
   access: { everything: boolean; policies: { id; name }[]; direct: boolean };  // note under the role
+  stops: StoppedThing[];  // what stops if they're removed; [] for the owner
+}
+interface StoppedThing {
+  kind: "channel" | "schedule"; id;
+  name;                     // the channel's name, or "Backups of <volume> (<service>)"
+  serviceId: string | null; // a schedule's service
 }
 interface Invitation {
   id; email; role: "admin" | "member"; state: "pending" | "expired";
@@ -225,6 +232,8 @@ Add user's "New policy" (spec 32.6) is `POST /workspace/policies` with `{ name, 
 Roles: "You cannot change your own role", "The owner role is nontransferable", "Only the workspace owner can change admin roles. Ask the owner to make this change." Admins may promote members; promoting drops the member's policies and direct grants.
 
 Setting an address (instance administrator who is an owner or admin here, server without email): "Only owners and admins can change a member's email address.", "Only this server's administrators can change someone's email address. Ask a Nearzero administrator.", "This server can send email, so people change their address from Profile and confirm it from the link sent to it." (409), "You can't change your own address here. …", "The workspace owner's address can't be changed here. …", "Only the workspace owner can change an admin's email address. …", "Another account already uses this email address. Use a different one." (409), "That is already their email address." (400).
+
+**What stops when someone leaves** (spec 32.23a, 32.28f): the notification channels they set where to send, and the backup schedules of a volume other apps share that run with their rights. Neither goes on with anyone else's rights by itself: each stops until someone takes it over ([notifications.md](notifications.md), [backups.md](backups.md)). Other schedules don't depend on anyone's rights and keep running. The member list (`stops`), the removal dialog ("These stop until someone takes them over: Channel Ops, Backups of shop-web-uploads (web).") and the removal's answer name them, and the `member.removed` audit records them (`details.stopped`: `{ kind, id, name }[]`). Afterwards owners and admins find them in the bell (`GET /workspace/stopped`), each linking to the channels page or the service's Backups tab, and counted in its badge until someone takes it over. There is no stored notice: the list is read from the channels and schedules as they stand.
 
 Removal: "The workspace owner can't be removed.", "Admins can't remove themselves from a workspace. Ask the owner to remove you.", "Admins can't remove other admins. Ask the workspace owner to do it."
 
