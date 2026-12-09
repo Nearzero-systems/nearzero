@@ -37,6 +37,9 @@
   /* The primary sidebar and the rail, each with its 1px right hairline. */
   --nz-nav-w: 273px;
   --nz-rail-w: 53px;
+  /* A service tab's narrow content: the Variables card is at most this wide, and the "changes
+     waiting" banner over it too (spec 21.10, 32.28a). */
+  --nz-narrow-w: 894px;
   --nz-panel: var(--nz-surface);
   --nz-card: var(--nz-surface);
   --nz-strip: var(--nz-surface);

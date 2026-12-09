@@ -626,6 +626,13 @@
     margin: 8px 12px 0;
   }
 
+  /* On a tab whose content is narrower than the page (the Variables card), the banner takes
+     that content's width and left edge, so their edges line up (spec 32.28a). It sits 12px in,
+     as the content does inside the body's padding. Other tabs' content runs the page's width. */
+  .nz-page:has(> .nz-service-body > .nz-vars-card) > .nz-pending {
+    max-width: var(--nz-narrow-w);
+  }
+
   /* ---------- Overview facts, hostnames, webhook ---------- */
   .nz-domain-fact {
     display: flex;

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { resolve } from "node:path";
+import { mkdir } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { $ } from "bun";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
 import { addFakeServer, type FakeServer } from "../test-support/fake-runner-link.ts";
@@ -11,7 +12,9 @@ import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
  * database whose copy in production has its own password and port; reveals the password; edits
  * the service's and the environment's variables with comments and sees "(its own wins)"; is
  * blocked by a name set twice; sees a deployed app's saved variable wait for Redeploy now (spec
- * 32.27c); deletes the service with its copy; deletes the project. Services go
+ * 32.27c), the banner lined up with the Variables card under it (spec 32.28a; screenshots in
+ * SHOTS_32_28A, default test-artifacts/32-28a/); deletes the service with its copy; deletes the
+ * project. Services go
  * on a server, as new services do (spec 32.21), whose runner is a pretend one over the real
  * WebSocket (test-support/fake-runner-link.ts), so the database's first deploy finishes and
  * deleting it reaches its server.
@@ -23,6 +26,7 @@ import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
  */
 
 const CONSOLE_ROOT = resolve(import.meta.dir, "..");
+const SHOTS = process.env.SHOTS_32_28A ?? resolve(CONSOLE_ROOT, "test-artifacts", "32-28a");
 const OWNER = { email: "owner@example.com", password: "owner-password-1" };
 const INSECURE_CONTEXT = `(() => {
   for (const [owner, name] of [[Crypto.prototype, "randomUUID"], [Crypto.prototype, "subtle"], [Navigator.prototype, "clipboard"]]) {
@@ -692,6 +696,65 @@ describe("projects, environments, services and variables, end to end", () => {
     expect(await header.getAttribute("aria-label")).toBe("Redeploy (changes waiting)");
     expect(await header.getAttribute("class")).toContain("nz-btn--primary");
     expect(await header.locator(".nz-btn-dot").count()).toBe(1);
+
+    // The banner lines up with the Variables card under it, which is narrower than the page
+    // (spec 32.28a): the same left and right edges at 1280px, and at 375px, where both run the
+    // width, in Light and Dark. On Overview, whose content runs the page's width, so does the
+    // banner, as before. Its own browser context, so this page keeps its toast.
+    await mkdir(SHOTS, { recursive: true });
+    const edges = (target: Page, below: string) =>
+      target.evaluate((selector) => {
+        const box = (element: Element | null) => {
+          const rect = element?.getBoundingClientRect();
+          return rect ? { left: Math.round(rect.left), right: Math.round(rect.right) } : null;
+        };
+        return {
+          banner: box(document.querySelector("[data-pending-changes]")),
+          below: box(document.querySelector(selector)),
+        };
+      }, below);
+    const overview = variables.replace(/\/variables$/, "");
+    for (const width of [1280, 375]) {
+      for (const theme of ["light", "dark"]) {
+        const own = await browser.newContext({
+          viewport: { width, height: 900 },
+          deviceScaleFactor: 1,
+          isMobile: width < 640,
+          hasTouch: width < 640,
+        });
+        await own.addInitScript(INSECURE_CONTEXT);
+        await own.addCookies([
+          { name: "nz_session", value: api.sessionToken(), url: stack.consoleUrl },
+          { name: "nz_theme", value: theme, url: stack.consoleUrl },
+        ]);
+        const target = await own.newPage();
+        watch(target);
+        try {
+          await target.goto(variables);
+          await target.locator("[data-pending-changes]").waitFor();
+          const lined = await edges(target, ".nz-service-body > .nz-vars-card");
+          expect(lined.banner).not.toBeNull();
+          expect(lined.banner).toEqual(lined.below);
+          if (width === 1280) {
+            // The card is narrower than the page there, so the banner is too.
+            const bodyRight = await target.evaluate(
+              () => document.querySelector(".nz-service-body")?.getBoundingClientRect().right ?? 0,
+            );
+            expect(lined.banner?.right ?? 0).toBeLessThan(bodyRight - 12);
+          }
+          await target.screenshot({
+            path: join(SHOTS, `variables-banner-${width}-${theme}.png`),
+            fullPage: true,
+          });
+          await target.goto(overview);
+          await target.locator("[data-pending-changes]").waitFor();
+          const wide = await edges(target, ".nz-service-body > .nz-stack");
+          expect(wide.banner).toEqual(wide.below);
+        } finally {
+          await own.close();
+        }
+      }
+    }
 
     // Redeploy now starts the redeploy; once it succeeds nothing waits.
     await saved.getByRole("button", { name: "Redeploy now" }).click();
