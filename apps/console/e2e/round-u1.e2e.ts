@@ -71,6 +71,8 @@ let context: BrowserContext;
 let page: Page;
 let base = "";
 const ids = {} as Record<ServerKey, string>;
+/** Each server's label, random since spec 32.28c: wildcard records are named after it. */
+const labels = {} as Record<ServerKey, string>;
 const problems: string[] = [];
 
 function watch(target: Page): void {
@@ -168,7 +170,7 @@ beforeAll(async () => {
     privateKey: pair.privateKey,
   });
   for (const which of ["fresh", "mirror", "edge", "nolimit"] as ServerKey[]) {
-    const created = await api.call<{ server: { id: string } }>("POST", "/servers", {
+    const created = await api.call<{ server: { id: string; label: string } }>("POST", "/servers", {
       name: SERVERS[which].name,
       description: which === "nolimit" ? "Shop and API, Frankfurt." : "",
       sshKeyId: key.key.id,
@@ -176,6 +178,7 @@ beforeAll(async () => {
       sshUser: "ubuntu",
     });
     ids[which] = created.server.id;
+    labels[which] = created.server.label;
   }
   mark("servers added");
   // Edge and Mirror are set up (they joined); their records point here and elsewhere.
@@ -183,9 +186,9 @@ beforeAll(async () => {
     await joinServer(ids[which]);
     await until(`${which} to be ready`, async () => (await readiness(ids[which])) === "ready");
   }
-  dns.set(`*.edge.${DOMAIN}`, "A", [SERVERS.edge.address]);
+  dns.set(`*.${labels.edge}.${DOMAIN}`, "A", [SERVERS.edge.address]);
   mark("servers joined");
-  dns.set(`*.mirror.${DOMAIN}`, "A", ["203.0.113.9"]);
+  dns.set(`*.${labels.mirror}.${DOMAIN}`, "A", ["203.0.113.9"]);
 
   db = new SQL(stack.env.DATABASE_URL as string);
   browser = await chromium.launch();
@@ -425,7 +428,7 @@ describe("spec 32.1: the server dialog", () => {
       "Add one DNS record so apps on Nolimit get their own address.",
     );
     expect(await dnsLine.locator('[data-address-field="name"]').textContent()).toBe(
-      "*.nolimit.apps",
+      `*.${labels.nolimit}.apps`,
     );
     expect(await dnsLine.locator('[data-address-field="value"]').textContent()).toBe(
       SERVERS.nolimit.address,
@@ -664,10 +667,10 @@ describe("spec 32.3: automatic hostnames in plain words", () => {
     // Ready: one sentence; the record sits behind "Show DNS record".
     expect(await badge("edge")).toBe("Ready");
     expect(await line("edge").locator("[data-address-host]").textContent()).toBe(
-      `*.edge.${DOMAIN}`,
+      `*.${labels.edge}.${DOMAIN}`,
     );
     expect(await sentence("edge")).toBe(
-      `Apps on Edge get addresses like web.edge.${DOMAIN}, with HTTPS.`,
+      `Apps on Edge get addresses like web.${labels.edge}.${DOMAIN}, with HTTPS.`,
     );
     expect(await recordShown("edge")).toBe(false);
     expect(await line("edge").getByRole("button", { name: "Check again" }).isVisible()).toBe(false);
@@ -684,7 +687,7 @@ describe("spec 32.3: automatic hostnames in plain words", () => {
     expect(await line("nolimit").locator("summary").isVisible()).toBe(false);
     for (const [key, value] of [
       ["type", "A"],
-      ["name", "*.nolimit.apps"],
+      ["name", `*.${labels.nolimit}.apps`],
       ["value", SERVERS.nolimit.address],
     ] as const) {
       expect(await line("nolimit").locator(`[data-address-field="${key}"]`).textContent()).toBe(
@@ -705,7 +708,7 @@ describe("spec 32.3: automatic hostnames in plain words", () => {
     // Points elsewhere: where it points, and the value to change it to.
     expect(await badge("mirror")).toBe("Points elsewhere");
     expect(await sentence("mirror")).toBe(
-      `*.mirror.${DOMAIN} points to 203.0.113.9, not to Mirror (${SERVERS.mirror.address}). Change the record's value to ${SERVERS.mirror.address}.`,
+      `*.${labels.mirror}.${DOMAIN} points to 203.0.113.9, not to Mirror (${SERVERS.mirror.address}). Change the record's value to ${SERVERS.mirror.address}.`,
     );
     expect(await recordShown("mirror")).toBe(true);
     expect(await line("mirror").getByRole("button", { name: "Check again" }).isVisible()).toBe(
@@ -734,7 +737,7 @@ describe("spec 32.3: automatic hostnames in plain words", () => {
     await page.evaluate(() => {
       (window as unknown as { __u1: number }).__u1 = 2;
     });
-    dns.set(`*.nolimit.${DOMAIN}`, "A", [SERVERS.nolimit.address]);
+    dns.set(`*.${labels.nolimit}.${DOMAIN}`, "A", [SERVERS.nolimit.address]);
     await line("nolimit").getByRole("button", { name: "Check again" }).click();
     await line("nolimit")
       .locator("[data-address-badge]", { hasText: "Ready" })
@@ -746,7 +749,7 @@ describe("spec 32.3: automatic hostnames in plain words", () => {
     ).toBe(true);
     expect(await toast(/points at this server/)).toContain("points at this server");
     expect(await page.evaluate(() => (window as unknown as { __u1?: number }).__u1)).toBe(2);
-    dns.remove(`*.nolimit.${DOMAIN}`, "A");
+    dns.remove(`*.${labels.nolimit}.${DOMAIN}`, "A");
   }, 120_000);
 });
 
@@ -793,7 +796,7 @@ describe("spec 32.26: Domains → Hostnames in two parts", () => {
       .workspace_id as string;
     await db`insert into hostname (workspace_id, host, source, automatic, target)
       values (${workspace}, 'shop.example.org', 'own', false, ${ids.edge}),
-             (${workspace}, ${`a3f9c2b1.edge.${DOMAIN}`}, 'server', true, ${ids.edge})`;
+             (${workspace}, ${`a3f9c2b1.${labels.edge}.${DOMAIN}`}, 'server', true, ${ids.edge})`;
     try {
       await page.goto(`${base}/domains`);
       await page.locator("[data-hostname-views]").waitFor();
@@ -806,7 +809,7 @@ describe("spec 32.26: Domains → Hostnames in two parts", () => {
         part(id).locator("[data-hostname-row] td:first-child .nz-block").allTextContents();
       expect(await hosts("custom")).toEqual(["shop.example.org"]);
       expect(await sources("custom")).toEqual(["Your DNS provider"]);
-      expect(await hosts("automatic")).toEqual([`a3f9c2b1.edge.${DOMAIN}`]);
+      expect(await hosts("automatic")).toEqual([`a3f9c2b1.${labels.edge}.${DOMAIN}`]);
       expect(await sources("automatic")).toEqual(["Platform domain"]);
 
       // The address names the part: the card, then the hostnames Nearzero gave.
@@ -840,7 +843,7 @@ describe("spec 32.26: Domains → Hostnames in two parts", () => {
         "custom",
       );
     } finally {
-      await db`delete from hostname where host in ('shop.example.org', ${`a3f9c2b1.edge.${DOMAIN}`})`;
+      await db`delete from hostname where host in ('shop.example.org', ${`a3f9c2b1.${labels.edge}.${DOMAIN}`})`;
     }
   }, 120_000);
 });
