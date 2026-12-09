@@ -523,20 +523,25 @@ export function writeLateNotes(log: DeployLog, later: Promise<string[]> | undefi
 type CollectedRoutes = HostnameAnswer & { failed: string[] };
 
 /**
- * The service's routes from the hostname providers, once per deploy: collecting can give the
- * service its automatic hostname or replace one (spec 10.2), so the listen check and the routes
- * written use the same answer (32.27b).
+ * The service's routes from the hostname providers. Collecting for real can give the service its
+ * automatic hostname, replace one or move them to its server (spec 10.2), so it happens only once
+ * the new version passed its listen check (32.28b), and its notes go into the log. Planned first,
+ * changing nothing, for the ports that check looks at: a replacement keeps its hostname's port,
+ * path and Compose service, so both answers route the same ports.
  */
 async function collectRoutes(
   ctx: PipelineContext,
   service: FullService,
   port: number,
+  plan: boolean,
 ): Promise<CollectedRoutes> {
   const answer = await ctx.services.hostnameProviders.collect({
     serviceId: service.id,
     serverId: ctx.ops.target,
     port,
+    ...(plan ? { plan: true } : {}),
   });
+  if (plan) return answer;
   for (const note of answer.notes) ctx.log.line(note);
   writeLateNotes(ctx.log, answer.later);
   return answer;
@@ -580,11 +585,17 @@ async function saveServicePort(
   };
 }
 
+/**
+ * Writes the collected routes to the new container, and removes the service's routes no
+ * provider named. A route whose hostname was connected to the service after the routes were
+ * collected isn't stale (spec 32.28b): it is sent to the new container too.
+ */
 async function writeRoutes(
   ctx: PipelineContext,
   service: FullService,
   containerName: string,
   answer: CollectedRoutes,
+  servicePort: number,
 ): Promise<string[]> {
   const { services, ops } = ctx;
   const keep = new Set<string>();
@@ -609,8 +620,27 @@ async function writeRoutes(
     .where("target", "=", ops.target)
     .where("key", "like", `${routePrefix(service.id)}%`)
     .execute();
+  const connected = new Map(
+    (
+      await services.db
+        .selectFrom("hostname")
+        .select(["route_key", "port"])
+        .where("service_id", "=", service.id)
+        .where("target", "=", ops.target)
+        .where("route_key", "is not", null)
+        .execute()
+    ).map((row) => [row.route_key as string, row.port]),
+  );
   for (const row of stale) {
     if (keep.has(row.key)) continue;
+    if (connected.has(row.key)) {
+      const spec = row.spec as RouteSpec;
+      await upsertRoute(services, ops.target, {
+        ...spec,
+        upstream: { host: containerName, port: connected.get(row.key) ?? servicePort },
+      });
+      continue;
+    }
     if (answer.failed.length > 0) {
       // A provider that failed can't say which of its routes it still wants, so they all stay,
       // now sending visitors to the new container (spec 6.5, 23.1). The next deploy tidies up.
@@ -848,7 +878,7 @@ async function deployApplication(
   const servicePort = chosen.port;
   log.line(`Service port ${servicePort}: ${chosen.why}.`);
   if (chosen.warning) log.line(chosen.warning);
-  if (typedPort === null) await saveServicePort(db, service, servicePort, chosen.source);
+  // An untyped port is saved only once traffic moves to this version (32.28b), below.
 
   const conflicts = await portConflicts(db, service, settings.ports);
   if (conflicts.length > 0) throw new DeployFailure(conflicts.join(" "));
@@ -895,10 +925,13 @@ async function deployApplication(
       await ops.command("container.stop", { id: container.id, timeoutSeconds: 10 }, 40_000);
     }
   }
+  // Putting things back after a failed start runs even when the deploy was cancelled (32.28b):
+  // the new container goes and the old version serves as before.
+  const putBack = ops.uncancellable();
   const restoreOld = async () => {
     if (!stopFirst) return;
     for (const container of runningOld) {
-      await ops.command("container.start", { id: container.id }).catch(() => {});
+      await putBack.command("container.start", { id: container.id }).catch(() => {});
     }
     if (runningOld.length > 0) log.line("The previous version was started again.");
   };
@@ -953,13 +986,9 @@ async function deployApplication(
     containerId = created.id;
     await ops.command("container.start", { id: containerId }, 120_000);
   } catch (error) {
-    if (error instanceof Cancelled) {
-      await removeLeftovers(ctx, service.id).catch(() => {});
-      await restoreOld();
-      throw error;
-    }
-    await removeLeftovers(ctx, service.id).catch(() => {});
+    await removeLeftovers({ ...ctx, ops: putBack }, service.id).catch(() => {});
     await restoreOld();
+    if (error instanceof Cancelled) throw error;
     throw new DeployFailure(`The new container couldn't start: ${(error as Error).message}`);
   }
 
@@ -969,7 +998,7 @@ async function deployApplication(
       startSeconds: 60,
     });
   } catch (error) {
-    await ops.stopAndRemove(containerId, 5).catch(() => {});
+    await putBack.stopAndRemove(containerId, 5).catch(() => {});
     await restoreOld();
     throw error;
   }
@@ -989,10 +1018,11 @@ async function deployApplication(
 
   let urls: string[];
   try {
-    const answer = await collectRoutes(ctx, service, servicePort);
-    // Traffic moves only to a version that accepts connections where it is sent (32.27b).
+    // Traffic moves only to a version that accepts connections where it is sent (32.27b). No
+    // hostname changes until it does (32.28b): the check looks at the planned routes.
+    const planned = await collectRoutes(ctx, service, servicePort, true);
     const listened = await checkListening({
-      routes: answer.routes.map((route) => ({
+      routes: planned.routes.map((route) => ({
         host: route.host,
         port: route.port,
         ownPort: route.ownPort === true,
@@ -1006,14 +1036,24 @@ async function deployApplication(
     });
     if (listened.kind === "failed") throw new ListenFailure(listened.reason);
     if (listened.kind === "skipped") log.line(listened.line);
+    if (listened.kind === "moved") log.line(listened.line);
+    const finalPort = listened.kind === "moved" ? listened.port : servicePort;
+    // Now for real: hostnames are given, replaced or moved, including any connected meanwhile.
+    const answer = await collectRoutes(ctx, service, finalPort, false);
     if (listened.kind === "moved") {
-      log.line(listened.line);
-      await saveServicePort(db, service, listened.port, "listening");
       answer.routes = answer.routes.map((route) =>
         route.ownPort ? route : { ...route, port: listened.port },
       );
     }
-    urls = await writeRoutes(ctx, service, containerName, answer);
+    urls = await writeRoutes(ctx, service, containerName, answer, finalPort);
+    if (typedPort === null) {
+      await saveServicePort(
+        db,
+        service,
+        finalPort,
+        listened.kind === "moved" ? "listening" : chosen.source,
+      );
+    }
   } catch (error) {
     if (error instanceof ListenFailure) {
       // As any failed start (23.1): its last output, the new container removed, the old back.
@@ -1023,7 +1063,7 @@ async function deployApplication(
         await restoreOld();
       }
     }
-    await ops.stopAndRemove(containerId, 5).catch(() => {});
+    await putBack.stopAndRemove(containerId, 5).catch(() => {});
     await restoreOld();
     if (error instanceof Cancelled) throw error;
     throw new DeployFailure(

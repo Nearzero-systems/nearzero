@@ -6,6 +6,8 @@ import { $ } from "bun";
 import { ObjectRegistry } from "../../apps/control/src/access/objects.ts";
 import { HostnameProviders } from "../../apps/control/src/deploys/hostnames.ts";
 import { listenWait } from "../../apps/control/src/deploys/listen-check.ts";
+import { registerDomainHostnames } from "../../apps/control/src/domains/hostname-provider.ts";
+import { LookupError } from "../../apps/control/src/domains/settings.ts";
 import { createJobCatalog } from "../../apps/control/src/jobs/catalog.ts";
 import { JobQueue } from "../../apps/control/src/jobs/queue.ts";
 import { JobWorker } from "../../apps/control/src/jobs/worker.ts";
@@ -41,7 +43,9 @@ import { CONTROL_LISTEN, DindHost, eventually, PLATFORM } from "../runner/dind.t
  * with the next one (spec 32.15), and deleting the project leaves nothing behind on the host.
  * Traffic goes where an app listens (spec 32.27b): its PORT variable, the one other port it
  * listens on, or a failed deploy that leaves the old version serving when it listens only on
- * 127.0.0.1, never listens, or listens elsewhere than a typed port.
+ * 127.0.0.1, never listens, or listens elsewhere than a typed port. A deploy that would replace
+ * an automatic hostname and fails its port check, or is cancelled during it, leaves the old
+ * hostname, route and record serving the old version (spec 32.28b).
  */
 
 const ROOT = resolve(import.meta.dir, "..", "..");
@@ -641,6 +645,164 @@ describe("deploying to a server through its runner", () => {
     const view = (await owner.get(`/services/${ids["port-moved"]}`)).body.service;
     expect(view.settings).toMatchObject({ servicePort: 8080, servicePortSource: "listening" });
   }, 600_000);
+
+  test("a deploy that would replace an automatic hostname and fails its port check leaves the old one serving the old version; a cancelled check too (32.28b)", async () => {
+    // This case uses the real domains provider: automatic hostnames under apps.localhost, which
+    // the router serves over plain HTTP (a name no public authority issues for).
+    const saved = {
+      providers: harness.services.hostnameProviders,
+      platformDomain: harness.services.domains.platformDomain,
+      dns: harness.services.domains.dns,
+    };
+    const nowhere = async (name: string): Promise<never> => {
+      throw new LookupError("not_found", `${name} doesn't exist`);
+    };
+    harness.services.domains.platformDomain = "apps.localhost";
+    harness.services.domains.dns = {
+      resolve4: nowhere,
+      resolve6: nowhere,
+      resolveCname: nowhere,
+      resolveNs: nowhere,
+      soaSerialAt: nowhere,
+    };
+    harness.services.hostnameProviders = new HostnameProviders();
+    registerDomainHostnames(harness.services);
+    const wait = { ...listenWait };
+    try {
+      const id = await createApp("named", { image: "node:24-alpine" });
+      await startCommand("named", nodeServer("named v1", "process.env.PORT"));
+      const first = await deployAndWait("named");
+      expect(first.status).toBe("active");
+      const rowsOf = () =>
+        harness.test.db
+          .selectFrom("hostname")
+          .select(["host", "route_key", "replace_on_deploy", "zone_id"])
+          .where("service_id", "=", id)
+          .execute();
+      const [old] = await rowsOf();
+      expect(old?.host).toMatch(/^[a-z][a-z0-9]{7}\.[a-z0-9-]+\.apps\.localhost$/);
+      const oldHost = old?.host as string;
+      await serves(oldHost, "named v1");
+
+      // The environment's default became a DNS zone while the server's runner was away, so the
+      // next deploy replaces the hostname (spec 10.8).
+      const workspaceId = (await owner.get("/workspace")).body.workspace.id as string;
+      await harness.test.db
+        .updateTable("server")
+        .set({ public_ipv4: "203.0.113.77" })
+        .where("id", "=", serverId)
+        .execute();
+      const zone = await harness.test.db
+        .insertInto("dns_zone")
+        .values({
+          workspace_id: workspaceId,
+          name: "named-zone.example.net",
+          admin_email: "hostmaster@named-zone.example.net",
+          nameservers: ["ns1.named-zone.example.net", "ns2.named-zone.example.net"],
+          health: JSON.stringify({}),
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      await harness.test.db
+        .insertInto("environment_hostname_default")
+        .values({
+          workspace_id: workspaceId,
+          environment_id: environmentId,
+          source: "zone",
+          zone_id: zone.id,
+          prefix: "",
+        })
+        .execute();
+      await harness.test.db
+        .updateTable("hostname")
+        .set({ replace_on_deploy: true })
+        .where("service_id", "=", id)
+        .execute();
+      const routesOf = () =>
+        harness.test.db
+          .selectFrom("router_route")
+          .select(["key", "spec"])
+          .where("target", "=", serverId)
+          .where("key", "like", `s-${id}-%`)
+          .orderBy("key")
+          .execute();
+      const recordsOf = () =>
+        harness.test.db
+          .selectFrom("dns_record")
+          .select(["name", "value"])
+          .where("zone_id", "=", zone.id)
+          .where("hostname_id", "is not", null)
+          .execute();
+      const before = { rows: await rowsOf(), routes: await routesOf(), records: await recordsOf() };
+      expect(before.records).toEqual([]);
+      const routeFiles = async () =>
+        (await HOST.must("ls /etc/nearzero/router"))
+          .split("\n")
+          .filter((name) => name.includes(id))
+          .sort();
+      const filesBefore = await routeFiles();
+      expect(filesBefore).toHaveLength(1);
+
+      // A version that never listens fails its check: nothing of its hostnames changed.
+      await startCommand("named", "echo 'named v2 is warming up'; exec sleep 3600");
+      listenWait.timeoutMs = 15_000;
+      const failed = await deployAndWait("named");
+      expect(failed.status).toBe("failed");
+      const failedLog = await deployLog(failed.id);
+      expect(failedLog).toContain("Waiting for the app to listen on port 3000…");
+      expect(failedLog).not.toContain("was replaced by");
+      expect({
+        rows: await rowsOf(),
+        routes: await routesOf(),
+        records: await recordsOf(),
+      }).toEqual(before);
+      expect(await routeFiles()).toEqual(filesBefore);
+      await serves(oldHost, "named v1");
+
+      // Cancelled while it waits for the app to listen: the same.
+      listenWait.timeoutMs = 120_000;
+      const cancelledId = await startDeploy("named");
+      await eventually(
+        "the deploy to wait for the app to listen",
+        async () => (await deployLog(cancelledId)).includes("Waiting for the app to listen"),
+        300_000,
+        500,
+      );
+      const cancel = await owner.post(`/deployments/${cancelledId}/cancel`, {});
+      expect(cancel.status).toBe(200);
+      const cancelled = await waitDeployment(cancelledId, 120_000);
+      expect(cancelled.status).toBe("cancelled");
+      expect({
+        rows: await rowsOf(),
+        routes: await routesOf(),
+        records: await recordsOf(),
+      }).toEqual(before);
+      expect(await routeFiles()).toEqual(filesBefore);
+      await serves(oldHost, "named v1");
+      expect(
+        (
+          await HOST.must(`docker ps -aq --filter label=dev.nearzero.deployment=${cancelledId}`)
+        ).trim(),
+      ).toBe("");
+
+      // A version that listens replaces it, after its check.
+      listenWait.timeoutMs = wait.timeoutMs;
+      await startCommand("named", nodeServer("named v3", "process.env.PORT"));
+      const done = await deployAndWait("named");
+      expect(done.status).toBe("active");
+      const text = await deployLog(done.id);
+      const replaced = text.indexOf(`${oldHost} was replaced by named.named-zone.example.net`);
+      expect(replaced).toBeGreaterThan(text.indexOf("Waiting for the app to listen on port 3000…"));
+      expect((await rowsOf()).map((row) => row.host)).toEqual(["named.named-zone.example.net"]);
+      expect(await recordsOf()).toEqual([{ name: "named", value: "203.0.113.77" }]);
+      await serves("named.named-zone.example.net", "named v3");
+    } finally {
+      Object.assign(listenWait, wait);
+      harness.services.hostnameProviders = saved.providers;
+      harness.services.domains.platformDomain = saved.platformDomain;
+      harness.services.domains.dns = saved.dns;
+    }
+  }, 900_000);
 
   test("a Postgres is reached by its internal URL from the app and by its public port from outside", async () => {
     const created = await owner.post(`/environments/${environmentId}/services`, {

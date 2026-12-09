@@ -88,6 +88,14 @@ export class ServerOps {
     if (this.#signal.aborted) throw new Cancelled();
   }
 
+  /**
+   * The same server's operations, which a cancel doesn't stop: for putting things back after one
+   * (the new container removed, the old version started again).
+   */
+  uncancellable(): ServerOps {
+    return new ServerOps(this.#services, this.target, new AbortController().signal);
+  }
+
   async command<K extends CommandKind>(
     kind: K,
     params: CommandParams<K>,

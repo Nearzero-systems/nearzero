@@ -10,6 +10,7 @@ import {
   assignAutomatic,
   automaticBase,
   composeServicesOf,
+  composeWebService,
   dnsChecks,
   dropRoute,
   HOSTNAME_COLUMNS,
@@ -27,6 +28,9 @@ import { publishZones } from "./zones.ts";
  * host, <random>.<server label>.<platform domain> elsewhere, or a name in the environment's
  * zone), and log lines naming any DNS record that is still missing. Hostnames are assigned and
  * routed before their record exists; certificates wait for DNS.
+ *
+ * Asked with `plan` (an application's deploy, before its listen check), it only answers the
+ * routes and changes nothing (spec 32.28b).
  */
 
 export function registerDomainHostnames(services: ControlServices): void {
@@ -77,7 +81,11 @@ async function declined(services: ControlServices, serviceId: string): Promise<b
   return row?.automatic_declined ?? false;
 }
 
-function portOf(row: HostnameRow, service: ServiceInfo, fallback: number): number {
+function portOf(
+  row: Pick<HostnameRow, "port" | "compose_service">,
+  service: ServiceInfo,
+  fallback: number,
+): number {
   if (row.port) return row.port;
   if (service.kind === "compose") {
     return (
@@ -86,6 +94,60 @@ function portOf(row: HostnameRow, service: ServiceInfo, fallback: number): numbe
     );
   }
   return fallback;
+}
+
+/**
+ * What a planned route calls a hostname the service doesn't have yet (spec 32.28b): its name is
+ * only chosen once the new version passed its listen check.
+ */
+export const PLANNED_HOSTNAME = "The new hostname";
+
+function routeOf(
+  row: Pick<HostnameRow, "host" | "path" | "port" | "compose_service">,
+  service: ServiceInfo,
+  fallback: number,
+): HostnameRoute {
+  return {
+    host: row.host,
+    path: row.path,
+    port: portOf(row, service, fallback),
+    ...(row.port ? { ownPort: true } : {}),
+    ...(row.compose_service ? { composeService: row.compose_service } : {}),
+    https: true,
+  };
+}
+
+/**
+ * The routes a deploy would write, changing nothing (spec 32.28b): the service's hostnames as
+ * they are (a replacement or a move keeps each one's port, path and Compose service), or the
+ * automatic hostname it would be given.
+ */
+async function plannedRoutes(
+  services: ControlServices,
+  service: ServiceInfo,
+  target: TargetInfo,
+  port: number,
+): Promise<HostnameProviderResult> {
+  const rows = await rowsOf(services, service.id);
+  if (rows.length > 0) {
+    return { routes: rows.map((row) => routeOf(row, service, port)), notes: [] };
+  }
+  if (await declined(services, service.id)) return { routes: [], notes: [] };
+  const base = await automaticBase(services, service, target, false);
+  if (base.kind === "none") return { routes: [], notes: [] };
+  const composeService =
+    service.kind === "compose" ? (composeWebService(service.settings)?.name ?? null) : null;
+  if (service.kind === "compose" && !composeService) return { routes: [], notes: [] };
+  return {
+    routes: [
+      routeOf(
+        { host: PLANNED_HOSTNAME, path: "/", port: null, compose_service: composeService },
+        service,
+        port,
+      ),
+    ],
+    notes: [],
+  };
 }
 
 export async function hostnamesForDeploy(
@@ -97,6 +159,7 @@ export async function hostnamesForDeploy(
     return { routes: [], notes: [] };
   const target = await describeTarget(services, input.serverId);
   if (!target) return { routes: [], notes: [] };
+  if (input.plan) return plannedRoutes(services, service, target, input.port);
   const notes: string[] = [];
   let rows = await rowsOf(services, service.id);
   await followService(services, rows, target);
@@ -156,17 +219,7 @@ export async function hostnamesForDeploy(
     );
   }
 
-  const routes: HostnameRoute[] = [];
-  for (const row of rows) {
-    routes.push({
-      host: row.host,
-      path: row.path,
-      port: portOf(row, service, input.port),
-      ...(row.port ? { ownPort: true } : {}),
-      ...(row.compose_service ? { composeService: row.compose_service } : {}),
-      https: true,
-    });
-  }
+  const routes = rows.map((row) => routeOf(row, service, input.port));
   // DNS lookups can take seconds when resolvers are slow or unreachable: the deploy goes on, and
   // their notes reach the log when they arrive (punch list 18).
   const later = Promise.all(rows.map((row) => dnsNotes(services, row, target))).then((lists) =>

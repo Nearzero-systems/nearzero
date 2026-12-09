@@ -5,6 +5,12 @@
  * they answer are written through the routing module (pointing at the new container), and their
  * notes go into the deploy log as plain lines. With no provider, or no routes, the app deploys
  * with no hostname and the log says so.
+ *
+ * An application's deploy asks twice (spec 32.28b): first with `plan`, for the routes the new
+ * version needs, which its listen check looks at (32.27b), and then, once the check passed, for
+ * real, which may give the service its automatic hostname, replace one or move them to its
+ * server. A failed check or a cancel in between leaves every hostname, route and DNS record as it
+ * was.
  */
 
 export interface HostnameRequest {
@@ -13,6 +19,14 @@ export interface HostnameRequest {
   serverId: string;
   /** The container port traffic should reach (the service port). */
   port: number;
+  /**
+   * Only work out the routes, changing nothing (spec 32.28b): no hostname is created, replaced
+   * or moved, no route or DNS record is written or removed, and no notes are given. A hostname
+   * the service would be given is answered with a route at the port it would get, whose `host`
+   * only describes it. A replacement keeps its hostname's port, path and Compose service, so the
+   * current hostname's route stands for it.
+   */
+  plan?: boolean;
 }
 
 export interface HostnameRoute {
