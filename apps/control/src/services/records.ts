@@ -28,6 +28,7 @@ import { deploySummaries, type ServiceDeploySummary } from "../deploys/records.t
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { environmentTarget, serviceTarget } from "../projects/objects.ts";
 import { grantToCreator, refreshAccess } from "../projects/scope.ts";
+import { refuseWhileDeleting } from "../server-setup/removing.ts";
 import { visibleMounts } from "../service-runtime/app-settings.ts";
 import type { ControlServices } from "../services.ts";
 import { cloneUpload } from "../sources/uploads.ts";
@@ -212,12 +213,17 @@ interface NewService {
   make(context: KindContext): MadeSettings;
 }
 
-/** Inserts one service with its own app name, secrets and (for databases) public port. */
+/**
+ * Inserts one service with its own app name, secrets and (for databases) public port. Every
+ * service is made here: never on a server being deleted (spec 32.29b), whose row it locks until
+ * the transaction ends, so a delete starting meanwhile waits for it.
+ */
 async function insertService(
   db: Db,
   services: ControlServices,
   record: NewService,
 ): Promise<ServiceRow> {
+  if (record.placement !== null) await refuseWhileDeleting(db, record.placement);
   const id = randomUUID();
   const appName = await uniqueAppName(db, record.appNameBase);
   const made = record.make({ appName, generatePassword: () => generatePassword() });

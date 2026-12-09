@@ -10,6 +10,7 @@ import type { Db } from "../db/database.ts";
 import { JobQueue } from "../jobs/queue.ts";
 import { type Logger, silentLogger } from "../log.ts";
 import { emitDeployEvent } from "../notifications/emit.ts";
+import { refuseWhileDeleting } from "../server-setup/removing.ts";
 import { runnerUpdateRunning } from "../server-setup/runner-update.ts";
 import { HOST_NAME } from "../servers/targets.ts";
 import { readAppSettings } from "../service-runtime/app-settings.ts";
@@ -115,6 +116,15 @@ export async function enqueueRun(db: Db, deploymentId: string): Promise<number |
 /** Asks for a deploy of a service. */
 export async function requestDeploy(db: Db, request: DeployRequest): Promise<DeployRequestResult> {
   const result = await db.transaction().execute(async (trx) => {
+    // Nothing is deployed to a server being deleted (spec 32.29b), from anywhere: its row is
+    // locked before the service's, as a delete starting locks them, so neither waits on the other.
+    const placed = await trx
+      .selectFrom("service")
+      .select("server_id")
+      .where("id", "=", request.serviceId)
+      .where("workspace_id", "=", request.workspaceId)
+      .executeTakeFirst();
+    if (placed?.server_id) await refuseWhileDeleting(trx, placed.server_id);
     const service = await trx
       .selectFrom("service as s")
       .innerJoin("environment as e", "e.id", "s.environment_id")

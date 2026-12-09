@@ -144,7 +144,7 @@ A delete runs as the background job `deletion.remove-services`: each service is 
 | Endpoint | Request | Response |
 | --- | --- | --- |
 | `GET /projects/:projectId/environments` | | `{ environments: EnvironmentView[], can: { create } }` |
-| `POST /projects/:projectId/environments` | `{ name, description?, variables?: { from: environmentId \| null, values?: boolean } }` | 201 `{ environment, message: "Created <name>", copiedServices, notCopied: { name, reason }[] }`; a service on the Nearzero host is never copied (`<name> runs on the Nearzero host, so it wasn't copied. Nearzero's own machine isn't a place to deploy. Choose one of your servers.`, spec 32.21) |
+| `POST /projects/:projectId/environments` | `{ name, description?, variables?: { from: environmentId \| null, values?: boolean } }` | 201 `{ environment, message: "Created <name>", copiedServices, notCopied: { name, reason }[] }`; a service on the Nearzero host is never copied (`<name> runs on the Nearzero host, so it wasn't copied. Nearzero's own machine isn't a place to deploy. Choose one of your servers.`, spec 32.21), nor one on a server being deleted (`<server> is being deleted, so <name> wasn't copied.`, spec 32.29b) |
 | `GET /environments/:environmentId` | | `{ environment: EnvironmentView & { project: { id, name } } }` |
 | `PATCH /environments/:environmentId` | `{ name?, description? }` | `{ environment }` |
 | `DELETE /environments/:environmentId` | | `{ deleted: true }`; 409 "Delete or move its N services first." or for the default environment |
@@ -158,7 +158,7 @@ Creating an environment copies **every** service of the project into it: idle, n
 | Endpoint | Request | Response |
 | --- | --- | --- |
 | `GET /environments/:environmentId/services` | | `{ services: ServiceView[], can: { create } }` |
-| `POST /environments/:environmentId/services` | `{ kind, name, serverId, appName?, description?, settings?, variables?: { name, value }[] }`, settings per kind below | 201 `{ service, alsoAddedTo: { environmentId, environmentName, serviceId }[], notAddedTo: { environmentId, environmentName, reason }[], message, notes }` |
+| `POST /environments/:environmentId/services` | `{ kind, name, serverId, appName?, description?, settings?, variables?: { name, value }[] }`, settings per kind below | 201 `{ service, alsoAddedTo: { environmentId, environmentName, serviceId }[], notAddedTo: { environmentId, environmentName, reason }[], message, notes }`; 409 "<server> is being deleted." while that server's delete runs (spec 32.29b; every route and Agent tool that adds a service, templates, Compose and databases included, makes it here) |
 | `GET /services/:serviceId` | | `{ service: ServiceView & { environment: { id, name, isProduction }, project: { id, name }, copies: { id, environmentId, environmentName, status }[] } }`; copies are the ones the viewer can open; `pendingChanges: { groups, reloadApplies } \| null` says which saved changes the running version lacks (deploys.md, spec 32.27c) |
 | `PATCH /services/:serviceId` | `{ description?, settings? }`: application `{ image?, servicePort? }`, compose `{ composeFile? }`, databases `{ image? }` | `{ service, notes }`; a database image change notes that it applies on the next deploy and may need a manual data upgrade |
 | `POST /services/:serviceId/credentials/reveal` | | `{ credentials: { user, password, rootPassword, databaseName } }`, databases only ("Show password") |

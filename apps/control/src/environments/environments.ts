@@ -16,6 +16,7 @@ import type { Db } from "../db/database.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { environmentTarget, serviceTarget } from "../projects/objects.ts";
 import { pruneScopes } from "../projects/scope.ts";
+import { lockServers } from "../server-setup/removing.ts";
 import {
   copyOwnVariableNames,
   insertCopy,
@@ -248,6 +249,19 @@ export async function createEnvironment(
   const copyValues = input.variables.values && sourceEnvironment !== null;
 
   const result = await db.transaction().execute(async (trx) => {
+    // The servers the copies land on are locked first, as a delete starting locks its server
+    // before the project's services: a copy never lands on a server being deleted (32.29b).
+    const placed = await trx
+      .selectFrom("service")
+      .select("server_id")
+      .distinct()
+      .where("project_id", "=", projectId)
+      .where("server_id", "is not", null)
+      .execute();
+    const deleting = await lockServers(
+      trx,
+      placed.flatMap((row) => (row.server_id ? [row.server_id] : [])),
+    );
     const project = await trx
       .selectFrom("project")
       .select(["id", "name", "workspace_id"])
@@ -365,6 +379,15 @@ export async function createEnvironment(
         notCopied.push({
           name: template.name,
           reason: `${template.name} runs on a server you don't have access to, so it wasn't copied. Create it in this environment on one of your servers.`,
+        });
+        continue;
+      }
+      // Nothing new lands on a server being deleted (spec 32.29b).
+      const deletingServer = deleting.get(template.server_id);
+      if (deletingServer !== undefined) {
+        notCopied.push({
+          name: template.name,
+          reason: `${deletingServer} is being deleted, so ${template.name} wasn't copied.`,
         });
         continue;
       }

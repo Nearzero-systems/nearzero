@@ -19,6 +19,7 @@ import {
 } from "@nearzero/shared";
 import { sql } from "kysely";
 import { ObjectRegistry } from "../src/access/objects.ts";
+import { requestDeploy } from "../src/deploys/queue.ts";
 import { JobQueue } from "../src/jobs/queue.ts";
 import { JobWorker } from "../src/jobs/worker.ts";
 import { silentLogger } from "../src/log.ts";
@@ -830,6 +831,174 @@ describe("a server can't be deleted while it's being set up or its runner update
       .where("server_id", "=", id)
       .execute();
     expect(runs).toEqual([]);
+  });
+});
+
+describe("nothing new lands on a server being deleted (spec 32.29b)", () => {
+  async function servicesOf(environmentId: string) {
+    return harness.test.db
+      .selectFrom("service")
+      .select(["name", "server_id"])
+      .where("environment_id", "=", environmentId)
+      .orderBy("name")
+      .execute();
+  }
+
+  test("creating a service on it answers 409; on another server it goes ahead", async () => {
+    const id = await addServer();
+    const other = await addServer("edge-2", { address: "198.51.100.62" });
+    const project = await owner.post("/projects", { name: "shop" });
+    const environment = project.body.environmentId as string;
+    expect((await owner.delete(`/servers/${id}`)).status).toBe(202);
+    for (const kind of ["redis", "postgres"]) {
+      const refused = await owner.post(`/environments/${environment}/services`, {
+        kind,
+        name: `${kind}-1`,
+        serverId: id,
+      });
+      expect(refused.status).toBe(409);
+      expect(refused.body.error.message).toBe("edge-1 is being deleted.");
+    }
+    expect(await servicesOf(environment)).toEqual([]);
+    const elsewhere = await owner.post(`/environments/${environment}/services`, {
+      kind: "redis",
+      name: "cache",
+      serverId: other,
+    });
+    expect(elsewhere.status).toBe(201);
+  });
+
+  test("a service created as the delete starts waits for it, then is refused", async () => {
+    const id = await addServer();
+    const project = await owner.post("/projects", { name: "shop" });
+    const environment = project.body.environmentId as string;
+    const workspaceId = (
+      await harness.test.db
+        .selectFrom("server")
+        .select("workspace_id")
+        .where("id", "=", id)
+        .executeTakeFirstOrThrow()
+    ).workspace_id;
+    let commit = () => {};
+    const go = new Promise<void>((resolve) => {
+      commit = resolve;
+    });
+    let locked = () => {};
+    const holding = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    // A delete starting: it holds the server's row while it records the removal.
+    const removal = harness.test.db.transaction().execute(async (trx) => {
+      await trx.selectFrom("server").select("id").where("id", "=", id).forUpdate().execute();
+      locked();
+      await go;
+      const job = await new JobQueue(trx, { workerId: "test" }).enqueue({
+        kind: REMOVAL_JOB,
+        payload: { removalId: "00000000-0000-4000-8000-000000000000" },
+        maxAttempts: 10,
+      });
+      await trx
+        .insertInto("server_removal")
+        .values({ workspace_id: workspaceId, server_id: id, server_name: "edge-1", job_id: job.id })
+        .execute();
+    });
+    await holding;
+    let answered: number | null = null;
+    const create = owner
+      .post(`/environments/${environment}/services`, { kind: "redis", name: "cache", serverId: id })
+      .then((reply) => {
+        answered = reply.status;
+        return reply;
+      });
+    let early: number | null = null;
+    try {
+      await Bun.sleep(300);
+      early = answered;
+    } finally {
+      commit();
+      await removal;
+    }
+    // It waited for the delete to be recorded.
+    expect(early).toBeNull();
+    const refused = await create;
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.message).toBe("edge-1 is being deleted.");
+    expect(await servicesOf(environment)).toEqual([]);
+  });
+
+  test("a new environment doesn't copy services onto it, and says so", async () => {
+    const id = await addServer();
+    const other = await addServer("edge-2", { address: "198.51.100.62" });
+    const project = await owner.post("/projects", { name: "shop" });
+    const environment = project.body.environmentId as string;
+    for (const [name, serverId] of [
+      ["cache", id],
+      ["queue", other],
+    ] as const) {
+      const made = await owner.post(`/environments/${environment}/services`, {
+        kind: "redis",
+        name,
+        serverId,
+      });
+      expect(made.status).toBe(201);
+    }
+    expect((await owner.delete(`/servers/${id}?deleteServices=true`)).status).toBe(202);
+    const created = await owner.post(`/projects/${project.body.project.id}/environments`, {
+      name: "staging",
+    });
+    expect(created.status).toBe(201);
+    expect(created.body.copiedServices).toBe(1);
+    expect(created.body.notCopied).toEqual([
+      { name: "cache", reason: "edge-1 is being deleted, so cache wasn't copied." },
+    ]);
+    expect(await servicesOf(created.body.environment.id)).toEqual([
+      { name: "queue", server_id: other },
+    ]);
+  });
+
+  test("deploys to it are refused, wherever they come from", async () => {
+    const id = await addServer();
+    const project = await owner.post("/projects", { name: "shop" });
+    const made = await owner.post(`/environments/${project.body.environmentId}/services`, {
+      kind: "redis",
+      name: "cache",
+      serverId: id,
+    });
+    const serviceId = made.body.service.id as string;
+    expect((await owner.delete(`/servers/${id}?deleteServices=true`)).status).toBe(202);
+    const refused = await owner.post(`/services/${serviceId}/deployments`, {});
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.message).toBe("edge-1 is being deleted.");
+    // A service its teardown couldn't remove is no longer marked as being deleted, while the
+    // server's delete still runs: it isn't deployed either, from the console or anywhere else.
+    await harness.test.db
+      .updateTable("service")
+      .set({ deleting_run_id: null })
+      .where("id", "=", serviceId)
+      .execute();
+    const again = await owner.post(`/services/${serviceId}/deployments`, {});
+    expect(again.status).toBe(409);
+    expect(again.body.error.message).toBe("edge-1 is being deleted.");
+    const { workspace_id: workspaceId } = await harness.test.db
+      .selectFrom("service")
+      .select("workspace_id")
+      .where("id", "=", serviceId)
+      .executeTakeFirstOrThrow();
+    await expect(
+      requestDeploy(harness.test.db, {
+        serviceId,
+        workspaceId,
+        trigger: "push",
+        requestedBy: null,
+      }),
+    ).rejects.toThrow("edge-1 is being deleted.");
+    expect(
+      await harness.test.db
+        .selectFrom("deployment")
+        .select("id")
+        .where("service_id", "=", serviceId)
+        .execute(),
+    ).toEqual([]);
   });
 });
 

@@ -36,21 +36,38 @@ export async function beingDeleted(db: Db, serverId: string): Promise<boolean> {
 }
 
 /**
- * Refuses with 409 "<server> is being deleted." while the server's removal runs. Inside a
- * transaction it takes the server's row FOR SHARE first, which a delete starting (FOR UPDATE)
- * waits for and which waits for one starting, so nothing lands on a server whose removal began
- * meanwhile. Run it before locking anything else the removal locks (the services). A server that
- * isn't there is left to the caller.
+ * Takes the servers' rows FOR KEY SHARE, in a stable order, and returns those whose removal runs
+ * with their names. A delete starting locks its server FOR UPDATE: it waits for this transaction,
+ * or this waits for it and then sees it, so nothing lands on a server whose removal began
+ * meanwhile. Updates of a server's other columns don't wait. Take it before locking anything the
+ * removal locks after the server (the services on it), so the two never wait for each other.
  */
-export async function refuseWhileDeleting(db: Db, serverId: string): Promise<void> {
-  const server = await db
+export async function lockServers(
+  db: Db,
+  serverIds: readonly string[],
+): Promise<Map<string, string>> {
+  const ids = [...new Set(serverIds)].sort();
+  if (ids.length === 0) return new Map();
+  const rows = await db
     .selectFrom("server")
     .select(["id", "name"])
-    .where("id", "=", serverId)
-    .forShare()
-    .executeTakeFirst();
-  if (!server) return;
-  if (await beingDeleted(db, serverId)) {
-    throw new AppError("conflict", beingDeletedMessage(server.name));
-  }
+    .where("id", "in", ids)
+    .orderBy("id")
+    .forKeyShare()
+    .execute();
+  const deleting = await serversBeingDeleted(
+    db,
+    rows.map((row) => row.id),
+  );
+  return new Map(rows.filter((row) => deleting.has(row.id)).map((row) => [row.id, row.name]));
+}
+
+/**
+ * Refuses with 409 "<server> is being deleted." while the server's removal runs (spec 32.29b),
+ * with its row locked as {@link lockServers} does; run it inside the transaction that adds to
+ * the server. A server that isn't there is left to the caller.
+ */
+export async function refuseWhileDeleting(db: Db, serverId: string): Promise<void> {
+  const name = (await lockServers(db, [serverId])).get(serverId);
+  if (name !== undefined) throw new AppError("conflict", beingDeletedMessage(name));
 }
