@@ -434,17 +434,31 @@ describe("servers (spec 9.2, 9.6, 10.2)", () => {
     expect(names).toEqual(["beta", "alpha"]);
   });
 
-  test("labels come from the name once and never change on rename", async () => {
+  test("labels are random, chosen once, and never change on rename (spec 10.2, 32.28c)", async () => {
     const key = await addKey(owner);
     const digits = await addServer(owner, key.id, { name: "123 Prod" });
-    expect(digits.body.server.label).toBe("server-123-prod");
     const first = await addServer(owner, key.id, { name: "Web", address: "203.0.113.20" });
-    expect(first.body.server.label).toBe("web");
+    const second = await addServer(owner, key.id, { name: "web 2", address: "203.0.113.21" });
+    const labels = [digits, first, second].map((reply) => reply.body.server.label as string);
+    for (const label of labels) {
+      expect(label).toMatch(/^[a-z][a-z0-9]{7}$/);
+      expect(label).not.toMatch(/web|prod|123/);
+    }
+    expect(new Set(labels).size).toBe(3);
     await owner.patch(`/servers/${first.body.server.id}`, { name: "web old" });
-    const second = await addServer(owner, key.id, { name: "web", address: "203.0.113.21" });
-    expect(second.body.server.label).toBe("web-2");
     const renamed = await owner.get(`/servers/${first.body.server.id}`);
-    expect(renamed.body.server).toMatchObject({ name: "web old", label: "web" });
+    expect(renamed.body.server).toMatchObject({ name: "web old", label: labels[1] });
+    // A label from before, a slug of the name, is kept.
+    await harness.test.db
+      .updateTable("server")
+      .set({ label: "web-2" })
+      .where("id", "=", second.body.server.id)
+      .execute();
+    await owner.patch(`/servers/${second.body.server.id}`, { name: "Web two" });
+    expect((await owner.get(`/servers/${second.body.server.id}`)).body.server).toMatchObject({
+      name: "Web two",
+      label: "web-2",
+    });
   });
 
   test("a new server needs setup and its runner has never connected", async () => {

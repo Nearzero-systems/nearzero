@@ -506,6 +506,11 @@ export interface HostnameView {
   state: "live" | "needs-dns" | "checking";
   /** For "needs-dns": the A record to add. */
   record?: { name: string; value: string };
+  /**
+   * For "needs-dns" without a record: why it waits, when the record is another server's that the
+   * reader wasn't given (spec 32.28c).
+   */
+  note?: string;
 }
 
 /** A project with its environments and services, for the access trees (spec 04 4.7). */

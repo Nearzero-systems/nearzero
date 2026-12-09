@@ -523,6 +523,21 @@ describe("domains (spec 10)", () => {
     expect(canvasHostname(entry({ dns: { ...entry({}).dns, status: "unknown" } })).state).toBe(
       "checking",
     );
+    // A server the reader wasn't given: no record to add, only why it waits (32.28c).
+    const note = "It loads once another server has its DNS record.";
+    expect(
+      canvasHostname(
+        entry({
+          dns: {
+            ...entry({}).dns,
+            status: "waiting",
+            label: "Waiting for another server's DNS record",
+            note,
+            record: null,
+          },
+        }),
+      ),
+    ).toEqual({ host: "app.example.com", state: "needs-dns", note });
   });
 
   test("the wizard's DNS and HTTPS words", () => {

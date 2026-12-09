@@ -2,12 +2,12 @@ import {
   ACCESS_MESSAGES,
   AppError,
   type createServerRequestSchema,
+  GENERATED_LABEL_LENGTH,
+  generatedLabel,
   HOST_SERVER_ID,
   isIPv4,
-  labelCandidates,
   SERVER_MESSAGES,
   type ServerReadiness,
-  serverLabelBase,
   type updateServerRequestSchema,
 } from "@nearzero/shared";
 import { sql } from "kysely";
@@ -380,25 +380,26 @@ function addressTaken(): AppError {
   });
 }
 
-/** The first free label for a name; run inside the transaction that saves it. */
-export async function chooseLabel(db: Db, serverName: string): Promise<string> {
+/**
+ * A new server's label (spec 10.2, 32.28c): 8 random lowercase letters and digits, starting with a
+ * letter, that no server uses. It never comes from the server's name, so its hostnames and its
+ * wildcard record never name the server. Run inside the transaction that saves it.
+ */
+export async function chooseLabel(
+  db: Db,
+  random: (size: number) => Uint8Array = (size) => crypto.getRandomValues(new Uint8Array(size)),
+): Promise<string> {
   await sql`select pg_advisory_xact_lock(hashtext('server-label'))`.execute(db);
-  const base = serverLabelBase(serverName);
-  const taken = new Set(
-    (
-      await db
-        .selectFrom("server")
-        .select("label")
-        .where((eb) =>
-          eb.or([eb("label", "=", base), eb("label", "like", `${base.slice(0, 30)}%`)]),
-        )
-        .execute()
-    ).map((row) => row.label),
-  );
-  for (const candidate of labelCandidates(base)) {
-    if (!taken.has(candidate)) return candidate;
+  for (let tries = 0; tries < 50; tries++) {
+    const candidate = generatedLabel(random(GENERATED_LABEL_LENGTH));
+    const taken = await db
+      .selectFrom("server")
+      .select("id")
+      .where("label", "=", candidate)
+      .executeTakeFirst();
+    if (!taken) return candidate;
   }
-  throw new Error("unreachable");
+  throw new Error("Couldn't find a free label for the server. Try again.");
 }
 
 function uniqueViolation(error: unknown) {
@@ -457,7 +458,7 @@ export async function createServer(
   try {
     id = await services.db.transaction().execute(async (trx) => {
       if (claimed) await claimPublicAddress(services, trx, actor, claimed, "address");
-      const label = await chooseLabel(trx, input.name);
+      const label = await chooseLabel(trx, services.domains.random);
       const row = await trx
         .insertInto("server")
         .values({

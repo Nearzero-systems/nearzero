@@ -134,6 +134,44 @@ function walk(
   return out;
 }
 
+/**
+ * Takes the wildcard records of servers the reader wasn't given out of text (spec 32.28c): their
+ * labels are their own, but the record is the server's to add. "…until this DNS record exists:
+ * *.<label>.<domain> A <address> (DNS only, not proxied)" reads "…until another server has its
+ * DNS record", "…has this DNS record: …" reads "…has its DNS record", and the record's name
+ * anywhere else "another server's DNS record". A hostname under the label (the reader's own
+ * app's address) stays.
+ */
+export function wildcardRecordsRedactor(labels: Iterable<string | null | undefined>): Redactor {
+  const escaped = [...new Set([...labels].map((label) => fold(label?.trim() ?? "")))]
+    .filter((label) => label !== "")
+    .map((label) => label.replace(SPECIAL, "\\$&"));
+  if (escaped.length === 0) return unchanged;
+  const name = `\\*\\.(?:${escaped.join("|")})\\.[a-z0-9.-]*[a-z0-9]`;
+  const sentence = new RegExp(
+    `(this DNS record exists|has this DNS record): ${name} A .+? \\(DNS only, not proxied\\)`,
+    "giu",
+  );
+  const bare = new RegExp(name, "giu");
+  return (text) =>
+    text === ""
+      ? text
+      : text
+          .replace(sentence, (_, words: string) =>
+            words.toLowerCase().startsWith("has")
+              ? "has its DNS record"
+              : "another server has its DNS record",
+          )
+          .replace(bare, "another server's DNS record");
+}
+
+/** Both redactors, the first one first. */
+export function bothRedactors(first: Redactor, second: Redactor): Redactor {
+  if (first === unchanged) return second;
+  if (second === unchanged) return first;
+  return (text) => second(first(text));
+}
+
 /** Whether a redactor changes anything (one that can't is skipped). */
 export function redacts(redact: Redactor): boolean {
   return redact !== unchanged;

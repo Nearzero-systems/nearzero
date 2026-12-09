@@ -18,6 +18,7 @@ import {
 } from "@nearzero/shared";
 import { sql } from "kysely";
 import type { AccessTarget } from "../access/objects.ts";
+import { namesRedactor, redactDeep, UNSEEN_WORDS } from "../access/redact.ts";
 import { recordAudit } from "../audit/audit.ts";
 import { joinRoutedInnerService } from "../compose-runtime/runtime.ts";
 import type { Db } from "../db/database.ts";
@@ -433,6 +434,28 @@ function canSeeRow(
   return canManageTarget(actor, row.target);
 }
 
+/**
+ * Whether the person wasn't given the server a hostname's service runs on (spec 32.28c): they see
+ * their own hostnames as they are, but not the server's name, address or wildcard record. The
+ * Nearzero host is every install's, so nothing about it is hidden.
+ */
+function hiddenServer(actor: WorkspaceActor | null, target: string): actor is WorkspaceActor {
+  return actor !== null && target !== HOST_TARGET && !actor.access.seesServer(target);
+}
+
+/** Takes a server's name and public address out of text for someone not given it (32.28c). */
+function serverRedactor(target: TargetInfo | undefined) {
+  return namesRedactor([
+    { name: target?.name, stand: UNSEEN_WORDS.server },
+    { name: target?.ipv4, stand: UNSEEN_WORDS.address },
+  ]);
+}
+
+/** The DNS column's words while a server the person wasn't given has no wildcard record. */
+export const OTHER_SERVER_RECORD_LABEL = "Waiting for another server's DNS record";
+/** What a hostname waiting for that record says, in the API, the deploy log and the Agent. */
+export const OTHER_SERVER_RECORD_NOTE = "It loads once another server has its DNS record.";
+
 /** The service a hostname gets connected to, checked: reachable, routable, and its port. */
 async function serviceForConnect(
   services: ControlServices,
@@ -834,6 +857,17 @@ const DNS_LABELS: Record<string, string> = {
   unknown: "Unknown",
 };
 
+/** Whether a hostname's DNS is its server's wildcard record (spec 10.1, 10.2). */
+function underWildcard(
+  services: ControlServices,
+  row: HostnameRow,
+  target: TargetInfo | undefined,
+): boolean {
+  if (row.source !== "platform" && row.source !== "server") return false;
+  const parent = target ? automaticParent(services, target) : null;
+  return parent !== null && isWithin(row.host, parent);
+}
+
 function dnsColumn(
   row: HostnameRow,
   zoneName: string | null,
@@ -844,13 +878,7 @@ function dnsColumn(
   const managed = row.source === "zone";
   const recordFor = () => {
     if (managed) return null;
-    const automaticParentName = target ? automaticParent(services, target) : null;
-    if (
-      (row.source === "platform" || row.source === "server") &&
-      target &&
-      automaticParentName &&
-      isWithin(row.host, automaticParentName)
-    ) {
+    if (target && underWildcard(services, row, target)) {
       const wildcard = wildcardRecord(services, target);
       return wildcard
         ? {
@@ -880,6 +908,38 @@ function dnsColumn(
   // An added hostname behind a proxy gets the HTTP-challenge note, not the advice to turn the
   // proxy off that refuses adding one (R3-11).
   return view.status === "proxied" ? { ...view, note: proxiedNote(view.proxiedBy) } : view;
+}
+
+/**
+ * A hostname's DNS for someone not given its server (spec 32.28c): no record to add and no server
+ * address. A hostname under the server's wildcard reads "Waiting for another server's DNS
+ * record" until the record is there (or the lookup failed, or a proxy answers); then, and for
+ * every other hostname, the state words stay, with the server's name and address taken out of
+ * the check's words.
+ */
+function otherServerDns(
+  view: DnsView,
+  row: HostnameRow,
+  wildcard: boolean,
+  target: TargetInfo | undefined,
+): DnsView {
+  const hidden: DnsView = {
+    ...view,
+    record: null,
+    addresses: view.addresses.filter((address) => address !== target?.ipv4),
+  };
+  if (view.managed) return hidden;
+  if (view.status === "points_here")
+    return { ...hidden, note: `${row.host} points at its server.` };
+  // Not checked yet reads the same: the owner is shown the record to add then too.
+  if (wildcard && !["lookup_failed", "proxied"].includes(view.status)) {
+    return { ...hidden, label: OTHER_SERVER_RECORD_LABEL, note: OTHER_SERVER_RECORD_NOTE };
+  }
+  // Its words name the server's own address, which can be a private one or a name.
+  if (view.status === "address_unknown") {
+    return { ...hidden, note: "Nearzero doesn't know another server's public address yet." };
+  }
+  return hidden;
 }
 
 /** The one DNS shape of the list and the preview, from a check (null: not checked yet). */
@@ -1001,11 +1061,15 @@ export async function buildViews(
       uploads,
       (row.dns ?? null) as DnsCheck | null,
     );
-    // Checks are stored once for every reader and may name the server: not to someone without it.
-    const unseen = <T>(value: T): T =>
-      actor ? actor.access.serverText(row.target, target?.name, value) : value;
+    // Checks are stored once for every reader and may name the server or its address: not to
+    // someone without it (32.11, 32.28c), who sees no record or address of it either.
+    const hidden = hiddenServer(actor, row.target);
+    const unseen = <T>(value: T): T => (hidden ? redactDeep(value, serverRedactor(target)) : value);
     const https = unseen(httpsView(facts, row.last_attempt_at?.getTime() ?? null));
-    const dns = unseen(dnsColumn(row, zoneName, target, services));
+    const column = unseen(dnsColumn(row, zoneName, target, services));
+    const dns = hidden
+      ? otherServerDns(column, row, underWildcard(services, row, target), target)
+      : column;
     const manage = actor
       ? service
         ? actor.access.can("service.hostnames", serviceAccessTarget(service))
@@ -1040,7 +1104,7 @@ export async function buildViews(
           ? actor.access.serverName(row.target, target?.name ?? "Unknown server")
           : (target?.name ?? "Unknown server"),
         host: row.target === HOST_TARGET,
-        address: target?.ipv4 ?? null,
+        address: hidden ? null : (target?.ipv4 ?? null),
       },
       dns,
       https,
@@ -1682,11 +1746,15 @@ export async function assignAutomatic(
   return { row, target };
 }
 
-/** "It loads once <server> has this DNS record" when the target's wildcard isn't there yet. */
+/**
+ * "It loads once <server> has this DNS record" when the target's wildcard isn't there yet. To
+ * someone not given the server, neither it nor its record is named (spec 32.28c).
+ */
 export async function missingRecordNote(
   services: ControlServices,
   row: HostnameRow,
   target: TargetInfo,
+  actor: WorkspaceActor | null = null,
 ) {
   if (row.source === "zone" || row.source === "own") return null;
   const record = wildcardRecord(services, target);
@@ -1698,6 +1766,9 @@ export async function missingRecordNote(
     target.unknownAddress,
   );
   if (check.status === "points_here") return null;
+  if (hiddenServer(actor, target.id)) {
+    return { record: null, status: check.status, message: OTHER_SERVER_RECORD_NOTE };
+  }
   return {
     record: {
       type: record.type,
@@ -1761,13 +1832,18 @@ export async function generateSuggestion(
           base.zone,
         )) ?? base.zone.name);
   let record = null;
+  let waits = false;
   if (base.kind === "platform") {
     const wildcard = wildcardRecord(services, target);
     const check = await dnsChecks(services).check(
       `nzcheck${Date.now().toString(36)}.${base.parent}`,
       target.ipv4,
     );
-    if (wildcard && check.status !== "points_here") {
+    // Someone not given the server is told it waits for another server's record, and no more
+    // (spec 32.28c).
+    if (wildcard && check.status !== "points_here" && hiddenServer(actor, target.id)) {
+      waits = true;
+    } else if (wildcard && check.status !== "points_here") {
       record = {
         type: "A" as const,
         name: wildcard.name,
@@ -1782,7 +1858,9 @@ export async function generateSuggestion(
     available: true,
     hostname: example,
     base: base.kind,
-    message: `It will be live at https://${example}`,
+    message: waits
+      ? `It will be live at https://${example} once another server has its DNS record.`
+      : `It will be live at https://${example}`,
     record,
     composeServices: service.kind === "compose" ? composeServicesOf(service.settings) : [],
     servicePort: defaultPort(service, null),
@@ -1947,7 +2025,7 @@ export async function generateForService(
   return {
     hostname: await getHostname(services, actor, row.id),
     message: `Added ${row.host}. HTTPS starts working in a minute.`,
-    missingRecord: await missingRecordNote(services, row, target),
+    missingRecord: await missingRecordNote(services, row, target, actor),
   };
 }
 
@@ -2101,7 +2179,12 @@ export async function checkHostnameDns(
     }
     await refreshSnapshot(services, row.target);
   }
-  return { hostname: await getHostname(services, actor, id), message: check.message };
+  const hostname = await getHostname(services, actor, id);
+  // The check's words name the server's address: not to someone not given it (32.28c).
+  return {
+    hostname,
+    message: hiddenServer(actor, row.target) ? hostname.dns.note : check.message,
+  };
 }
 
 /** Retry: asks Let's Encrypt again for one hostname, unless a rule of spec 10.7 refuses it. */

@@ -7,7 +7,8 @@ import VisitButton from "../ui/VisitButton.astro";
 /**
  * A domain card on the canvas (spec 5.2, 21.10), framed like a service card: the hostname, a
  * dashed hairline, then its state as coloured text ("Live", "Needs DNS record" with the A record
- * to add, or "Checking…" while the 4-second DNS check is still out) with Copy and Visit.
+ * to add, or, for a server the reader wasn't given, why it waits; "Checking…" while the 4-second
+ * DNS check is still out) with Copy and Visit.
  */
 interface Props {
   hostname: HostnameView;
@@ -48,5 +49,6 @@ const state =
         </p>
       )
     }
+    {hostname.state === "needs-dns" && !hostname.record && hostname.note && <p class="nz-dim">{hostname.note}</p>}
   </div>
 </div>

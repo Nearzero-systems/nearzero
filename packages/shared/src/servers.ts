@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { isPublicIPv4 } from "./addresses.ts";
-import { capSlug, slugify } from "./slugs.ts";
 
 /**
  * Servers and SSH keys: fields, rules and the words of their messages (spec 09 9.1, 9.2, 9.7;
@@ -16,6 +15,10 @@ export const SSH_KEY_DESCRIPTION_MAX = 1000;
 /** A pasted private key is at most this long (a 16384-bit RSA key in PEM is about 12 KB). */
 export const SSH_PRIVATE_KEY_MAX = 16_384;
 export const SSH_PUBLIC_KEY_MAX = 8_192;
+/**
+ * The longest label a server may have (spec 10.2). New servers get 8 random characters
+ * (spec 32.28c); a server moved from 0.1.x keeps its own label, up to this long.
+ */
 export const SERVER_LABEL_MAX = 40;
 export const DEFAULT_SSH_PORT = 22;
 
@@ -167,29 +170,6 @@ export type UpdateServerRequest = z.input<typeof updateServerRequestSchema>;
 /** The runner's link as a person reads it on the server's page. */
 export const RUNNER_STATES = ["online", "offline", "never_connected", "update_needed"] as const;
 export type RunnerState = (typeof RUNNER_STATES)[number];
-
-// ---- Server labels (spec 10.2)
-
-/**
- * The label a server's hostnames live under, from its name: lowercase letters, digits and
- * single dashes, at most 40 characters, with `server-` in front of a leading digit (so it never
- * looks like a number or hex). Clashes get `-2`, `-3`… from {@link labelCandidates}.
- */
-export function serverLabelBase(serverName: string): string {
-  let slug = slugify(serverName);
-  if (slug === "") slug = "server";
-  if (/^\d/.test(slug)) slug = `server-${slug}`;
-  return capSlug(slug, SERVER_LABEL_MAX);
-}
-
-/** The base, then base-2, base-3…, each kept within 40 characters. */
-export function* labelCandidates(base: string): Generator<string> {
-  yield base;
-  for (let n = 2; ; n++) {
-    const suffix = `-${n}`;
-    yield `${capSlug(base, SERVER_LABEL_MAX - suffix.length)}${suffix}`;
-  }
-}
 
 // ---- SSH keys (spec 9.7)
 

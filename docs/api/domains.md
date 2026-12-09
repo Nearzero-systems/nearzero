@@ -28,12 +28,14 @@ interface Hostname {
   automatic: boolean;                  // given by Nearzero: can't be moved to another service
   service: { id; name; kind; projectId; projectName; environmentId; environmentName;
              composeService: string | null; port: number | null; path: string } | null;   // null: "Not connected"
-  target: { id; name; host: boolean; address: string | null };   // the server its DNS should point at
+  target: { id; name; host: boolean; address: string | null };   // the server its DNS should point at;
+                                       // a server the reader wasn't given: "Another server", address null (32.28c)
   dns: {
     status: "points_here" | "points_elsewhere" | "proxied" | "ipv6_only" | "no_record" | "lookup_failed"
           | "waiting" | "check_records" | "unknown";
     label: string;                     // Points here, Points elsewhere, Proxied, IPv6 only, No record, Lookup failed,
-                                       // Waiting for DNS (automatic, no record yet), Check records (managed zone), Unknown
+                                       // Waiting for DNS (automatic, no record yet), Check records (managed zone), Unknown;
+                                       // "Waiting for another server's DNS record" (below)
     note: string;                      // the check's plain words
     addresses: string[]; proxiedBy: string | null; checkedAt: string | null; managed: boolean;
     warnings: string[];                // Points here, but other A records or an AAAA record could send
@@ -41,6 +43,11 @@ interface Hostname {
     aliasOf: string | null;            // the CNAME's target, shown as "Alias of"
     record: { type: "A"; name: string; value: string | null; ttl: "Auto or 300"; proxy: "DNS only" } | null;
   };
+  // On a server the reader wasn't given (spec 32.28c): no record, no server address in `addresses`
+  // or in the words, and the server named "another server". A hostname under that server's
+  // wildcard reads "Waiting for another server's DNS record" / "It loads once another server has
+  // its DNS record." until the record points there ("Points here" then), unless the lookup failed
+  // or a proxy answers. Owners, admins and members given the server see it all.
   https: { state; label; note; until: number | null;
            lastError: string | null;     // the router's error as plain advice with the fix (R3-18)
            retryRefusal: string | null;   // why Retry would be refused now ("Retry: <reason>")
@@ -77,7 +84,7 @@ Needs domain rights on the service (`service.hostnames`: members have them for t
 | `POST /domains/hostnames/:id/connect` | `{ serviceId, port?, path?, composeService? }` | `{ hostname, message: "Service connected" }`. Connects, or moves to another service. Automatic hostnames can't be moved (409). |
 | `POST /domains/hostnames/:id/disconnect` | | `{ hostname, message: "Disconnected <host> from <service>. It stops serving traffic until you connect a service again." }` |
 | `DELETE /domains/hostnames/:id` | | `{ removed: true, message: "Removed <host>." }`: the route, the certificate and any managed DNS record go. Removing an automatic hostname keeps deploys from giving the service another until someone asks (Generate a domain, Give N a hostname). |
-| `POST /domains/hostnames/:id/check-dns` | | `{ hostname, message }`: looks the name up now and has the router release the hold if DNS is right. |
+| `POST /domains/hostnames/:id/check-dns` | | `{ hostname, message }`: looks the name up now and has the router release the hold if DNS is right. `message` is the check's words, or, on a server the caller wasn't given, the hostname's DNS note (32.28c). |
 | `POST /domains/hostnames/:id/retry` | | `{ hostname, message }`, or 409 `Retry: <reason>` (below). |
 
 **Validation** (spec 10.5, in `checkHostnameInput`): "Enter a hostname, like app.example.com." / "Leave out http:// or https://." / "Enter just the hostname, without a path or port." / "Wildcards can't be added here…" / "Use a full hostname…" / "That isn't a valid hostname." / "Use a hostname, like app.example.com, not an IP address." A label that looks like a number or hex (all digits, or `0x…`): `"<label>" looks like a number, which browsers read as an address…`. Reserved (409): the console's own hostname, the platform domain itself, `<server label>.<platform domain>`, and every managed zone's nameservers: `<host> is reserved for Nearzero itself. Pick another hostname.` Duplicate (409, across the install, as routes are): `<host> is already added. Find it in the Hostnames list.` No service and no server: `Pick a service, or untick "Connect it to a service now".` Databases take no hostnames; Compose needs one of the file's services and a port when the file doesn't say it.
@@ -91,8 +98,8 @@ Needs domain rights on the service (`service.hostnames`: members have them for t
 | Endpoint | Response |
 | --- | --- |
 | `GET /services/:id/hostnames` | `{ hostnames: Hostname[], composeServices: { name, port }[], servicePort, canAdd }` |
-| `GET /services/:id/hostnames/suggestion` | Generate a domain's preview: `{ available: true, hostname, base: "platform" \| "zone", message: "It will be live at https://…", record (when the server's record is missing: { type, name, value, proxy, status, message: "It loads once <server> has this DNS record." }), composeServices, servicePort }` or `{ available: false, message: "No domain to generate hostnames under yet — Add a DNS zone under Domains, or use your own domain.", openDomains: true }` |
-| `POST /services/:id/hostnames/generate` | `{ port?, path?, composeService? }` (the console sends a port only when one was typed: a hostname without one follows the service port, spec 32.27b) → 201 `{ hostname, message: "Added <host>. HTTPS starts working in a minute.", missingRecord: { record, status, message: "It loads once <server> has this DNS record: …" } \| null }` |
+| `GET /services/:id/hostnames/suggestion` | Generate a domain's preview: `{ available: true, hostname, base: "platform" \| "zone", message: "It will be live at https://…", record (when the server's record is missing: { type, name, value, proxy, status, message: "It loads once <server> has this DNS record." }; on a server the caller wasn't given, null, and `message` is "It will be live at https://… once another server has its DNS record.", spec 32.28c), composeServices, servicePort }` or `{ available: false, message: "No domain to generate hostnames under yet — Add a DNS zone under Domains, or use your own domain.", openDomains: true }` |
+| `POST /services/:id/hostnames/generate` | `{ port?, path?, composeService? }` (the console sends a port only when one was typed: a hostname without one follows the service port, spec 32.27b) → 201 `{ hostname, message: "Added <host>. HTTPS starts working in a minute.", missingRecord: { record, status, message: "It loads once <server> has this DNS record: …" } \| null }`; on a server the caller wasn't given, `record` is null and `message` is "It loads once another server has its DNS record." (32.28c) |
 
 "Use my own domain" is `POST /domains/hostnames` with `connect`.
 
@@ -102,7 +109,7 @@ The domains area registers the `domains` hostname provider on `services.hostname
 
 1. gives a service with no hostname an automatic one, unless a person removed its automatic hostname: under the environment's default (below) — `<random label>.<platform domain>` on the host, `<random label>.<server label>.<platform domain>` on other servers (labels are 8 random characters starting with a letter, never the service name), or `<name>[.<prefix>].<zone>` in a managed zone (with its A record). It is assigned and routed before its DNS record exists;
 2. replaces automatic hostnames whose environment default changed while their server couldn't be reached;
-3. answers every connected hostname as `{ host, path, port, composeService?, https: true }` (there is no per-domain HTTPS switch in 1.0), and log lines: `<host> is assigned, but it won't load until this DNS record exists: *.<label>.<platform domain> A <ip> (DNS only, not proxied). HTTPS starts on its own once it does.`, the DNS check's words for your own domains, or "This service has no domain…" with how to get one.
+3. answers every connected hostname as `{ host, path, port, composeService?, https: true }` (there is no per-domain HTTPS switch in 1.0), and log lines: `<host> is assigned, but it won't load until this DNS record exists: *.<label>.<platform domain> A <ip> (DNS only, not proxied). HTTPS starts on its own once it does.`, the DNS check's words for your own domains, or "This service has no domain…" with how to get one. The log is written once for every reader: someone not given the server reads "<host> is assigned, but it won't load until another server has its DNS record. …", and the record's name anywhere else in text written for every reader (a shared Agent chat, a notification) reads "another server's DNS record" (`wildcardRecordsRedactor`, spec 32.28c).
 
 Routes for hostnames use the deploy pipeline's key (`routeKey(serviceId, host, path)`), so a route written when a hostname is added (to the service's active container, else its app name, or `<app name>-<compose service>`) is the same route the next deploy rewrites. A service's hostnames go when it is deleted (the rows cascade, its teardown removes its routes, and a background sweep removes any route of a service that no longer exists); managed records go with them.
 
@@ -128,7 +135,7 @@ A server reads **Not set up** ("This server needs setup before its apps get addr
 
 ## The server's DNS card (spec 9.5)
 
-`GET /servers/:id/dns-card?fresh=1` (server access) → `{ card }`. For the host, or without a platform domain, `{ shown: false }`. Otherwise `{ shown: true, title ("Add one DNS record in <provider>" / "… at your DNS provider"), subtitle: "Add it now, while setup runs.", record: { type: "A", name (relative to the zone, like *.prod-1.apps), value, proxy: "DNS only" }, zoneLine: "In the domain <zone>. The full name is …", provider: { id, name } | null, steps: string[], badge: points_here | points_elsewhere | not_added | couldnt_check, badgeLabel (Points here / Points elsewhere / Not added yet / Couldn't check), ready, readyText ("App addresses are ready"), checkHint: "DNS changes usually show up within a few minutes.", message, checkToast, readiness, address }` (`address` as above).
+`GET /servers/:id/dns-card?fresh=1` (server access) → `{ card }`. For the host, or without a platform domain, `{ shown: false }`. Otherwise `{ shown: true, title ("Add one DNS record in <provider>" / "… at your DNS provider"), subtitle: "Add it now, while setup runs.", record: { type: "A", name (relative to the zone, like *.k3x9q2ab.apps), value, proxy: "DNS only" }, zoneLine: "In the domain <zone>. The full name is …", provider: { id, name } | null, steps: string[], badge: points_here | points_elsewhere | not_added | couldnt_check, badgeLabel (Points here / Points elsewhere / Not added yet / Couldn't check), ready, readyText ("App addresses are ready"), checkHint: "DNS changes usually show up within a few minutes.", message, checkToast, readiness, address }` (`address` as above).
 
 The provider comes from the zone's nameservers: Cloudflare (steps turn the proxy off), Route 53, GoDaddy, Namecheap, DigitalOcean, Google Cloud DNS, Vercel, Porkbun and Azure get their own steps; Hetzner, OVHcloud, Gandi, Linode, Vultr, IONOS, NameSilo, DNSimple, NS1 and Hostinger get general steps naming them.
 

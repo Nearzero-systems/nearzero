@@ -263,10 +263,16 @@ export function wizardDnsLabel(
 /** DNS records' types the records dialog offers (spec 10.8). */
 export const RECORD_TYPES = ["A", "AAAA", "CNAME", "TXT", "MX", "CAA", "NS"] as const;
 
+/** The DNS column's words for a hostname waiting on a server the reader wasn't given (32.28c). */
+export const OTHER_SERVER_RECORD_LABEL = "Waiting for another server's DNS record";
+
 /** A hostname as the canvas's domain card draws it (spec 5.2). */
 export function canvasHostname(entry: HostnameEntry): HostnameView {
   if (entry.dns.status === "points_here" || entry.dns.status === "check_records") {
     return { host: entry.hostname, state: "live" };
+  }
+  if (!entry.dns.record && entry.dns.label === OTHER_SERVER_RECORD_LABEL) {
+    return { host: entry.hostname, state: "needs-dns", note: entry.dns.note };
   }
   if (entry.dns.record && entry.dns.status !== "unknown") {
     return {

@@ -117,6 +117,10 @@ interface FakeRunner {
 let harness: Harness;
 let owner: Browser;
 let serverId = "";
+/** Prod 1's label: random, never from its name (spec 32.28c). */
+let LABEL = "";
+/** A name the first deploy gives an app on Prod 1. */
+const underProd1 = () => new RegExp(`^[a-z][a-z0-9]{7}\\.${LABEL}\\.apps\\.example\\.com$`);
 let keyId = "";
 let host: FakeRunner;
 let server: FakeRunner;
@@ -258,6 +262,7 @@ beforeAll(async () => {
     sshUser: "root",
   });
   serverId = created.body.server.id;
+  LABEL = created.body.server.label;
   host = await attachRunner(null);
   server = await attachRunner(serverId);
 }, 60_000);
@@ -322,7 +327,7 @@ describe("Add domain (spec 10.5, 10.6)", () => {
       "Wildcards can't be added here",
     );
     expect((await add("shop")).body.error.message).toStartWith("Use a full hostname");
-    for (const reserved of ["nearzero.example.com", DOMAIN, `prod-1.${DOMAIN}`]) {
+    for (const reserved of ["nearzero.example.com", DOMAIN, `${LABEL}.${DOMAIN}`]) {
       const reply = await add(reserved);
       expect(reply.status).toBe(409);
       expect(reply.body.error.message).toBe(
@@ -503,20 +508,18 @@ describe("Add domain (spec 10.5, 10.6)", () => {
     const suggestion = await owner.get(`/services/${service.id}/hostnames/suggestion`);
     expect(suggestion.body).toMatchObject({ available: true, base: "platform" });
     expect(suggestion.body.message).toMatch(
-      /^It will be live at https:\/\/[a-z][a-z0-9]{7}\.prod-1\.apps\.example\.com$/,
+      new RegExp(`^It will be live at https://[a-z][a-z0-9]{7}\\.${LABEL}\\.apps\\.example\\.com$`),
     );
     expect(suggestion.body.record).toMatchObject({
-      name: `*.prod-1.${DOMAIN}`,
+      name: `*.${LABEL}.${DOMAIN}`,
       value: SERVER_IP,
       proxy: "DNS only",
     });
     const generated = await owner.post(`/services/${service.id}/hostnames/generate`, {});
     expect(generated.status).toBe(201);
-    expect(generated.body.hostname.hostname).toMatch(
-      /^[a-z][a-z0-9]{7}\.prod-1\.apps\.example\.com$/,
-    );
+    expect(generated.body.hostname.hostname).toMatch(underProd1());
     expect(generated.body.missingRecord.message).toBe(
-      `It loads once Prod 1 has this DNS record: *.prod-1.${DOMAIN} A ${SERVER_IP} (DNS only, not proxied).`,
+      `It loads once Prod 1 has this DNS record: *.${LABEL}.${DOMAIN} A ${SERVER_IP} (DNS only, not proxied).`,
     );
     expect(generated.body.hostname.can.move).toBe(false);
     const move = await owner.post(`/domains/hostnames/${generated.body.hostname.id}/connect`, {
@@ -536,18 +539,18 @@ describe("hostnames at deploy (spec 10.2)", () => {
     });
     expect(answer.routes).toHaveLength(1);
     const route = answer.routes[0] as { host: string; port: number; https: boolean };
-    expect(route.host).toMatch(/^[a-z][a-z0-9]{7}\.prod-1\.apps\.example\.com$/);
+    expect(route.host).toMatch(underProd1());
     expect(route).toMatchObject({ port: 3000, https: true, path: "/" });
     // The DNS note needs a lookup, so it comes separately and the deploy never waits for it.
     expect(answer.notes).toEqual([]);
     expect(await answer.later).toEqual([
-      `${route.host} is assigned, but it won't load until this DNS record exists: *.prod-1.${DOMAIN} A ${SERVER_IP} (DNS only, not proxied). HTTPS starts on its own once it does.`,
+      `${route.host} is assigned, but it won't load until this DNS record exists: *.${LABEL}.${DOMAIN} A ${SERVER_IP} (DNS only, not proxied). HTTPS starts on its own once it does.`,
     ]);
     // Nothing asked a server for a certificate: the deploy's route is written by the pipeline,
     // and the router holds it until DNS points here.
     expect(server.of("certificates.retry")).toHaveLength(0);
     // The same hostname on the next deploy, and once the record exists the note says so.
-    records.set(`*.prod-1.${DOMAIN}`, [SERVER_IP]);
+    records.set(`*.${LABEL}.${DOMAIN}`, [SERVER_IP]);
     const next = await harness.services.hostnameProviders.collect({
       serviceId: service.id,
       serverId,
@@ -593,7 +596,7 @@ describe("hostnames at deploy (spec 10.2)", () => {
       (item: { target: { id: string } }) => item.target.id === serverId,
     );
     expect(row).toMatchObject({
-      record: { name: `*.prod-1.${DOMAIN}`, value: SERVER_IP },
+      record: { name: `*.${LABEL}.${DOMAIN}`, value: SERVER_IP },
       badge: "not_set_up",
       badgeLabel: "Not set up",
       without: 2,
@@ -602,11 +605,11 @@ describe("hostnames at deploy (spec 10.2)", () => {
       // The plain line (spec 32.3): the record to add, named inside its zone.
       address: {
         server: "Prod 1",
-        hostname: `*.prod-1.${DOMAIN}`,
+        hostname: `*.${LABEL}.${DOMAIN}`,
         status: "waiting_dns",
         statusLabel: "Waiting for DNS",
         sentence: "Add one DNS record so apps on Prod 1 get their own address.",
-        record: { type: "A", name: "*.prod-1.apps", value: SERVER_IP, zone: "example.com" },
+        record: { type: "A", name: `*.${LABEL}.apps`, value: SERVER_IP, zone: "example.com" },
         recordFolded: false,
         canCheck: true,
       },
@@ -615,14 +618,14 @@ describe("hostnames at deploy (spec 10.2)", () => {
       httpsHelp: "Certificates are free, come from Let's Encrypt, and renew on their own.",
       learnMore: "https://nearzero.dev/docs/domains-and-https",
     });
-    records.set(`*.prod-1.${DOMAIN}`, [SERVER_IP]);
+    records.set(`*.${LABEL}.${DOMAIN}`, [SERVER_IP]);
     const checked = await owner.post(`/domains/targets/${serverId}/check`);
     expect(checked.body.row).toMatchObject({
       badge: "points_here",
       actionLabel: "Give 2 a hostname",
       address: {
         status: "ready",
-        sentence: `Apps on Prod 1 get addresses like web.prod-1.${DOMAIN}, with HTTPS.`,
+        sentence: `Apps on Prod 1 get addresses like web.${LABEL}.${DOMAIN}, with HTTPS.`,
         recordFolded: true,
       },
     });
@@ -666,7 +669,7 @@ describe("hostnames at deploy (spec 10.2)", () => {
     expect(given.status).toBe(200);
     expect(given.body.given).toHaveLength(2);
     expect(given.body.message).toBe(
-      `2 services got their hostnames. They load once *.prod-1.${DOMAIN} points at this server.`,
+      `2 services got their hostnames. They load once *.${LABEL}.${DOMAIN} points at this server.`,
     );
     // Both are assigned and routed, before the record exists (spec 10.2).
     expect(server.of("router.write")).toHaveLength(2);
@@ -675,7 +678,7 @@ describe("hostnames at deploy (spec 10.2)", () => {
       .select("host")
       .where("service_id", "in", [a.service.id, b.service.id])
       .execute();
-    expect(hosts.map((h) => h.host).every((h) => h.endsWith(`.prod-1.${DOMAIN}`))).toBe(true);
+    expect(hosts.map((h) => h.host).every((h) => h.endsWith(`.${LABEL}.${DOMAIN}`))).toBe(true);
     const after = await owner.post(`/domains/targets/${serverId}/check`);
     expect(after.body.row).toMatchObject({ without: 0, action: "check_again" });
     await harness.test.db
@@ -690,11 +693,11 @@ describe("hostnames at deploy (spec 10.2)", () => {
     expect(card.body.card).toMatchObject({
       shown: true,
       title: "Add one DNS record in Cloudflare",
-      record: { type: "A", name: "*.prod-1.apps", value: SERVER_IP, proxy: "DNS only" },
-      zoneLine: `In the domain example.com. The full name is *.prod-1.${DOMAIN}.`,
+      record: { type: "A", name: `*.${LABEL}.apps`, value: SERVER_IP, proxy: "DNS only" },
+      zoneLine: `In the domain example.com. The full name is *.${LABEL}.${DOMAIN}.`,
       badgeLabel: "Not added yet",
       readiness: "ready",
-      address: { status: "waiting_dns", record: { name: "*.prod-1.apps", value: SERVER_IP } },
+      address: { status: "waiting_dns", record: { name: `*.${LABEL}.apps`, value: SERVER_IP } },
     });
     expect(card.body.card.steps.join(" ")).toContain("Turn Proxy status off");
     expect((await owner.get("/servers/host/dns-card")).body.card.shown).toBe(false);
@@ -708,9 +711,10 @@ describe("hostnames at deploy (spec 10.2)", () => {
       sshUser: "root",
     });
     const id = added.body.server.id as string;
+    const nolimit = added.body.server.label as string;
     try {
       // DNS that already points here doesn't matter until setup has finished.
-      records.set(`*.nolimit.${DOMAIN}`, ["198.51.100.77"]);
+      records.set(`*.${nolimit}.${DOMAIN}`, ["198.51.100.77"]);
       const card = await owner.get("/domains/automatic?fresh=1");
       const row = card.body.card.rows.find(
         (item: { target: { id: string } }) => item.target.id === id,
@@ -726,33 +730,36 @@ describe("hostnames at deploy (spec 10.2)", () => {
         },
       });
       const dns = (await owner.get(`/servers/${id}/dns-card?fresh=1`)).body.card;
-      expect(dns.address).toMatchObject({ status: "not_set_up", hostname: `*.nolimit.${DOMAIN}` });
+      expect(dns.address).toMatchObject({
+        status: "not_set_up",
+        hostname: `*.${nolimit}.${DOMAIN}`,
+      });
       // Points elsewhere names the address and the fix, once it's set up.
       await harness.test.db
         .updateTable("server")
         .set({ setup_state: "ready" })
         .where("id", "=", id)
         .execute();
-      records.set(`*.nolimit.${DOMAIN}`, ["203.0.113.9"]);
+      records.set(`*.${nolimit}.${DOMAIN}`, ["203.0.113.9"]);
       const checked = await owner.post(`/domains/targets/${id}/check`);
       expect(checked.body.row.address).toMatchObject({
         status: "points_elsewhere",
-        sentence: `*.nolimit.${DOMAIN} points to 203.0.113.9, not to Nolimit (198.51.100.77). Change the record's value to 198.51.100.77.`,
+        sentence: `*.${nolimit}.${DOMAIN} points to 203.0.113.9, not to Nolimit (198.51.100.77). Change the record's value to 198.51.100.77.`,
         pointsTo: ["203.0.113.9"],
       });
     } finally {
-      records.delete(`*.nolimit.${DOMAIN}`);
+      records.delete(`*.${nolimit}.${DOMAIN}`);
       await owner.delete(`/servers/${id}`);
     }
   });
 
   test("32.3: a server's names answered by the platform's own wildcard have no record of their own yet", async () => {
     const savedHost = records.get(`*.${DOMAIN}`);
-    const savedServer = records.get(`*.prod-1.${DOMAIN}`);
+    const savedServer = records.get(`*.${LABEL}.${DOMAIN}`);
     // DNS answers names under the server's label from *.<platform domain> until the server's
     // record exists: that reads Waiting for DNS, not "points elsewhere, change its value".
     records.set(`*.${DOMAIN}`, [HOST_IP]);
-    records.set(`*.prod-1.${DOMAIN}`, [HOST_IP]);
+    records.set(`*.${LABEL}.${DOMAIN}`, [HOST_IP]);
     try {
       const checked = await owner.post(`/domains/targets/${serverId}/check`);
       expect(checked.body.row).toMatchObject({
@@ -763,7 +770,7 @@ describe("hostnames at deploy (spec 10.2)", () => {
         },
       });
       // A record of its own that points elsewhere still says so.
-      records.set(`*.prod-1.${DOMAIN}`, ["192.0.2.55"]);
+      records.set(`*.${LABEL}.${DOMAIN}`, ["192.0.2.55"]);
       const elsewhere = await owner.post(`/domains/targets/${serverId}/check`);
       expect(elsewhere.body.row.address).toMatchObject({
         status: "points_elsewhere",
@@ -772,36 +779,36 @@ describe("hostnames at deploy (spec 10.2)", () => {
     } finally {
       if (savedHost) records.set(`*.${DOMAIN}`, savedHost);
       else records.delete(`*.${DOMAIN}`);
-      if (savedServer) records.set(`*.prod-1.${DOMAIN}`, savedServer);
-      else records.delete(`*.prod-1.${DOMAIN}`);
+      if (savedServer) records.set(`*.${LABEL}.${DOMAIN}`, savedServer);
+      else records.delete(`*.${LABEL}.${DOMAIN}`);
     }
   });
 
   test("G3-07: the card collapses once the record points here, and Check again says what it found", async () => {
-    const saved = records.get(`*.prod-1.${DOMAIN}`);
-    records.delete(`*.prod-1.${DOMAIN}`);
+    const saved = records.get(`*.${LABEL}.${DOMAIN}`);
+    records.delete(`*.${LABEL}.${DOMAIN}`);
     try {
       const missing = (await owner.get(`/servers/${serverId}/dns-card?fresh=1`)).body.card;
       expect(missing).toMatchObject({
         title: "Add one DNS record in Cloudflare",
-        subtitle: `It gives every app on Prod 1 its own address under prod-1.${DOMAIN}, with HTTPS set up automatically.`,
+        subtitle: `It gives every app on Prod 1 its own address under ${LABEL}.${DOMAIN}, with HTTPS set up automatically.`,
         // Only for the setup dialog, which shows it while the record is missing.
         whileSetup: "Add it now, while setup runs.",
         ready: false,
         checkToast: "It doesn't point at this server yet. DNS changes can take a few minutes.",
       });
       expect(missing.subtitle).not.toContain("while setup runs");
-      records.set(`*.prod-1.${DOMAIN}`, [SERVER_IP]);
+      records.set(`*.${LABEL}.${DOMAIN}`, [SERVER_IP]);
       const ready = (await owner.get(`/servers/${serverId}/dns-card?fresh=1`)).body.card;
       expect(ready).toMatchObject({
         title: "App addresses are ready",
-        subtitle: `Apps on Prod 1 get their own address under prod-1.${DOMAIN}, with HTTPS set up automatically.`,
+        subtitle: `Apps on Prod 1 get their own address under ${LABEL}.${DOMAIN}, with HTTPS set up automatically.`,
         ready: true,
         checkToast: "The record points here. Apps on this server get their own address.",
       });
     } finally {
-      if (saved) records.set(`*.prod-1.${DOMAIN}`, saved);
-      else records.delete(`*.prod-1.${DOMAIN}`);
+      if (saved) records.set(`*.${LABEL}.${DOMAIN}`, saved);
+      else records.delete(`*.${LABEL}.${DOMAIN}`);
     }
   });
 });
@@ -823,10 +830,10 @@ describe("the new-application page's Domain preview (spec 6.1, punch list 28)", 
     );
     const onServer = await preview(serverId);
     expect(onServer.body.source).toBe("server");
-    expect(onServer.body.hostname).toMatch(/^[a-z][a-z0-9]{7}\.prod-1\.apps\.example\.com$/);
+    expect(onServer.body.hostname).toMatch(underProd1());
     expect(onServer.body.record).toEqual({
       type: "A",
-      name: `*.prod-1.${DOMAIN}`,
+      name: `*.${LABEL}.${DOMAIN}`,
       value: SERVER_IP,
       proxy: "DNS only",
     });
@@ -1120,8 +1127,8 @@ describe("names under the platform domain (R3-14)", () => {
   test("a person can't add one by hand, at any depth; generated ones still work", async () => {
     const { service } = await app("host", "claim");
     records.set(`*.${DOMAIN}`, [HOST_IP]);
-    records.set(`*.prod-1.${DOMAIN}`, [SERVER_IP]);
-    for (const hostname of [`login.${DOMAIN}`, `x.prod-1.${DOMAIN}`, `a.b.${DOMAIN}`]) {
+    records.set(`*.${LABEL}.${DOMAIN}`, [SERVER_IP]);
+    for (const hostname of [`login.${DOMAIN}`, `x.${LABEL}.${DOMAIN}`, `a.b.${DOMAIN}`]) {
       const reply = await owner.post("/domains/hostnames", {
         hostname,
         connect: { serviceId: service.id },
@@ -2224,7 +2231,7 @@ describe("workspace boundaries in managed DNS (spec 10.8, 22.4)", () => {
       `/environments/${project.environments.development}/hostname-preview?serverId=${serverId}&name=web`,
     );
     expect(draft.status).toBe(404);
-    expect(JSON.stringify(draft.body)).not.toContain("prod-1");
+    expect(JSON.stringify(draft.body)).not.toContain(LABEL);
   });
 
   test("B1-15: a server record with someone else's IP can't squat a hostname, and a name held elsewhere says so", async () => {

@@ -6,7 +6,12 @@ import {
 } from "@nearzero/shared";
 import { readLogText } from "../../deploys/log.ts";
 import { startServiceDeploy } from "../../deploys/routes.ts";
-import { type HostnameView, serviceHostnames } from "../../domains/hostnames.ts";
+import {
+  type HostnameView,
+  OTHER_SERVER_RECORD_LABEL,
+  OTHER_SERVER_RECORD_NOTE,
+  serviceHostnames,
+} from "../../domains/hostnames.ts";
 import { readAppSettings } from "../../service-runtime/app-settings.ts";
 import { saveBuild } from "../../service-runtime/settings.ts";
 import { loadService } from "../../services/records.ts";
@@ -240,8 +245,13 @@ function pendingDns(hostname: HostnameView): boolean {
   return (
     (hostname.source === "server" || hostname.source === "platform") &&
     hostname.dns.status !== "points_here" &&
-    hostname.dns.record !== null
+    (hostname.dns.record !== null || otherServers(hostname))
   );
+}
+
+/** Its record is the wildcard of a server the person wasn't given (spec 32.28c). */
+function otherServers(hostname: HostnameView): boolean {
+  return hostname.dns.record === null && hostname.dns.label === OTHER_SERVER_RECORD_LABEL;
 }
 
 function pointsNow(hostname: HostnameView): string {
@@ -254,6 +264,16 @@ function pointsNow(hostname: HostnameView): string {
 
 /** The pending-DNS reply: the record as a table, where the name points now, and the own-domain offer. */
 export function pendingDnsReply(hostname: HostnameView): string {
+  if (otherServers(hostname)) {
+    // Neither the record nor the server's address is theirs to see.
+    return [
+      `It's deployed. Its address is ${hostname.url}. ${OTHER_SERVER_RECORD_NOTE}`,
+      "",
+      pointsNow(hostname),
+      "",
+      "Would you rather use your own domain? Tell me the hostname, like app.example.com, and I'll add it instead.",
+    ].join("\n");
+  }
   const record = hostname.dns.record;
   const value = record?.value ?? hostname.target.address ?? "this server's public IP";
   return [

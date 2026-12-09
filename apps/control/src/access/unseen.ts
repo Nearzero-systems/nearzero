@@ -4,7 +4,14 @@ import "../notifications/tables.ts";
 import type { Db } from "../db/database.ts";
 import type { WorkspaceAccess } from "./grants.ts";
 import type { AccessTarget } from "./objects.ts";
-import { namesRedactor, type Redactor, UNSEEN_WORDS, type UnseenName } from "./redact.ts";
+import {
+  bothRedactors,
+  namesRedactor,
+  type Redactor,
+  UNSEEN_WORDS,
+  type UnseenName,
+  wildcardRecordsRedactor,
+} from "./redact.ts";
 
 /** What one member wasn't given in a workspace: its names, and its ids (for links). */
 export interface Unseen {
@@ -39,7 +46,7 @@ export async function loadUnseen(db: Db, access: WorkspaceAccess): Promise<Unsee
   ] = await Promise.all([
     db
       .selectFrom("server")
-      .select(["id", "name", "address", "public_ipv4"])
+      .select(["id", "name", "address", "public_ipv4", "label"])
       .where("workspace_id", "=", workspaceId)
       .execute(),
     db
@@ -156,5 +163,9 @@ export async function loadUnseen(db: Db, access: WorkspaceAccess): Promise<Unsee
       .execute();
     for (const row of deployments) ids.add(row.id.toLowerCase());
   }
-  return { redact: namesRedactor(unseen, seen), ids };
+  // A server's wildcard record goes first, whole, with the address in it (32.28c).
+  const records = wildcardRecordsRedactor(
+    servers.filter((server) => !access.seesServer(server.id)).map((server) => server.label),
+  );
+  return { redact: bothRedactors(records, namesRedactor(unseen, seen)), ids };
 }

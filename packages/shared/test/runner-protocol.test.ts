@@ -17,10 +17,8 @@ import {
 import {
   isServerAddress,
   isSshUser,
-  labelCandidates,
   privateKeyBlockKind,
   publicKeyLineType,
-  serverLabelBase,
 } from "../src/servers.ts";
 
 /** The runner protocol's rules both ends share (docs/runner-protocol.md). */
@@ -148,17 +146,6 @@ describe("server fields (spec 9.2, 10.2)", () => {
     expect(isSshUser("_svc")).toBe(true);
     expect(isSshUser("1root")).toBe(false);
     expect(isSshUser("a".repeat(33))).toBe(false);
-  });
-
-  test("labels: a slug of the name, server- before a digit, at most 40, -2 on a clash", () => {
-    expect(serverLabelBase("Prod 1 (EU)")).toBe("prod-1-eu");
-    expect(serverLabelBase("0x1f")).toBe("server-0x1f");
-    expect(serverLabelBase("Ünïcode Box")).toBe("unicode-box");
-    expect(serverLabelBase("!!!")).toBe("server");
-    expect(serverLabelBase("a".repeat(60))).toHaveLength(40);
-    const candidates = labelCandidates("a".repeat(40));
-    expect(candidates.next().value).toBe("a".repeat(40));
-    expect(candidates.next().value).toBe(`${"a".repeat(38)}-2`);
   });
 
   test("key formats: one public line, one private block", () => {

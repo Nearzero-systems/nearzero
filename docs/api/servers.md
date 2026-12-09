@@ -42,7 +42,11 @@ interface RunnerView {
 interface Server {
   id; name; description; address; port; sshUser;
   sshKey: { id; name } | null;
-  label: string;                   // hostnames live under <label>.<platform domain>; never changes
+  label: string;                   // hostnames live under <label>.<platform domain>; never changes.
+                                   // A new server's is 8 random lowercase letters and digits starting
+                                   // with a letter (k3x9q2ab), never from its name (spec 32.28c);
+                                   // servers added before keep theirs, since changing it would change
+                                   // its wildcard record and every live automatic hostname on it
   hostKeyFingerprint: string | null;
   setup: { state: "not_started" | "running" | "ready" | "failed"; error; startedAt; finishedAt };
   readiness: Readiness;
@@ -94,7 +98,7 @@ Checks and refusals: "Invalid public key format" (not one `ssh-rsa`/`ssh-ed25519
 
 Validation (spec words): "Enter an IP address or hostname without a protocol, path, or port" (`fields.address`), "Enter a port from 1 to 65535.", SSH user "Use up to 32 characters: a letter or _ first, then letters, digits, _ or -." (no default), "Saved SSH key not found." (`fields.sshKeyId`; also for another workspace's key), `A server named "X" already exists in this workspace. Pick another name.` (409, ignoring case), `"X" already uses <address>:<port>. Each server needs its own address and port.` (409).
 
-Labels (spec 10.2) are chosen once, at creation, from the name: lowercase letters, digits and dashes, at most 40 characters, `server-` before a leading digit, `-2`, `-3`… on clashes across the install. Renaming never changes them.
+Labels (spec 10.2, 32.28c) are chosen once, at creation: 8 random lowercase letters and digits starting with a letter (`chooseLabel`, from `services.domains.random`), unique across the install, never from the server's name, so neither its automatic hostnames nor its wildcard record name it. Renaming never changes them. Servers added by earlier versions keep the label that was a slug of their name (lowercase letters, digits and dashes, at most 40 characters): changing it would change the wildcard record and every live automatic hostname on that server. A server moved from 0.1.x keeps its own label when it is free and valid, and gets a random one otherwise.
 
 Delete with services: "Server has active services, please delete them first" (409), unless `?deleteServices=true` ([`server-setup.md`](server-setup.md)).
 

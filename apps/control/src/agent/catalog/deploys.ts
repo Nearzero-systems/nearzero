@@ -3,7 +3,11 @@ import { z } from "zod";
 import { replacementNote } from "../../deploys/health-watch.ts";
 import { readLogText } from "../../deploys/log.ts";
 import { startServiceDeploy } from "../../deploys/routes.ts";
-import { serviceHostnames } from "../../domains/hostnames.ts";
+import {
+  OTHER_SERVER_RECORD_LABEL,
+  OTHER_SERVER_RECORD_NOTE,
+  serviceHostnames,
+} from "../../domains/hostnames.ts";
 import {
   runtimeAction,
   serverOf,
@@ -138,12 +142,24 @@ async function latestDeployment(ctx: Parameters<typeof findService>[0], serviceI
     .executeTakeFirst()) as DeploymentRow | undefined;
 }
 
+/** A hostname whose DNS record isn't there yet: the record as a table, or why it isn't named. */
+interface PendingDns {
+  hostname: string;
+  record: string | null;
+  note?: string;
+}
+
 async function addressesOf(ctx: Parameters<typeof findService>[0], serviceId: string) {
   const { hostnames } = await serviceHostnames(ctx.services, ctx.actor, serviceId);
   const live = hostnames.map((hostname) => hostname.url);
-  const pending = hostnames.flatMap((hostname) => {
+  const pending = hostnames.flatMap((hostname): PendingDns[] => {
     const record = hostname.dns.record;
-    if (hostname.dns.status === "points_here" || !record) return [];
+    if (hostname.dns.status === "points_here") return [];
+    // Its server's record, on a server the person wasn't given, isn't named (32.28c).
+    if (!record && hostname.dns.label === OTHER_SERVER_RECORD_LABEL) {
+      return [{ hostname: hostname.hostname, record: null, note: OTHER_SERVER_RECORD_NOTE }];
+    }
+    if (!record) return [];
     return [
       {
         hostname: hostname.hostname,
@@ -233,7 +249,7 @@ export const followDeploymentCapability = defineCapability({
     }
     const addresses = await addressesOf(ctx, service.id).catch(() => ({
       live: [] as string[],
-      pending: [],
+      pending: [] as PendingDns[],
     }));
     return {
       target: onServer(service),

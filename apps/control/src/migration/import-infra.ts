@@ -8,6 +8,7 @@ import {
   checkZoneName,
   DNS_RECORD_TYPES,
   type NotificationEvent,
+  SERVER_LABEL_MAX,
 } from "@nearzero/shared";
 import { sql } from "kysely";
 import { hostAddress } from "../domains/addresses.ts";
@@ -163,14 +164,14 @@ async function importServer(run: ImportRun, record: BundleRecord<"servers">): Pr
   const unusable =
     given === "" ||
     !LABEL_PATTERN.test(given) ||
-    given.length > 40 ||
+    given.length > SERVER_LABEL_MAX ||
     (await run.db
       .selectFrom("server")
       .select("id")
       .where("label", "=", given)
       .executeTakeFirst()) !== undefined;
   if (unusable) {
-    serverLabel = await chooseLabel(run.db, name);
+    serverLabel = await chooseLabel(run.db, run.services.domains.random);
     if (given) {
       run.collision(
         "servers",

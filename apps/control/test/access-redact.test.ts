@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { nameRedactor, redactDeep } from "../src/access/redact.ts";
+import {
+  bothRedactors,
+  nameRedactor,
+  redactDeep,
+  wildcardRecordsRedactor,
+} from "../src/access/redact.ts";
 
 /** Spec 32.11: the names of servers a reader can't see, taken out of text written for anyone. */
 
@@ -38,5 +43,48 @@ describe("nameRedactor", () => {
       nested: { at, ok: true, text: "another server's runner" },
     });
     expect(redactDeep(value, nameRedactor([]))).toBe(value);
+  });
+});
+
+describe("wildcardRecordsRedactor (spec 32.28c)", () => {
+  const redact = wildcardRecordsRedactor(["k3x9q2ab", null, ""]);
+
+  test("the record a hidden server needs, whole, with its address, says another server", () => {
+    expect(
+      redact(
+        "web1.k3x9q2ab.apps.example.com is assigned, but it won't load until this DNS record exists: *.k3x9q2ab.apps.example.com A 198.51.100.7 (DNS only, not proxied). HTTPS starts on its own once it does.",
+      ),
+    ).toBe(
+      "web1.k3x9q2ab.apps.example.com is assigned, but it won't load until another server has its DNS record. HTTPS starts on its own once it does.",
+    );
+    expect(
+      redact(
+        "It loads once another server has this DNS record: *.K3X9Q2AB.apps.example.com A 198.51.100.7 (DNS only, not proxied).",
+      ),
+    ).toBe("It loads once another server has its DNS record.");
+    expect(redact("Add *.k3x9q2ab.apps.example.com at your DNS provider.")).toBe(
+      "Add another server's DNS record at your DNS provider.",
+    );
+  });
+
+  test("a hostname under the label, and other servers' records, stay", () => {
+    expect(redact("https://web1.k3x9q2ab.apps.example.com")).toBe(
+      "https://web1.k3x9q2ab.apps.example.com",
+    );
+    expect(redact("*.prod-1.apps.example.com A 198.51.100.8")).toBe(
+      "*.prod-1.apps.example.com A 198.51.100.8",
+    );
+    expect(wildcardRecordsRedactor([null, " "])("*.k3x9q2ab.apps.example.com")).toBe(
+      "*.k3x9q2ab.apps.example.com",
+    );
+  });
+
+  test("with the names redactor after it: neither the record nor the name is left", () => {
+    const both = bothRedactors(redact, nameRedactor(["Zuluserver", "198.51.100.7"]));
+    expect(
+      both(
+        "Deploying on Zuluserver. Waiting until this DNS record exists: *.k3x9q2ab.apps.example.com A 198.51.100.7 (DNS only, not proxied).",
+      ),
+    ).toBe("Deploying on another server. Waiting until another server has its DNS record.");
   });
 });

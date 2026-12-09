@@ -15,9 +15,9 @@ export interface DnsProvider {
 }
 
 export interface RecordToAdd {
-  /** Relative to the zone, like *.prod-1.apps. */
+  /** Relative to the zone, like *.k3x9q2ab.apps. */
   name: string;
-  /** The full name, like *.prod-1.apps.example.com. */
+  /** The full name, like *.k3x9q2ab.apps.example.com. */
   fullName: string;
   zone: string;
   type: "A";
