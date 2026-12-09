@@ -688,3 +688,51 @@ Today, deleting a server removes the runner and its credential and leaves the re
 - **Setup runs.** A run with no heartbeat is ended within 2 minutes of its 10 minutes, without any read. A queued run isn't. The audit has one entry.
 - **Server delete.** On a real runner, deleting a set-up server leaves nothing of Nearzero on it and keeps Docker and a container of the person's own. The same holds over SSH when the runner is stopped. An unreachable server is removed from the workspace, and the result names the command.
 - **Smaller limits.** Each has a unit test that fails on the old code.
+
+## 32.29 Bugs found before the 1.1.4 release (added 2026-12-09, asked by the owner)
+
+The owner asked for every bug to be found and fixed before the first stable release, 1.1.4 (no `-dev`). Four independent reviews of everything since 1.1.0-dev and a run of the whole test suite found the bugs below. Each fix has a test that fails on the code before it.
+
+### 32.29a Deploys
+
+- **Workers, bots and UDP servers deploy again.** 32.27b fails a deploy when nothing listens, but every app gets an automatic hostname, so an app that never serves web traffic failed every deploy and every Reload, and a new one could never get past its first deploy.
+  - Nothing listening fails a deploy only when the version being replaced accepted TCP connections on some port when the deploy began. That keeps the check for a web app whose new version is stuck.
+  - When the version being replaced listens on no TCP port, the check is skipped without waiting, and the log says once: "The running version accepts no connections, so the new one isn't checked for a listening port."
+  - On a first deploy, or when no previous version runs, the check waits as before. If nothing listens after the wait, traffic moves anyway, the deploy succeeds, and the log says: "Nothing in the new version accepts connections on port 3000, so <hostname> answers Bad Gateway. That's expected for a worker or a bot: remove its hostname on Domains so it isn't given one."
+  - A typed port, a hostname's own port, or a loopback-only listener still fails as in 32.27b, since those are always mistakes.
+- **A repository the connection can't see gets the clear message.** When the provider says the repository doesn't exist or isn't visible before anything is fetched, the deploy fails with 32.27a's message naming the connection's account and the repository, with the provider's steps. Today that message appears only when access disappears mid-fetch.
+- **A private submodule isn't blamed on the main repository.** When git fails while fetching submodules, the deploy isn't retried as a refused token. It fails with: "<repository> was fetched, but its submodule <path or url> couldn't be: the connection <account> can't read it. Give it access to that repository too, or make the submodule public." Old runners keep today's behaviour.
+- **Cancel can't leave a failed version running.** Stopping and removing the new container after a failed check, a failed start or a cancel always finishes, even when the cancel lands during that cleanup. For a database, a cancelled deploy removes the new container and starts the old one again, like an application (today the old database stays stopped).
+- **A container that stops during the check fails the deploy.** A new container that isn't running when its sockets are read fails like a failed start, instead of skipping the check.
+- **A typed port isn't overwritten.** The port a deploy finds is saved only while the service port is still automatic; a port typed during the deploy stays.
+- **Saving the port can't take the app down.** If saving the found port fails after traffic moved, the deploy logs it and succeeds; the new version keeps serving.
+
+### 32.29b Servers
+
+- **A delete interrupted by a restart runs again.** When the control plane stops while a delete is removing Nearzero from a server, the delete is retried after the restart. It isn't recorded as "Couldn't reach", and the server's records aren't deleted until the removal has an answer.
+- **A server can't be deleted while it's being set up or its runner updated.** The delete answers 409: "<server> is being set up. Cancel setup, or wait for it to finish, then delete it." For a runner update: "<server>'s runner is being updated. Wait for it to finish, then delete it."
+- **Nothing new lands on a server being deleted.** While a removal runs, creating a service on that server or moving one to it answers 409: "<server> is being deleted." Deploys to it are refused the same way.
+- **Servers set up by 1.1.0-dev count as recorded.** 1.1.0-dev already recorded what setup added, so a delete removes what it recorded and offers no "close these yourself" commands for those servers. Only servers set up before 1.1.0-dev get them.
+- **Firewall rules are removed once.** The runner path ran the list of what setup added twice, so an identical rule the person added themselves was deleted by the second pass. The list is used once: the second pass skips firewall rules and plugins already handled.
+
+### 32.29c Access and notifications
+
+- **A server alert test reaches only the tester's channels.** The test goes only to channels its sender may see, and counts every message it sends. One test can't send more than the daily limit: when its messages would exceed what's left of the day's 50, it's refused with the limit message.
+- **Shared Agent chats hide a hidden destination's bucket in every form**, using the same boundaries as backup views, so a bucket inside a regional virtual-hosted address is hidden too.
+- **The import report always mentions hostsAllowed.** The line about the 0.1.x host is decided after the import picks the install's first workspace, so it appears for every workspace that was allowed on the host and isn't the install's first workspace.
+- **Take over answers the truth.** When someone else took the channel or schedule over first, Take over answers 409 "<name> already took this over." and records nothing.
+- **Two edits at once can't mix a repoint with old settings.** A channel save applies only if the channel hasn't changed since it was read; otherwise it answers 409 "This channel changed while you were editing it. Reopen it and try again."
+
+### 32.29d Console
+
+- **Long hostname states fit.** In the Domains table, a status label shrinks with an ellipsis, with the full text in its tooltip, so "Waiting for another server's DNS record" never overlaps the next column or scrolls the table. On phones a note gets its own line.
+- **A mistyped port is refused.** A service port that isn't a whole number from 1 to 65535 shows "Enter a port from 1 to 65535." and isn't saved. Leaving it empty still means automatic.
+- **"Redeploy now" toasts don't go stale.** The toast after saving variables, ports, mounts or build settings goes away when a deploy of that service starts from anywhere, and fades like other toasts after a while. Its log opens the deployment it started, not whichever deploy the page shows.
+- **A failed server delete keeps its reasons on screen.** The page refreshes only after the dialog closes, as for a delete that succeeded.
+- **The new-application note is right.** The "This repository is private" note shows only when the provider says the repository is private, not when the lookup fails for another reason, and it says "the <kind> connection <account>" rather than "your".
+
+**Acceptance (32.29)**
+
+- Every bullet above has a unit or browser test that fails on the code before its fix.
+- A worker that never listens deploys and redeploys on a real runner on Docker, and a web app whose new version never listens still fails its redeploy with the old version answering.
+- The whole suite passes: lint, typecheck, every package's unit tests, the 22 browser suites and the 11 Docker suites.

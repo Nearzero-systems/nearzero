@@ -190,7 +190,9 @@ describe("a runner on a server", () => {
     });
     expect(created.status).toBe(201);
     serverId = created.body.server.id;
-    expect(created.body.server).toMatchObject({ label: "dind-server", readiness: "setup_needed" });
+    // A new server gets a random label, so app addresses never name it (spec 32.28c).
+    expect(created.body.server).toMatchObject({ readiness: "setup_needed" });
+    expect(created.body.server.label).toMatch(/^[a-z0-9]{8}$/);
 
     const join = await owner.post(`/servers/${serverId}/join-command`);
     expect(join.status).toBe(200);
