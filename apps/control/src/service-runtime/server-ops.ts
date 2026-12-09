@@ -88,6 +88,11 @@ export class ServerOps {
     if (this.#signal.aborted) throw new Cancelled();
   }
 
+  /** Whether a cancel landed, for work that runs to its end anyway (32.29a). */
+  get cancelled(): boolean {
+    return this.#signal.aborted;
+  }
+
   /**
    * The same server's operations, which a cancel doesn't stop: for putting things back after one
    * (the new container removed, the old version started again).

@@ -1173,12 +1173,15 @@ async function deployApplication(
       );
     });
   }
+  // Traffic moved: from here the deploy finishes, a cancel or not (32.29a). The old version
+  // stops, removed volumes go and the firewall is synced with operations a cancel doesn't stop.
+  const finish = ops.uncancellable();
   // The router applies a route file on its own time: at once when idle, up to its reload
   // throttle (2 seconds) after another change. The old version keeps answering until then.
   if (urls.length > 0 && !stopFirst && old.some((container) => container.state === "running")) {
     await Bun.sleep(cutover.routeSwitchMs);
   }
-  for (const container of old) await ops.stopAndRemove(container.id, 10);
+  for (const container of old) await finish.stopAndRemove(container.id, 10);
   if (old.length > 0) log.line("Stopped the previous version.");
 
   if (settings.pendingVolumeRemovals.length > 0) {
@@ -1208,10 +1211,9 @@ async function deployApplication(
         continue;
       }
       try {
-        await ops.command("volume.remove", { name: volume, force: true });
+        await finish.command("volume.remove", { name: volume, force: true });
         log.line(`Deleted the data of the removed volume ${volume}.`);
       } catch (error) {
-        if (error instanceof Cancelled) throw error;
         if (error instanceof RunnerCommandError && error.runnerCode === "not_found") {
           log.line(`The removed volume ${volume} was already gone.`);
         } else if (/in use/i.test((error as Error).message)) {
@@ -1232,7 +1234,7 @@ async function deployApplication(
       .where("id", "=", service.id)
       .execute();
   }
-  await pruneImages(ctx, service, image).catch(() => {});
+  await pruneImages({ ...ctx, ops: finish }, service, image).catch(() => {});
   // What this version applied, as fingerprints (spec 32.27c), from what this deploy read. A
   // record that can't be saved only leaves the older "variables saved since" comparison.
   await recordApplied(
@@ -1414,14 +1416,16 @@ async function deployDatabase(ctx: PipelineContext, service: FullService): Promi
     }
     log.line("The replica set is ready.");
   }
-  for (const container of old) await ops.stopAndRemove(container.id, 30);
+  // The new database serves: from here the deploy finishes, a cancel or not (32.29a).
+  const finish = ops.uncancellable();
+  for (const container of old) await finish.stopAndRemove(container.id, 30);
   const where = ops.target === HOST_TARGET ? "the Nearzero host" : "its server";
   log.line(
     `Deployment complete. Apps on ${where} reach it at ${service.app_name}:${settings.port}${
       service.public_port !== null ? `; from outside on port ${service.public_port}` : ""
     }.`,
   );
-  await pruneImages(ctx, service, pulled.image).catch(() => {});
+  await pruneImages({ ...ctx, ops: finish }, service, pulled.image).catch(() => {});
   await recordApplied(
     db(ctx),
     deployment,
@@ -1549,6 +1553,10 @@ export function deployingLine(
   return `Deploying ${service.name} (${SERVICE_KIND_LABELS[service.kind]}) in ${deployment.project_name} / ${deployment.environment_name} on ${deployment.server_name}, started by ${deployment.trigger}.`;
 }
 
+/** The log's last line when a cancel landed once traffic had moved (32.29a). */
+export const TRAFFIC_MOVED =
+  "Traffic had already moved to the new version, so the deploy finished.";
+
 /** Runs the deploy and says how it ended; throws only Cancelled (and for a stopping process). */
 export async function runPipeline(ctx: PipelineContext): Promise<DeployOutcome> {
   const service = await loadFullService(ctx.services.db, ctx.deployment);
@@ -1563,9 +1571,13 @@ export async function runPipeline(ctx: PipelineContext): Promise<DeployOutcome> 
     const { deployCompose } = await import("../compose-runtime/deploy.ts");
     outcome = await deployCompose(ctx, service);
   }
-  // Published ports in a remote server's host firewall (30b R2-13).
   if (outcome.status === "active") {
-    for (const line of await syncPublishedPorts(ctx.ops, service)) ctx.log.line(line);
+    // Published ports in a remote server's host firewall (30b R2-13). The new version serves,
+    // so this runs to its end even after a cancel (32.29a).
+    const finish = ctx.ops.uncancellable();
+    for (const line of await syncPublishedPorts(finish, service)) ctx.log.line(line);
+    // A cancel that landed after traffic moved doesn't mark a serving version cancelled.
+    if (ctx.ops.cancelled) ctx.log.line(TRAFFIC_MOVED);
   }
   return outcome;
 }
