@@ -71,6 +71,10 @@ export interface BackupScheduleView {
   lastRun: BackupRunView | null;
   openRun: BackupRunView | null;
   lastRunText: string;
+  /** A shared volume's schedule whose person left the workspace: it stops (spec 32.28f). */
+  stopped: { name: string } | null;
+  /** Whether the viewer may take it over. */
+  canTakeOver: boolean;
 }
 
 export interface ServiceVolumeView {

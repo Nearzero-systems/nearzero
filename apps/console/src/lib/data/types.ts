@@ -6,6 +6,7 @@ import type {
   InvitableRole,
   PendingChanges,
   Role,
+  StoppedThing,
 } from "@nearzero/shared";
 import type { AstroCookies } from "astro";
 import type { AgentData } from "./agent.ts";
@@ -114,6 +115,13 @@ export type SessionInfo =
   | { signedIn: false; hasOwner: boolean }
   | { signedIn: true; viewer: Viewer; workspace: WorkspaceSummary | null; next: NextStep };
 
+/** A channel or schedule that stopped because its person left (the bell, spec 32.28f). */
+export interface StoppedNotice extends StoppedThing {
+  personName: string;
+  /** A schedule's service's project and environment; null for a channel. */
+  place: { projectId: string; environmentId: string } | null;
+}
+
 export interface PendingInvitation {
   id: string;
   workspaceName: string;
@@ -179,6 +187,11 @@ export interface Member {
   /** Whether their address is confirmed (spec 04 4.6). */
   emailConfirmed: boolean;
   access: { everything: boolean; policies: { id: string; name: string }[]; direct: boolean };
+  /**
+   * The channels and shared-volume schedules that run for them and stop if they're removed
+   * (spec 32.28f); listed for people who may remove members, else empty.
+   */
+  stops?: StoppedThing[];
 }
 
 /** The People tab's members, and whether the viewer may set their addresses (31a G1-02). */
@@ -541,6 +554,8 @@ export interface IdentityData {
   workspaces(): Promise<{ list: WorkspaceSummary[]; canAdd: boolean }>;
   access(): Promise<WorkspaceAccess>;
   pendingInvitations(): Promise<PendingInvitation[]>;
+  /** What stopped because its person left; owners and admins only, else empty. */
+  stoppedNotices(): Promise<StoppedNotice[]>;
   switchWorkspace(id: string): Promise<WorkspaceSummary>;
 
   signIn(input: { email: string; password: string }): Promise<SignInOutcome>;

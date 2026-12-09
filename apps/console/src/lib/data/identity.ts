@@ -21,6 +21,7 @@ import type {
   ScopeThings,
   SessionInfo,
   SignInOutcome,
+  StoppedNotice,
   Viewer,
   WorkspaceAccess,
   WorkspaceInvitation,
@@ -130,6 +131,9 @@ export function identityData(ctx: DataContext): IdentityData {
         }[];
       }>("/me/invitations");
       return result.invitations.map((item) => ({ ...item, expiresAt: new Date(item.expiresAt) }));
+    },
+    async stoppedNotices(): Promise<StoppedNotice[]> {
+      return (await api.get<{ stopped: StoppedNotice[] }>("/workspace/stopped")).stopped;
     },
     async switchWorkspace(id) {
       const result = await api.post<{ workspace: WorkspaceSummary }>(

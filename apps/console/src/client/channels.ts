@@ -1,4 +1,8 @@
-import { NOTIFICATION_MESSAGES } from "@nearzero/shared/browser";
+import {
+  type ChannelSendsFor,
+  channelPersonLines,
+  NOTIFICATION_MESSAGES,
+} from "@nearzero/shared/browser";
 import type { ChannelView } from "../lib/data/m10.ts";
 import { asApiError, callApi, clearErrors, formBody, refreshPage, showErrors } from "./api.ts";
 import { openDialog } from "./dialogs.ts";
@@ -8,7 +12,8 @@ import { showToast } from "./toasts.ts";
  * Settings → Channels in the browser (spec 15.1, 15.2): the type picker shows that type's own
  * fields, Edit fills the saved settings (never the secrets: those stay blank and say "Saved,
  * leave blank to keep"), custom headers are rows, Test notification sends what the form holds,
- * and Save adds or changes the channel.
+ * and Save adds or changes the channel. On edit the dialog says whose sight it sends with (spec
+ * 32.28f).
  */
 
 function form(): HTMLFormElement | null {
@@ -112,7 +117,23 @@ function open(mode: "add" | "edit", channel: ChannelView | null, opener: Element
     }
     showOwnEmail(target);
   }
+  showPerson(target, channel?.sendsFor ?? null);
   openDialog(dialog, opener);
+}
+
+/** Whose sight the channel sends with, on edit (spec 32.28f); nothing when adding one. */
+function showPerson(target: HTMLFormElement, sendsFor: ChannelSendsFor | null): void {
+  const note = target.querySelector<HTMLElement>("[data-channel-person]");
+  if (!note) return;
+  const lines = sendsFor ? channelPersonLines(sendsFor) : [];
+  note.replaceChildren(
+    ...lines.map((line) => {
+      const p = document.createElement("p");
+      p.textContent = line;
+      return p;
+    }),
+  );
+  note.hidden = lines.length === 0;
 }
 
 function bodyOf(target: HTMLFormElement): {

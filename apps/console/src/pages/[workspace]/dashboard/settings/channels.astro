@@ -1,5 +1,10 @@
 ---
-import { deleteChannelText, NOTIFICATION_MESSAGES } from "@nearzero/shared/browser";
+import {
+  deleteChannelText,
+  NOTIFICATION_MESSAGES,
+  personLeftText,
+  takeOverChannelText,
+} from "@nearzero/shared/browser";
 import ChannelDialogs from "../../../../components/notifications/ChannelDialogs.astro";
 import LoadFailed from "../../../../components/settings/LoadFailed.astro";
 import NoAccess from "../../../../components/settings/NoAccess.astro";
@@ -15,7 +20,8 @@ import { settingsVisibility } from "../../../../lib/routes.ts";
 // Settings → Channels, titled "Notifications" (spec 15.1): the workspace's notification
 // channels, for owners and admins or people with "Manage notification channels". Add
 // Notification sits in the title strip (spec 32.26). Secrets are never shown; client/channels.ts
-// runs the dialogs and Test notification.
+// runs the dialogs and Test notification. A channel whose person left says it stopped, with Take
+// over for people who may manage it (spec 32.28f).
 const ctx = await dashboardContext(Astro);
 if (ctx instanceof Response) return ctx;
 const visible = settingsVisibility(ctx.access).channels;
@@ -70,6 +76,25 @@ const can = list?.can ?? { create: false, update: false, delete: false };
                   <tr data-channel-row={channel.id}>
                     <td class="nz-channel-name-cell">
                       <p class="font-medium">{channel.name}</p>
+                      {channel.sendsFor.left && (
+                        <div class="nz-person-left">
+                          <p class="nz-small nz-inline-error" data-channel-stopped>
+                            {personLeftText(channel.sendsFor.name ?? "Someone")}
+                          </p>
+                          {channel.canTakeOver && (
+                            <Button
+                              variant="outline"
+                              data-dialog-open="nz-channel-take-over"
+                              data-dialog-fill={JSON.stringify({
+                                id: channel.id,
+                                question: takeOverChannelText(channel.sendsFor.name ?? "someone"),
+                              })}
+                            >
+                              Take over
+                            </Button>
+                          )}
+                        </div>
+                      )}
                       {channel.lastFailure && <p class="nz-small nz-inline-error" title={channel.lastFailureAt ?? undefined}>{channel.lastFailure}</p>}
                       {!channel.readable && <p class="nz-small nz-inline-error">{NOTIFICATION_MESSAGES.keysUnreadable}</p>}
                     </td>

@@ -5,6 +5,7 @@ import {
   consoleData,
   type PendingInvitation,
   type SessionInfo,
+  type StoppedNotice,
   type Viewer,
   type WorkspaceAccess,
   type WorkspaceSummary,
@@ -22,6 +23,8 @@ export interface DashboardContext {
   access: WorkspaceAccess;
   /** Invitations waiting for the person (the bell). */
   invitations: PendingInvitation[];
+  /** Channels and schedules that stopped because their person left (the bell, spec 32.28f). */
+  stopped: StoppedNotice[];
 }
 
 /** Remembers which invitation this browser was already sent to, so it is shown once. */
@@ -82,10 +85,11 @@ export async function dashboardContext(
   // reads the same answer later.
   void data.recent();
   try {
-    const [workspaces, access, invitations] = await Promise.all([
+    const [workspaces, access, invitations, stopped] = await Promise.all([
       data.workspaces(),
       data.access(),
       data.pendingInvitations().catch(() => []),
+      isManager(workspace.role) ? data.stoppedNotices().catch(() => []) : [],
     ]);
     return {
       data,
@@ -95,6 +99,7 @@ export async function dashboardContext(
       canAddWorkspace: workspaces.canAdd,
       access,
       invitations,
+      stopped,
     };
   } catch (error) {
     if (isApiError(error) && error.code === "unauthenticated") {

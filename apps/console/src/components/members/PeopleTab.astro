@@ -1,5 +1,6 @@
 ---
 import type { Role } from "@nearzero/shared";
+import { stopsOnRemovalText } from "@nearzero/shared/browser";
 import { accessNote, invitationStatus, roleLabel } from "../../lib/access-text.ts";
 import type { Member, WorkspaceInvitation } from "../../lib/data/index.ts";
 import Avatar from "../ui/Avatar.astro";
@@ -50,6 +51,8 @@ const fill = (member: Member) =>
     name: member.person.name,
     role: member.role === "admin" ? "admin" : "member",
     email: member.person.email,
+    // What stops when they're removed (spec 32.28f): their channels and shared-volume schedules.
+    stops: stopsOnRemovalText(member.stops ?? []) ?? "",
   });
 ---
 

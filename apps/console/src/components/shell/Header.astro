@@ -40,7 +40,7 @@ interface Props {
 }
 
 const { ctx, crumbs, deployments, plainCrumbs = false } = Astro.props;
-const { workspace, workspaces, invitations } = ctx;
+const { workspace, workspaces, invitations, stopped } = ctx;
 const environment = crumbs?.environment;
 const production = environment?.current.isProduction === true;
 ---
@@ -162,6 +162,7 @@ const production = environment?.current.isProduction === true;
     <Bell
       workspace={workspace.slug}
       invitations={invitations}
+      stopped={stopped}
       deployments={deployments}
       channels={settingsVisibility(ctx.access).channels}
     />

@@ -1,5 +1,10 @@
 ---
-import { BACKUP_MESSAGES, DATABASE_DEFAULTS, type DatabaseKind } from "@nearzero/shared/browser";
+import {
+  BACKUP_MESSAGES,
+  DATABASE_DEFAULTS,
+  type DatabaseKind,
+  personLeftText,
+} from "@nearzero/shared/browser";
 import { isApiError } from "../../lib/api-error.ts";
 import { pillOfRun } from "../../lib/backups.ts";
 import { type BackupsPanelView, consoleData, type ServiceDetail } from "../../lib/data/index.ts";
@@ -20,7 +25,8 @@ import TableWrap from "../ui/TableWrap.astro";
  * A service's backups (spec 08 8.3 for databases; 17.3 for apps, Compose and Redis): the
  * schedules with their last run (which follows a running backup without a reload), Run now,
  * Edit, Delete, the volumes found for volume backups, and Restore. client/backups.ts drives the
- * dialogs and the live rows.
+ * dialogs and the live rows. A shared volume's schedule whose person left says it stopped, with
+ * Take over for people who may take it over (spec 32.28f).
  */
 interface Props {
   service: ServiceDetail;
@@ -224,6 +230,26 @@ const showAddLink =
                       <p class="nz-nowrap">{schedule.scheduleText}</p>
                       {schedule.volume && <p class="nz-small nz-dim nz-truncate">{schedule.volume}</p>}
                       {schedule.database && <p class="nz-small nz-dim">Database {schedule.database}</p>}
+                      {schedule.stopped && (
+                        <div class="nz-person-left">
+                          <p class="nz-small nz-inline-error" data-schedule-stopped>
+                            {personLeftText(schedule.stopped.name)}
+                          </p>
+                          {schedule.canTakeOver && (
+                            <form
+                              class="contents"
+                              data-api="POST /backup-schedules/{id}/take-over"
+                              data-api-toast={BACKUP_MESSAGES.scheduleTakenOver}
+                              novalidate
+                            >
+                              <input type="hidden" name="id" value={schedule.id} />
+                              <Button variant="outline" type="submit">
+                                Take over
+                              </Button>
+                            </form>
+                          )}
+                        </div>
+                      )}
                     </td>
                     <td>{schedule.destination?.name ?? "—"}</td>
                     <td>

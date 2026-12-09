@@ -42,6 +42,16 @@
     color: var(--nz-text-dim);
   }
 
+  /* A channel or schedule whose person left (spec 32.28f): what it says, and Take over beside
+     it rather than among the row's actions, so Edit and Delete stay in view on a phone. */
+  .nz-person-left {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 4px;
+  }
+
   @media (max-width: 639.98px) {
     .nz-settings-intro {
       flex-direction: column;

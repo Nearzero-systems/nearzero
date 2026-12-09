@@ -14,7 +14,9 @@ import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
  *   shows Succeeded with its log in the Run history panel;
  * - a Custom webhook channel is added and its Test notification reaches a local fake server;
  * - Analytics counts the host router's requests (a pretend request log) and opens a request;
- * - About Nearzero and a server's details show live monitoring, and alert thresholds save.
+ * - About Nearzero and a server's details show live monitoring, and alert thresholds save;
+ * - a channel's edit dialog says whose sight it sends with; removing that person says the
+ *   channel stops, the bell and the channel say so, and Take over asks first (spec 32.28f).
  * The servers are pretend runners over the real WebSocket (test-support/m10-runner.ts). The
  * sweep fails on script or console errors and on horizontal page scroll.
  *
@@ -27,6 +29,7 @@ import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
 
 const CONSOLE_ROOT = resolve(import.meta.dir, "..");
 const SHOTS = resolve(CONSOLE_ROOT, "test-artifacts", "m10");
+const SHOTS_28F = resolve(CONSOLE_ROOT, "test-artifacts", "32-28f");
 const OWNER = { email: "owner@example.com", password: "owner-password-1" };
 const INSECURE_CONTEXT = `(() => {
   for (const [owner, name] of [[Crypto.prototype, "randomUUID"], [Crypto.prototype, "subtle"], [Navigator.prototype, "clipboard"]]) {
@@ -90,8 +93,39 @@ async function shoot(name: string, path: string, ready?: () => Promise<void>): P
   await page.setViewportSize({ width: 1280, height: 900 });
 }
 
+/**
+ * Spec 32.28f's words, in Light and Dark at 1280 and 375: `show` opens the page and whatever
+ * dialog or panel is pictured; `after` closes it again.
+ */
+async function shoot28f(
+  name: string,
+  show: () => Promise<void>,
+  after?: () => Promise<void>,
+): Promise<void> {
+  for (const theme of ["light", "dark"] as const) {
+    await setTheme(theme);
+    for (const width of [1280, 375]) {
+      await page.setViewportSize({ width, height: width === 375 ? 812 : 900 });
+      await show();
+      // Dialogs and the bell's panel fade in: picture them once they have.
+      await page.waitForTimeout(300);
+      await page.evaluate(() =>
+        Promise.race([
+          Promise.all(document.getAnimations().map((item) => item.finished.catch(() => null))),
+          new Promise((done) => setTimeout(done, 2_000)),
+        ]),
+      );
+      await page.screenshot({ path: resolve(SHOTS_28F, `${name}-${theme}-${width}.png`) });
+      await after?.();
+    }
+  }
+  await setTheme("dusk");
+  await page.setViewportSize({ width: 1280, height: 900 });
+}
+
 beforeAll(async () => {
   await mkdir(SHOTS, { recursive: true });
+  await mkdir(SHOTS_28F, { recursive: true });
   if (process.env.E2E_CONSOLE !== "dev") await $`bun run build`.cwd(CONSOLE_ROOT).quiet();
   const folder = await handoffFolder("m10");
   stack = await startStack({
@@ -266,6 +300,159 @@ describe("M10 through the console", () => {
     expect(await row.textContent()).toContain("Failed deploys, Server alerts");
     expect(await page.content()).not.toContain("e2e-header-secret");
   }, 120_000);
+
+  test("Channels: whose sight a channel sends with; its person leaving stops it, and Take over asks first (spec 32.28f)", async () => {
+    // Mia joins with "Manage notification channels" and adds a channel of her own.
+    const invited = await api.call<{ delivery: { link: string } }>(
+      "POST",
+      "/workspace/invitations",
+      { email: "mia@example.com", role: "member", policyIds: [] },
+    );
+    const link = new URL(invited.delivery.link);
+    const mia = new ApiSession(stack.consoleUrl);
+    await mia.call("POST", "/auth/register", {
+      token: link.searchParams.get("token"),
+      proof: link.searchParams.get("proof") ?? undefined,
+      password: "member-password-1",
+    });
+    await mia.call("POST", "/onboarding/name", { name: "Mia Member" });
+    const members = await api.call<{ members: { person: { id: string; email: string } }[] }>(
+      "GET",
+      "/workspace/members",
+    );
+    const miaId = members.members.find((item) => item.person.email === "mia@example.com")?.person
+      .id as string;
+    await api.call("PUT", `/workspace/members/${miaId}/access`, {
+      policyIds: [],
+      capabilities: ["notifications.manage"],
+      scope: {
+        allProjects: false,
+        projectIds: [],
+        environmentIds: [],
+        serviceIds: [],
+        allServers: false,
+        serverIds: [],
+        allGitAccounts: false,
+        gitAccountIds: [],
+      },
+    });
+    // A public address, so no lookup is needed; nothing is sent to it here.
+    await mia.call("POST", "/notification-channels", {
+      name: "Mia hook",
+      type: "webhook",
+      fields: { url: "http://34.120.0.10/nearzero" },
+      events: ["deploy.failed"],
+    });
+
+    const channels = `${stack.consoleUrl}/acme/dashboard/settings/channels`;
+    const row = () => page.locator("[data-channel-row]", { hasText: "Mia hook" });
+    const dialog = page.locator("#nz-channel");
+    const note = dialog.locator("[data-channel-person]");
+    const openEdit = async () => {
+      await page.goto(channels);
+      await settle();
+      await row().getByRole("button", { name: "Edit" }).click();
+      await dialog.waitFor({ state: "visible" });
+    };
+    const closeDialog = async () => {
+      await page.keyboard.press("Escape");
+      await page
+        .locator("dialog[open]")
+        .waitFor({ state: "detached" })
+        .catch(() => {});
+    };
+    // The owner editing Mia's channel reads whose it is, and what repointing it does.
+    await openEdit();
+    expect(await note.isVisible()).toBe(true);
+    expect((await note.locator("p").allTextContents()).map((text) => text.trim())).toEqual([
+      "Sends what Mia Member may see.",
+      "Changing where it sends makes it send only what you may see.",
+    ]);
+    await shoot28f("edit-dialog-note", openEdit, closeDialog);
+    // Adding one says nothing of the kind.
+    await page.goto(channels);
+    await settle();
+    await page.getByRole("button", { name: "Add notification" }).click();
+    await dialog.waitFor({ state: "visible" });
+    expect(await note.isVisible()).toBe(false);
+    await closeDialog();
+
+    // Removing Mia says what stops.
+    const people = `${stack.consoleUrl}/acme/dashboard/settings/members`;
+    const remove = page.locator("#nz-member-remove");
+    const openRemove = async () => {
+      await page.goto(people);
+      await settle();
+      await page.getByRole("button", { name: "Actions for Mia Member" }).click();
+      await page.locator('[data-dialog-open="nz-member-remove"]:visible').click();
+      await remove.waitFor({ state: "visible" });
+    };
+    await openRemove();
+    expect((await remove.locator("[data-member-stops]").textContent())?.trim()).toBe(
+      "These stop until someone takes them over: Channel Mia hook.",
+    );
+    await shoot28f("remove-dialog", openRemove, closeDialog);
+    await openRemove();
+    await remove.getByRole("button", { name: "Remove" }).click();
+    expect(await toast("Removed from the workspace")).toContain("Removed");
+
+    // The bell tells the owner, and counts it.
+    const openBell = async () => {
+      await page.goto(channels);
+      await settle();
+      await page.locator("[data-bell-button]").click();
+      await page.locator("[data-bell-stopped]").waitFor({ state: "visible" });
+    };
+    await openBell();
+    const card = page.locator("[data-bell-stopped] .nz-bell-card");
+    expect(await card.count()).toBe(1);
+    expect(await card.textContent()).toContain("Channel Mia hook");
+    expect(await card.textContent()).toContain("Stopped: Mia Member left the workspace");
+    expect(Number(await page.locator("[data-bell]").getAttribute("data-notices"))).toBe(1);
+    await shoot28f("bell-stopped", openBell, async () => {
+      await page.keyboard.press("Escape");
+    });
+
+    // The channel says so, and Take over asks first.
+    await page.goto(channels);
+    await settle();
+    expect((await row().locator("[data-channel-stopped]").textContent())?.trim()).toBe(
+      "Stopped: Mia Member left the workspace",
+    );
+    const take = page.locator("#nz-channel-take-over");
+    const openTake = async () => {
+      await page.goto(channels);
+      await settle();
+      await row().getByRole("button", { name: "Take over" }).click();
+      await take.waitFor({ state: "visible" });
+    };
+    await shoot28f("channel-stopped", async () => {
+      await page.goto(channels);
+      await settle();
+      await row().waitFor();
+    });
+    await openTake();
+    expect((await take.locator('[data-fill-text="question"]').textContent())?.trim()).toBe(
+      "This channel sends to where Mia Member set it. Taking it over sends what you may see there.",
+    );
+    await shoot28f("take-over-dialog", openTake, closeDialog);
+    await openTake();
+    await take.getByRole("button", { name: "Take over" }).click();
+    expect(await toast("Channel taken over")).toContain("taken over");
+    // The page reloads its data in place after the toast.
+    await row().locator("[data-channel-stopped]").waitFor({ state: "detached", timeout: 20_000 });
+    expect(await row().getByRole("button", { name: "Take over" }).count()).toBe(0);
+    // It's the owner's now: it sends what they may see, to where Mia set it.
+    await openEdit();
+    expect((await note.locator("p").allTextContents()).map((text) => text.trim())).toEqual([
+      "Sends what you may see.",
+    ]);
+    expect(await dialog.locator("#nz-ch-webhook-url").inputValue()).toBe(
+      "http://34.120.0.10/nearzero",
+    );
+    await closeDialog();
+    expect(problems).toEqual([]);
+  }, 600_000);
 
   test("Analytics counts the host's requests, and a request opens in the drawer", async () => {
     await page.goto(`${stack.consoleUrl}/acme/dashboard/analytics`);

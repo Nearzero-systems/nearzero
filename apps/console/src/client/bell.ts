@@ -108,9 +108,17 @@ function paintDots(bell: HTMLElement, since: number): void {
   }
 }
 
+/**
+ * What waits in the bell until someone acts on it: invitations, and for owners and admins what
+ * stopped because its person left (spec 32.28f).
+ */
+export function standing(bell: Pick<HTMLElement, "dataset">): number {
+  return Number(bell.dataset.invitations ?? "0") + Number(bell.dataset.notices ?? "0");
+}
+
 function update(bell: HTMLElement, dots = true): void {
   const workspace = bell.dataset.workspace ?? "";
-  const invitations = Number(bell.dataset.invitations ?? "0");
+  const invitations = standing(bell);
   const failures = (bell.dataset.failures ?? "")
     .split(",")
     .map(Number)
@@ -179,7 +187,7 @@ function drawDeployments(bell: HTMLElement, answer: RecentAnswer | null): void {
   const slot = bell.querySelector<HTMLElement>("[data-bell-deployments]");
   if (!slot) return;
   const workspace = bell.dataset.workspace ?? "";
-  const invitations = Number(bell.dataset.invitations ?? "0");
+  const invitations = standing(bell);
   if (answer === null) {
     slot.replaceChildren(
       element("p", "nz-inline-error m-1", "Recent deployments are not available right now."),

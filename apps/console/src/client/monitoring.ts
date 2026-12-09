@@ -328,12 +328,15 @@ export function initMonitoring(): void {
     if (!state) return;
     button.disabled = true;
     try {
-      const answer = await callApi<{ message: string; channels: number }>(
+      const answer = await callApi<{ message: string; channels: number; limited?: boolean }>(
         "POST",
         `/servers/${encodeURIComponent(state.target)}/alerts/test`,
         {},
       );
-      showToast(answer.message, { tone: answer.channels > 0 ? "success" : "info" });
+      // Over the test-message limit nothing was sent (spec 32.28f).
+      showToast(answer.message, {
+        tone: answer.limited ? "error" : answer.channels > 0 ? "success" : "info",
+      });
     } catch (error) {
       showToast(asApiError(error).message, { tone: "error" });
     } finally {

@@ -1,5 +1,6 @@
 import type {
   AnalyticsStats,
+  ChannelSendsFor,
   ChannelType,
   ChannelValue,
   CountryCount,
@@ -157,6 +158,10 @@ export interface ChannelView {
   lastDeliveryAt: string | null;
   lastFailure: string | null;
   lastFailureAt: string | null;
+  /** Whose sight it sends with (spec 32.28f): the viewer's, someone's by name, or someone who left. */
+  sendsFor: ChannelSendsFor;
+  /** Whether the viewer may take it over: its person left and they may manage it. */
+  canTakeOver: boolean;
   createdAt: string;
   updatedAt: string;
 }

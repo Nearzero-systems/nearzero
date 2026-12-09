@@ -4,6 +4,7 @@ import {
   CHANNEL_TYPES,
   type ChannelField,
   NOTIFICATION_EVENT_INFO,
+  NOTIFICATION_MESSAGES,
   type NotificationEvent,
   WORKSPACE_EMAIL_KEY,
 } from "@nearzero/shared/browser";
@@ -19,7 +20,9 @@ import Switch from "../ui/Switch.astro";
  * so the console and the control plane agree on them), the events it gets, Test notification,
  * and Save. Secrets are blank on edit and keep the saved values unless typed again. An email or
  * Resend channel sends with the workspace's email settings unless its switch is off: then its
- * own settings show (spec 32.23a). Plus the delete confirmation. client/channels.ts drives them.
+ * own settings show (spec 32.23a). On edit it says whose sight it sends with, and to anyone but
+ * that person what changing where it sends does (spec 32.28f). Plus the delete and Take over
+ * confirmations. client/channels.ts drives them.
  */
 interface Props {
   events: NotificationEvent[];
@@ -42,6 +45,7 @@ function groups(fields: ChannelField[]): { own: boolean; fields: ChannelField[] 
 <Dialog id="nz-channel" title="Add notification" wide class="nz-channel-dialog">
   <form class="nz-form" novalidate data-scripted data-channel-form>
     <input type="hidden" name="id" value="" />
+    <div class="nz-inline-note nz-channel-person" data-channel-person hidden></div>
     <Field id="nz-channel-name" name="name" label="Name" maxlength={100} autocomplete="off" required />
     <div data-field>
       <label class="nz-label" for="nz-channel-type">Type</label>
@@ -132,6 +136,23 @@ function groups(fields: ChannelField[]): { own: boolean; fields: ChannelField[] 
     <div class="nz-dialog-foot">
       <Button variant="outline" data-dialog-close>Cancel</Button>
       <Button variant="danger" type="submit">Delete</Button>
+    </div>
+  </form>
+</Dialog>
+
+<Dialog id="nz-channel-take-over" title="Take over this channel?">
+  <form
+    class="nz-form"
+    data-api="POST /notification-channels/{id}/take-over"
+    data-api-toast={NOTIFICATION_MESSAGES.takenOver}
+    novalidate
+  >
+    <input type="hidden" name="id" value="" />
+    <p data-fill-text="question"></p>
+    <FormError />
+    <div class="nz-dialog-foot">
+      <Button variant="outline" data-dialog-close>Cancel</Button>
+      <Button variant="primary" type="submit">Take over</Button>
     </div>
   </form>
 </Dialog>
