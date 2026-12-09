@@ -777,7 +777,7 @@ describe("a server can't be deleted while it's being set up or its runner update
       const refused = await owner.delete(path);
       expect(refused.status).toBe(409);
       expect(refused.body.error.message).toBe(
-        "edge-1 is being set up. Cancel setup, or wait for it to finish, then delete it.",
+        "edge-1 is being set up. Wait for setup to finish, then delete it.",
       );
     }
     expect(await removals(id)).toEqual([]);

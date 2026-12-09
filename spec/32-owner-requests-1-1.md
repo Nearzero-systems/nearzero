@@ -711,7 +711,7 @@ The owner asked for every bug to be found and fixed before the first stable rele
 ### 32.29b Servers
 
 - **A delete interrupted by a restart runs again.** When the control plane stops while a delete is removing Nearzero from a server, the delete is retried after the restart. It isn't recorded as "Couldn't reach", and the server's records aren't deleted until the removal has an answer.
-- **A server can't be deleted while it's being set up or its runner updated.** The delete answers 409: "<server> is being set up. Cancel setup, or wait for it to finish, then delete it." For a runner update: "<server>'s runner is being updated. Wait for it to finish, then delete it."
+- **A server can't be deleted while it's being set up or its runner updated.** The delete answers 409: "<server> is being set up. Wait for setup to finish, then delete it." For a runner update: "<server>'s runner is being updated. Wait for it to finish, then delete it."
 - **Nothing new lands on a server being deleted.** While a removal runs, creating a service on that server or moving one to it answers 409: "<server> is being deleted." Deploys to it are refused the same way.
 - **Servers set up by 1.1.0-dev count as recorded.** 1.1.0-dev already recorded what setup added, so a delete removes what it recorded and offers no "close these yourself" commands for those servers. Only servers set up before 1.1.0-dev get them.
 - **Firewall rules are removed once.** The runner path ran the list of what setup added twice, so an identical rule the person added themselves was deleted by the second pass. The list is used once: the second pass skips firewall rules and plugins already handled.

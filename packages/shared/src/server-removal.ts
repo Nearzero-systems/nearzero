@@ -85,7 +85,7 @@ export function firewallKeptLine(firewall: SetupFirewall): string {
  * this.
  */
 export function deleteWhileSetupMessage(server: string): string {
-  return `${server} is being set up. Cancel setup, or wait for it to finish, then delete it.`;
+  return `${server} is being set up. Wait for setup to finish, then delete it.`;
 }
 
 /** A server can't be deleted while its runner is being updated (spec 32.29b). */
