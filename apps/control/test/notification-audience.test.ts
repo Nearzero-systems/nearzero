@@ -295,10 +295,9 @@ describe("a channel sends only what its person may see (spec 32.23a)", () => {
     await failedDeploy("zuluweb", "alphaSrv", "zuluweb's container exited with code 1.");
     await failedDeploy("alphaweb", "alphaSrv", "alphaweb's container exited with code 1.");
     await dispatch();
-    expect(to("ntfy.example.com").map((body) => body.title)).toEqual([
-      "Deploy failed: zuluweb",
-      "Deploy failed: alphaweb",
-    ]);
+    const titles = () => to("ntfy.example.com").map((body) => body.title as string);
+    // One pass sends them side by side, so in either order.
+    expect(titles().sort()).toEqual(["Deploy failed: alphaweb", "Deploy failed: zuluweb"]);
     const seen = await member.get(`/notification-channels/${alerts}`);
     expect(JSON.stringify(seen.body)).not.toMatch(/zulu/i);
 
@@ -310,11 +309,7 @@ describe("a channel sends only what its person may see (spec 32.23a)", () => {
     await failedDeploy("zuluweb", "alphaSrv", "zuluweb failed again");
     await failedDeploy("alphaweb", "alphaSrv", "alphaweb failed again");
     await dispatch();
-    expect(to("ntfy.example.com").map((body) => body.title)).toEqual([
-      "Deploy failed: zuluweb",
-      "Deploy failed: alphaweb",
-      "Deploy failed: alphaweb",
-    ]);
+    expect(titles().slice(2)).toEqual(["Deploy failed: alphaweb"]);
   });
 
   test("only a real change of where it sends repoints a channel: the same secret typed again keeps its person, its internal-address setting and its last failure (32.28f)", async () => {
