@@ -11,6 +11,7 @@ import {
   alsoHostRemovalNote,
   FIREWALL_CLOSE_COMMANDS,
   firewallKeptLine,
+  NEARZERO_LABELS,
   noSudoRemovalReason,
   refusedRemovalNote,
   SETUP_MESSAGES,
@@ -19,6 +20,7 @@ import {
 } from "@nearzero/shared";
 import { sql } from "kysely";
 import { ObjectRegistry } from "../src/access/objects.ts";
+import { healthWatch, watchHealth } from "../src/deploys/health-watch.ts";
 import { requestDeploy } from "../src/deploys/queue.ts";
 import { JobQueue } from "../src/jobs/queue.ts";
 import { JobWorker } from "../src/jobs/worker.ts";
@@ -1092,6 +1094,100 @@ describe("nothing new lands on a server being deleted (spec 32.29b)", () => {
         .where("service_id", "=", serviceId)
         .execute(),
     ).toEqual([]);
+  });
+});
+
+describe("the health watch goes on past a service it can't replace (spec 32.29b)", () => {
+  test("a service on a server being deleted is skipped; the others are still replaced", async () => {
+    const gone = await addServer();
+    const kept = await addServer("edge-2", { address: "198.51.100.62" });
+    const project = await owner.post("/projects", { name: "shop" });
+    const environmentId = project.body.environmentId as string;
+    const services: Record<string, string> = {};
+    for (const [name, serverId] of [
+      ["web-a", gone],
+      ["web-b", kept],
+    ] as const) {
+      const made = await owner.post(`/environments/${environmentId}/services`, {
+        kind: "application",
+        name,
+        serverId,
+        settings: { image: "nginx:alpine", servicePort: 80 },
+      });
+      expect(made.status).toBe(201);
+      const serviceId = made.body.service.id as string;
+      services[name] = serviceId;
+      const service = await harness.test.db
+        .selectFrom("service")
+        .select(["workspace_id", "project_id", "app_name"])
+        .where("id", "=", serviceId)
+        .executeTakeFirstOrThrow();
+      // It runs there, and its live container fails its health check.
+      const deployment = await harness.test.db
+        .insertInto("deployment")
+        .values({
+          workspace_id: service.workspace_id,
+          service_id: serviceId,
+          project_id: service.project_id,
+          environment_id: environmentId,
+          service_kind: "application",
+          service_name: name,
+          app_name: service.app_name,
+          project_name: "shop",
+          environment_name: "development",
+          server_id: serverId,
+          server_name: serverId === gone ? "edge-1" : "edge-2",
+          status: "active",
+          trigger: "manual",
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      const runner = await connect(serverId);
+      runner.containers.set(`c-${name}`, {
+        id: `c-${name}`,
+        name: `${service.app_name}-1`,
+        image: "nginx:alpine",
+        labels: {
+          [NEARZERO_LABELS.service]: serviceId,
+          [NEARZERO_LABELS.deployment]: deployment.id,
+        },
+        env: {},
+        state: "running",
+        exitCode: 0,
+        startedAt: new Date().toISOString(),
+        restartCount: 0,
+        output: "",
+        ports: [],
+        files: [],
+        statusText: "Up 1 hour (unhealthy)",
+        createdAt: Date.now(),
+      });
+      await runner.sendState();
+    }
+    // edge-1's delete runs; its service's teardown didn't remove it, so it is no longer marked
+    // as being deleted while the delete still runs, and a Reload of it is refused.
+    expect((await owner.delete(`/servers/${gone}?deleteServices=true`)).status).toBe(202);
+    await harness.test.db
+      .updateTable("service")
+      .set({ deleting_run_id: null })
+      .where("id", "=", services["web-a"] as string)
+      .execute();
+    const saved = { ...healthWatch };
+    healthWatch.graceMs = 0;
+    try {
+      expect(await watchHealth(harness.services)).toEqual({
+        replaced: [services["web-b"] as string],
+        reported: [],
+      });
+    } finally {
+      Object.assign(healthWatch, saved);
+    }
+    const reloads = await harness.test.db
+      .selectFrom("deployment")
+      .select("service_id")
+      .where("trigger", "=", "reload")
+      .execute();
+    expect(reloads).toEqual([{ service_id: services["web-b"] as string }]);
   });
 });
 

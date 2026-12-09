@@ -1,10 +1,10 @@
-import { NEARZERO_LABELS } from "@nearzero/shared";
+import { AppError, NEARZERO_LABELS } from "@nearzero/shared";
 import { sql } from "kysely";
 import { z } from "zod";
 import type { Db } from "../db/database.ts";
 import { defineJob } from "../jobs/definition.ts";
 import { JobQueue } from "../jobs/queue.ts";
-import { silentLogger } from "../log.ts";
+import { type Logger, silentLogger } from "../log.ts";
 import { emitDeployEvent } from "../notifications/emit.ts";
 import { HOST_TARGET } from "../runners/hub.ts";
 import type { ControlServices } from "../services.ts";
@@ -94,8 +94,104 @@ export function reportsUnhealthy(status: string): boolean {
   return /\(unhealthy\)/i.test(status);
 }
 
+/**
+ * One unhealthy app past its grace: a Reload that replaces its container, or, after three within
+ * the hour, a failed deployment that reports it. Null when nothing was done (a deploy is on its
+ * way, or it was reported already). Throws when the Reload is refused.
+ */
+async function replaceOrReport(
+  db: Db,
+  service: { id: string; workspace_id: string; name: string; deployment_id: string },
+  container: string,
+  unhealthyMs: number,
+  now: number,
+): Promise<"replaced" | "reported" | null> {
+  // A deploy already on its way replaces it anyway.
+  const open = await db
+    .selectFrom("deployment")
+    .select("id")
+    .where("service_id", "=", service.id)
+    .where("status", "in", ["queued", "building"])
+    .executeTakeFirst();
+  if (open) return null;
+  const window = new Date(now - healthWatch.windowMs);
+  const recent = await db
+    .selectFrom("deployment")
+    .select(["title", "status", "created_at"])
+    .where("service_id", "=", service.id)
+    .where("title", "in", [HEALTH_RELOAD_TITLE, HEALTH_REPORT_TITLE])
+    .where("created_at", ">", window)
+    .execute();
+  const replacements = recent.filter((row) => row.title === HEALTH_RELOAD_TITLE).length;
+  if (replacements < healthWatch.maxReplacements) {
+    await requestDeploy(db, {
+      serviceId: service.id,
+      workspaceId: service.workspace_id,
+      trigger: "reload",
+      requestedBy: null,
+      title: HEALTH_RELOAD_TITLE,
+      reason: replacementReason(container, unhealthyMs),
+    });
+    return "replaced";
+  }
+  // Given up: said once, until the container changes or the window passes.
+  if (recent.some((row) => row.title === HEALTH_REPORT_TITLE)) return null;
+  // Recorded as a failed deployment, never run: the service's page and "Deploy failed" say so.
+  const report = await db
+    .insertInto("deployment")
+    .columns([
+      "workspace_id",
+      "service_id",
+      "project_id",
+      "environment_id",
+      "service_kind",
+      "service_name",
+      "app_name",
+      "project_name",
+      "environment_name",
+      "server_id",
+      "server_name",
+      "trigger",
+      "title",
+      "status",
+      "error",
+      "builds",
+      "finished_at",
+    ])
+    .expression((eb) =>
+      eb
+        .selectFrom("deployment")
+        .select([
+          "workspace_id",
+          "service_id",
+          "project_id",
+          "environment_id",
+          "service_kind",
+          "service_name",
+          "app_name",
+          "project_name",
+          "environment_name",
+          "server_id",
+          "server_name",
+          sql<string>`'reload'`.as("trigger"),
+          sql<string>`${HEALTH_REPORT_TITLE}`.as("title"),
+          sql<string>`'failed'`.as("status"),
+          sql<string>`${`${service.name} keeps failing its health check: Nearzero replaced its container ${replacements} times in the last hour, and the new one failed too. It is left running as it is. Check its runtime logs, fix the app or its health check, then deploy again.`}`.as(
+            "error",
+          ),
+          sql<boolean>`false`.as("builds"),
+          sql<Date>`now()`.as("finished_at"),
+        ])
+        .where("id", "=", service.deployment_id),
+    )
+    .returning("id")
+    .executeTakeFirst();
+  if (report) await emitDeployEvent(db, silentLogger, report.id).catch(() => {});
+  return "reported";
+}
+
 export async function watchHealth(
-  services: Pick<ControlServices, "db" | "runners">,
+  services: Pick<ControlServices, "db" | "runners"> & { log?: Logger },
   now = Date.now(),
 ): Promise<{ replaced: string[]; reported: string[] }> {
   const { db } = services;
@@ -122,90 +218,25 @@ export async function watchHealth(
     const since = unhealthySince.get(container.id) ?? now;
     unhealthySince.set(container.id, since);
     if (now - since < healthWatch.graceMs) continue;
-    // A deploy already on its way replaces it anyway.
-    const open = await db
-      .selectFrom("deployment")
-      .select("id")
-      .where("service_id", "=", service.id)
-      .where("status", "in", ["queued", "building"])
-      .executeTakeFirst();
-    if (open) continue;
-    const window = new Date(now - healthWatch.windowMs);
-    const recent = await db
-      .selectFrom("deployment")
-      .select(["title", "status", "created_at"])
-      .where("service_id", "=", service.id)
-      .where("title", "in", [HEALTH_RELOAD_TITLE, HEALTH_REPORT_TITLE])
-      .where("created_at", ">", window)
-      .execute();
-    const replacements = recent.filter((row) => row.title === HEALTH_RELOAD_TITLE).length;
-    if (replacements < healthWatch.maxReplacements) {
-      await requestDeploy(db, {
-        serviceId: service.id,
-        workspaceId: service.workspace_id,
-        trigger: "reload",
-        requestedBy: null,
-        title: HEALTH_RELOAD_TITLE,
-        reason: replacementReason(container.name, now - since),
-      });
-      unhealthySince.delete(container.id);
-      replaced.push(service.id);
-      continue;
+    // One service the watch can't handle (a Reload refused because its server is being deleted,
+    // say) doesn't stop the tick: it is skipped, its container stays counted as failing so the
+    // next tick tries again, and the others are still watched (spec 32.29b).
+    try {
+      const outcome = await replaceOrReport(db, service, container.name, now - since, now);
+      if (outcome === "replaced") {
+        unhealthySince.delete(container.id);
+        replaced.push(service.id);
+      }
+      if (outcome === "reported") reported.push(service.id);
+    } catch (error) {
+      const refused = error instanceof AppError;
+      (services.log ?? silentLogger)[refused ? "info" : "warn"](
+        refused
+          ? "the health watch's Reload of a service was refused; trying again next time"
+          : "the health watch couldn't handle a service; trying again next time",
+        { serviceId: service.id, error },
+      );
     }
-    // Given up: said once, until the container changes or the window passes.
-    if (recent.some((row) => row.title === HEALTH_REPORT_TITLE)) continue;
-    // Recorded as a failed deployment, never run: the service's page and "Deploy failed" say so.
-    const report = await db
-      .insertInto("deployment")
-      .columns([
-        "workspace_id",
-        "service_id",
-        "project_id",
-        "environment_id",
-        "service_kind",
-        "service_name",
-        "app_name",
-        "project_name",
-        "environment_name",
-        "server_id",
-        "server_name",
-        "trigger",
-        "title",
-        "status",
-        "error",
-        "builds",
-        "finished_at",
-      ])
-      .expression((eb) =>
-        eb
-          .selectFrom("deployment")
-          .select([
-            "workspace_id",
-            "service_id",
-            "project_id",
-            "environment_id",
-            "service_kind",
-            "service_name",
-            "app_name",
-            "project_name",
-            "environment_name",
-            "server_id",
-            "server_name",
-            sql<string>`'reload'`.as("trigger"),
-            sql<string>`${HEALTH_REPORT_TITLE}`.as("title"),
-            sql<string>`'failed'`.as("status"),
-            sql<string>`${`${service.name} keeps failing its health check: Nearzero replaced its container ${replacements} times in the last hour, and the new one failed too. It is left running as it is. Check its runtime logs, fix the app or its health check, then deploy again.`}`.as(
-              "error",
-            ),
-            sql<boolean>`false`.as("builds"),
-            sql<Date>`now()`.as("finished_at"),
-          ])
-          .where("id", "=", service.deployment_id),
-      )
-      .returning("id")
-      .executeTakeFirst();
-    if (report) await emitDeployEvent(db, silentLogger, report.id).catch(() => {});
-    reported.push(service.id);
   }
   // Containers that recovered or went away start over.
   for (const id of unhealthySince.keys()) if (!seen.has(id)) unhealthySince.delete(id);
