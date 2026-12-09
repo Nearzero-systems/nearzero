@@ -8,7 +8,6 @@ import {
   formProblems,
   pasteRows,
   problemLabel,
-  REDEPLOY_NOW,
   SAVED_DETAIL,
   SAVED_MESSAGE,
   SAVED_REDEPLOY,
@@ -22,7 +21,7 @@ import {
   warningsFor,
 } from "../lib/variables-editor.ts";
 import { asApiError, callApi, refreshPage } from "./api.ts";
-import { redeployAndFollow } from "./deploys.ts";
+import { offerDeploy } from "./deploys.ts";
 import { showToast } from "./toasts.ts";
 
 /**
@@ -371,12 +370,9 @@ function announceSaved(
     showToast(`${SAVED_MESSAGE}. ${SAVED_DETAIL}`, { tone: "success" });
     return;
   }
-  showToast(SAVED_REDEPLOY, {
-    tone: "success",
-    ...(root.dataset.canDeploy === "true"
-      ? { action: { label: REDEPLOY_NOW, run: () => void redeployAndFollow(serviceId) } }
-      : {}),
-  });
+  // Redeploy now goes away once a deploy of the service starts, from anywhere (spec 32.29d).
+  if (root.dataset.canDeploy === "true") offerDeploy(serviceId, SAVED_REDEPLOY, true);
+  else showToast(SAVED_REDEPLOY, { tone: "success" });
 }
 
 function editorOf(element: Element | null): Editor | null {

@@ -4,7 +4,7 @@ import { RUNTIME_ACTION_DONE, type RuntimeAction, startDeploy } from "../lib/dep
 import { asApiError, callApi, refreshPage } from "./api.ts";
 import { openDeployLog } from "./deploy-log.ts";
 import { openDialog } from "./dialogs.ts";
-import { showToast } from "./toasts.ts";
+import { dismissToasts, showToast } from "./toasts.ts";
 
 /**
  * Deploys and the service header's actions in the browser (spec 06 6.2, 07 7.2, 08 8.2, 11.2).
@@ -19,16 +19,29 @@ import { showToast } from "./toasts.ts";
  * - `[data-deploy-watch]` (a service page while a deploy runs) follows that deploy and refreshes
  *   the page when it ends.
  * - The "Live at" banner (`[data-live-at]`) shows once after the creation page or Create URL.
+ * - After a change that applies on the next deploy, a toast offers to deploy (offerDeploy); it
+ *   goes away once a deploy of that service starts, from anywhere (spec 32.29d).
  */
 
 const LIVE_AT_KEY = "nz.liveAt.";
+/** How often an offer to deploy checks whether a deploy of its service started elsewhere. */
+const OFFER_CHECK_MS = 3000;
 
-export function deploy(serviceId: string, redeploy = false): Promise<DeployStart> {
-  return startDeploy(
+/** The tag of the toasts that offer to deploy a service (spec 32.27c, 32.29d). */
+export function deployOfferTag(serviceId: string): string {
+  return `deploy-offer:${serviceId}`;
+}
+
+export async function deploy(serviceId: string, redeploy = false): Promise<DeployStart> {
+  const result = await startDeploy(
     <T>(method: string, path: string, body?: unknown) => callApi<T>(method, path, body),
     serviceId,
     { redeploy },
   );
+  // Whatever started it (the banner, the header, Save & deploy), an offer to deploy the service
+  // is answered now (spec 32.29d).
+  if (result.status === "started") dismissToasts(deployOfferTag(serviceId));
+  return result;
 }
 
 export async function deployAndTell(serviceId: string, redeploy = false): Promise<DeployStart> {
@@ -39,12 +52,14 @@ export async function deployAndTell(serviceId: string, redeploy = false): Promis
 }
 
 /**
- * Opens a deploy's live log on the page: the service page's live panel when it shows one (after
- * a refresh it follows the new deploy), else the "Deployment logs" dialog.
+ * Opens a deploy's live log on the page: the service page's live panel when it follows that very
+ * deploy, else the "Deployment logs" dialog with it. The panel may follow another one, such as
+ * the deploy this one waits behind (spec 32.29d).
  */
 function openLiveLog(deploymentId: string): void {
   const live = document.querySelector<HTMLDetailsElement>("details[data-deploy-watch]");
-  if (live) {
+  const follows = live?.querySelector<HTMLElement>("[data-deploy-log]")?.dataset.deployLog;
+  if (live && follows === deploymentId) {
     live.open = true;
     live.scrollIntoView({ block: "nearest" });
     return;
@@ -72,6 +87,64 @@ export async function redeployAndFollow(serviceId: string): Promise<void> {
   if (result.status !== "started") return;
   await refreshPage();
   openLiveLog(result.deploymentId);
+}
+
+/**
+ * Offers to deploy a service after a change that applies on its next deploy (spec 6.8, 32.27c):
+ * "Redeploy now" once a version ran, which starts it and opens its log, else "Deploy now". The
+ * toast fades after a while like the others, and goes away as soon as a deploy of the service
+ * starts, here or elsewhere: another tab, the Agent, a push (spec 32.29d).
+ */
+export function offerDeploy(serviceId: string, message: string, deployed: boolean): void {
+  const toast = showToast(message, {
+    tone: "success",
+    tag: deployOfferTag(serviceId),
+    action: deployed
+      ? { label: "Redeploy now", run: () => void redeployAndFollow(serviceId) }
+      : {
+          label: "Deploy now",
+          run: () => void deployAndTell(serviceId).then(() => refreshPage()),
+        },
+  });
+  void watchOffer(toast, serviceId);
+}
+
+/**
+ * The id of a service's newest deployment (null: none yet), or undefined when it can't be read.
+ * Read with fetch, not callApi, so checking changes nothing on the page.
+ */
+async function newestDeployment(serviceId: string): Promise<string | null | undefined> {
+  try {
+    const response = await fetch(`/api/v1/services/${encodeURIComponent(serviceId)}/deployments`, {
+      headers: { accept: "application/json" },
+      credentials: "same-origin",
+    });
+    if (!response.ok) return undefined;
+    const answer = (await response.json()) as { deployments?: { id: string }[] };
+    return answer.deployments?.[0]?.id ?? null;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * While an offer shows, checks every few seconds whether a deploy of its service started
+ * elsewhere: its newest deployment is another than when the offer showed. Then it goes away.
+ */
+async function watchOffer(toast: HTMLElement, serviceId: string): Promise<void> {
+  const shows = () => !toast.hasAttribute("data-leaving");
+  const first = await newestDeployment(serviceId);
+  if (first === undefined) return;
+  while (shows()) {
+    await new Promise((done) => window.setTimeout(done, OFFER_CHECK_MS));
+    if (!shows()) return;
+    const newest = await newestDeployment(serviceId);
+    if (newest === undefined) return;
+    if (newest !== first) {
+      dismissToasts(deployOfferTag(serviceId));
+      return;
+    }
+  }
 }
 
 /** Remembers an address for the service page's "Live at" banner (shown once). */
@@ -143,10 +216,12 @@ async function redeployDeployment(deploymentId: string, opener: HTMLElement): Pr
   opener.setAttribute("aria-disabled", "true");
   opener.textContent = "Redeploying";
   try {
-    const answer = await callApi<{ deployment: { id: string }; message: string }>(
-      "POST",
-      `/deployments/${encodeURIComponent(deploymentId)}/redeploy`,
-    );
+    const answer = await callApi<{
+      deployment: { id: string; service?: { id: string | null } | null };
+      message: string;
+    }>("POST", `/deployments/${encodeURIComponent(deploymentId)}/redeploy`);
+    const serviceId = answer.deployment.service?.id;
+    if (serviceId) dismissToasts(deployOfferTag(serviceId));
     showToast(answer.message || "Redeployment queued", { tone: "success" });
     opener.textContent = "Waiting for logs";
     const base = opener.dataset.deploymentBase;

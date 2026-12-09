@@ -2,7 +2,7 @@ import { splitWatchPaths, UPLOAD_MAX_BYTES, UPLOAD_TOO_LARGE } from "@nearzero/s
 import { checkMountRows, checkPortRows } from "../lib/runtime-rules.ts";
 import { asApiError, callApi, clearErrors, refreshPage, sendForm, showFormError } from "./api.ts";
 import { closeDeployLog, openDeployLog } from "./deploy-log.ts";
-import { deployAndTell, redeployAndFollow, rememberLiveAt } from "./deploys.ts";
+import { offerDeploy, rememberLiveAt } from "./deploys.ts";
 import { openDialog } from "./dialogs.ts";
 import { showToast } from "./toasts.ts";
 
@@ -25,9 +25,10 @@ function checked(form: HTMLFormElement, name: string): boolean {
 /**
  * After a change that applies on the next deploy, offer to deploy now (spec 6.8): "Deploy now"
  * before the first deploy, "Redeploy now" once a version ran, which starts it and opens its log
- * (spec 32.27c). Only for people who may deploy (`data-offer-deploy` holds the service's id).
+ * (spec 32.27c, client/deploys.ts). Only for people who may deploy (`data-offer-deploy` holds the
+ * service's id).
  */
-function offerDeploy(form: HTMLElement, notes: string[], fallback?: string): void {
+function offerSavedDeploy(form: HTMLElement, notes: string[], fallback?: string): void {
   const serviceId = form.dataset.offerDeploy ?? "";
   const deployed = form.dataset.deployed === "true";
   const text =
@@ -39,15 +40,7 @@ function offerDeploy(form: HTMLElement, notes: string[], fallback?: string): voi
     showToast(text, { tone: "success" });
     return;
   }
-  showToast(text, {
-    tone: "success",
-    action: deployed
-      ? { label: "Redeploy now", run: () => void redeployAndFollow(serviceId) }
-      : {
-          label: "Deploy now",
-          run: () => void deployAndTell(serviceId).then(() => refreshPage()),
-        },
-  });
+  offerDeploy(serviceId, text, deployed);
 }
 
 // ---------- Create URL (spec 6.2)
@@ -258,7 +251,7 @@ async function savePorts(form: HTMLFormElement): Promise<void> {
     notes?: string[];
   } | null;
   if (answer) {
-    offerDeploy(form, answer.notes ?? []);
+    offerSavedDeploy(form, answer.notes ?? []);
     await refreshPage();
   }
 }
@@ -301,7 +294,7 @@ async function saveMounts(form: HTMLFormElement): Promise<void> {
     ...(deleteVolumeData.length > 0 ? { deleteVolumeData } : {}),
   })) as { notes?: string[] } | null;
   if (answer) {
-    offerDeploy(form, answer.notes ?? []);
+    offerSavedDeploy(form, answer.notes ?? []);
     await refreshPage();
   }
 }
@@ -510,7 +503,7 @@ export function initServicePage(): void {
           // Build settings in their own words (spec 32.27c): once a version ran, with the offer
           // to redeploy; before that, as they always said.
           if (form.dataset.deployed === "true") {
-            offerDeploy(form, [], "Build settings saved. Redeploy to apply them.");
+            offerSavedDeploy(form, [], "Build settings saved. Redeploy to apply them.");
           } else {
             showToast("Build settings saved. They apply on the next deploy.", { tone: "success" });
           }

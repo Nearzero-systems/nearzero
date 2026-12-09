@@ -172,6 +172,7 @@ export function initNavigation(): void {
           unlockPage();
           showToast("This page is taking too long to load.", {
             tone: "error",
+            persist: true,
             action: { label: "Retry", run: () => void navigate(href) },
           });
         }, TIMEOUT_MS);

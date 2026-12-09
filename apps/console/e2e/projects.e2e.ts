@@ -13,8 +13,10 @@ import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
  * the service's and the environment's variables with comments and sees "(its own wins)"; is
  * blocked by a name set twice; sees a deployed app's saved variable wait for Redeploy now (spec
  * 32.27c), the banner lined up with the Variables card under it (spec 32.28a; screenshots in
- * SHOTS_32_28A, default test-artifacts/32-28a/); is refused a mistyped service port (spec
- * 32.29d); deletes the service with its copy; deletes the project. Services go
+ * SHOTS_32_28A, default test-artifacts/32-28a/); sees the Redeploy now toast go away once a
+ * deploy starts, from the banner or elsewhere, fade after a while, and open the log of the
+ * deploy it started (spec 32.29d); is refused a mistyped service port (spec 32.29d); deletes the
+ * service with its copy; deletes the project. Services go
  * on a server, as new services do (spec 32.21), whose runner is a pretend one over the real
  * WebSocket (test-support/fake-runner-link.ts), so the database's first deploy finishes and
  * deleting it reaches its server.
@@ -700,6 +702,9 @@ describe("projects, environments, services and variables, end to end", () => {
       .locator(".nz-toast", { hasText: "Variables saved. Redeploy to apply them." })
       .last();
     await saved.waitFor();
+    // Held under the pointer while the other widths are looked at: it fades after 10 seconds
+    // otherwise (spec 32.29d).
+    await saved.hover();
 
     // The page names what waits; an image app's variables need no build, so Reload is offered.
     const banner = page.locator("[data-pending-changes]");
@@ -801,6 +806,131 @@ describe("projects, environments, services and variables, end to end", () => {
     }
     await page.goto(back);
   }, 120_000);
+
+  test('"Redeploy now" goes away once a deploy starts, fades after a while, and opens its own deploy\'s log (spec 32.29d)', async () => {
+    const created = await api.call<{ service: { id: string } }>(
+      "POST",
+      `/environments/${development}/services`,
+      {
+        serverId: server?.id,
+        kind: "application",
+        name: "offered",
+        settings: { image: "nginx:alpine", servicePort: 80 },
+      },
+    );
+    const id = created.service.id;
+    type Deployment = { id: string; status: string };
+    const deploymentsOf = async () =>
+      (await api.call<{ deployments: Deployment[] }>("GET", `/services/${id}/deployments`))
+        .deployments;
+    /** Waits until no deploy of the app is queued or building. */
+    const settled = async (): Promise<void> => {
+      for (let tries = 0; tries < 240; tries++) {
+        const list = await deploymentsOf();
+        if (list.length > 0 && list.every((item) => !["queued", "building"].includes(item.status)))
+          return;
+        await Bun.sleep(500);
+      }
+      throw new Error("The app's deploys didn't end.");
+    };
+    await api.call("PATCH", `/services/${id}/deploy-settings`, { stabilitySeconds: 1 });
+    await api.call("POST", `/services/${id}/deployments`, {});
+    await settled();
+
+    const back = page.url();
+    const variables = `${stack.consoleUrl}/acme/dashboard/projects/${project}/${development}/services/${id}/variables`;
+    const own = page.locator(`#nz-own-variables-${id}`);
+    const offer = page.locator(".nz-toast:not([data-leaving])", {
+      hasText: "Variables saved. Redeploy to apply them.",
+    });
+    let round = 0;
+    /** Saves a new value on a fresh page and waits for the offer; the pointer stays off it. */
+    const saveVariable = async (): Promise<number> => {
+      round += 1;
+      await page.goto(variables);
+      await own.locator("[data-vars-edit]").first().click();
+      await own.getByRole("button", { name: "Edit as .env" }).click();
+      await own.locator("[data-vars-text]").fill(`ROUND=${round}\n`);
+      await own.getByRole("button", { name: "Save variables" }).click();
+      await offer.waitFor();
+      const shownAt = Date.now();
+      await page.mouse.move(5, 5);
+      return shownAt;
+    };
+
+    // Redeploy from the banner: the offer goes away at once, instead of offering a second one.
+    await saveVariable();
+    const banner = page.locator("[data-pending-changes]");
+    await banner.getByRole("button", { name: "Redeploy" }).click();
+    await page.locator("#nz-confirm-action [data-confirm-action-go]").click();
+    await offer.waitFor({ state: "hidden", timeout: 3000 });
+    await settled();
+
+    // A deploy started elsewhere (here through the API, as another tab or the Agent would) is
+    // noticed within seconds, well before the toast would fade.
+    let shownAt = await saveVariable();
+    await page.waitForTimeout(1500);
+    await api.call("POST", `/services/${id}/deployments`, { redeploy: true });
+    await offer.waitFor({ state: "hidden", timeout: 6000 });
+    expect(Date.now() - shownAt).toBeLessThan(9500);
+    await settled();
+
+    // Left alone, it fades like other toasts, after its 10 seconds.
+    shownAt = await saveVariable();
+    await offer.waitFor({ state: "hidden", timeout: 15_000 });
+    expect(Date.now() - shownAt).toBeGreaterThan(8000);
+
+    // Its log is the deploy it started, even while the page follows another one: here the
+    // deploy it waits behind, which keeps building for a minute.
+    await api.call("PATCH", `/services/${id}/deploy-settings`, { stabilitySeconds: 60 });
+    await api.call("POST", `/services/${id}/deployments`, { redeploy: true });
+    let running: Deployment | undefined;
+    for (let tries = 0; tries < 120 && running?.status !== "building"; tries++) {
+      running = (await deploymentsOf())[0];
+      if (running?.status !== "building") await Bun.sleep(250);
+    }
+    expect(running?.status).toBe("building");
+    try {
+      await saveVariable();
+      await offer.getByRole("button", { name: "Redeploy now" }).click();
+      const dialog = page.locator("#nz-deployment-log");
+      await dialog.waitFor({ state: "visible", timeout: 20_000 });
+      const [started] = await deploymentsOf();
+      expect(started?.id).not.toBe(running?.id);
+      expect(await dialog.locator("[data-deploy-log]").getAttribute("data-deploy-log")).toBe(
+        started?.id ?? "",
+      );
+      // The page's own live panel still follows the running one, folded as before.
+      const live = page.locator("details[data-deploy-watch]");
+      expect(await live.locator("[data-deploy-log]").getAttribute("data-deploy-log")).toBe(
+        running?.id ?? "",
+      );
+      await dialog.locator(".nz-dialog-foot").getByRole("button", { name: "Close" }).click();
+    } finally {
+      for (const item of await deploymentsOf()) {
+        if (["queued", "building"].includes(item.status))
+          await api.call("POST", `/deployments/${item.id}/cancel`).catch(() => null);
+      }
+      await settled().catch(() => {});
+      const plan = await api.call<{ plan: { copies: { id: string }[] } }>(
+        "GET",
+        `/services/${id}/delete-plan`,
+      );
+      await api.call("POST", `/services/${id}/delete`, {
+        confirm: "offered",
+        alsoDeleteCopyIds: plan.plan.copies.map((copy) => copy.id),
+      });
+      for (let tries = 0; tries < 60; tries++) {
+        const left = await api.call<{ project: { serviceCount: number } }>(
+          "GET",
+          `/projects/${project}`,
+        );
+        if (left.project.serviceCount === 0) break;
+        await Bun.sleep(500);
+      }
+      await page.goto(back);
+    }
+  }, 240_000);
 
   test("the project is deleted from its card, in the background", async () => {
     await page.goto(`${stack.consoleUrl}/acme/dashboard/projects`);
