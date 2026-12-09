@@ -550,6 +550,42 @@ describe("a channel sends only what its person may see (spec 32.23a)", () => {
     );
   });
 
+  test("a shared chat hides a hidden destination's bucket in a regional virtual-hosted address too (32.29c)", async () => {
+    await h.test.db
+      .insertInto("backup_destination")
+      .values({
+        workspace_id: workspaceId,
+        name: "Zuludest",
+        provider: "aws",
+        endpoint: "https://s3.us-east-1.amazonaws.com",
+        bucket: "zulu-backups",
+        region: "us-east-1",
+        keys_sealed: "nzs1.x",
+        created_by: ownerId,
+      })
+      .execute();
+    const access = await accessOfPerson(h.services, workspaceId, memberId);
+    const redact = (await access?.unseen())?.redact ?? ((text: string) => text);
+    // AWS answers PermanentRedirect with the bucket in front of its own region's host.
+    const said =
+      "PermanentRedirect: use zulu-backups.s3.us-west-2.amazonaws.com, as in https://zulu-backups.s3.us-west-2.amazonaws.com/alphaweb-x1/data.tar.gz (ZULU-BACKUPS.S3.US-WEST-2.AMAZONAWS.COM)";
+    expect(redact(said)).toBe(
+      "PermanentRedirect: use another destination.s3.us-west-2.amazonaws.com, as in https://another destination.s3.us-west-2.amazonaws.com/alphaweb-x1/data.tar.gz (another destination.S3.US-WEST-2.AMAZONAWS.COM)",
+    );
+    // The forms the endpoint names read as before.
+    expect(
+      redact(
+        "zulu-backups on s3.us-east-1.amazonaws.com: https://zulu-backups.s3.us-east-1.amazonaws.com/x and https://s3.us-east-1.amazonaws.com/zulu-backups/x",
+      ),
+    ).toBe(
+      "another destination on another destination: another destination/x and another destination/x",
+    );
+    // The owner sees it, so it stays for them.
+    const owners = await accessOfPerson(h.services, workspaceId, ownerId);
+    const kept = (await owners?.unseen())?.redact ?? ((text: string) => text);
+    expect(kept(said)).toBe(said);
+  });
+
   test("server alerts and cleanups: only their servers'; the Nearzero host's are the instance administrators'", async () => {
     const events = ["server.alert", "server.docker-cleanup"];
     await channel(owner, "Ops", "ops.example.com", events);

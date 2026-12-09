@@ -12,6 +12,7 @@ import {
   UNSEEN_WORDS,
   type UnseenName,
   wildcardRecordsRedactor,
+  wordsRedactor,
 } from "./redact.ts";
 
 /** What one member wasn't given in a workspace: its names, and its ids (for links). */
@@ -144,12 +145,11 @@ export async function loadUnseen(db: Db, access: WorkspaceAccess): Promise<Unsee
   for (const hostname of hostnames) add(serviceOf(hostname), UNSEEN_WORDS.hostname, hostname.host);
   // A destination by its name, its bucket and its endpoint's host, alone and in path-style and
   // virtual-hosted addresses (32.28f), as the backup run views take them out.
+  const buckets: string[] = [];
   for (const row of destinations) {
-    add(
-      { kind: "backup_destination", id: row.id },
-      UNSEEN_WORDS.backup_destination,
-      ...destinationWords(row),
-    );
+    const target: AccessTarget = { kind: "backup_destination", id: row.id };
+    add(target, UNSEEN_WORDS.backup_destination, ...destinationWords(row));
+    if (row.bucket && !access.sees(target)) buckets.push(row.bucket);
   }
   for (const row of channels) {
     add({ kind: "notification_channel", id: row.id }, UNSEEN_WORDS.notification_channel, row.name);
@@ -174,5 +174,17 @@ export async function loadUnseen(db: Db, access: WorkspaceAccess): Promise<Unsee
   const records = wildcardRecordsRedactor(
     servers.filter((server) => !access.seesServer(server.id)).map((server) => server.label),
   );
-  return { redact: bothRedactors(records, namesRedactor(unseen, seen)), ids };
+  // A hidden destination's bucket goes last, wherever it stands, also as one label of a longer
+  // dotted name, with the backup run views' boundaries (32.29c): a store's redirect puts it in
+  // front of another region's host ("bucket.s3.us-west-2.amazonaws.com"), which none of the
+  // destination's own addresses match. A bucket called like something they were given stays.
+  const given = new Set(seen.map((name) => name.trim().toLowerCase()));
+  const bucketWords = wordsRedactor(
+    buckets.filter((bucket) => !given.has(bucket.trim().toLowerCase())),
+    UNSEEN_WORDS.backup_destination,
+  );
+  return {
+    redact: bothRedactors(bothRedactors(records, namesRedactor(unseen, seen)), bucketWords),
+    ids,
+  };
 }
