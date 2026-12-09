@@ -11,9 +11,10 @@ import { $ } from "bun";
  *
  *   bun e2e/server-setup/tag-runner.ts <tag> <x64|arm64> <glibc|musl> <folder>
  *
- * Nothing is downloaded: the tag's bun.lock must be this checkout's, so the runner's dependencies
- * are the ones installed here, linked as `bun install --frozen-lockfile` lays them out. The binary
- * and its SHA256SUMS stay in <folder>, and a rerun with the binary there builds nothing.
+ * Nothing is downloaded: the tag's bun.lock must be this checkout's, apart from the workspaces'
+ * own version numbers, so the runner's dependencies are the ones installed here, linked as
+ * `bun install --frozen-lockfile` lays them out. The binary and its SHA256SUMS stay in <folder>,
+ * and a rerun with the binary there builds nothing.
  */
 
 const [tag, arch, libc, folder] = process.argv.slice(2);
@@ -52,8 +53,11 @@ const commit = (
 const tree = `${resolve(folder)}-worktree-${Date.now().toString(36)}`;
 await $`git -C ${ROOT} worktree add --detach ${tree} ${commit}`.quiet();
 try {
-  const theirs = await readFile(join(tree, "bun.lock"), "utf8");
-  const ours = await readFile(join(ROOT, "bun.lock"), "utf8");
+  // The workspaces' own version numbers change with every release and change no dependency.
+  const lockWithoutVersions = async (path: string) =>
+    (await readFile(path, "utf8")).replace(/^\s+"version": "[^"]*",\n/gm, "");
+  const theirs = await lockWithoutVersions(join(tree, "bun.lock"));
+  const ours = await lockWithoutVersions(join(ROOT, "bun.lock"));
   if (theirs !== ours) {
     throw new Error(
       `${tag}'s bun.lock isn't this checkout's, so its dependencies can't be taken from here without downloading them.`,
