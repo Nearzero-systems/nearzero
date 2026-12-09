@@ -13,8 +13,8 @@ import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
  * the service's and the environment's variables with comments and sees "(its own wins)"; is
  * blocked by a name set twice; sees a deployed app's saved variable wait for Redeploy now (spec
  * 32.27c), the banner lined up with the Variables card under it (spec 32.28a; screenshots in
- * SHOTS_32_28A, default test-artifacts/32-28a/); deletes the service with its copy; deletes the
- * project. Services go
+ * SHOTS_32_28A, default test-artifacts/32-28a/); is refused a mistyped service port (spec
+ * 32.29d); deletes the service with its copy; deletes the project. Services go
  * on a server, as new services do (spec 32.21), whose runner is a pretend one over the real
  * WebSocket (test-support/fake-runner-link.ts), so the database's first deploy finishes and
  * deleting it reaches its server.
@@ -539,6 +539,25 @@ describe("projects, environments, services and variables, end to end", () => {
       "Leave it empty to use your PORT variable, or the port the image declares.",
     );
     expect(await input.getAttribute("aria-describedby")).toBe("nz-service-port-hint");
+    // A mistyped port is refused under the field and isn't saved (spec 32.29d): it used to be
+    // sent as null, which means "automatic", with "Service port saved".
+    const portForm = page.locator(".nz-port-form");
+    for (const typed of ["8O80", "80a", "70000"]) {
+      await input.fill(typed);
+      await portForm.getByRole("button", { name: "Save port" }).click();
+      const error = portForm.locator("[data-field-error]");
+      await error.waitFor({ state: "visible" });
+      expect(await error.textContent()).toBe("Enter a port from 1 to 65535.");
+      expect(await input.getAttribute("aria-invalid")).toBe("true");
+    }
+    await page.waitForTimeout(1000);
+    expect(await page.locator(".nz-toast", { hasText: "Service port saved" }).count()).toBe(0);
+    const kept = await api.call<{ service: { settings: Record<string, unknown> } }>(
+      "GET",
+      `/services/${created.service.id}`,
+    );
+    expect(kept.service.settings.servicePort).toBe(8080);
+    expect(kept.service.settings.servicePortAuto).not.toBe(true);
     // Left empty, deploys work it out again: the field shows what they found as its placeholder.
     await input.fill("");
     await page.locator(".nz-port-form").getByRole("button", { name: "Save port" }).click();

@@ -1,4 +1,5 @@
 import { isEmailAddress, normalizeEmail } from "@nearzero/shared/browser";
+import { PORT_RANGE_MESSAGE, portFieldProblem } from "../lib/number-fields.ts";
 
 /**
  * Checks forms in the browser before they are sent (spec 4.1, 4.3, 5.1). A form opts in with
@@ -7,6 +8,8 @@ import { isEmailAddress, normalizeEmail } from "@nearzero/shared/browser";
  *   data-email="Use a valid email address."
  *   data-minlength="8" data-minlength-message="Password must be at least 8 characters."
  *   data-email-list="10"  (comma, semicolon or newline separated addresses)
+ *   data-port  (empty, or a whole number from 1 to 65535; the value is its own message, else
+ *              "Enter a port from 1 to 65535.")
  * The server checks everything again.
  */
 
@@ -34,6 +37,12 @@ type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 function problem(field: Field): string | null {
   const value = field.value.trim();
   const data = field.dataset;
+  // A number input whose text the browser couldn't read reports an empty value (spec 32.29d).
+  const unreadable = field instanceof HTMLInputElement && field.validity.badInput;
+  if (data.port !== undefined) {
+    const port = portFieldProblem(value, unreadable);
+    if (port) return data.port || PORT_RANGE_MESSAGE;
+  }
   if (data.required !== undefined && !value) return data.required || "This field is required.";
   if (!value) return null;
   if (data.email !== undefined && !isEmail(value))

@@ -1,5 +1,6 @@
 import { navigate } from "astro:transitions/client";
 import { ApiError, apiErrorFrom, unreachableError } from "../lib/api-error.ts";
+import { jsonNumber } from "../lib/number-fields.ts";
 import { showToast } from "./toasts.ts";
 
 /**
@@ -8,8 +9,9 @@ import { showToast } from "./toasts.ts";
  *   data-api="PATCH /me"
  * and its named fields become the JSON body: text as strings, `data-json="bool"` checkboxes as
  * true/false, `data-json="list"` checkboxes as arrays of their ticked values, `data-json="number"`
- * as numbers, and `data-omit-empty` leaves an empty field out. A refusal puts each field's
- * message under that field (dotted paths match `name`) and anything else in the form's
+ * as numbers (empty as null, and text that isn't a number as typed, for the API to refuse:
+ * lib/number-fields.ts), and `data-omit-empty` leaves an empty field out. A refusal puts each
+ * field's message under that field (dotted paths match `name`) and anything else in the form's
  * [data-form-error]. On success the form fires `nz:api-success` with the answer; by default
  * (`data-api-then="reload"`) it shows the answer's message as a toast and reloads the page's
  * data in place.
@@ -138,8 +140,10 @@ export function formBody(form: HTMLFormElement): Record<string, unknown> {
         ? field.value
         : field.value.trim();
     if (value === "" && field.dataset.omitEmpty !== undefined) continue;
-    if (kind === "number") setPath(body, field.name, value === "" ? null : Number(value));
-    else setPath(body, field.name, value);
+    if (kind === "number") {
+      const unreadable = field instanceof HTMLInputElement && field.validity.badInput;
+      setPath(body, field.name, jsonNumber(value, unreadable));
+    } else setPath(body, field.name, value);
   }
   for (const [name, list] of lists) setPath(body, name, list);
   return body;
