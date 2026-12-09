@@ -3,13 +3,19 @@
 interface Props {
   label: string;
   class?: string;
+  /**
+   * The table names its role outright. For a table whose CSS lays its rows out as a grid or
+   * stacks them (the Domains hostname table), since some browsers drop a table's semantics when
+   * its display changes; its rows and cells name theirs too.
+   */
+  explicitRoles?: boolean;
 }
 
-const { label, class: className } = Astro.props;
+const { label, class: className, explicitRoles = false } = Astro.props;
 ---
 
 <div class:list={["nz-table-wrap", className]} role="region" aria-label={label} tabindex="0">
-  <table class="nz-table">
+  <table class="nz-table" role={explicitRoles ? "table" : undefined}>
     <slot />
   </table>
 </div>

@@ -13,6 +13,13 @@ import VisitButton from "../ui/VisitButton.astro";
 /**
  * The Hostnames table (spec 10.4): Hostname (with its DNS source), Service, DNS and HTTPS, with
  * Details and a row menu. The Hostnames tab draws one, or one per part (spec 32.26).
+ *
+ * It never scrolls sideways (spec 32.28a; styles/operations.css lays it out): long names are cut
+ * with an ellipsis (whole in their title, and while their cell has keyboard focus); from 640 to
+ * 1279px DNS and HTTPS share one column, headed "Status" on screen, each line labelled; on phones
+ * each row stacks. Its cells stay in their own columns at every width, so a screen reader hears
+ * DNS and HTTPS as their headers; the labels on screen are hidden from it, and the table names
+ * its roles outright since the grid changes its display.
  */
 interface Props {
   rows: HostnameEntry[];
@@ -22,38 +29,49 @@ interface Props {
 const { rows, workspace } = Astro.props;
 ---
 
-<TableWrap label="Hostnames" class="nz-hostnames-table">
-  <thead>
-    <tr>
-      <th>Hostname</th>
-      <th>Service</th>
-      <th>DNS</th>
-      <th>HTTPS</th>
-      <th class="nz-col-actions">Actions</th>
+<TableWrap label="Hostnames" class="nz-hostnames-table" explicitRoles>
+  <thead role="rowgroup">
+    <tr role="row">
+      <th role="columnheader" scope="col">Hostname</th>
+      <th role="columnheader" scope="col">Service</th>
+      <th role="columnheader" scope="col" class="nz-hn-head-dns">
+        <span class="nz-hn-head-own">DNS</span>
+        <span class="nz-hn-head-merged" aria-hidden="true">Status</span>
+      </th>
+      <th role="columnheader" scope="col" class="nz-hn-head-https">HTTPS</th>
+      <th role="columnheader" scope="col" class="nz-col-actions">Actions</th>
     </tr>
   </thead>
-  <tbody>
+  <tbody role="rowgroup">
     {rows.map((item) => {
       const menu = `nz-host-menu-${item.id}`;
       const serviceHref = item.service
         ? servicePath(workspace, item.service.projectId, item.service.environmentId, item.service.id)
         : null;
+      const serviceName = item.service
+        ? `${item.service.name}${item.service.composeService ? ` · ${item.service.composeService}` : ""}`
+        : "";
+      const line = serviceLine(item);
       const fill = JSON.stringify({ hostnameId: item.id, hostname: item.hostname, service: item.service?.name ?? "" });
       return (
-        <tr data-hostname-row={item.id}>
-          <td>
+        <tr role="row" data-hostname-row={item.id}>
+          <td role="cell" class="nz-hn-host" data-hostname-cell="hostname">
             <span class="nz-host-cell">
-              <a class="nz-text-link nz-truncate font-medium" href={item.url} target="_blank" rel="noopener noreferrer">{item.hostname}</a>
+              <a class="nz-text-link nz-truncate font-medium nz-hn-cut" href={item.url} target="_blank" rel="noopener noreferrer" title={item.hostname}>{item.hostname}</a>
               <CopyButton text={item.url} what="URL" />
               <VisitButton href={item.url} />
             </span>
-            <span class="nz-small nz-dim nz-block">{item.sourceLabel}</span>
+            <span class="nz-small nz-dim nz-block nz-truncate nz-hn-cut" title={item.sourceLabel}>{item.sourceLabel}</span>
           </td>
-          <td>
+          <td role="cell" class="nz-hn-service" data-hostname-cell="service">
             {item.service ? (
               <span class="nz-stack-sm">
-                {serviceHref ? <a class="nz-text-link font-medium" href={serviceHref}>{item.service.name}{item.service.composeService ? ` · ${item.service.composeService}` : ""}</a> : <span>{item.service.name}</span>}
-                <span class="nz-small nz-dim">{serviceLine(item)}</span>
+                {serviceHref ? (
+                  <a class="nz-text-link nz-truncate font-medium nz-hn-cut" href={serviceHref} title={serviceName}>{serviceName}</a>
+                ) : (
+                  <span class="nz-truncate nz-hn-cut" title={serviceName}>{serviceName}</span>
+                )}
+                <span class="nz-small nz-dim nz-truncate nz-hn-cut" title={line}>{line}</span>
               </span>
             ) : (
               <span class="nz-stack-sm">
@@ -64,20 +82,20 @@ const { rows, workspace } = Astro.props;
               </span>
             )}
           </td>
-          <td>
-            <span class="nz-stack-sm">
-              <StatusPill status={dnsPill(item.dns.status)} label={item.dns.label} />
-              <span class="nz-small nz-dim nz-clamp-2" title={item.dns.note}>{item.dns.note}</span>
-            </span>
-          </td>
-          <td>
-            <span class="nz-stack-sm">
-              <StatusPill status={httpsPill(item.https.state)} label={item.https.label} />
-              <span class="nz-small nz-dim nz-clamp-2" title={item.https.note}>{item.https.note}</span>
-            </span>
-          </td>
-          <td class="nz-col-actions">
-            <span class="flex gap-1">
+          {[
+            { key: "dns", label: "DNS", pill: dnsPill(item.dns.status), state: item.dns },
+            { key: "https", label: "HTTPS", pill: httpsPill(item.https.state), state: item.https },
+          ].map((column) => (
+            <td role="cell" class:list={["nz-hn-state", `nz-hn-${column.key}`]} data-hostname-cell={column.key}>
+              <span class="nz-hn-state-label nz-small nz-dim" aria-hidden="true">{column.label}</span>
+              <StatusPill status={column.pill} label={column.state.label} />
+              {column.state.note && (
+                <span class="nz-small nz-dim nz-clamp-2 nz-hn-note" title={column.state.note}>{column.state.note}</span>
+              )}
+            </td>
+          ))}
+          <td role="cell" class="nz-col-actions" data-hostname-cell="actions">
+            <span class="flex gap-1 nz-hn-actions">
               <Button variant="ghost" data-hostname-details={item.id}>Details</Button>
               <Button variant="icon" icon="more" label={`Actions for ${item.hostname}`} popovertarget={menu} aria-haspopup="menu" aria-expanded="false" />
             </span>

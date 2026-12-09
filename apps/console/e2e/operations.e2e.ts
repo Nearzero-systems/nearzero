@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { resolve } from "node:path";
+import { mkdir } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { $ } from "bun";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
 import { addFakeServer, type FakeServer } from "../test-support/fake-runner-link.ts";
@@ -20,6 +21,9 @@ import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
  * - the Domains page's Hostnames tab switches between Custom domains and Automatic hostnames in
  *   place, with the choice in the address (spec 32.26), and a hostname added through its wizard,
  *   inside a managed DNS zone, lands under Custom domains;
+ * - the hostname table never scrolls sideways at 1280, 1024, 768 and 375px with a long
+ *   hostname, a long DNS note and a long service name (spec 32.28a); screenshots in Light and
+ *   Dark go to SHOTS_32_28A (default test-artifacts/32-28a/);
  * - the Deployments page lists the deploy and its detail shows the build log.
  *
  *   bun test e2e/operations.e2e.ts --timeout=300000      (builds the console first)
@@ -31,6 +35,7 @@ import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
 
 const CONSOLE_ROOT = resolve(import.meta.dir, "..");
 const BUILD = "test-artifacts/m2d-build";
+const SHOTS = process.env.SHOTS_32_28A ?? resolve(CONSOLE_ROOT, "test-artifacts", "32-28a");
 const OWNER = { email: "owner@example.com", password: "owner-password-1" };
 const INSECURE_CONTEXT = `(() => {
   for (const [owner, name] of [[Crypto.prototype, "randomUUID"], [Crypto.prototype, "subtle"], [Navigator.prototype, "clipboard"]]) {
@@ -559,6 +564,232 @@ describe("deploys, domains, servers and deployments, end to end", () => {
     expect(edges.block).toEqual(edges.sibling);
     expect(edges.head).toEqual(edges.sibling);
   }, 60_000);
+
+  test("the hostname table never scrolls sideways at 1280, 1024, 768 and 375px (spec 32.28a)", async () => {
+    // A service with a long name, and a long hostname in the managed zone connected to it, whose
+    // DNS note is long too ("Nearzero DNS has the record in e2e-zone.test. If it doesn't
+    // resolve yet, …").
+    const { projects } = await api.call<{ projects: { id: string; name: string }[] }>(
+      "GET",
+      "/projects",
+    );
+    const storefront = projects.find((item) => item.name === "storefront");
+    const { environments } = await api.call<{ environments: { id: string }[] }>(
+      "GET",
+      `/projects/${storefront?.id}/environments`,
+    );
+    const name = "storefront-checkout-and-payments-gateway-for-the-european-customers";
+    const host = "customer-checkout-and-payments-gateway-eu-west-1-production.e2e-zone.test";
+    const created = await api.call<{ service: { id: string } }>(
+      "POST",
+      `/environments/${environments[0]?.id}/services`,
+      {
+        serverId: server?.id,
+        kind: "application",
+        name,
+        settings: { image: "nginx:alpine", servicePort: 80 },
+      },
+    );
+    const added = await api.call<{ hostname: { id: string } }>("POST", "/domains/hostnames", {
+      hostname: host,
+      connect: { serviceId: created.service.id, port: 80 },
+      dns: "managed",
+    });
+    await mkdir(SHOTS, { recursive: true });
+    const found: string[] = [];
+    try {
+      for (const width of [1280, 1024, 768, 375]) {
+        for (const theme of ["light", "dark"]) {
+          const own = await browser.newContext({
+            viewport: { width, height: 900 },
+            deviceScaleFactor: 1,
+            isMobile: width < 640,
+            hasTouch: width < 640,
+          });
+          await own.addInitScript(INSECURE_CONTEXT);
+          await own.addCookies([
+            { name: "nz_session", value: api.sessionToken(), url: stack.consoleUrl },
+            { name: "nz_theme", value: theme, url: stack.consoleUrl },
+          ]);
+          const target = await own.newPage();
+          watch(target);
+          try {
+            await target.goto(`${base}/domains?view=custom`);
+            const row = target.locator(`[data-hostname-row="${added.hostname.id}"]`);
+            await row.waitFor();
+            const label = `${theme} ${width}px`;
+            const measured = await target.evaluate((id) => {
+              const shown = (element: Element) => {
+                const rect = element.getBoundingClientRect();
+                return rect.width > 1 && rect.height > 1 && element.checkVisibility();
+              };
+              const box = (element: Element | null) => {
+                const rect = element?.getBoundingClientRect();
+                return rect
+                  ? {
+                      left: Math.round(rect.left),
+                      right: Math.round(rect.right),
+                      top: Math.round(rect.top),
+                      bottom: Math.round(rect.bottom),
+                    }
+                  : null;
+              };
+              const wrap = document.querySelector<HTMLElement>(
+                '[data-hostname-part="custom"] .nz-hostnames-table',
+              );
+              const row = document.querySelector(`[data-hostname-row="${id}"]`);
+              const cell = (key: string) => row?.querySelector(`[data-hostname-cell="${key}"]`);
+              const link = row?.querySelector<HTMLElement>('[data-hostname-cell="hostname"] a');
+              const note = row?.querySelector<HTMLElement>(
+                '[data-hostname-cell="dns"] .nz-hn-note',
+              );
+              const service = row?.querySelector<HTMLElement>('[data-hostname-cell="service"] a');
+              return {
+                scroll: wrap ? { width: wrap.scrollWidth, client: wrap.clientWidth } : null,
+                page: document.documentElement.scrollWidth - window.innerWidth,
+                wrap: box(wrap),
+                cells: Object.fromEntries(
+                  ["hostname", "service", "dns", "https", "actions"].map((key) => [
+                    key,
+                    box(cell(key) ?? null),
+                  ]),
+                ),
+                // The headers as they show: a visually hidden one (or part of one) is left out.
+                headers: Array.from(wrap?.querySelectorAll<HTMLElement>("thead th") ?? [])
+                  .filter(shown)
+                  .map((th) =>
+                    (th.children.length > 0 ? Array.from(th.children).filter(shown) : [th])
+                      .map((part) => (part.textContent ?? "").trim())
+                      .join(" "),
+                  ),
+                link: link
+                  ? {
+                      cut: link.scrollWidth > link.clientWidth,
+                      ellipsis: getComputedStyle(link).textOverflow === "ellipsis",
+                      title: link.title,
+                    }
+                  : null,
+                service: service
+                  ? { cut: service.scrollWidth > service.clientWidth, title: service.title }
+                  : null,
+                note: note
+                  ? {
+                      length: (note.textContent ?? "").length,
+                      clamped: note.scrollHeight > note.clientHeight,
+                      title: note.title,
+                    }
+                  : null,
+              };
+            }, added.hostname.id);
+            // The table's box never scrolls sideways, and neither does the page.
+            if (!measured.scroll || measured.scroll.width > measured.scroll.client)
+              found.push(
+                `${label}: the table scrolls sideways (${JSON.stringify(measured.scroll)})`,
+              );
+            if (measured.page > 0) found.push(`${label}: the page scrolls by ${measured.page}px`);
+            // Every cell of the row is inside the table's box: nothing is dropped off its edge.
+            const { wrap, cells } = measured;
+            for (const [key, cell] of Object.entries(cells)) {
+              if (!cell || !wrap || cell.left < wrap.left || cell.right > wrap.right)
+                found.push(
+                  `${label}: the ${key} cell is outside the table (${JSON.stringify(cell)})`,
+                );
+            }
+            // The long names are cut with an ellipsis, whole in their title; the note is clamped.
+            if (!measured.link?.cut || !measured.link.ellipsis || measured.link.title !== host)
+              found.push(
+                `${label}: the hostname isn't cut with its title (${JSON.stringify(measured.link)})`,
+              );
+            if (!measured.service?.cut || measured.service.title !== name)
+              found.push(
+                `${label}: the service isn't cut with its title (${JSON.stringify(measured.service)})`,
+              );
+            if (!measured.note || measured.note.length < 100 || !measured.note.clamped)
+              found.push(
+                `${label}: the DNS note isn't long and clamped (${JSON.stringify(measured.note)})`,
+              );
+            // Each width's layout.
+            const dns = cells.dns;
+            const https = cells.https;
+            const hostname = cells.hostname;
+            const service = cells.service;
+            const actions = cells.actions;
+            if (!dns || !https || !hostname || !service || !actions) continue;
+            if (width >= 1280) {
+              expect(measured.headers).toEqual(["Hostname", "Service", "DNS", "HTTPS", "Actions"]);
+              if (!(dns.right <= https.left && dns.top === https.top))
+                found.push(`${label}: DNS and HTTPS aren't side by side`);
+            } else if (width >= 640) {
+              // DNS and HTTPS share one column, headed "Status", one under the other.
+              expect(measured.headers).toEqual(["Hostname", "Service", "Status", "Actions"]);
+              if (!(dns.left === https.left && dns.bottom <= https.top))
+                found.push(`${label}: DNS isn't over HTTPS in one column`);
+            } else {
+              // The hostname, the service under it, then DNS and HTTPS; actions at the row's end.
+              if (
+                !(
+                  hostname.bottom <= service.top &&
+                  service.bottom <= dns.top &&
+                  dns.bottom <= https.top &&
+                  actions.left >= hostname.right &&
+                  actions.top < hostname.bottom
+                )
+              )
+                found.push(`${label}: the row doesn't stack (${JSON.stringify(cells)})`);
+            }
+            // At every width the cells keep their own column headers for screen readers, and the
+            // labels on screen ("DNS", "HTTPS") are hidden from them.
+            const table = target.locator('[data-hostname-part="custom"] .nz-hostnames-table');
+            for (const header of ["Hostname", "Service", "DNS", "HTTPS", "Actions"]) {
+              if (
+                (await table.getByRole("columnheader", { name: header, exact: true }).count()) !== 1
+              )
+                found.push(`${label}: no "${header}" column header for screen readers`);
+            }
+            expect(await table.getByRole("columnheader", { name: "Status" }).count()).toBe(0);
+            expect(await row.getByRole("cell").count()).toBe(5);
+            expect(
+              await row
+                .locator(".nz-hn-state-label")
+                .evaluateAll((labels) => labels.map((item) => item.getAttribute("aria-hidden"))),
+            ).toEqual(["true", "true"]);
+            await target.screenshot({
+              path: join(SHOTS, `domains-hostnames-${width}-${theme}.png`),
+              fullPage: true,
+            });
+          } finally {
+            await own.close();
+          }
+        }
+      }
+
+      // Keyboard focus shows a cut hostname whole: it wraps while its cell has focus.
+      await page.goto(`${base}/domains?view=custom`);
+      const link = page.locator(
+        `[data-hostname-row="${added.hostname.id}"] [data-hostname-cell="hostname"] a.nz-text-link`,
+      );
+      await link.waitFor();
+      expect(await link.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(
+        true,
+      );
+      await link.focus();
+      expect(
+        await link.evaluate(
+          (element) =>
+            element.matches(":focus-visible") && element.scrollWidth <= element.clientWidth,
+        ),
+      ).toBe(true);
+    } finally {
+      await api.call("DELETE", `/domains/hostnames/${added.hostname.id}`).catch(() => null);
+      await api
+        .call("POST", `/services/${created.service.id}/delete`, {
+          confirm: name,
+          alsoDeleteCopyIds: [],
+        })
+        .catch(() => null);
+    }
+    expect(found).toEqual([]);
+  }, 240_000);
 
   test("the Deployments page lists the deploy, and its detail shows the build log", async () => {
     await page.goto(`${base}/deployments`, { waitUntil: "load" });
