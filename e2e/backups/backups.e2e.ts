@@ -116,20 +116,11 @@ async function deployAndWait(serviceId: string, name: string) {
 }
 
 /**
- * The mysql client inside the container talks to the server over its socket file, which
- * Nearzero's readiness check (over TCP, like apps and backups) doesn't look at. Waits for the
- * socket, and shows what the server logged when it never answers there.
+ * The mysql client inside a MySQL container, over TCP like Nearzero's readiness check, its backups
+ * and apps. Its socket can't be relied on: on CI's x64 machines MySQL 8.4.13's server put its
+ * socket in /var/lib/mysql, not where the client looks.
  */
-async function mysqlSocketReady(container: string): Promise<void> {
-  const deadline = Date.now() + 60_000;
-  while ((await HOST.exec(`docker exec ${container} mysqladmin ping --silent`)).code !== 0) {
-    if (Date.now() > deadline) {
-      const logs = await HOST.exec(`docker logs --tail 60 ${container} 2>&1`);
-      throw new Error(`MySQL never answered on its socket. Its log:\n${logs.out}`);
-    }
-    await Bun.sleep(1000);
-  }
-}
+const MYSQL_TCP = "-h 127.0.0.1 --protocol=TCP";
 
 async function createDatabase(kind: string, name: string, settings: Record<string, unknown> = {}) {
   const reply = await owner.post(`/environments/${environmentId}/services`, {
@@ -435,9 +426,8 @@ describe("backups to MinIO through the runner", () => {
     const container = await containerOf(db.id);
     const mysql = (query: string) =>
       HOST.must(
-        `docker exec -e MYSQL_PWD=${db.password} ${container} mysql -u${db.user} ${db.database} -N -e "${query}"`,
+        `docker exec -e MYSQL_PWD=${db.password} ${container} mysql ${MYSQL_TCP} -u${db.user} ${db.database} -N -e "${query}"`,
       );
-    await mysqlSocketReady(container);
     await mysql(
       "create table items (id int primary key, name varchar(20)); insert into items values (1, 'one'), (2, 'two')",
     );
@@ -720,14 +710,13 @@ describe("restoring into the database a backup came from, and 0.1.x's backups (R
   test("MySQL and MongoDB: 0.1.x's dumps (no database named, .bson.gz) restore", async () => {
     const my = await createDatabase("mysql", "my-legacy", { settings: { databaseName: "app" } });
     const myContainer = await containerOf(my.id);
-    await mysqlSocketReady(myContainer);
     const mysql = (query: string) =>
       HOST.must(
-        `docker exec -e MYSQL_PWD=${my.password} ${myContainer} mysql -u${my.user} app -N -e "${query}"`,
+        `docker exec -e MYSQL_PWD=${my.password} ${myContainer} mysql ${MYSQL_TCP} -u${my.user} app -N -e "${query}"`,
       );
     await mysql("create table items (id int primary key); insert into items values (1), (2), (3)");
     await HOST.must(
-      `docker exec -e MYSQL_PWD=${my.password} ${myContainer} sh -c 'mysqldump -u${my.user} --no-tablespaces --single-transaction app | gzip' > /tmp/nz-legacy/my.sql.gz`,
+      `docker exec -e MYSQL_PWD=${my.password} ${myContainer} sh -c 'mysqldump ${MYSQL_TCP} -u${my.user} --no-tablespaces --single-transaction app | gzip' > /tmp/nz-legacy/my.sql.gz`,
     );
     const myLegacy = "2026-11-21T03-00-00-456Z.sql.gz";
     await putInBucket("my.sql.gz", `${my.appName}/legacy/${myLegacy}`);
