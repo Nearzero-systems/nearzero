@@ -417,15 +417,124 @@ describe("traffic goes where the app listens, or the deploy says why not (32.27b
     );
   });
 
-  test("nothing listening after the wait fails, and says so", async () => {
+  test("nothing listening after the wait fails when the old version listened, and says so", async () => {
     const service = await app({ image: "node:24-alpine" });
-    runner.listeningAnswer = () => ({ readable: true, via: "namespace", sockets: [] });
+    const first = await deployAndRun(service.id);
+    expect(first.status).toBe("active");
+    runner.listeningAnswer = (container) =>
+      container.labels[NEARZERO_LABELS.deployment] === first.id
+        ? { readable: true, via: "namespace", sockets: [{ port: 3000, address: "0.0.0.0" }] }
+        : { readable: true, via: "namespace", sockets: [] };
     const done = await deployAndRun(service.id);
     expect(done.status).toBe("failed");
     expect(done.error).toBe(
       "The new version is running, but nothing accepts connections on port 3000 after 2 seconds, so visitors would get Bad Gateway. Check its logs: it may be stuck before it starts its server, or exit its server on an error.",
     );
     expect(await logOf(done.id)).toContain("listening on 3000");
+    expect(running(service.id)).toEqual([first.id]);
+  });
+
+  test("a first version that never listens goes live, and the log names the hostname that answers Bad Gateway (32.29a)", async () => {
+    const service = await app({ image: "node:24-alpine" });
+    runner.listeningAnswer = () => ({ readable: true, via: "namespace", sockets: [] });
+    const done = await deployAndRun(service.id);
+    expect(done.status).toBe("active");
+    expect(running(service.id)).toEqual([done.id]);
+    expect(routedPort()).toBe(3000);
+    expect(await logOf(done.id)).toContain(
+      "Nothing in the new version accepts connections on port 3000, so web.example.test answers Bad Gateway. That's expected for a worker or a bot: remove its hostname on Domains so it isn't given one.",
+    );
+  });
+
+  test("a new version that stops while its sockets are read fails as a failed start (32.29a)", async () => {
+    const service = await app({ image: "node:24-alpine" });
+    const first = await deployAndRun(service.id);
+    expect(first.status).toBe("active");
+    const firstHost = routedTo();
+    // As today's runner answers: it stopped between the pipeline's look and the reading.
+    runner.listeningAnswer = (container) => {
+      if (container.labels[NEARZERO_LABELS.deployment] === first.id) {
+        return { readable: true, via: "namespace", sockets: [{ port: 3000, address: "0.0.0.0" }] };
+      }
+      container.state = "exited";
+      container.exitCode = 1;
+      container.output = "Error: lost the database\n";
+      return { readable: false, reason: "The container isn't running." };
+    };
+    const done = await deployAndRun(service.id);
+    expect(done.status).toBe("failed");
+    expect(done.error).toBe("The new version exited with code 1.");
+    const text = await logOf(done.id);
+    expect(text).toContain("Error: lost the database");
+    expect(text).not.toContain("Couldn't check which ports the app listens on.");
+    expect(running(service.id)).toEqual([first.id]);
+    expect(runner.serviceContainers(service.id)).toHaveLength(1);
+    expect(routedTo()).toBe(firstHost);
+  });
+
+  test("a port typed while the deploy runs isn't overwritten by the one it found (32.29a)", async () => {
+    const service = await app({ image: "node:24-alpine" });
+    await owner.put(`/services/${service.id}/variables`, { text: "PORT=5000\n" });
+    let typed = false;
+    runner.listeningAnswer = async (container) => {
+      if (!typed) {
+        typed = true;
+        const saved = await owner.patch(`/services/${service.id}`, {
+          settings: { servicePort: 4000 },
+        });
+        expect(saved.status).toBe(200);
+      }
+      return {
+        readable: true,
+        via: "namespace",
+        sockets: [{ port: Number(container.env.PORT), address: "0.0.0.0" }],
+      };
+    };
+    const done = await deployAndRun(service.id);
+    expect(done.status).toBe("active");
+    expect(typed).toBe(true);
+    // This deploy's traffic went where it found the app; the typed port stays for the next one.
+    expect(routedPort()).toBe(5000);
+    const settings = await settingsOf(service.id);
+    expect(settings.servicePort).toBe(4000);
+    expect(settings.servicePortAuto).toBeUndefined();
+    expect(settings.servicePortSource).toBeUndefined();
+    expect((await owner.get(`/services/${service.id}`)).body.service.settings).toMatchObject({
+      servicePort: 4000,
+    });
+  });
+
+  test("a port that can't be saved after traffic moved is logged, and the new version keeps serving (32.29a)", async () => {
+    const service = await app({ image: "node:24-alpine" });
+    const first = await deployAndRun(service.id);
+    expect(first.status).toBe("active");
+    await owner.put(`/services/${service.id}/variables`, { text: "PORT=5000\n" });
+    // The database refuses to change the saved port, as a lost connection would.
+    await sql`create or replace function nz_test_refuse_port() returns trigger language plpgsql as $$
+      begin
+        if new.settings -> 'servicePort' is distinct from old.settings -> 'servicePort' then
+          raise exception 'the database went away';
+        end if;
+        return new;
+      end $$`.execute(h.test.db);
+    await sql`create trigger nz_test_refuse_port before update on service for each row execute function nz_test_refuse_port()`.execute(
+      h.test.db,
+    );
+    let done: { id: string; status: string };
+    try {
+      done = await deployAndRun(service.id);
+    } finally {
+      await sql`drop trigger nz_test_refuse_port on service`.execute(h.test.db);
+      await sql`drop function nz_test_refuse_port()`.execute(h.test.db);
+    }
+    expect(done.status).toBe("active");
+    expect(running(service.id)).toEqual([done.id]);
+    expect(routedPort()).toBe(5000);
+    expect(routedTo()).toBe(runner.serviceContainers(service.id)[0]?.name as string);
+    expect(await logOf(done.id)).toContain(
+      "Traffic goes to port 5000, but it couldn't be saved as the service port: the database went away. The next deploy works it out again.",
+    );
+    expect(await settingsOf(service.id)).toMatchObject({ servicePort: 3000 });
   });
 
   test("a runner that can't tell skips the check and says so; an app with no route isn't checked", async () => {

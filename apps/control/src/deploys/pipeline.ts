@@ -49,7 +49,12 @@ import {
   recordMountApproval,
   workspaceMayUseHost,
 } from "../service-runtime/host-mounts.ts";
-import { Cancelled, type ServerOps } from "../service-runtime/server-ops.ts";
+import {
+  Cancelled,
+  type ContainerSummary,
+  reasonOf,
+  type ServerOps,
+} from "../service-runtime/server-ops.ts";
 import { copiesOf, loadService, secretsContext } from "../services/records.ts";
 import type { ControlServices } from "../services.ts";
 import { cloneUpload, uploadOwner } from "../sources/uploads.ts";
@@ -59,7 +64,12 @@ import { applicationApplied, databaseApplied } from "./applied.ts";
 import { fetchGitSource } from "./git-fetch.ts";
 import { HEALTH_RELOAD_TITLE, healthReloadLine } from "./health-watch.ts";
 import type { HostnameAnswer } from "./hostnames.ts";
-import { checkListening } from "./listen-check.ts";
+import {
+  checkListening,
+  type PreviousVersion,
+  previousFrom,
+  unservedLine,
+} from "./listen-check.ts";
 import type { DeployLog } from "./log.ts";
 import { recordApplied } from "./pending.ts";
 import type { DeployOutcome } from "./queue.ts";
@@ -453,23 +463,82 @@ async function waitStable(
  * The end of a failed start: the reason, then the container's last output, cleaned of the
  * service's variable values, logins in connection strings and escape codes (31b G2-01), since
  * everyone who sees the deployments reads it, variables or not (spec 11.4, 23.4).
+ *
+ * `putBack` is the server's uncancellable operations (32.28b): the new container is stopped and
+ * removed even when the deploy is cancelled during this cleanup (32.29a), so a failed version is
+ * never left running beside, or instead of, the old one.
  */
 async function failStart(
   ctx: PipelineContext,
+  putBack: ServerOps,
   id: string,
   reason: string,
   values: Iterable<string>,
 ): Promise<never> {
-  const output = cleanContainerOutput(await ctx.ops.lastOutput(id, 100).catch(() => ""), values);
-  ctx.log.line(reason);
-  if (output.trim()) {
-    ctx.log.line("Its last output:");
-    ctx.log.line(output);
-  } else {
-    ctx.log.line("It printed nothing before it stopped.");
+  try {
+    const output = cleanContainerOutput(await putBack.lastOutput(id, 100).catch(() => ""), values);
+    ctx.log.line(reason);
+    if (output.trim()) {
+      ctx.log.line("Its last output:");
+      ctx.log.line(output);
+    } else {
+      ctx.log.line("It printed nothing before it stopped.");
+    }
+  } finally {
+    await putBack.stopAndRemove(id, 5).catch(() => {});
   }
-  await ctx.ops.stopAndRemove(id, 5).catch(() => {});
   throw new DeployFailure(reason);
+}
+
+/**
+ * Starts the previous version again after a failed or cancelled deploy stopped it (an app that
+ * publishes ports, a database), with operations a cancel doesn't stop. The log says what really
+ * happened.
+ */
+async function startAgain(
+  putBack: ServerOps,
+  log: DeployLog,
+  containers: readonly ContainerSummary[],
+): Promise<void> {
+  if (containers.length === 0) return;
+  let failure: string | null = null;
+  for (const container of containers) {
+    await putBack.command("container.start", { id: container.id }).catch((error: unknown) => {
+      failure ??= reasonOf(error);
+    });
+  }
+  log.line(
+    failure === null
+      ? "The previous version was started again."
+      : `The previous version couldn't be started again: ${failure}`,
+  );
+}
+
+/**
+ * What the version being replaced listens on (32.29a): asked of each of its running containers.
+ * One that listens on some TCP port is enough. One that stopped meanwhile isn't running, so it
+ * says nothing; one whose sockets can't be read while it runs leaves it unknown.
+ */
+async function previousVersion(
+  ops: ServerOps,
+  running: readonly ContainerSummary[],
+): Promise<PreviousVersion> {
+  let found: PreviousVersion = { kind: "none" };
+  for (const container of running) {
+    const answer = previousFrom(await ops.listening(container.id));
+    if (answer.kind === "listened") return answer;
+    if (answer.kind === "unknown") {
+      const info = await ops.inspect(container.id).catch((error: unknown) => {
+        if (error instanceof Cancelled) throw error;
+        return undefined;
+      });
+      if (info === null || info?.running === false) continue;
+      found = answer;
+    } else if (found.kind === "none") {
+      found = answer;
+    }
+  }
+  return found;
 }
 
 /** The new version didn't accept connections where its routes send them (32.27b). */
@@ -550,7 +619,8 @@ async function collectRoutes(
 /**
  * Saves where an untyped service port came from (settings.servicePortSource, for the Overview),
  * merged in so nothing else saved meanwhile is overwritten. Hostnames route to the service port,
- * read from the settings. A Reload keeping the last port keeps its source too.
+ * read from the settings. A Reload keeping the last port keeps its source too. Only while the
+ * port is still automatic (32.29a): a port typed while the deploy ran stays as it was typed.
  */
 async function saveServicePort(
   db: Db,
@@ -570,14 +640,17 @@ async function saveServicePort(
     source === "previous"
       ? sql`jsonb_build_object('servicePort', ${port}::int)`
       : sql`jsonb_build_object('servicePort', ${port}::int, 'servicePortSource', ${source}::text)`;
-  await db
+  const written = await db
     .updateTable("service")
     .set({
       settings: sql`coalesce(settings, '{}'::jsonb) || ${change}`,
       updated_at: new Date(),
     })
     .where("id", "=", service.id)
-    .execute();
+    // Saved as a JSON true (services/kinds/application.ts); typing a port removes it.
+    .where(sql<boolean>`settings -> 'servicePortAuto' = 'true'::jsonb`)
+    .executeTakeFirst();
+  if (written.numUpdatedRows === 0n) return;
   service.settings = {
     ...(service.settings ?? {}),
     servicePort: port,
@@ -919,22 +992,34 @@ async function deployApplication(
       : {};
   const stopFirst = settings.ports.length > 0;
   const runningOld = old.filter((container) => container.state === "running");
-  if (stopFirst && runningOld.length > 0) {
-    log.line("This app publishes ports, so the running version stops before the new one starts.");
-    for (const container of runningOld) {
-      await ops.command("container.stop", { id: container.id, timeoutSeconds: 10 }, 40_000);
-    }
-  }
-  // Putting things back after a failed start runs even when the deploy was cancelled (32.28b):
-  // the new container goes and the old version serves as before.
+  // Putting things back after a failed start runs even when the deploy was cancelled (32.28b),
+  // also when the cancel lands during it (32.29a): the new container goes and the old version
+  // serves as before.
   const putBack = ops.uncancellable();
   const restoreOld = async () => {
-    if (!stopFirst) return;
-    for (const container of runningOld) {
-      await putBack.command("container.start", { id: container.id }).catch(() => {});
-    }
-    if (runningOld.length > 0) log.line("The previous version was started again.");
+    if (stopFirst) await startAgain(putBack, log, runningOld);
   };
+  // What the version being replaced listens on decides whether nothing listening fails the new
+  // one (32.29a). It is asked when the check begins; an app that publishes ports stops its old
+  // version first, so for it the question is asked before that.
+  let previous: Promise<PreviousVersion> | null = null;
+  const askPrevious = () => {
+    previous ??= previousVersion(ops, runningOld);
+    return previous;
+  };
+  if (stopFirst && runningOld.length > 0) {
+    await askPrevious();
+    log.line("This app publishes ports, so the running version stops before the new one starts.");
+    try {
+      for (const container of runningOld) {
+        await ops.command("container.stop", { id: container.id, timeoutSeconds: 10 }, 40_000);
+      }
+    } catch (error) {
+      // A cancel (or a refusal) partway through starts again what was stopped.
+      await restoreOld();
+      throw error;
+    }
+  }
 
   const containerName = `${service.app_name}-${short}`;
   log.line(`Starting ${containerName}`);
@@ -1006,6 +1091,7 @@ async function deployApplication(
     try {
       await failStart(
         ctx,
+        putBack,
         containerId,
         waited.reason ?? "The new version didn't stay up.",
         // The service's own values; PORT is Nearzero's, and "listening on 3000" should stay.
@@ -1017,6 +1103,8 @@ async function deployApplication(
   }
 
   let urls: string[];
+  let finalPort = servicePort;
+  let portSource: ServicePortSource = chosen.source;
   try {
     // Traffic moves only to a version that accepts connections where it is sent (32.27b). No
     // hostname changes until it does (32.28b): the check looks at the planned routes.
@@ -1029,6 +1117,7 @@ async function deployApplication(
       })),
       servicePort,
       typed: typedPort !== null,
+      previous: askPrevious,
       read: () => ops.listening(containerId),
       stopped: stoppedSince(ops, containerId),
       log: (line) => log.line(line),
@@ -1036,8 +1125,11 @@ async function deployApplication(
     });
     if (listened.kind === "failed") throw new ListenFailure(listened.reason);
     if (listened.kind === "skipped") log.line(listened.line);
-    if (listened.kind === "moved") log.line(listened.line);
-    const finalPort = listened.kind === "moved" ? listened.port : servicePort;
+    if (listened.kind === "moved") {
+      log.line(listened.line);
+      finalPort = listened.port;
+      portSource = "listening";
+    }
     // Now for real: hostnames are given, replaced or moved, including any connected meanwhile.
     const answer = await collectRoutes(ctx, service, finalPort, false);
     if (listened.kind === "moved") {
@@ -1046,29 +1138,40 @@ async function deployApplication(
       );
     }
     urls = await writeRoutes(ctx, service, containerName, answer, finalPort);
-    if (typedPort === null) {
-      await saveServicePort(
-        db,
-        service,
-        finalPort,
-        listened.kind === "moved" ? "listening" : chosen.source,
-      );
+    if (listened.kind === "unserved") {
+      // A first version that never listens (a worker, a bot) still goes live (32.29a).
+      const hosts = answer.routes
+        .filter((route) => listened.ports.includes(route.port))
+        .map((route) => route.host);
+      const line = unservedLine(listened.ports, [...new Set(hosts)]);
+      if (line) log.line(line);
     }
   } catch (error) {
-    if (error instanceof ListenFailure) {
+    try {
       // As any failed start (23.1): its last output, the new container removed, the old back.
-      try {
-        await failStart(ctx, containerId, error.message, Object.values(runtime));
-      } finally {
-        await restoreOld();
+      if (error instanceof ListenFailure) {
+        await failStart(ctx, putBack, containerId, error.message, Object.values(runtime));
       }
+      await putBack.stopAndRemove(containerId, 5).catch(() => {});
+    } finally {
+      await restoreOld();
     }
-    await putBack.stopAndRemove(containerId, 5).catch(() => {});
-    await restoreOld();
     if (error instanceof Cancelled) throw error;
     throw new DeployFailure(
       `Traffic couldn't be switched to the new version: ${(error as Error).message}`,
     );
+  }
+  // Traffic moved, so the port it went to is saved now (32.28b). Saving it can't take the new
+  // version down (32.29a): a failure is only logged, and the next deploy works it out again.
+  if (typedPort === null) {
+    await saveServicePort(db, service, finalPort, portSource).catch((error: unknown) => {
+      const why = reasonOf(error)
+        .trim()
+        .replace(/[.\s]+$/, "");
+      log.line(
+        `Traffic goes to port ${finalPort}, but it couldn't be saved as the service port: ${why}. The next deploy works it out again.`,
+      );
+    });
   }
   // The router applies a route file on its own time: at once when idle, up to its reload
   // throttle (2 seconds) after another change. The old version keeps answering until then.
@@ -1199,18 +1302,21 @@ async function deployDatabase(ctx: PipelineContext, service: FullService): Promi
     (container) => container.labels[NEARZERO_LABELS.deployment] !== deployment.id,
   );
   const runningOld = old.filter((container) => container.state === "running");
+  // As for an application (32.29a): putting things back runs to its end even when the deploy is
+  // cancelled, also during it. The new container goes and the old database starts again.
+  const putBack = ops.uncancellable();
+  const restoreOld = () => startAgain(putBack, log, runningOld);
   if (runningOld.length > 0) {
     log.line("Stopping the running database so the new container can use its data.");
-    for (const container of runningOld) {
-      await ops.command("container.stop", { id: container.id, timeoutSeconds: 30 }, 60_000);
+    try {
+      for (const container of runningOld) {
+        await ops.command("container.stop", { id: container.id, timeoutSeconds: 30 }, 60_000);
+      }
+    } catch (error) {
+      await restoreOld();
+      throw error;
     }
   }
-  const restoreOld = async () => {
-    for (const container of runningOld) {
-      await ops.command("container.start", { id: container.id }).catch(() => {});
-    }
-    if (runningOld.length > 0) log.line("The previous version was started again.");
-  };
 
   const containerName = `${service.app_name}-${deployment.id.slice(0, 8)}`;
   log.line(`Starting ${containerName}`);
@@ -1241,7 +1347,7 @@ async function deployDatabase(ctx: PipelineContext, service: FullService): Promi
     containerId = created.id;
     await ops.command("container.start", { id: containerId }, 120_000);
   } catch (error) {
-    await removeLeftovers(ctx, service.id).catch(() => {});
+    await removeLeftovers({ ...ctx, ops: putBack }, service.id).catch(() => {});
     await restoreOld();
     if (error instanceof Cancelled) throw error;
     throw new DeployFailure(`The database couldn't start: ${(error as Error).message}`);
@@ -1268,13 +1374,13 @@ async function deployDatabase(ctx: PipelineContext, service: FullService): Promi
         : {}),
     });
   } catch (error) {
-    await ops.stopAndRemove(containerId, 5).catch(() => {});
+    await putBack.stopAndRemove(containerId, 5).catch(() => {});
     await restoreOld();
     throw error;
   }
   if (!waited.ok) {
     try {
-      await failStart(ctx, containerId, waited.reason ?? "The database didn't stay up.", [
+      await failStart(ctx, putBack, containerId, waited.reason ?? "The database didn't stay up.", [
         ...Object.values(variables),
         ...Object.values(spec.env),
         secrets.password,
@@ -1286,14 +1392,21 @@ async function deployDatabase(ctx: PipelineContext, service: FullService): Promi
   }
   if (kind === "mongodb" && settings.replicaSet) {
     const init = mongoReplicaSetInit(settings, secrets, service.app_name);
-    const result = await ops.execCapture(containerId, init.command, {
-      env: init.env,
-      timeoutSeconds: 60,
-      secrets: spec.secrets,
-    });
+    let result: { exitCode: number | null; output: string };
+    try {
+      result = await ops.execCapture(containerId, init.command, {
+        env: init.env,
+        timeoutSeconds: 60,
+        secrets: spec.secrets,
+      });
+    } catch (error) {
+      await putBack.stopAndRemove(containerId, 10).catch(() => {});
+      await restoreOld();
+      throw error;
+    }
     if (result.exitCode !== 0) {
       log.line(result.output.trim());
-      await ops.stopAndRemove(containerId, 10).catch(() => {});
+      await putBack.stopAndRemove(containerId, 10).catch(() => {});
       await restoreOld();
       throw new DeployFailure(
         "The replica set couldn't be set up. The log shows MongoDB's answer.",

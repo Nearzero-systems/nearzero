@@ -9,8 +9,9 @@ import {
 } from "bun:test";
 import { NEARZERO_LABELS } from "@nearzero/shared";
 import { sql } from "kysely";
+import { healthWatch, watchHealth } from "../src/deploys/health-watch.ts";
 import { HostnameProviders } from "../src/deploys/hostnames.ts";
-import { listenWait } from "../src/deploys/listen-check.ts";
+import { listenWait, PREVIOUS_SILENT } from "../src/deploys/listen-check.ts";
 import { registerDomainHostnames } from "../src/domains/hostname-provider.ts";
 import { type DnsLookup, LookupError } from "../src/domains/settings.ts";
 import { createJobCatalog } from "../src/jobs/catalog.ts";
@@ -32,7 +33,9 @@ import { makeProject, makeService } from "./support/projects.ts";
  * A failed port check keeps the app's hostnames (spec 32.28b), end to end against the fake runner
  * and the real domains provider: a deploy changes no hostname, route or DNS record until the new
  * version passes its listen check (32.27b), saves no service port when it fails, and a hostname
- * connected while it waits keeps its route.
+ * connected while it waits keeps its route. Workers and bots, which get a hostname too but never
+ * listen, deploy, redeploy and reload (32.29a), while a web app whose new version never listens
+ * still fails.
  */
 
 setDefaultTimeout(60_000);
@@ -153,6 +156,23 @@ function running(serviceId: string) {
     .map((container) => container.labels[NEARZERO_LABELS.deployment]);
 }
 
+/** Docker's own DNS server, which listens in every container on a user-defined network. */
+const RESOLVER = { port: 38409, address: "127.0.0.11" };
+
+/** The containers of deployments other than `serving` answer `answer`; that one listens on PORT. */
+function newVersionsAnswer(serving: string, answer: (container: FakeContainer) => unknown) {
+  runner.listeningAnswer = (container) =>
+    container.labels[NEARZERO_LABELS.deployment] === serving
+      ? {
+          readable: true,
+          via: "namespace",
+          sockets: [RESOLVER, { port: Number(container.env.PORT) || 3000, address: "0.0.0.0" }],
+        }
+      : answer(container);
+}
+
+const NOTHING = () => ({ readable: true, via: "namespace", sockets: [RESOLVER] });
+
 /** The container a deployment started. */
 function containerOf(serviceId: string, deploymentId: string): string | undefined {
   return runner
@@ -231,7 +251,8 @@ describe("a failed port check keeps the app's hostnames (32.28b)", () => {
     expect(servedBy).toBeDefined();
     const settingsBefore = await settingsOf(service.id);
 
-    runner.listeningAnswer = () => ({ readable: true, via: "namespace", sockets: [] });
+    // The old version listens; the new one never does, so it fails (32.29a keeps this).
+    newVersionsAnswer(first.id, NOTHING);
     const failed = await deployAndRun(service.id);
     expect(failed.status).toBe("failed");
     expect(failed.error).toStartWith("The new version is running, but nothing accepts connections");
@@ -267,14 +288,16 @@ describe("a failed port check keeps the app's hostnames (32.28b)", () => {
     const before = await everything();
     let deploymentId = "";
     let asked = false;
-    runner.listeningAnswer = async () => {
+    newVersionsAnswer(first.id, () => {
       if (!asked) {
         asked = true;
-        const cancelled = await owner.post(`/deployments/${deploymentId}/cancel`, {});
-        expect(cancelled.body.stopping).toBe(true);
+        return owner.post(`/deployments/${deploymentId}/cancel`, {}).then((cancelled) => {
+          expect(cancelled.body.stopping).toBe(true);
+          return NOTHING();
+        });
       }
-      return { readable: true, via: "namespace", sockets: [] };
-    };
+      return NOTHING();
+    });
     const reply = await owner.post(`/services/${service.id}/deployments`, {});
     deploymentId = reply.body.deployment.id;
     await runJobs();
@@ -288,9 +311,15 @@ describe("a failed port check keeps the app's hostnames (32.28b)", () => {
 
   test("a first deploy that fails its check gives no hostname; the planned one is checked", async () => {
     const service = await app();
-    runner.listeningAnswer = () => ({ readable: true, via: "namespace", sockets: [] });
+    // Listening only on 127.0.0.1 is always a mistake, so a first deploy fails on it too.
+    runner.listeningAnswer = () => ({
+      readable: true,
+      via: "namespace",
+      sockets: [RESOLVER, { port: 3000, address: "127.0.0.1" }],
+    });
     const failed = await deployAndRun(service.id);
     expect(failed.status).toBe("failed");
+    expect(failed.error).toStartWith("The app listens on 127.0.0.1:3000");
     expect(await logOf(failed.id)).toContain("Waiting for the app to listen on port 3000…");
     const after = await everything();
     expect(after.hostnames).toEqual([]);
@@ -315,30 +344,30 @@ describe("a failed port check keeps the app's hostnames (32.28b)", () => {
 
     // The PORT variable would move it to 5000, but the new version never listens.
     await owner.put(`/services/${service.id}/variables`, { text: "PORT=5000\n" });
-    runner.listeningAnswer = () => ({ readable: true, via: "namespace", sockets: [] });
+    newVersionsAnswer(first.id, NOTHING);
     const failed = await deployAndRun(service.id);
     expect(failed.status).toBe("failed");
     expect(await logOf(failed.id)).toContain("Service port 5000: your PORT variable.");
     expect(await settingsOf(service.id)).toEqual(saved);
 
     // Nor does one whose app listens elsewhere, on more than one port.
-    runner.listeningAnswer = () => ({
+    newVersionsAnswer(first.id, () => ({
       readable: true,
       via: "namespace",
       sockets: [
         { port: 8080, address: "0.0.0.0" },
         { port: 9229, address: "0.0.0.0" },
       ],
-    });
+    }));
     expect((await deployAndRun(service.id)).status).toBe("failed");
     expect(await settingsOf(service.id)).toEqual(saved);
 
     // The port the app listens on is saved once traffic moved there.
-    runner.listeningAnswer = () => ({
+    newVersionsAnswer(first.id, () => ({
       readable: true,
       via: "namespace",
       sockets: [{ port: 8080, address: "::" }],
-    });
+    }));
     const moved = await deployAndRun(service.id);
     expect(moved.status).toBe("active");
     expect(await settingsOf(service.id)).toMatchObject({
@@ -412,5 +441,123 @@ describe("a failed port check keeps the app's hostnames (32.28b)", () => {
     }[];
     const late = routes.find((route) => route.hostnames.includes("late.example.org"));
     expect(late?.upstream).toMatchObject({ host: containerOf(service.id, done.id), port: 3000 });
+  });
+});
+
+describe("workers and bots deploy again (32.29a)", () => {
+  test("a worker that never listens goes live at its hostname, which the log names; its redeploys, Reloads and health replacements aren't checked", async () => {
+    const service = await app();
+    runner.listeningAnswer = NOTHING;
+    const first = await deployAndRun(service.id);
+    expect(first.status).toBe("active");
+    const [row] = await h.test.db
+      .selectFrom("hostname")
+      .select("host")
+      .where("service_id", "=", service.id)
+      .execute();
+    const host = row?.host as string;
+    expect(host).toMatch(/^[a-z][a-z0-9]{7}\.apps\.example\.com$/);
+    const text = await logOf(first.id);
+    expect(text).toContain("Waiting for the app to listen on port 3000…");
+    expect(text).toContain(
+      `Nothing in the new version accepts connections on port 3000, so ${host} answers Bad Gateway. That's expected for a worker or a bot: remove its hostname on Domains so it isn't given one.`,
+    );
+    expect(text).toContain(`It's live at: https://${host}`);
+    expect(running(service.id)).toEqual([first.id]);
+    const routes = () =>
+      [...runner.routes.values()] as { hostnames: string[]; upstream: { host: string } }[];
+    expect(routes()).toHaveLength(1);
+    expect(routes()[0]?.upstream.host).toBe(containerOf(service.id, first.id) as string);
+    expect(await settingsOf(service.id)).toMatchObject({
+      servicePort: 3000,
+      servicePortSource: "default",
+    });
+
+    // Redeploy: the running version accepts no connections, so nothing is checked or waited for.
+    const firstContainer = runner.serviceContainers(service.id)[0]?.id as string;
+    runner.commands.length = 0;
+    const again = await deployAndRun(service.id);
+    expect(again.status).toBe("active");
+    const againLog = await logOf(again.id);
+    expect(againLog.split(PREVIOUS_SILENT).length - 1).toBe(1);
+    expect(againLog).not.toContain("Waiting for the app to listen");
+    expect(againLog).not.toContain("Bad Gateway");
+    // Only the version being replaced was asked: the new one was never read, so never waited for.
+    expect(runner.commandsOf("container.listening").map((command) => command.params.id)).toEqual([
+      firstContainer,
+    ]);
+    expect(running(service.id)).toEqual([again.id]);
+    expect(routes()[0]?.upstream.host).toBe(containerOf(service.id, again.id) as string);
+
+    // Reload, and the health watch's replacement of an unhealthy container, alike.
+    const reloaded = await owner.post(`/services/${service.id}/reload`, {});
+    expect(reloaded.status).toBe(200);
+    await runJobs();
+    const reload = (await owner.get(`/deployments/${reloaded.body.deploymentId}`)).body.deployment;
+    expect(reload).toMatchObject({ status: "active", trigger: "reload" });
+    expect(await logOf(reload.id)).toContain(PREVIOUS_SILENT);
+
+    const saved = { ...healthWatch };
+    healthWatch.graceMs = 100;
+    try {
+      for (const container of runner.serviceContainers(service.id)) {
+        container.statusText = "Up 1 hour (unhealthy)";
+      }
+      await runner.sendState();
+      expect(await watchHealth(h.services)).toEqual({ replaced: [], reported: [] });
+      await Bun.sleep(150);
+      await runner.sendState();
+      expect(await watchHealth(h.services)).toEqual({ replaced: [service.id], reported: [] });
+      await runJobs();
+      const [fresh] = (await owner.get(`/services/${service.id}/deployments`)).body.deployments as {
+        id: string;
+        title: string;
+      }[];
+      expect(fresh?.title).toBe("Health check failing: replaced with a fresh container");
+      expect((await owner.get(`/deployments/${fresh?.id}`)).body.deployment.status).toBe("active");
+      expect(await logOf(fresh?.id as string)).toContain(PREVIOUS_SILENT);
+    } finally {
+      Object.assign(healthWatch, saved);
+    }
+  });
+
+  test("a worker that publishes a port is asked before its running version stops", async () => {
+    const service = await app();
+    const ports = await owner.put(`/services/${service.id}/ports`, {
+      ports: [{ containerPort: 5000, publishedPort: 15000, protocol: "udp" }],
+    });
+    expect(ports.status).toBe(200);
+    runner.listeningAnswer = NOTHING;
+    const first = await deployAndRun(service.id);
+    expect(first.status).toBe("active");
+    const firstContainer = runner.serviceContainers(service.id)[0]?.id as string;
+    runner.commands.length = 0;
+    const again = await deployAndRun(service.id);
+    expect(again.status).toBe("active");
+    const text = await logOf(again.id);
+    expect(text).toContain(PREVIOUS_SILENT);
+    expect(text).toContain(
+      "This app publishes ports, so the running version stops before the new one starts.",
+    );
+    const kinds = runner.commands.map((command) => `${command.kind} ${command.params.id ?? ""}`);
+    expect(kinds.indexOf(`container.listening ${firstContainer}`)).toBeGreaterThanOrEqual(0);
+    expect(kinds.indexOf(`container.listening ${firstContainer}`)).toBeLessThan(
+      kinds.indexOf(`container.stop ${firstContainer}`),
+    );
+    expect(running(service.id)).toEqual([again.id]);
+  });
+
+  test("a web app whose new version never listens still fails, and the old version keeps serving", async () => {
+    const service = await app();
+    const first = await deployAndRun(service.id);
+    expect(first.status).toBe("active");
+    newVersionsAnswer(first.id, NOTHING);
+    const failed = await deployAndRun(service.id);
+    expect(failed.status).toBe("failed");
+    expect(failed.error).toBe(
+      "The new version is running, but nothing accepts connections on port 3000 after 2 seconds, so visitors would get Bad Gateway. Check its logs: it may be stuck before it starts its server, or exit its server on an error.",
+    );
+    expect(running(service.id)).toEqual([first.id]);
+    expect(runner.serviceContainers(service.id)).toHaveLength(1);
   });
 });

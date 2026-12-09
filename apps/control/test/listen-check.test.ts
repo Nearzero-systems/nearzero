@@ -7,12 +7,15 @@ import {
   judge,
   type ListenRoute,
   listWords,
+  type PreviousVersion,
+  unservedLine,
   waitingLine,
 } from "../src/deploys/listen-check.ts";
 
 /**
- * The deploy's listen check (spec 32.27b), with a fake runner answer and a fake clock: every
- * outcome and its exact words, the wait, the settling, and the skip.
+ * The deploy's listen check (spec 32.27b, 32.29a), with a fake runner answer and a fake clock:
+ * every outcome and its exact words, the wait, the settling, and the skip; and what the version
+ * being replaced listened on, which decides whether nothing listening fails.
  */
 
 const ROUTE: ListenRoute = { host: "api.example.com", port: 3000, ownPort: false };
@@ -27,15 +30,22 @@ async function run(
     typed?: boolean;
     stopped?: () => Promise<string | null>;
     wait?: { timeoutMs: number; pollMs: number; settleMs: number };
+    /** What the version being replaced listened on: a web app's, unless a test says otherwise. */
+    previous?: PreviousVersion;
   } = {},
 ) {
   let clock = 0;
   let reads = 0;
+  let asked = 0;
   const lines: string[] = [];
   const outcome = await checkListening({
     routes: options.routes ?? [ROUTE],
     servicePort: options.servicePort ?? 3000,
     typed: options.typed ?? false,
+    previous: async () => {
+      asked++;
+      return options.previous ?? { kind: "listened" };
+    },
     read: async () => {
       const answer = answers[Math.min(reads++, answers.length - 1)] as
         | ListeningSocket[]
@@ -51,7 +61,7 @@ async function run(
     },
     now: () => clock,
   });
-  return { outcome, lines, reads, elapsed: clock };
+  return { outcome, lines, reads, asked, elapsed: clock };
 }
 
 describe("words", () => {
@@ -95,6 +105,7 @@ describe("the check", () => {
     expect(result.outcome).toEqual({ kind: "ok" });
     expect(result.lines).toEqual([]);
     expect(result.reads).toBe(0);
+    expect(result.asked).toBe(0);
   });
 
   test("listening on all addresses: traffic moves at once, after one line", async () => {
@@ -249,6 +260,113 @@ describe("the check", () => {
     expect(result.outcome).toEqual({
       kind: "failed",
       reason: "The new version exited with code 1.",
+    });
+  });
+});
+
+describe("what the version being replaced listened on (32.29a)", () => {
+  const SILENT_LINE =
+    "The running version accepts no connections, so the new one isn't checked for a listening port.";
+
+  test("a running version that accepts no connections: skipped at once, without waiting or reading", async () => {
+    const result = await run([[]], { previous: { kind: "silent" } });
+    expect(result.outcome).toEqual({ kind: "skipped", line: SILENT_LINE });
+    expect(result.reads).toBe(0);
+    expect(result.elapsed).toBe(0);
+    // The pipeline writes the line; the check itself says nothing else.
+    expect(result.lines).toEqual([]);
+  });
+
+  test("no previous version: nothing listening after the wait moves traffic anyway, with the ports", async () => {
+    const result = await run([[all(38409, "127.0.0.11")]], { previous: { kind: "none" } });
+    expect(result.outcome).toEqual({ kind: "unserved", ports: [3000] });
+    expect(result.elapsed).toBe(120_000);
+    expect(result.lines).toEqual(["Waiting for the app to listen on port 3000…"]);
+    // An app that starts its server while it is waited for is fine as before.
+    const late = await run([[], [], [all(3000)]], { previous: { kind: "none" } });
+    expect(late.outcome).toEqual({ kind: "ok" });
+  });
+
+  test("a version that listened: nothing listening still fails, as in 32.27b", async () => {
+    const result = await run([[]], { previous: { kind: "listened" } });
+    expect(result.outcome).toMatchObject({
+      kind: "failed",
+      reason: expect.stringContaining(
+        "The new version is running, but nothing accepts connections on port 3000 after 2 minutes",
+      ),
+    });
+  });
+
+  test("a typed port, a hostname's own port or a loopback listener fails even with no previous version", async () => {
+    const none: PreviousVersion = { kind: "none" };
+    expect((await run([[all(5000)]], { typed: true, previous: none })).outcome).toMatchObject({
+      kind: "failed",
+      reason: expect.stringContaining("api.example.com sends traffic to port 3000"),
+    });
+    expect(
+      (
+        await run([[all(3000), all(5000)]], {
+          routes: [ROUTE, { host: "admin.example.com", port: 4000, ownPort: true }],
+          previous: none,
+        })
+      ).outcome,
+    ).toMatchObject({
+      kind: "failed",
+      reason: expect.stringContaining("admin.example.com sends traffic to port 4000"),
+    });
+    expect((await run([[all(3000, "127.0.0.1")]], { previous: none })).outcome).toMatchObject({
+      kind: "failed",
+      reason: expect.stringContaining("The app listens on 127.0.0.1:3000"),
+    });
+    expect((await run([[all(9229, "127.0.0.1")]], { previous: none })).outcome).toMatchObject({
+      kind: "failed",
+      reason: expect.stringContaining("The app listens on 127.0.0.1:9229"),
+    });
+  });
+
+  test("a version whose sockets couldn't be read (an older runner): skipped, saying why", async () => {
+    const result = await run([[]], {
+      previous: { kind: "unknown", reason: "This server's runner is older than this check." },
+    });
+    expect(result.outcome).toEqual({
+      kind: "skipped",
+      line: "Couldn't check which ports the app listens on. This server's runner is older than this check.",
+    });
+    expect(result.reads).toBe(0);
+    expect(result.elapsed).toBe(0);
+  });
+
+  test("the warning names the hostnames that answer Bad Gateway", () => {
+    expect(unservedLine([3000], ["worker.apps.example.com"])).toBe(
+      "Nothing in the new version accepts connections on port 3000, so worker.apps.example.com answers Bad Gateway. That's expected for a worker or a bot: remove its hostname on Domains so it isn't given one.",
+    );
+    expect(unservedLine([3000, 4000], ["a.example.com", "b.example.com"])).toBe(
+      "Nothing in the new version accepts connections on ports 3000 and 4000, so a.example.com and b.example.com answer Bad Gateway. That's expected for a worker or a bot: remove its hostnames on Domains so it isn't given one.",
+    );
+    expect(unservedLine([3000], [])).toBeNull();
+  });
+});
+
+describe("a container that stops while its sockets are read (32.29a)", () => {
+  test("an unreadable answer from a container that stopped fails as a failed start", async () => {
+    let looks = 0;
+    const result = await run([{ readable: false, reason: "The container isn't running." }], {
+      // Running when the check looks, stopped by the time the sockets are read.
+      stopped: async () => (++looks > 1 ? "The new version exited with code 1." : null),
+    });
+    expect(result.outcome).toEqual({
+      kind: "failed",
+      reason: "The new version exited with code 1.",
+    });
+  });
+
+  test("an unreadable answer from a container that still runs is skipped, as before", async () => {
+    const result = await run([{ readable: false, reason: "The helper failed." }], {
+      stopped: async () => null,
+    });
+    expect(result.outcome).toEqual({
+      kind: "skipped",
+      line: "Couldn't check which ports the app listens on. The helper failed.",
     });
   });
 });

@@ -16,8 +16,18 @@ import type { ListeningAnswer, ListeningSocket } from "@nearzero/shared";
  * - the app listens on other ports: a typed service port, or a hostname with a port of its own,
  *   fails naming both; otherwise one port means traffic goes there (and the service port follows),
  *   and several fail, listed;
- * - nothing listens after the wait: the deploy fails;
- * - the sockets can't be read (an older runner, a refusal): the check is skipped and says so.
+ * - nothing listens after the wait: what the version being replaced listened on decides (32.29a);
+ * - the sockets can't be read (an older runner, a refusal): the check is skipped and says so,
+ *   unless the container stopped meanwhile, which fails as any failed start.
+ *
+ * Every app gets a hostname, so workers, bots and UDP servers have routes too, though they never
+ * listen on TCP (32.29a). Nothing listening fails a deploy only when the version being replaced
+ * accepted TCP connections on some port, which keeps the check for a web app whose new version is
+ * stuck. When the version being replaced listens on no TCP port, nothing is checked and nobody
+ * waits. With no previous version running (a first deploy, or one that stopped), the check waits
+ * as before, and if nothing listens after the wait, traffic moves anyway and the log says which
+ * hostnames answer Bad Gateway. A typed port, a hostname's own port or a loopback-only listener
+ * fails whatever ran before, since those are always mistakes.
  *
  * A wrong port or a loopback-only listener is decided once the sockets have stayed the same for a
  * moment (`settleMs`), so an app that opens a debugging port before its web server isn't moved
@@ -37,14 +47,64 @@ export interface ListenRoute {
 export type ListenOutcome =
   /** Every routed port accepts connections. */
   | { kind: "ok" }
-  /** Not checked: the sockets couldn't be read. `line` is for the log. */
+  /**
+   * Not checked: the sockets couldn't be read, or the version being replaced accepts no
+   * connections. `line` is for the log.
+   */
   | { kind: "skipped"; line: string }
   /** The service port moves to `port`, where the app listens. `line` is for the log. */
   | { kind: "moved"; port: number; line: string }
+  /**
+   * Nothing listens on `ports` after the wait, and no previous version ran (32.29a): traffic
+   * moves anyway, and the log names the hostnames that answer Bad Gateway ({@link unservedLine}).
+   */
+  | { kind: "unserved"; ports: number[] }
   /** The deploy fails with `reason`. */
   | { kind: "failed"; reason: string };
 
+/**
+ * What the version being replaced listened on when the check began (spec 32.29a), read with the
+ * same runner question as the new one.
+ */
+export type PreviousVersion =
+  /** No previous version runs: a first deploy, or the old one isn't running. */
+  | { kind: "none" }
+  /** It accepted TCP connections on some port. */
+  | { kind: "listened" }
+  /** It listens on no TCP port: a worker, a bot, a UDP server. */
+  | { kind: "silent" }
+  /** Its sockets couldn't be read (an older runner, a refusal); `reason` says why. */
+  | { kind: "unknown"; reason: string };
+
 export const NOT_CHECKED = "Couldn't check which ports the app listens on.";
+
+/** The skip's line when the version being replaced accepts no connections (32.29a). */
+export const PREVIOUS_SILENT =
+  "The running version accepts no connections, so the new one isn't checked for a listening port.";
+
+function notChecked(reason: string): string {
+  const trimmed = reason.trim();
+  return trimmed ? `${NOT_CHECKED} ${trimmed}` : NOT_CHECKED;
+}
+
+/**
+ * The deploy log's warning for an unserved first version (32.29a), naming the hostnames whose
+ * routes reach nothing; null when no hostname does.
+ */
+export function unservedLine(ports: readonly number[], hosts: readonly string[]): string | null {
+  if (hosts.length === 0) return null;
+  const many = hosts.length > 1;
+  return `Nothing in the new version accepts connections on ${portWords(ports)}, so ${listWords(hosts)} ${many ? "answer" : "answers"} Bad Gateway. That's expected for a worker or a bot: remove its ${many ? "hostnames" : "hostname"} on Domains so it isn't given one.`;
+}
+
+/**
+ * What one reading of the version being replaced says (32.29a): any socket the app opened (all
+ * but Docker's DNS server), on any address, means it accepted TCP connections.
+ */
+export function previousFrom(answer: ListeningAnswer): PreviousVersion {
+  if (!answer.readable) return { kind: "unknown", reason: answer.reason };
+  return appSockets(answer.sockets).length > 0 ? { kind: "listened" } : { kind: "silent" };
+}
 
 /** 127.0.0.0/8, ::1, and IPv4-mapped loopback: only the container itself reaches them. */
 /**
@@ -106,11 +166,17 @@ function routedPorts(routes: readonly ListenRoute[]): number[] {
   return [...new Set(routes.map((route) => route.port))].sort((a, b) => a - b);
 }
 
-type Verdict = { kind: "ok" } | { kind: "wait" } | { kind: "decided"; outcome: ListenOutcome };
+type Verdict =
+  | { kind: "ok" }
+  | { kind: "wait" }
+  | { kind: "decided"; outcome: ListenOutcome }
+  /** The last look, and nothing at all listens on `ports`: the caller decides (32.29a). */
+  | { kind: "nothing"; ports: number[]; reason: string };
 
 /**
  * What one look at the sockets says. `final` is the last look, after the wait: then there is no
- * waiting any more, and a loopback listener on another port, or nothing at all, fails.
+ * waiting any more, and a loopback listener on another port fails. Nothing at all is answered as
+ * such, with the words it fails with when the version being replaced listened.
  */
 export function judge(
   sockets: readonly ListeningSocket[],
@@ -169,9 +235,11 @@ export function judge(
   if (!input.final) return { kind: "wait" };
   const [elsewhere] = loopback;
   if (elsewhere) return fail(loopbackReason(elsewhere));
-  return fail(
-    `The new version is running, but nothing accepts connections on ${portWords(missing)} after ${durationWords(input.timeoutMs)}, so visitors would get Bad Gateway. Check its logs: it may be stuck before it starts its server, or exit its server on an error.`,
-  );
+  return {
+    kind: "nothing",
+    ports: missing,
+    reason: `The new version is running, but nothing accepts connections on ${portWords(missing)} after ${durationWords(input.timeoutMs)}, so visitors would get Bad Gateway. Check its logs: it may be stuck before it starts its server, or exit its server on an error.`,
+  };
 }
 
 function signature(sockets: readonly ListeningSocket[]): string {
@@ -183,13 +251,15 @@ function signature(sockets: readonly ListeningSocket[]): string {
 
 /**
  * Looks until the routed ports accept connections, the sockets settle on a wrong answer, or the
- * wait ends. Nothing to check (no route) is fine at once. `stopped` says why the container
- * stopped or restarted meanwhile (a failed start), or null while it runs.
+ * wait ends. Nothing to check (no route) is fine at once. `previous` says what the version being
+ * replaced listened on (32.29a); it is asked only when there is something to check. `stopped`
+ * says why the container stopped or restarted meanwhile (a failed start), or null while it runs.
  */
 export async function checkListening(input: {
   routes: readonly ListenRoute[];
   servicePort: number;
   typed: boolean;
+  previous: () => Promise<PreviousVersion>;
   read: () => Promise<ListeningAnswer>;
   stopped?: () => Promise<string | null>;
   log: (line: string) => void;
@@ -199,6 +269,9 @@ export async function checkListening(input: {
   now?: () => number;
 }): Promise<ListenOutcome> {
   if (input.routes.length === 0) return { kind: "ok" };
+  const previous = await input.previous();
+  if (previous.kind === "unknown") return { kind: "skipped", line: notChecked(previous.reason) };
+  if (previous.kind === "silent") return { kind: "skipped", line: PREVIOUS_SILENT };
   const wait = input.wait ?? listenWait;
   const sleep = input.sleep ?? ((ms: number) => Bun.sleep(ms));
   const now = input.now ?? Date.now;
@@ -212,8 +285,11 @@ export async function checkListening(input: {
     if (stopped) return { kind: "failed", reason: stopped };
     const answer = await input.read();
     if (!answer.readable) {
-      const reason = answer.reason.trim();
-      return { kind: "skipped", line: reason ? `${NOT_CHECKED} ${reason}` : NOT_CHECKED };
+      // A container that stopped between the look above and the reading isn't skipped: it
+      // failed to start (32.29a). Looked at again, so any runner's answer will do.
+      const gone = input.stopped ? await input.stopped() : null;
+      if (gone) return { kind: "failed", reason: gone };
+      return { kind: "skipped", line: notChecked(answer.reason) };
     }
     const at = now();
     const key = signature(answer.sockets);
@@ -230,6 +306,12 @@ export async function checkListening(input: {
       timeoutMs: wait.timeoutMs,
     });
     if (verdict.kind === "ok") return { kind: "ok" };
+    if (verdict.kind === "nothing") {
+      // Only a version that accepted connections makes nothing listening a failure (32.29a).
+      return previous.kind === "none"
+        ? { kind: "unserved", ports: verdict.ports }
+        : { kind: "failed", reason: verdict.reason };
+    }
     if (verdict.kind === "decided" && (final || at - sameSince >= wait.settleMs)) {
       return verdict.outcome;
     }
