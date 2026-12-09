@@ -222,14 +222,16 @@ describe("test messages are rate limited per person (spec 32.28f)", () => {
   });
 
   test("50 a day: older messages still count for the day, and the answer says when the oldest leaves", async () => {
-    // 50 sent two hours ago: the hour is clear, the day isn't.
+    // 50 sent two hours ago: the hour is clear, the day isn't. Two hours by the database's
+    // clock, which the limit reads: one a little behind the test's would make the wait 22 hours
+    // and a second.
     await h.test.db
       .insertInto("attempt_record")
       .values(
         Array.from({ length: 50 }, () => ({
           bucket: "test-message",
           subject: ownerId,
-          attempted_at: new Date(Date.now() - 2 * 3_600_000),
+          attempted_at: sql<Date>`now() - interval '2 hours'`,
         })),
       )
       .execute();
