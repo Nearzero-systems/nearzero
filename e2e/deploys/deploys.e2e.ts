@@ -43,7 +43,8 @@ import { CONTROL_LISTEN, DindHost, eventually, PLATFORM } from "../runner/dind.t
  * with the next one (spec 32.15), and deleting the project leaves nothing behind on the host.
  * Traffic goes where an app listens (spec 32.27b): its PORT variable, the one other port it
  * listens on, or a failed deploy that leaves the old version serving when it listens only on
- * 127.0.0.1, never listens, or listens elsewhere than a typed port. A deploy that would replace
+ * 127.0.0.1, never listens, or listens elsewhere than a typed port; a worker that never listens
+ * still deploys and redeploys (32.29a). A deploy that would replace
  * an automatic hostname and fails its port check, or is cancelled during it, leaves the old
  * hostname, route and record serving the old version (spec 32.28b).
  */
@@ -614,6 +615,52 @@ describe("deploying to a server through its runner", () => {
     );
     expect(await deployLog(done.id)).toContain("port app v3 is warming up");
     await serves("port-var.test.localhost", "port app v1");
+  }, 600_000);
+
+  test("a worker that never listens deploys and redeploys, and the log names its hostname (32.29a)", async () => {
+    await createApp("worker", { image: "node:24-alpine" });
+    await startCommand("worker", "echo 'worker started'; exec sleep 3600");
+    const before = { ...listenWait };
+    // Its first deploy waits for it to listen: 2 minutes in deploys, 15 seconds here.
+    listenWait.timeoutMs = 15_000;
+    let first: Awaited<ReturnType<typeof deployAndWait>>;
+    try {
+      first = await deployAndWait("worker");
+    } finally {
+      Object.assign(listenWait, before);
+    }
+    expect(first.status).toBe("active");
+    const firstLog = await deployLog(first.id);
+    expect(firstLog).toContain("Waiting for the app to listen on port 3000…");
+    expect(firstLog).toContain(
+      "Nothing in the new version accepts connections on port 3000, so worker.test.localhost answers Bad Gateway. That's expected for a worker or a bot: remove its hostname on Domains so it isn't given one.",
+    );
+    const runningOf = async (deploymentId: string) =>
+      (
+        await HOST.must(
+          `docker ps -q --filter label=dev.nearzero.deployment=${deploymentId} --filter status=running`,
+        )
+      ).trim();
+    expect(await runningOf(first.id)).not.toBe("");
+
+    // Its redeploy isn't checked: the running version accepts no connections, so nobody waits,
+    // even with the deploys' own 2 minutes.
+    const reply = await owner.post(`/services/${ids.worker}/deployments`, { redeploy: true });
+    expect(reply.status).toBe(202);
+    const began = Date.now();
+    const again = await waitDeployment(reply.body.deployment.id);
+    await log("deploy-worker-redeploy", await deployLog(again.id));
+    expect(again.status).toBe("active");
+    expect(Date.now() - began).toBeLessThan(listenWait.timeoutMs);
+    const againLog = await deployLog(again.id);
+    expect(againLog).toContain(
+      "The running version accepts no connections, so the new one isn't checked for a listening port.",
+    );
+    expect(againLog).not.toContain("Waiting for the app to listen");
+    expect(await runningOf(again.id)).not.toBe("");
+    expect(
+      (await HOST.must(`docker ps -aq --filter label=dev.nearzero.deployment=${first.id}`)).trim(),
+    ).toBe("");
   }, 600_000);
 
   test("a typed port the app doesn't listen on fails naming both", async () => {
