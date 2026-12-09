@@ -706,8 +706,18 @@ describe("a delete interrupted by a restart runs again (spec 32.29b)", () => {
       const runner = await FakeRunner.connect(harness.test.db, hub, id);
       runners.push(runner);
       runner.extraHandlers.set("server.uninstall", async () => ANSWER);
-      // Heard from just before Nearzero (this hub) started; not connected again yet.
+      // Heard from just before Nearzero (this hub) started; not connected again yet. The hub
+      // records the disconnect itself first, so that is waited for before backdating it.
       runner.disconnect();
+      for (let i = 0; i < 400; i++) {
+        const row = await harness.test.db
+          .selectFrom("runner")
+          .select("disconnected_at")
+          .where("server_id", "=", id)
+          .executeTakeFirst();
+        if (row?.disconnected_at && !hub.connection(id)) break;
+        await Bun.sleep(5);
+      }
       await harness.test.db
         .updateTable("runner")
         .set({ last_seen_at: new Date(hub.startedAt - 5_000) })
