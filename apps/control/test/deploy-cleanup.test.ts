@@ -19,6 +19,7 @@ import { JobWorker } from "../src/jobs/worker.ts";
 import { silentLogger } from "../src/log.ts";
 import { registerProjectObjects } from "../src/projects/objects.ts";
 import { registerServerObjects } from "../src/servers/servers.ts";
+import { installFakeCompose } from "./support/fake-compose.ts";
 import { FakeRunner } from "./support/fake-runner.ts";
 import {
   type Browser,
@@ -37,7 +38,8 @@ import { makeProject, makeService } from "./support/projects.ts";
  *
  * Nor does it mark a serving version cancelled: once traffic moved, a cancel lets the deploy
  * finish (stopping the old version, deleting removed volumes, syncing the firewall) and it ends
- * active, for applications and databases alike.
+ * active, for applications and databases alike. A step after the switch that fails is a warning
+ * naming what was left behind, and the deployment still ends active (Compose stacks too).
  */
 
 setDefaultTimeout(60_000);
@@ -55,6 +57,7 @@ beforeAll(async () => {
   registerServerObjects(objects);
   h = await createHarness({ instanceEmail: INSTANCE_RESEND, extra: { objects } });
   runner = await FakeRunner.connect(h.test.db, h.services.runners);
+  installFakeCompose(runner);
   worker = new JobWorker({
     db: h.test.db,
     queue: new JobQueue(h.test.db, { workerId: "test-worker" }),
@@ -97,6 +100,7 @@ afterEach(() => {
     "container.exec-capture",
     "volume.remove",
     "firewall.sync",
+    "container.remove",
   ]) {
     runner.extraHandlers.delete(kind);
   }
@@ -283,6 +287,46 @@ function newVersionRunning(serviceId: string, on: FakeRunner = runner) {
           container.labels[NEARZERO_LABELS.deployment] === deploymentId &&
           container.state === "running",
       );
+}
+
+/**
+ * Makes the fake runner refuse to remove the container with this id, as Docker does when it is
+ * busy; every other container is removed as usual.
+ */
+function refuseRemoving(on: FakeRunner, id: string) {
+  on.extraHandlers.set("container.remove", async (params) => {
+    const container = [...on.containers.values()].find(
+      (item) => item.id === params.id || item.name === params.id,
+    );
+    if (!container) throw Object.assign(new Error("No such container"), { code: "not_found" });
+    if (container.id === id) {
+      throw Object.assign(new Error("device or resource busy"), { code: "failed" });
+    }
+    on.containers.delete(container.id);
+    return {};
+  });
+}
+
+/** Runs `body` while Postgres refuses `when` on `table`, as a database that went away would. */
+async function refusing(table: string, when: string, body: () => Promise<void>) {
+  await sql
+    .raw(`
+      create or replace function nz_test_refuse() returns trigger language plpgsql as $$
+      begin
+        if ${when} then raise exception 'the database went away'; end if;
+        return new;
+      end $$;
+      create trigger nz_test_refuse before insert or update on ${table}
+        for each row execute function nz_test_refuse();
+    `)
+    .execute(h.test.db);
+  try {
+    await body();
+  } finally {
+    await sql
+      .raw(`drop trigger nz_test_refuse on ${table}; drop function nz_test_refuse();`)
+      .execute(h.test.db);
+  }
 }
 
 /** The volumes a service's next deploy deletes. */
@@ -504,5 +548,129 @@ describe("a cancel after traffic moved (32.29a)", () => {
     const text = await logOf(second.id);
     expect(text).toContain("ufw: allowed 20000/tcp");
     expect(text).toContain(MOVED);
+  });
+});
+
+describe("a step that fails after traffic moved (32.29a)", () => {
+  test("an old container that can't be removed is named, and the deployment ends active", async () => {
+    const { id } = await plainApp();
+    const first = await deployAndRun(id);
+    expect(first.status).toBe("active");
+    const [old] = runner.serviceContainers(id);
+    if (!old) throw new Error("The first version isn't running.");
+    refuseRemoving(runner, old.id);
+    const second = await deployAndRun(id);
+    expect(second.status).toBe("active");
+    expect(second.error).toBeNull();
+    const text = await logOf(second.id);
+    expect(text).toContain(
+      `The new version is live, but the old container ${old.name} couldn't be removed: device or resource busy. Remove it on the server, or deploy again.`,
+    );
+    expect(text).not.toContain("Stopped the previous version.");
+    expect(text).toContain("Deployment complete. It's live at: http://web.example.test");
+    expect(byDeployment(id)).toContainEqual({ deployment: second.id, state: "running" });
+    // The next deploy removes what was left.
+    runner.extraHandlers.delete("container.remove");
+    const third = await deployAndRun(id);
+    expect(third.status).toBe("active");
+    expect(byDeployment(id)).toEqual([{ deployment: third.id, state: "running" }]);
+  });
+
+  test("removed volumes whose deletion can't finish are tried again, and the deployment ends active", async () => {
+    const { id, appName } = await plainApp();
+    const DATA = { type: "volume", name: "data", containerPath: "/data" };
+    expect((await owner.put(`/services/${id}/mounts`, { mounts: [DATA] })).status).toBe(200);
+    expect((await deployAndRun(id)).status).toBe("active");
+    const volume = `${appName}-data`;
+    expect(
+      (await owner.put(`/services/${id}/mounts`, { mounts: [], deleteVolumeData: ["data"] }))
+        .status,
+    ).toBe(200);
+    let second: Awaited<ReturnType<typeof deployAndRun>> | null = null;
+    // Clearing the list of volumes to delete fails.
+    await refusing(
+      "service",
+      "old.settings ? 'pendingVolumeRemovals' and not (new.settings ? 'pendingVolumeRemovals')",
+      async () => {
+        second = await deployAndRun(id);
+      },
+    );
+    const done = second as unknown as Awaited<ReturnType<typeof deployAndRun>>;
+    expect(done.status).toBe("active");
+    const text = await logOf(done.id);
+    expect(text).toContain(`Deleted the data of the removed volume ${volume}.`);
+    expect(text).toContain(
+      "The new version is live, but deleting the removed volumes' data didn't finish: the database went away. The next deploy tries again.",
+    );
+    expect(await pendingRemovals(id)).toEqual([volume]);
+    // The next deploy goes through the list again, and clears it.
+    runner.commands.length = 0;
+    const third = await deployAndRun(id);
+    expect(third.status).toBe("active");
+    expect(
+      runner.commands.filter(
+        (command) => command.kind === "volume.remove" && command.params.name === volume,
+      ),
+    ).toHaveLength(1);
+    expect(await pendingRemovals(id)).toEqual([]);
+  });
+
+  test("a firewall sync that fails is a warning, and the deployment ends active", async () => {
+    const server = await remoteServer();
+    const { id } = await plainApp(server.serverId);
+    const ports = await owner.put(`/services/${id}/ports`, {
+      ports: [{ containerPort: 9000, publishedPort: 9000, protocol: "tcp" }],
+    });
+    expect(ports.status).toBe(200);
+    server.runner.extraHandlers.set("firewall.sync", async () => {
+      throw Object.assign(new Error("ufw: command timed out"), { code: "failed" });
+    });
+    const done = await deployAndRun(id);
+    expect(done.status).toBe("active");
+    expect(await logOf(done.id)).toContain(
+      "Published ports weren't opened in the server's firewall: ufw: command timed out. Allow 9000/tcp there yourself, and in any cloud firewall in front of it.",
+    );
+  });
+
+  test("a database's old container that can't be removed is named, and the deployment ends active", async () => {
+    const id = await database();
+    const first = await deployAndRun(id);
+    expect(first.status).toBe("active");
+    const [old] = runner.serviceContainers(id);
+    if (!old) throw new Error("The first version isn't there.");
+    refuseRemoving(runner, old.id);
+    const second = await deployAndRun(id);
+    expect(second.status).toBe("active");
+    const text = await logOf(second.id);
+    expect(text).toContain(
+      `The new version is live, but the old container ${old.name} couldn't be removed: device or resource busy. Remove it on the server, or deploy again.`,
+    );
+    expect(byDeployment(id)).toContainEqual({ deployment: second.id, state: "running" });
+  });
+
+  test("a Compose stack whose files can't be recorded stays live, and the deployment ends active", async () => {
+    const { environments } = await makeProject(owner, "Stack");
+    const created = await makeService(owner, environments.development as string, {
+      kind: "compose",
+      name: "shop",
+      settings: {
+        format: "compose",
+        composeFile: "services:\n  web:\n    image: nginx:alpine\n",
+      },
+    });
+    const id = created.service.id as string;
+    await owner.patch(`/services/${id}/deploy-settings`, { stabilitySeconds: 0 });
+    let done: Awaited<ReturnType<typeof deployAndRun>> | null = null;
+    await refusing("compose_stack", "true", async () => {
+      done = await deployAndRun(id);
+    });
+    const deployment = done as unknown as Awaited<ReturnType<typeof deployAndRun>>;
+    expect(deployment.status).toBe("active");
+    const text = await logOf(deployment.id);
+    expect(text).toContain(
+      "The new version is live, but the Compose files it runs couldn't be recorded: the database went away. Deploy again, so a deploy that fails later can put this version back.",
+    );
+    expect(text).toContain("Deployment complete.");
+    expect(runner.serviceContainers(id).map((container) => container.state)).toEqual(["running"]);
   });
 });

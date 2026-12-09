@@ -541,6 +541,117 @@ async function previousVersion(
   return found;
 }
 
+/** Why something failed, as the end of a sentence: the runner's words without the last period. */
+function plainReason(error: unknown): string {
+  return reasonOf(error)
+    .trim()
+    .replace(/[.\s]+$/, "");
+}
+
+/**
+ * A step after traffic moved that failed (32.29a): a warning naming what was left behind, never a
+ * failed deploy. "The new version is live, but <what>: <why>. <then>"
+ */
+export function liveButLine(what: string, error: unknown, then: string): string {
+  return `The new version is live, but ${what}: ${plainReason(error)}. ${then}`;
+}
+
+/**
+ * Stops and removes the version that was replaced, once traffic moved, with operations a cancel
+ * doesn't stop (32.29a). A container that can't be removed is named in the log and left for the
+ * next deploy, which removes it with the rest. Answers how many were left.
+ */
+async function removeOldVersion(
+  finish: ServerOps,
+  log: DeployLog,
+  old: readonly ContainerSummary[],
+  timeoutSeconds: number,
+): Promise<number> {
+  let left = 0;
+  for (const container of old) {
+    try {
+      await finish.stopAndRemove(container.id, timeoutSeconds);
+    } catch (error) {
+      left++;
+      const name = container.name.replace(/^\//, "") || container.id.slice(0, 12);
+      log.line(
+        liveButLine(
+          `the old container ${name} couldn't be removed`,
+          error,
+          "Remove it on the server, or deploy again.",
+        ),
+      );
+    }
+  }
+  return left;
+}
+
+/**
+ * Deletes the data of volumes removed from the service with "delete its data", after traffic
+ * moved, with operations a cancel doesn't stop (32.29a). Only data nothing uses any more is
+ * deleted, and the log says what really happened (C1-10): a volume mounted again, or mounted by
+ * another service on this server, is kept. Throws only when it can't finish (the volumes still to
+ * delete stay listed for the next deploy).
+ */
+async function removeVolumes(
+  ctx: PipelineContext,
+  service: FullService,
+  settings: AppSettings,
+  finish: ServerOps,
+): Promise<void> {
+  if (settings.pendingVolumeRemovals.length === 0) return;
+  const { services, log } = ctx;
+  const db = services.db;
+  // Only data nothing uses any more is deleted, and the log says what really happened (C1-10):
+  // a volume mounted again, or mounted by another service on this server, is kept.
+  const mountedNow = new Set(
+    settings.mounts.flatMap((mount) =>
+      mount.type === "volume" ? [mountVolume(service.app_name, mount)] : [],
+    ),
+  );
+  const { SHARED_REMOVED_VOLUME_KEPT, volumesUsedElsewhere } = await import(
+    "../service-runtime/teardown.ts"
+  );
+  const elsewhere = await volumesUsedElsewhere(services, {
+    serviceId: service.id,
+    serverId: service.server_id,
+  });
+  for (const volume of settings.pendingVolumeRemovals) {
+    if (mountedNow.has(volume)) {
+      log.line(`The volume ${volume} is mounted again, so its data was kept.`);
+      continue;
+    }
+    if (elsewhere.has(volume)) {
+      // The log is written once for everyone who may read it: a shared volume shows only to
+      // someone who sees every app using it, so neither it nor the other app is named (32.23a).
+      log.line(SHARED_REMOVED_VOLUME_KEPT);
+      continue;
+    }
+    try {
+      await finish.command("volume.remove", { name: volume, force: true });
+      log.line(`Deleted the data of the removed volume ${volume}.`);
+    } catch (error) {
+      if (error instanceof RunnerCommandError && error.runnerCode === "not_found") {
+        log.line(`The removed volume ${volume} was already gone.`);
+      } else if (/in use/i.test((error as Error).message)) {
+        log.line(`The volume ${volume} is still in use by a container, so its data was kept.`);
+      } else {
+        log.line(
+          `Couldn't delete the data of the removed volume ${volume}: ${(error as Error).message}. It stays on the server.`,
+        );
+      }
+    }
+  }
+  await db
+    .updateTable("service")
+    .set({
+      settings: sql`settings - 'pendingVolumeRemovals'`,
+      updated_at: new Date(),
+    })
+    .where("id", "=", service.id)
+    .execute();
+}
+
 /** The new version didn't accept connections where its routes send them (32.27b). */
 class ListenFailure extends Error {}
 
@@ -1165,75 +1276,34 @@ async function deployApplication(
   // version down (32.29a): a failure is only logged, and the next deploy works it out again.
   if (typedPort === null) {
     await saveServicePort(db, service, finalPort, portSource).catch((error: unknown) => {
-      const why = reasonOf(error)
-        .trim()
-        .replace(/[.\s]+$/, "");
       log.line(
-        `Traffic goes to port ${finalPort}, but it couldn't be saved as the service port: ${why}. The next deploy works it out again.`,
+        `Traffic goes to port ${finalPort}, but it couldn't be saved as the service port: ${plainReason(error)}. The next deploy works it out again.`,
       );
     });
   }
   // Traffic moved: from here the deploy finishes, a cancel or not (32.29a). The old version
-  // stops, removed volumes go and the firewall is synced with operations a cancel doesn't stop.
+  // stops, removed volumes go and the firewall is synced with operations a cancel doesn't stop,
+  // and a step that fails is a warning naming what was left behind, not a failed deploy.
   const finish = ops.uncancellable();
   // The router applies a route file on its own time: at once when idle, up to its reload
   // throttle (2 seconds) after another change. The old version keeps answering until then.
   if (urls.length > 0 && !stopFirst && old.some((container) => container.state === "running")) {
     await Bun.sleep(cutover.routeSwitchMs);
   }
-  for (const container of old) await finish.stopAndRemove(container.id, 10);
-  if (old.length > 0) log.line("Stopped the previous version.");
+  const left = await removeOldVersion(finish, log, old, 10);
+  if (old.length > 0 && left === 0) log.line("Stopped the previous version.");
 
-  if (settings.pendingVolumeRemovals.length > 0) {
-    // Only data nothing uses any more is deleted, and the log says what really happened (C1-10):
-    // a volume mounted again, or mounted by another service on this server, is kept.
-    const mountedNow = new Set(
-      settings.mounts.flatMap((mount) =>
-        mount.type === "volume" ? [mountVolume(service.app_name, mount)] : [],
+  await removeVolumes(ctx, service, settings, finish).catch((error: unknown) => {
+    // The volumes not yet handled stay listed: the next deploy checks each again, and says which
+    // were already gone.
+    log.line(
+      liveButLine(
+        "deleting the removed volumes' data didn't finish",
+        error,
+        "The next deploy tries again.",
       ),
     );
-    const { SHARED_REMOVED_VOLUME_KEPT, volumesUsedElsewhere } = await import(
-      "../service-runtime/teardown.ts"
-    );
-    const elsewhere = await volumesUsedElsewhere(services, {
-      serviceId: service.id,
-      serverId: service.server_id,
-    });
-    for (const volume of settings.pendingVolumeRemovals) {
-      if (mountedNow.has(volume)) {
-        log.line(`The volume ${volume} is mounted again, so its data was kept.`);
-        continue;
-      }
-      if (elsewhere.has(volume)) {
-        // The log is written once for everyone who may read it: a shared volume shows only to
-        // someone who sees every app using it, so neither it nor the other app is named (32.23a).
-        log.line(SHARED_REMOVED_VOLUME_KEPT);
-        continue;
-      }
-      try {
-        await finish.command("volume.remove", { name: volume, force: true });
-        log.line(`Deleted the data of the removed volume ${volume}.`);
-      } catch (error) {
-        if (error instanceof RunnerCommandError && error.runnerCode === "not_found") {
-          log.line(`The removed volume ${volume} was already gone.`);
-        } else if (/in use/i.test((error as Error).message)) {
-          log.line(`The volume ${volume} is still in use by a container, so its data was kept.`);
-        } else {
-          log.line(
-            `Couldn't delete the data of the removed volume ${volume}: ${(error as Error).message}. It stays on the server.`,
-          );
-        }
-      }
-    }
-    await db
-      .updateTable("service")
-      .set({
-        settings: sql`settings - 'pendingVolumeRemovals'`,
-        updated_at: new Date(),
-      })
-      .where("id", "=", service.id)
-      .execute();
-  }
+  });
   await pruneImages({ ...ctx, ops: finish }, service, image).catch(() => {});
   // What this version applied, as fingerprints (spec 32.27c), from what this deploy read. A
   // record that can't be saved only leaves the older "variables saved since" comparison.
@@ -1416,9 +1486,10 @@ async function deployDatabase(ctx: PipelineContext, service: FullService): Promi
     }
     log.line("The replica set is ready.");
   }
-  // The new database serves: from here the deploy finishes, a cancel or not (32.29a).
+  // The new database serves: from here the deploy finishes, a cancel or not, and an old container
+  // that can't be removed is a warning, not a failed deploy (32.29a).
   const finish = ops.uncancellable();
-  for (const container of old) await finish.stopAndRemove(container.id, 30);
+  await removeOldVersion(finish, log, old, 30);
   const where = ops.target === HOST_TARGET ? "the Nearzero host" : "its server";
   log.line(
     `Deployment complete. Apps on ${where} reach it at ${service.app_name}:${settings.port}${

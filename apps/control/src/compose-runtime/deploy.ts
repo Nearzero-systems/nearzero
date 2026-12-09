@@ -12,6 +12,7 @@ import type { HostnameRoute } from "../deploys/hostnames.ts";
 import type { DeployLog } from "../deploys/log.ts";
 import {
   DeployFailure,
+  liveButLine,
   type PipelineContext,
   routeKey,
   routePrefix,
@@ -760,6 +761,8 @@ export async function deployCompose(
     );
   }
 
+  // Traffic moved: a step that fails from here is a warning naming what was left behind, and the
+  // deployment still ends active (32.29a).
   await db
     .insertInto("compose_stack")
     .values({
@@ -782,15 +785,45 @@ export async function deployCompose(
         updated_at: new Date(),
       }),
     )
-    .execute();
+    .execute()
+    .catch((error: unknown) => {
+      log.line(
+        liveButLine(
+          "the Compose files it runs couldn't be recorded",
+          error,
+          "Deploy again, so a deploy that fails later can put this version back.",
+        ),
+      );
+    });
   if (decision.approve) {
-    await recordApproval(db, service.id, final.findings, deployment.requested_by);
+    await recordApproval(db, service.id, final.findings, deployment.requested_by).catch(
+      (error: unknown) => {
+        log.line(
+          liveButLine(
+            "the host options an administrator deployed couldn't be recorded",
+            error,
+            "The next deploy needs an administrator again.",
+          ),
+        );
+      },
+    );
   }
   if (builds) {
     const tags = final.inventory.services
       .filter((item) => item.build && item.image === null)
       .map((item) => builtImage(service.app_name, item.name, deployment.id));
-    if (tags.length > 0) await setFields(ctx, { image: tags.join(", ").slice(0, 1000) });
+    if (tags.length > 0) {
+      // Only what the deployments list shows; nothing on the server depends on it.
+      await setFields(ctx, { image: tags.join(", ").slice(0, 1000) }).catch((error: unknown) => {
+        log.line(
+          liveButLine(
+            "its built images couldn't be shown on this deployment",
+            error,
+            "Nothing else is affected.",
+          ),
+        );
+      });
+    }
   }
   await pruneImages(ctx, service).catch(() => {});
 
