@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { SERVER_DELETE_SENTENCE } from "@nearzero/shared/browser";
+import { SERVER_DELETE_SENTENCE, unreachableRemovalNote } from "@nearzero/shared/browser";
 import { $ } from "bun";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
 import { addFakeServer, type FakeServer } from "../test-support/fake-runner-link.ts";
@@ -304,13 +304,15 @@ describe("deploys, domains, servers and deployments, end to end", () => {
     );
     await dialog.getByRole("button", { name: "Delete server" }).click();
     expect(await toast("Server deleted")).toContain("Server deleted");
-    // Every delete follows its removal; the result stays until the dialog is closed. Setup never
-    // signed in to this one, so nothing was on it to remove.
+    // Every delete follows its removal; the result stays until the dialog is closed. The pretend
+    // runner doesn't know server.uninstall, as a runner from before 1.1.0, and setup never signed
+    // in to this server, so the result names the command to run there.
     const message = dialog.locator("[data-server-removal-message]");
-    await message.filter({ hasText: /^Server deleted$/ }).waitFor({ timeout: 20_000 });
-    expect(await dialog.locator("[data-server-removal-result]").isVisible()).toBe(true);
+    await message.filter({ hasText: "Server deleted. " }).waitFor({ timeout: 20_000 });
+    expect(await message.textContent()).toBe(`Server deleted. ${unreachableRemovalNote("prod-1")}`);
     expect(await dialog.locator("[data-server-removal-kept]").isVisible()).toBe(false);
-    await dialog.getByRole("button", { name: "Close" }).click();
+    expect(await dialog.locator("[data-server-delete-go]").isVisible()).toBe(false);
+    await dialog.locator("[data-server-removal-close]").click();
     await page.locator("text=No servers yet").first().waitFor({ timeout: 20_000 });
   }, 60_000);
 
