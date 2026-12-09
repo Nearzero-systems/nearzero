@@ -583,3 +583,107 @@ The deploy log says which, for example: "Service port 5000: your PORT variable."
   - Redeploy clears them, and so does changing the value back.
   - A Reload clears a runtime-only change.
   - Screenshots at 1280px and 375px, light and dark.
+
+## 32.28 Leftovers and known limits of 1.1 (added 2026-12-09, asked by the owner)
+
+The owner asked to finish the leftovers of 1.1.3-dev and fix the known limits of 1.1.0, apart from the ones that need real servers. This changes 9.6, 10.1, 10.2, 15, 17, 21 and 32.23 where they differ.
+
+### 32.28a Two console leftovers
+
+- **The Domains hostname table never scrolls sideways.** At 1280px, 1024px, 768px and 375px it fits its box with no horizontal scroll, as 21's "phone tables drop less important columns instead of scrolling" asks.
+  - From 1024px to 1279px, the DNS and HTTPS states share one column, one under the other.
+  - Below 640px, each row shows the hostname with its service under it, and the DNS and HTTPS states as two short lines under that. Actions stay at the row's end. No information is dropped: anything a column held is in the row.
+  - A long hostname is cut with an ellipsis and shows in full on hover and focus.
+  - Rows keep their height steady: a long note is clamped as today.
+- **The "changes waiting" banner lines up with the page below it.** On a tab whose content is narrower than the page (Variables, for example), the banner takes that content's width and left edge, so their edges line up. On the other tabs, it's as today.
+
+### 32.28b A failed port check keeps the app's hostnames
+
+Today, when a deploy replaces an automatic hostname (after an environment's default changed while the runner was away), the old hostname's route, record and row are removed before the port check of 32.27b. If the check then fails, the old version keeps running but has no automatic hostname at all, and the new one has no route.
+
+- **The deploy changes no hostname until the new version passes its check.** It first works out the routes the new version needs, without changing anything, and checks those ports. Only once the check passes does it replace, create or retarget hostnames and write the routes.
+  - When the check fails, or the deploy is cancelled during it, every hostname, route and DNS record is as it was before the deploy. The old version keeps serving at its old hostnames.
+  - The deploy log's "X was replaced by Y" line comes after the check.
+- **A failed deploy saves no service port.** The port a deploy finds (the PORT variable, the image's EXPOSE, or the port the app listens on) is saved only once traffic moves to the new version.
+- **A hostname added during the wait keeps its route.** Someone may connect a hostname while the deploy waits for the app to listen. The routes written at the end include it, and nothing removes it as stale.
+
+### 32.28c Hostnames don't name servers
+
+Today a server's label is a slug of its name, so every automatic hostname of an app on it, and its wildcard record, carries the server's name. A member given an app but not its server sees that name in the app's own address.
+
+- **New servers get a random label**: 8 lowercase letters and digits, starting with a letter (for example `k3x9q2ab`), unique in the workspace. Their wildcard record is `*.<label>.<platform domain>`, as before. The server's name is never part of it.
+- **Existing servers keep their labels.** Changing a label would change the wildcard record and every live automatic hostname on that server. The docs say so.
+- **What a member sees for a server they weren't given:**
+  - the hostnames of their own services, as they are;
+  - no wildcard record name, and no server address. The DNS column says the record belongs to another server: "Waiting for another server's DNS record", or the state words when the record is there;
+  - "another server" wherever a message names the server: the suggestion to generate a hostname, and the note about a missing record (in the API, the deploy log and the Agent).
+- **Zones.** A hostname in a zone always shows the zone's name, because it is the app's address. That's accepted. Elsewhere a zone the member wasn't given still reads "Another DNS zone", as today.
+- **Tests.** A member given an app on a hidden server sees its hostname but not the server's name, label-derived record or address anywhere: services, Domains, the deploy log, the Agent and notifications.
+
+### 32.28d Stalled setup runs end on their own
+
+- **A background check ends them.** Every minute, Nearzero ends any setup run that hasn't been heard from for 10 minutes, as 32.23c describes. Nobody has to open the server for this.
+  - A run whose job is still waiting for its turn (another setup holds the lane) isn't stalled. Its 10 minutes start when its job starts.
+- **The audit records it** as `server.setup-finished`, failed, "Setup stopped reporting.", by Nearzero.
+- A run that ended as stalled is never also recorded as finished by its own job when that job returns late.
+- The checks done when someone reads the setup view stay as they are.
+
+### 32.28e Deleting a server removes Nearzero from it
+
+Today, deleting a server removes the runner and its credential and leaves the rest: the router, DNS server and BuildKit containers, Nearzero's images and volumes, the firewall rules and Docker plugins setup added, and Nearzero's folders.
+
+- **Deleting a server removes Nearzero from it**, the same way the host uninstaller removes it from a connected server (32.10, 32.23b):
+  - Nearzero's containers, volumes, networks and images;
+  - the firewall rules and Docker CLI plugins setup recorded adding;
+  - the SSH configuration backup, Nearzero's Docker daemon log, and Nearzero's folders and files.
+  - Docker itself, the docker group, and anything of the person's own stay.
+- **Order.** First the services (when the person chose to delete them, as today). Then the runner removes Nearzero (`server.uninstall`). Then the server's records go.
+- **When the runner can't do it** (offline, or too old to know `server.uninstall`), Nearzero signs in over SSH and runs the uninstaller of its own version there.
+  - This uses the stored SSH key and the recorded host key only.
+  - It never runs on the Nearzero host.
+- **When neither works** (the server is gone or refuses), the server is still removed from the workspace. The result says what stayed and the one command to run there: "Couldn't reach <server> to remove Nearzero from it. To remove it later, run this on the server: curl -fsSL https://cdn.nearzero.dev/uninstall.sh | sudo bash".
+- **Servers set up before 1.1.0** have no record of what setup added.
+  - Plugins their setup log shows Nearzero installed are removed.
+  - The firewall rules for 80 and 443 stay, because Nearzero can't tell whether it added them. The result says so, with the commands that close them for the firewall found.
+- **The dialog says it first.** "Nearzero removes itself from this server: its router, its files, and the firewall rules and Docker plugins setup added. Docker and anything of yours stay." The services sentence and checkbox stay as today.
+- **The result is shown.** Every delete, with or without services, follows the removal view. When it ends, the view says "Server deleted" and lists what was removed and anything that stayed, with why.
+- **Never the Nearzero host.** The Nearzero host isn't a server of the workspace, and nothing here touches it. A server that turns out to be the same machine as the Nearzero host keeps everything: the runner and the SSH path both look for the Nearzero control plane's containers on that Docker first and remove nothing when they find them. The result then says: "<server> is also the Nearzero host, so nothing was removed from it."
+- The Agent's server delete does the same.
+
+### 32.28f Six smaller limits
+
+- **Build-cache cleanup only matches Nearzero's own caches.**
+  - The pack caches older runners left (`pack-cache-nearzero_<app>_<8 hex>-<12 hex>.launch`) are removed only when `<app>` is an app Nearzero ran on that server: a folder under the runner's apps folder, or an app name the control plane passes with `server.uninstall`.
+  - A cache whose name matches but whose app Nearzero doesn't know stays, and is listed as kept.
+  - Only `.launch` caches match: Nearzero's runners never made `.build` or `.kaniko` ones.
+  - The installer's matcher and the shared one stay the same, checked by a test.
+- **Editing someone else's notification channel narrows it only when it's repointed.**
+  - A channel's person changes only when where it sends changes: its URL, address, chat or key, to a different value. Typing the same secret again changes nothing.
+  - Changing its name, events or looks never changes its person, whoever does it. This fixes the docs and code, which disagree today.
+  - A save that doesn't repoint the channel keeps its "allow internal addresses" setting and its last failure.
+  - **The edit dialog says whose channel it is:** "Sends what <name> may see." It says "Sends what you may see." when it's the viewer's own. When the viewer isn't that person, it adds: "Changing where it sends makes it send only what you may see."
+- **Backup notifications name no hidden bucket or endpoint.** When a channel's person can't see a backup's destination, every text of the event passes through the same redaction as the backup run views (bucket and endpoint in path-style and virtual-hosted forms). The destination's bucket and endpoint host join the names that shared Agent chats redact.
+- **Test sends are rate limited.** Each person may send 10 test messages an hour and 50 a day, counted across channel tests and server alert tests. A test email sent through the workspace's email counts once per address.
+  - Over the limit, the test answers "You've sent a lot of test messages. Try again in <N> minutes." in the dialog, and nothing is sent.
+- **Channels and schedules whose person left are visible.**
+  - **Removing a member says what stops.** The dialog lists, by name, the notification channels and shared-volume backup schedules that run for that person: "These stop until someone takes them over: …". The removal's audit records them.
+  - **On the Notifications page**, such a channel shows "Stopped: <name> left the workspace" with **Take over**.
+  - **On the Backups tab**, such a schedule shows the same, with **Take over**.
+  - Take over makes the person who confirms it the channel's or schedule's person, without changing anything else. It asks first, for a channel: "This channel sends to where <name> set it. Taking it over sends what you may see there."
+  - Only people who may manage that channel or schedule see Take over.
+  - Owners and admins get a bell notice when a member is removed and anything stops.
+- **Importing from 0.1.x doesn't carry over hostsAllowed.**
+  - An import no longer lets a workspace use the Nearzero host.
+  - The import's report says: "<workspace> was allowed on the 0.1.x host. Nothing new deploys on the Nearzero host, so that wasn't carried over."
+  - Bundles keep being read as before.
+  - Workspaces already allowed stay as they are.
+
+**Acceptance (32.28)**
+
+- **Domains table.** Screenshots of the Domains table at 1280, 1024, 768 and 375px, light and dark, show no horizontal scroll, and a browser test checks that the table's box never scrolls sideways at those widths.
+- **Banner.** A screenshot of the Variables tab shows the banner's edges lined up with the card below.
+- **Port check.** A deploy that replaces an automatic hostname and fails its port check leaves the old hostname, route and record serving the old version, run against a real runner on Docker. A cancelled check does the same.
+- **Labels.** A unit test shows a new server's label is random and its name appears nowhere in its hostnames. An access test shows what a member sees on a hidden server.
+- **Setup runs.** A run with no heartbeat is ended within 2 minutes of its 10 minutes, without any read. A queued run isn't. The audit has one entry.
+- **Server delete.** On a real runner, deleting a set-up server leaves nothing of Nearzero on it and keeps Docker and a container of the person's own. The same holds over SSH when the runner is stopped. An unreachable server is removed from the workspace, and the result names the command.
+- **Smaller limits.** Each has a unit test that fails on the old code.
