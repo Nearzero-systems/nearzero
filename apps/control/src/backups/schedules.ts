@@ -219,6 +219,8 @@ async function stoppedSchedules(
   viewer?: WorkspaceAccess,
 ): Promise<Map<string, { stopped: { name: string }; canTakeOver: boolean }>> {
   const out = new Map<string, { stopped: { name: string }; canTakeOver: boolean }>();
+  // Said only to people who may manage the schedules (spec 32.28f), as Run now and Edit are.
+  if (viewer && !viewer.can("destinations.use")) return out;
   const left = await leftPeople(
     db,
     row.workspace_id,
@@ -231,8 +233,7 @@ async function stoppedSchedules(
     if (sharers.length === 0) continue;
     // Taking it over makes it run with the person's own rights, so it needs what editing needs.
     const canTakeOver =
-      viewer?.can("destinations.use") === true &&
-      viewer.can("service.backups", serviceTarget(row)) &&
+      viewer?.can("service.backups", serviceTarget(row)) === true &&
       sharers.every((sharer) => viewer.can("service.backups", serviceTarget(sharer)));
     out.set(schedule.id, { stopped: { name }, canTakeOver });
   }

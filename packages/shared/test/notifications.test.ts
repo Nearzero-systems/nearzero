@@ -240,6 +240,11 @@ describe("whose channel it is, and what stops when someone leaves (spec 32.28f)"
     expect(channelPersonLines({ you: false, name: null, left: false })[0]).toBe(
       "Sends what the workspace's owners may see.",
     );
+    // Its person left: it sends nothing until someone takes it over.
+    expect(channelPersonLines({ you: false, name: "Mia", left: true })).toEqual([
+      "Stopped: Mia left the workspace",
+      "Changing where it sends makes it send only what you may see.",
+    ]);
   });
 
   test("Take over's question, the badge and the removal's line", () => {

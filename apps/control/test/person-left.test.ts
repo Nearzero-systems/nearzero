@@ -325,8 +325,10 @@ describe("what stopped shows, with Take over (spec 32.28f)", () => {
     });
     const channel = (await sam.get(`/notification-channels/${ids.miaChannel}`)).body.channel;
     expect(channel).toMatchObject({ sendsFor: { left: true }, canTakeOver: true });
+    // Without the right to back up to destinations the schedule isn't theirs to manage, so
+    // they're not told whose it was.
     const schedules = (await sam.get(`/services/${ids.web}/backups`)).body.schedules as Body[];
-    expect(schedules[0]).toMatchObject({ stopped: { name: "Mia Member" }, canTakeOver: false });
+    expect(schedules[0]).toMatchObject({ stopped: null, canTakeOver: false });
     expect((await sam.post(`/backup-schedules/${ids.shared}/take-over`, {})).status).toBe(403);
     // Given the destination too, they may.
     await giveAccess(h, owner, "sam@example.com", {
@@ -338,7 +340,7 @@ describe("what stopped shows, with Take over (spec 32.28f)", () => {
       },
     });
     const now = (await sam.get(`/services/${ids.web}/backups`)).body.schedules as Body[];
-    expect(now[0]).toMatchObject({ canTakeOver: true });
+    expect(now[0]).toMatchObject({ stopped: { name: "Mia Member" }, canTakeOver: true });
     expect((await sam.post(`/backup-schedules/${ids.shared}/take-over`, {})).status).toBe(200);
     // Someone who may not manage the channel can't take it over: to them it doesn't exist.
     const kim = await addMember(h, owner, "kim@example.com", {

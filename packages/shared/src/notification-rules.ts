@@ -5,7 +5,7 @@
  * the control plane checks with the same ones.
  */
 
-import { ACCESS_MESSAGES } from "./access.ts";
+import { ACCESS_MESSAGES, personLeftText } from "./access.ts";
 
 export const CHANNEL_TYPES = [
   "slack",
@@ -445,11 +445,13 @@ export interface ChannelSendsFor {
 /**
  * What the edit dialog says about whose channel it is (spec 32.28f): "Sends what <name> may see."
  * or "Sends what you may see.", and to anyone but its person, what changing where it sends does.
+ * A channel whose person left sends nothing, so it says that instead of what they may see.
  */
 export function channelPersonLines(sendsFor: ChannelSendsFor): string[] {
   if (sendsFor.you) return ["Sends what you may see."];
+  const name = sendsFor.name ?? "the workspace's owners";
   return [
-    `Sends what ${sendsFor.name ?? "the workspace's owners"} may see.`,
+    sendsFor.left ? personLeftText(name) : `Sends what ${name} may see.`,
     "Changing where it sends makes it send only what you may see.",
   ];
 }
