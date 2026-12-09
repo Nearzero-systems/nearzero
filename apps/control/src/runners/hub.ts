@@ -97,6 +97,8 @@ export class RunnerCommandError extends AppError {
   readonly runnerCode: RunnerError["code"];
   /** Why, when the runner says (RUNNER_FAILURE_REASONS; older runners never do). */
   readonly reason: string | null;
+  /** What the reason is about, when it names something (a submodule's path, spec 32.29a). */
+  readonly detail: string | null;
   constructor(error: RunnerError) {
     const code =
       error.code === "not_found"
@@ -111,6 +113,7 @@ export class RunnerCommandError extends AppError {
     super(code, error.message);
     this.runnerCode = error.code;
     this.reason = error.reason ?? null;
+    this.detail = error.detail ?? null;
   }
 }
 

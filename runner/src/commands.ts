@@ -769,11 +769,13 @@ export function toRunnerError(error: unknown, signal: AbortSignal): RunnerError 
     return { code: "cancelled", message: "The command was cancelled." };
   }
   if (error instanceof GitError) {
-    // The reason lets the control plane act on a refusal without reading the words (32.27a).
+    // The reason lets the control plane act on a refusal without reading the words (32.27a),
+    // and the detail says which submodule failed (32.29a).
     return {
       code: "failed",
       message: error.message,
       ...(error.reason ? { reason: error.reason } : {}),
+      ...(error.detail ? { detail: error.detail } : {}),
     };
   }
   if (

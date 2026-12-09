@@ -287,7 +287,7 @@ export class FakeRunner {
     const finish = (
       ok: boolean,
       data: unknown,
-      error?: { code: string; message: string; reason?: string },
+      error?: { code: string; message: string; reason?: string; detail?: string },
     ) => {
       if (streamId) {
         this.#send({
@@ -313,12 +313,14 @@ export class FakeRunner {
       else finish(true, data);
     } catch (error) {
       const code = (error as { code?: string }).code ?? "failed";
-      // Why, as a runner says it (RUNNER_FAILURE_REASONS), when the handler gave one.
-      const reason = (error as { reason?: string }).reason;
+      // Why, as a runner says it (RUNNER_FAILURE_REASONS), and what about, when the handler
+      // gave them.
+      const { reason, detail } = error as { reason?: string; detail?: string };
       finish(false, null, {
         code,
         message: (error as Error).message,
         ...(reason ? { reason } : {}),
+        ...(detail ? { detail } : {}),
       });
     }
   }

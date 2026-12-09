@@ -96,6 +96,21 @@ async function readyRow(
   return row;
 }
 
+/**
+ * The provider says the connection can't see the repository (spec 32.29a): it doesn't exist, or
+ * isn't visible to the account, when the deploy asks before anything is fetched. The message is
+ * the provider's own words; `connection` says who asked, so the deploy can name both.
+ */
+export class RepositoryNotVisible extends Error {
+  constructor(
+    message: string,
+    readonly connection: ProviderConnection,
+  ) {
+    super(message);
+    this.name = "RepositoryNotVisible";
+  }
+}
+
 /** The provider's refusal in its own words, as an Error for the deploy log. */
 function plainError(error: unknown): unknown {
   return error instanceof ProviderError || error instanceof AppError
@@ -106,7 +121,8 @@ function plainError(error: unknown): unknown {
 /**
  * The deploy engine's seam (docs/api/deploys.md, "Git providers"): short-lived credentials and
  * the clean clone address for one deploy, with who they act as. Throws an Error whose message is
- * for the deploy log.
+ * for the deploy log: a {@link RepositoryNotVisible} when the provider says the connection can't
+ * see the repository.
  */
 export async function providerFetchAccess(
   services: ControlServices,
@@ -116,9 +132,15 @@ export async function providerFetchAccess(
   const row = await readyRow(services, workspaceId, source);
   try {
     const client = clientFor(services, row);
-    const repository = await client.getRepository(source.repository);
+    const repository = await client.getRepository(source.repository).catch((error: unknown) => {
+      if (error instanceof ProviderError && error.failure === "not_found") {
+        throw new RepositoryNotVisible(error.message, providerConnection(row));
+      }
+      throw error;
+    });
     return { ...(await client.cloneAccess(repository)), connection: providerConnection(row) };
   } catch (error) {
+    if (error instanceof RepositoryNotVisible) throw error;
     throw plainError(error);
   }
 }

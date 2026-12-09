@@ -13,6 +13,7 @@ import { sql } from "kysely";
 import { ObjectRegistry } from "../src/access/objects.ts";
 import {
   cannotSeeMessage,
+  failedSubmodule,
   gitFetchTiming,
   privateUrlMessage,
   refusalOf,
@@ -65,6 +66,20 @@ const OLD_RUNNER_WORDS =
 /** What the runner throws for a refusal: its words, and its reason unless it is an old one. */
 function refusal(message = REFUSED, reason: string | null = RUNNER_FAILURE_REASONS.gitAuth) {
   return Object.assign(new Error(message), { code: "failed", ...(reason ? { reason } : {}) });
+}
+
+/** What a runner from 32.29a throws when a submodule can't be fetched: the reason and which. */
+function submoduleRefusal(detail: string | null = "lib/private") {
+  return Object.assign(
+    new Error(
+      "Fetching submodules failed: the Git host refused access to the submodule lib/private with the connected Git provider's access token.",
+    ),
+    {
+      code: "failed",
+      reason: RUNNER_FAILURE_REASONS.gitSubmodule,
+      ...(detail ? { detail } : {}),
+    },
+  );
 }
 
 /** The source.git handler: each call takes the next answer; the last one repeats. */
@@ -321,6 +336,113 @@ describe("a refused provider token (spec 32.27a)", () => {
     expect(log).not.toContain("trying again");
   });
 
+  test("a repository the provider says it can't see before anything is fetched gets the same words, for each provider (32.29a)", async () => {
+    const github = await connectGithub(owner);
+    const gitlab = await owner.post("/git-providers/gitlab", {
+      name: "GL",
+      url: hosts.gitlab.base,
+      accessToken: hosts.gitlab.accessToken,
+    });
+    expect(gitlab.status).toBe(201);
+    const gitea = await owner.post("/git-providers/gitea", {
+      name: "Team Gitea",
+      url: hosts.gitea.base,
+      accessToken: hosts.gitea.accessToken,
+    });
+    expect(gitea.status).toBe(201);
+    const bitbucket = await owner.post("/git-providers/bitbucket", {
+      name: "Acme Bitbucket",
+      username: hosts.bitbucket.username,
+      email: hosts.bitbucket.email,
+      apiToken: hosts.bitbucket.apiToken,
+    });
+    expect(bitbucket.status).toBe(201);
+    const cases = [
+      { providerId: github.id, repository: "acme/web", host: hosts.github, label: "GitHub" },
+      {
+        providerId: gitlab.body.provider.id as string,
+        repository: "group/web",
+        host: hosts.gitlab,
+        label: "GitLab",
+      },
+      {
+        providerId: gitea.body.provider.id as string,
+        repository: "team/web",
+        host: hosts.gitea,
+        label: "Gitea",
+      },
+      {
+        providerId: bitbucket.body.provider.id as string,
+        repository: "acme-ws/web",
+        host: hosts.bitbucket,
+        label: "Bitbucket",
+      },
+    ];
+    fetches(["ok"]);
+    for (const item of cases) {
+      const { id } = await providerApp(item.providerId, item.repository);
+      // Access was taken away on the host after the source was saved.
+      item.host.repositories = item.host.repositories.filter(
+        (repository) => repository.fullName !== item.repository,
+      );
+      runner.commands.length = 0;
+      const { deployment, log } = await deployAndRun(id);
+      expect(deployment.status).toBe("failed");
+      expect(fetchCalls()).toHaveLength(0);
+      expect(deployment.error).toStartWith(`The ${item.label} connection `);
+      expect(deployment.error).toContain(` can't see ${item.repository}. On ${item.label}, `);
+      expect(deployment.error).not.toContain("SSH");
+      expect(log).not.toContain("trying again");
+    }
+    const [githubCase] = await h.test.db
+      .selectFrom("deployment")
+      .select("error")
+      .where("error", "like", "The GitHub connection%")
+      .execute();
+    expect(githubCase?.error).toBe(
+      "The GitHub connection acme can't see acme/web. On GitHub, give the Nearzero app access to that repository (Settings → Applications → Configure), then deploy again.",
+    );
+  });
+
+  test("a submodule that can't be fetched fails at once, naming it, without retrying the token (32.29a)", async () => {
+    const github = await connectGithub(owner);
+    const { id } = await providerApp(github.id);
+    const minted = () => hosts.calls.filter((call) => call.url.endsWith("/access_tokens")).length;
+    const before = minted();
+    fetches([submoduleRefusal()]);
+    const { deployment, log } = await deployAndRun(id);
+    expect(deployment.status).toBe("failed");
+    expect(fetchCalls()).toHaveLength(1);
+    expect(minted()).toBe(before);
+    expect(deployment.error).toBe(
+      "acme/web was fetched, but its submodule lib/private couldn't be: the connection acme can't read it. Give it access to that repository too, or make the submodule public.",
+    );
+    expect(log).not.toContain("trying again");
+    expect(log).not.toContain("refused the access token");
+    // Without a path or address from the runner, it still says what failed.
+    fetches([submoduleRefusal(null)]);
+    const unnamed = await deployAndRun(id);
+    expect(unnamed.deployment.error).toBe(
+      "acme/web was fetched, but one of its submodules couldn't be: the connection acme can't read it. Give it access to that repository too, or make the submodule public.",
+    );
+  });
+
+  test("a URL source's submodule failure keeps the runner's words and suggests no connection (32.29a)", async () => {
+    await connectGithub(owner);
+    const { id } = await urlApp("https://github.com/acme/web.git");
+    const failure = Object.assign(
+      new Error(
+        "Fetching submodules failed: the submodule lib/private is private or doesn't exist. Make it public, or use an SSH URL with a deploy key that can read it.",
+      ),
+      { code: "failed", reason: RUNNER_FAILURE_REASONS.gitSubmodule, detail: "lib/private" },
+    );
+    fetches([failure]);
+    const { deployment } = await deployAndRun(id);
+    expect(deployment.status).toBe("failed");
+    expect(fetchCalls()).toHaveLength(1);
+    expect(deployment.error).toBe(failure.message);
+  });
+
   test("other failures aren't retried", async () => {
     const github = await connectGithub(owner);
     const { id } = await providerApp(github.id);
@@ -445,6 +567,31 @@ describe("rules (spec 32.27a)", () => {
     expect(refusalOf(error(OLD_RUNNER_WORDS, "something_new"))).toBeNull();
     expect(refusalOf(error("Fetching the repository failed (exit code 128)."))).toBeNull();
     expect(refusalOf(new Error(OLD_RUNNER_WORDS))).toBeNull();
+    // A submodule's failure (32.29a) is never the repository's refused token.
+    const submodule = new RunnerCommandError({
+      code: "failed",
+      message: OLD_RUNNER_WORDS,
+      reason: RUNNER_FAILURE_REASONS.gitSubmodule,
+      detail: "vendor/lib",
+    });
+    expect(refusalOf(submodule)).toBeNull();
+    expect(failedSubmodule(submodule)).toBe("vendor/lib");
+    expect(
+      failedSubmodule(
+        new RunnerCommandError({
+          code: "failed",
+          message: "x",
+          reason: RUNNER_FAILURE_REASONS.gitSubmodule,
+        }),
+      ),
+    ).toBe("");
+    // An older runner's submodule failure keeps today's handling: a refused token.
+    const old = error(
+      "Fetching submodules failed: the Git host refused the connected Git provider's access token.",
+      RUNNER_FAILURE_REASONS.gitAuth,
+    );
+    expect(failedSubmodule(old)).toBeNull();
+    expect(refusalOf(old)).toBe("auth");
   });
 
   test("which provider's host an address names", () => {

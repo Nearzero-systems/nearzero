@@ -632,13 +632,17 @@ export type RunnerErrorCode = (typeof RUNNER_ERROR_CODES)[number];
  * Why a command failed, for the control plane to act on without reading the words (spec 32.27a).
  * `source.git`: `git_auth` (the host refused the credentials, or asked for some and got none),
  * `git_not_found` (the host says the repository doesn't exist; private ones look like that to
- * credentials that can't see them) and `git_ssh_key` (the SSH key was refused). New reasons may
- * come; a control plane ignores the ones it doesn't know.
+ * credentials that can't see them) and `git_ssh_key` (the SSH key was refused), all about the
+ * repository itself; `git_submodule` (32.29a): the repository was fetched, but one of its
+ * submodules was refused or not found, with the submodule's path (or address) as the error's
+ * `detail`. New reasons may come; a control plane ignores the ones it doesn't know, so an older
+ * one reads `git_submodule` as a plain failure in the runner's words.
  */
 export const RUNNER_FAILURE_REASONS = {
   gitAuth: "git_auth",
   gitNotFound: "git_not_found",
   gitSshKey: "git_ssh_key",
+  gitSubmodule: "git_submodule",
 } as const;
 
 const runnerError = z.object({
@@ -646,6 +650,11 @@ const runnerError = z.object({
   message: z.string().max(8_000),
   /** One of RUNNER_FAILURE_REASONS, or a newer one; older runners never send it. */
   reason: z.string().max(64).optional().catch(undefined),
+  /**
+   * What the reason is about, when it names something (`git_submodule`: the submodule's path,
+   * or its address). Older runners never send it, and older control planes leave it out.
+   */
+  detail: z.string().max(500).optional().catch(undefined),
 });
 export type RunnerError = z.infer<typeof runnerError>;
 

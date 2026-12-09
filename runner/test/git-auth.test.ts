@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RUNNER_FAILURE_REASONS } from "@nearzero/shared";
 import type { Server } from "bun";
+import { toRunnerError } from "../src/commands.ts";
 import {
   ASKPASS_PREFIX,
   ASKPASS_SCRIPT,
@@ -11,6 +12,7 @@ import {
   fetchRepository,
   GitError,
   httpAuthConfig,
+  submoduleNamed,
 } from "../src/sources/git.ts";
 
 /**
@@ -99,11 +101,11 @@ beforeAll(async () => {
 });
 
 /** git http-backend for one request (CGI: headers, a blank line, then the body). */
-async function backend(request: Request): Promise<Response> {
+async function backend(request: Request, projects = join(root, "repos")): Promise<Response> {
   const url = new URL(request.url);
   const body = new Uint8Array(await request.arrayBuffer());
   const output = await run(["git", "http-backend"], root, body, {
-    GIT_PROJECT_ROOT: join(root, "repos"),
+    GIT_PROJECT_ROOT: projects,
     GIT_HTTP_EXPORT_ALL: "1",
     PATH_INFO: url.pathname,
     QUERY_STRING: url.search.slice(1),
@@ -390,5 +392,150 @@ describe("the askpass helper (spec 32.27a)", () => {
       ),
     ).rejects.toThrow("Cancelled.");
     expect(await helpersLeft(stopped)).toEqual([]);
+  });
+});
+
+describe("a submodule that can't be fetched (spec 32.29a)", () => {
+  /**
+   * Publishes a repository whose submodule at `path` points at `url`, as a bare repository the
+   * servers serve, and answers its name there.
+   */
+  async function withSubmodule(name: string, path: string, url: string): Promise<string> {
+    const work = join(root, `work-${name}`);
+    await run(["git", "init", "--quiet", "-b", "main", work], root);
+    await Bun.write(join(work, "index.html"), "<h1>with a submodule</h1>\n");
+    await Bun.write(
+      join(work, ".gitmodules"),
+      `[submodule "${path}"]\n\tpath = ${path}\n\turl = ${url}\n`,
+    );
+    await run(["git", "add", "index.html", ".gitmodules"], work);
+    // The submodule's commit: any commit will do, since it is never reached.
+    await run(["git", "update-index", "--add", "--cacheinfo", `160000,${commit},${path}`], work);
+    await run(
+      [
+        "git",
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=t@example.com",
+        "commit",
+        "--quiet",
+        "-m",
+        "Add a submodule",
+      ],
+      work,
+    );
+    await run(
+      ["git", "clone", "--quiet", "--bare", work, join(root, "repos", `${name}.git`)],
+      root,
+    );
+    return `${name}.git`;
+  }
+
+  test("one the token can't see is tagged as the submodule's, naming its path, not as a refused token", async () => {
+    const repository = await withSubmodule(
+      "super-missing",
+      "lib/private",
+      `http://127.0.0.1:${server.port}/private-lib.git`,
+    );
+    const printed: string[] = [];
+    const folder = join(root, "service-submodule");
+    const failed = await fetchRepository(
+      {
+        url: `http://127.0.0.1:${server.port}/${repository}`,
+        branch: "main",
+        httpAuth: { username: USER, password: TOKEN },
+        submodules: true,
+      },
+      context(folder, printed),
+    ).catch((error: unknown) => error);
+    expect(failed).toBeInstanceOf(GitError);
+    const error = failed as GitError;
+    expect(error.reason).toBe(RUNNER_FAILURE_REASONS.gitSubmodule);
+    expect(error.detail).toBe("lib/private");
+    expect(error.message).toBe(
+      "Fetching submodules failed: the Git host refused the connected Git provider's access token for the submodule lib/private.",
+    );
+    expect(error.message).not.toContain("SSH");
+    // The repository itself was fetched first.
+    expect(printed.join("")).toContain("Fetching submodules");
+    expectNoSecret(printed.join(""));
+    expect(await helpersLeft(folder)).toEqual([]);
+    // What reaches the control plane: the reason and the path, beside the words.
+    expect(toRunnerError(error, new AbortController().signal)).toEqual({
+      code: "failed",
+      message: error.message,
+      reason: RUNNER_FAILURE_REASONS.gitSubmodule,
+      detail: "lib/private",
+    });
+  });
+
+  test("one on another host that refuses is tagged too; without a provider the words say what to do", async () => {
+    const repository = await withSubmodule(
+      "super-elsewhere",
+      "vendor/tools",
+      `http://127.0.0.1:${headerOnly.port}/app.git`,
+    );
+    const url = `http://127.0.0.1:${server.port}/${repository}`;
+    const provider = await fetchRepository(
+      { url, branch: "main", httpAuth: { username: USER, password: TOKEN }, submodules: true },
+      context(join(root, "service-elsewhere"), []),
+    ).catch((error: unknown) => error);
+    expect((provider as GitError).reason).toBe(RUNNER_FAILURE_REASONS.gitSubmodule);
+    expect((provider as GitError).detail).toBe("vendor/tools");
+    // The other host never got the credentials: they go only to the repository's own origin.
+    expect(seen.headerOnly.withCredentials).toBe(0);
+
+    // A public repository whose submodule is private, fetched without signing in.
+    const publicFolder = join(root, "repos-public");
+    await run(
+      [
+        "git",
+        "clone",
+        "--quiet",
+        "--bare",
+        join(root, "repos", repository),
+        join(publicFolder, repository),
+      ],
+      root,
+    );
+    const open = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: (request) => backend(request, publicFolder),
+    });
+    try {
+      const anonymous = await fetchRepository(
+        { url: `http://127.0.0.1:${open.port}/${repository}`, branch: "main", submodules: true },
+        context(join(root, "service-anonymous-submodule"), []),
+      ).catch((error: unknown) => error);
+      expect((anonymous as GitError).reason).toBe(RUNNER_FAILURE_REASONS.gitSubmodule);
+      expect((anonymous as GitError).message).toBe(
+        "Fetching submodules failed: the submodule vendor/tools is private or doesn't exist. Make it public, or use an SSH URL with a deploy key that can read it.",
+      );
+    } finally {
+      open.stop(true);
+    }
+  });
+
+  test("git's words name the submodule: its path, else its address without a login", () => {
+    expect(
+      submoduleNamed(
+        [
+          "Cloning into '/srv/apps/web/source/lib/private'...",
+          "remote: Repository not found.",
+          "fatal: repository 'https://github.com/acme/private.git/' not found",
+          "fatal: clone of 'https://github.com/acme/private.git' into submodule path '/srv/apps/web/source/lib/private' failed",
+          "Failed to clone 'lib/private'. Retry scheduled",
+          "Failed to clone 'lib/private' a second time, aborting",
+        ].join("\n"),
+      ),
+    ).toBe("lib/private");
+    expect(
+      submoduleNamed(
+        "fatal: clone of 'https://user:secret@git.example.com/x.git' into submodule path '/s/x' failed",
+      ),
+    ).toBe("https://git.example.com/x.git");
+    expect(submoduleNamed("fatal: something else")).toBeNull();
   });
 });

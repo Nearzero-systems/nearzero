@@ -27,6 +27,11 @@ import { dropOutsideLinks } from "./links.ts";
  * Links in the repository that lead outside it are removed after the checkout (and named in
  * the log): the runner and the builders run as root, so nothing may be read or written through
  * such a link (spec 22.2, 24 G3).
+ *
+ * A submodule that is refused or not found fails with its own reason, `git_submodule`, and the
+ * submodule's path as the error's detail (spec 32.29a): the repository itself was fetched, so the
+ * control plane mustn't take it for a refused token. A control plane from before it reads the
+ * reason as a plain failure and shows the words.
  */
 
 export interface GitFetch {
@@ -115,10 +120,13 @@ export function askpassEnv(
 export class GitError extends Error {
   /** Why, for the control plane (RUNNER_FAILURE_REASONS), when the output says so. */
   readonly reason: string | null;
-  constructor(message: string, reason: string | null = null) {
+  /** What the reason is about: the submodule that failed, by path or address (32.29a). */
+  readonly detail: string | null;
+  constructor(message: string, reason: string | null = null, detail: string | null = null) {
     super(message);
     this.name = "GitError";
     this.reason = reason;
+    this.detail = detail;
   }
 }
 
@@ -136,13 +144,50 @@ export interface GitContext {
 const AUTH_REFUSED =
   /could not read (Username|Password)|Authentication failed|terminal prompts disabled|Invalid username or password|HTTP Basic: Access denied|returned error: 40[13]\b/i;
 const NOT_FOUND = /Repository not found|repository '[^']*' not found/i;
+const SSH_REFUSED = /Permission denied \(publickey\)/i;
+
+/**
+ * The submodule git's words name as the one it couldn't clone: its path in the repository
+ * ("Failed to clone 'lib/private'"), else its address without any login in it.
+ */
+export function submoduleNamed(output: string): string | null {
+  const path = /Failed to clone '([^'\n]+)'/i.exec(output)?.[1];
+  if (path) return path;
+  const url = /clone of '([^'\n]+)' into submodule path/i.exec(output)?.[1];
+  if (url) return url.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^@/]*@/i, "$1");
+  return null;
+}
+
+/** A submodule refused or not found (32.29a): tagged as the submodule's, naming it. */
+function submoduleFailure(
+  output: string,
+  what: string,
+  withProvider: boolean,
+): { message: string; reason: string; detail: string | null } | null {
+  const refused = AUTH_REFUSED.test(output) || NOT_FOUND.test(output);
+  const keyRefused = SSH_REFUSED.test(output);
+  if (!refused && !keyRefused) return null;
+  const name = submoduleNamed(output);
+  const which = name ? `the submodule ${name}` : "a submodule";
+  const message = keyRefused
+    ? `${what} failed: the server refused the SSH key for ${which}. A deploy key reads only its own repository: make the submodule public, or use a key that can read both.`
+    : withProvider
+      ? `${what} failed: the Git host refused the connected Git provider's access token for ${which}.`
+      : `${what} failed: ${which} is private or doesn't exist. Make it public, or use an SSH URL with a deploy key that can read it.`;
+  return { message, reason: RUNNER_FAILURE_REASONS.gitSubmodule, detail: name };
+}
 
 function explain(
   result: CommandResult,
   what: string,
   withProvider: boolean,
-): { message: string; reason: string | null } {
+  submodules = false,
+): { message: string; reason: string | null; detail?: string | null } {
   const output = result.output.trim();
+  if (submodules) {
+    const failed = submoduleFailure(output, what, withProvider);
+    if (failed) return failed;
+  }
   if (AUTH_REFUSED.test(output)) {
     // A connected provider's token was refused: an SSH URL is never the answer (spec 32.27a).
     return withProvider
@@ -155,7 +200,7 @@ function explain(
           reason: RUNNER_FAILURE_REASONS.gitAuth,
         };
   }
-  if (/Permission denied \(publickey\)/i.test(output)) {
+  if (SSH_REFUSED.test(output)) {
     return {
       message: `${what} failed: the server refused the SSH key. Add the key's public half as a deploy key on the repository.`,
       reason: RUNNER_FAILURE_REASONS.gitSshKey,
@@ -208,7 +253,13 @@ export async function fetchRepository(spec: GitFetch, context: GitContext): Prom
   }
   let keyFile: string | null = null;
   let askpassFile: string | null = null;
-  const git = async (args: string[], what: string, quiet = false, retry = false) => {
+  const git = async (
+    args: string[],
+    what: string,
+    quiet = false,
+    retry = false,
+    submodules = false,
+  ) => {
     for (let next = 2; ; next++) {
       const result = await runCommand({
         argv: ["git", ...args],
@@ -230,8 +281,8 @@ export async function fetchRepository(spec: GitFetch, context: GitContext): Prom
         if (context.signal.aborted) throw new GitError("Cancelled.");
         continue;
       }
-      const explained = explain(result, what, httpAuth !== null);
-      throw new GitError(explained.message, explained.reason);
+      const explained = explain(result, what, httpAuth !== null, submodules);
+      throw new GitError(explained.message, explained.reason, explained.detail ?? null);
     }
   };
   try {
@@ -308,6 +359,7 @@ export async function fetchRepository(spec: GitFetch, context: GitContext): Prom
         ["submodule", "update", "--init", "--recursive", "--depth", "1"],
         "Fetching submodules",
         false,
+        true,
         true,
       );
     }

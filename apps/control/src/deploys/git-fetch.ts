@@ -5,6 +5,7 @@ import {
   type ProviderConnection,
   providerConnection,
   providerFetchAccess,
+  RepositoryNotVisible,
   recheckProviderSource,
 } from "../git-providers/sources.ts";
 import { RunnerCommandError } from "../runners/hub.ts";
@@ -23,6 +24,12 @@ import { DeployFailure, type PipelineContext } from "./pipeline.ts";
  *   the fetch is tried again after 3 seconds, and once more after 6 (3 fetches in all); if it
  *   can't, the deploy fails naming the account and the repository. A provider source's failure
  *   never suggests an SSH URL.
+ * - When the provider says the connection can't see the repository before anything is fetched,
+ *   the deploy fails with the same words, naming the account and the repository (32.29a).
+ * - When the repository was fetched but one of its submodules couldn't be (a runner from 32.29a
+ *   says so with `git_submodule`), the deploy fails at once naming the submodule, and the token
+ *   isn't renewed or tried again: it was the submodule it couldn't read, not the repository.
+ *   An older runner's submodule failure looks like a refused token, and is handled as one.
  * - When a URL source without an SSH key is refused and a connected provider can see that
  *   repository, the failure says so. The source is never switched.
  *
@@ -110,6 +117,26 @@ export function cannotSeeMessage(connection: ProviderConnection, repository: str
   }
 }
 
+/**
+ * The submodule a runner from 32.29a couldn't fetch, by its path (or address): "" when it didn't
+ * say which; null when the failure wasn't a submodule's.
+ */
+export function failedSubmodule(error: unknown): string | null {
+  if (!(error instanceof RunnerCommandError)) return null;
+  if (error.reason !== RUNNER_FAILURE_REASONS.gitSubmodule) return null;
+  return error.detail?.trim() ?? "";
+}
+
+/** "acme/web was fetched, but its submodule lib couldn't be: …" (spec 32.29a). */
+export function submoduleMessage(
+  connection: ProviderConnection,
+  repository: string,
+  submodule: string,
+): string {
+  const which = submodule ? `its submodule ${submodule}` : "one of its submodules";
+  return `${repository} was fetched, but ${which} couldn't be: the connection ${connection.account} can't read it. Give it access to that repository too, or make the submodule public.`;
+}
+
 /** "acme/web is private. Your GitHub connection acme can see it: …" (spec 32.27a). */
 export function privateUrlMessage(repository: string, connection: ProviderConnection): string {
   return `${repository} is private. Your ${connection.label} connection ${connection.account} can see it: switch the source to it in Settings → Source.`;
@@ -178,6 +205,10 @@ async function providerAccess(
   source: Extract<FetchSource, { type: "provider" }>,
 ) {
   return providerFetchAccess(ctx.services, request.workspaceId, source).catch((error: Error) => {
+    // Before anything is fetched, the provider's "no such repository" gets 32.27a's words.
+    if (error instanceof RepositoryNotVisible) {
+      throw new DeployFailure(cannotSeeMessage(error.connection, source.repository));
+    }
     throw new DeployFailure(error.message);
   });
 }
@@ -198,6 +229,10 @@ async function fetchFromProvider(
         httpAuth: { username: access.username, password: access.password },
       });
     } catch (error) {
+      const submodule = failedSubmodule(error);
+      if (submodule !== null) {
+        throw new DeployFailure(submoduleMessage(connection, source.repository, submodule));
+      }
       const refusal = refusalOf(error);
       if (refusal !== "auth" && refusal !== "not_found") throw error;
       if (attempt === 1) {
