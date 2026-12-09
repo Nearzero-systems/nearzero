@@ -319,10 +319,8 @@ async function importWorkspace(
     );
   }
   // Nothing new deploys on the Nearzero host (32.21), so 0.1.x's allowance isn't carried over
-  // (32.28f). The first workspace may use the host for what's already there by being the first.
-  if (record.hostsAllowed && !record.firstWorkspace) {
-    run.dropped("workspaces", name, hostAllowanceDropped(name));
-  }
+  // (32.28f). The report says so once the install's first workspace is settled (32.29c).
+  if (record.hostsAllowed) run.allowedOnHost.push({ id, name });
   if (record.firstWorkspace) run.firstWorkspaceId = id;
   return id;
 }
@@ -701,9 +699,28 @@ async function settleFirstWorkspace(run: ImportRun): Promise<void> {
   }
 }
 
+/**
+ * The report's line for each workspace 0.1.x let deploy on its host (spec 32.28f), decided once
+ * the install's first workspace is settled (32.29c): the first workspace may use the host for
+ * what's already there by being the first, so only it goes without. The bundle's first
+ * workspace gets the line too when the install kept its own.
+ */
+async function reportHostAllowances(run: ImportRun): Promise<void> {
+  if (run.allowedOnHost.length === 0) return;
+  const state = await run.db
+    .selectFrom("install_state")
+    .select("first_workspace_id")
+    .executeTakeFirst();
+  for (const workspace of run.allowedOnHost) {
+    if (workspace.id === state?.first_workspace_id) continue;
+    run.dropped("workspaces", workspace.name, hostAllowanceDropped(workspace.name));
+  }
+}
+
 export async function importAccess(run: ImportRun): Promise<void> {
   await run.each("policies", (record) => importPolicy(run, record));
   await run.each("memberships", (record) => importMembership(run, record));
   await run.each("invitations", (record) => importInvitation(run, record));
   await settleFirstWorkspace(run);
+  await reportHostAllowances(run);
 }
