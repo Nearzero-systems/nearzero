@@ -257,7 +257,7 @@ beforeAll(async () => {
   runs = uses.flatMap(runsFor);
   await removeEngines();
   for (const { name, image } of ENGINES) {
-    await $`docker run -d --privileged --pull never --name ${name} --label nz1-e2e=true -e DOCKER_TLS_CERTDIR= ${image}`.quiet();
+    await $`docker run -d --privileged --pull missing --name ${name} --label nz1-e2e=true -e DOCKER_TLS_CERTDIR= ${image}`.quiet();
   }
   for (const { name } of ENGINES) {
     const deadline = Date.now() + 90_000;

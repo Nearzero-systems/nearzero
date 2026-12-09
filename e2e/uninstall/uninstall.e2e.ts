@@ -837,7 +837,7 @@ describe("a server in a Swarm for 0.1.x (spec 32.23b)", () => {
     ).trim();
 
   test("the server joins a manager's Swarm, which runs 0.1.x's service and the person's there", async () => {
-    await $`docker run -d --privileged --pull never --name ${MANAGER} --label nz1-e2e=true --network ${NETWORK} -e DOCKER_TLS_CERTDIR= ${MANAGER_IMAGE}`.quiet();
+    await $`docker run -d --privileged --pull missing --name ${MANAGER} --label nz1-e2e=true --network ${NETWORK} -e DOCKER_TLS_CERTDIR= ${MANAGER_IMAGE}`.quiet();
     managerIp = (
       await $`docker inspect --format ${`{{(index .NetworkSettings.Networks "${NETWORK}").IPAddress}}`} ${MANAGER}`.text()
     ).trim();
