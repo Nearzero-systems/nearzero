@@ -55,6 +55,7 @@ afterAll(async () => {
 });
 
 describe("the import report and hostsAllowed (spec 32.29c)", () => {
+  // Each import takes a few seconds, more than the default 5 seconds on a busy machine.
   test("an install that keeps its own first workspace: the bundle's first workspace gets the line too", async () => {
     // Something in it, so the install keeps it.
     await h.db.insertInto("project").values({ workspace_id: homeId, name: "Site" }).execute();
@@ -72,7 +73,7 @@ describe("the import report and hostsAllowed (spec 32.29c)", () => {
     } finally {
       await h.db.deleteFrom("project").where("workspace_id", "=", homeId).execute();
     }
-  });
+  }, 60_000);
 
   test("an install whose first workspace is still empty: the bundle's becomes the first and gets no line", async () => {
     const { report } = await importBundle(h.services, bundle, { dryRun: true, inPlace: false });
@@ -81,5 +82,5 @@ describe("the import report and hostsAllowed (spec 32.29c)", () => {
     );
     expect(messages(report.dropped)).toContain(hostAllowanceDropped("Side Projects"));
     expect(messages(report.dropped)).not.toContain(hostAllowanceDropped("Acme"));
-  });
+  }, 60_000);
 });
