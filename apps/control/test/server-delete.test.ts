@@ -19,8 +19,14 @@ import {
 } from "@nearzero/shared";
 import { sql } from "kysely";
 import { ObjectRegistry } from "../src/access/objects.ts";
+import { JobQueue } from "../src/jobs/queue.ts";
+import { JobWorker } from "../src/jobs/worker.ts";
+import { silentLogger } from "../src/log.ts";
 import { registerProjectObjects } from "../src/projects/objects.ts";
 import { verifyCredential } from "../src/runners/credentials.ts";
+import type { RunnerHub } from "../src/runners/hub.ts";
+import { createRunnerHub } from "../src/runners/wiring.ts";
+import { REMOVAL_JOB, removeServerJob } from "../src/server-setup/removal.ts";
 import {
   fromRunnerAnswer,
   parseServerDeleteOutput,
@@ -37,6 +43,7 @@ import {
   type SshTarget,
 } from "../src/server-setup/ssh.ts";
 import { registerServerObjects } from "../src/servers/servers.ts";
+import { runnerTeardown } from "../src/service-runtime/teardown.ts";
 import { FakeRunner } from "./support/fake-runner.ts";
 import {
   type Browser,
@@ -67,6 +74,8 @@ const ssh = {
   mode: "ok" as "ok" | "unreachable" | "reject" | "nosudo",
   /** What the uninstaller answers: its output, exit code and errors. */
   uninstaller: { stdout: "", code: 0, stderr: "" },
+  /** The uninstaller runs until it is stopped (the control plane stopping). */
+  hang: false,
   /** Every sign-in, with the host key it expected. */
   connects: [] as { user: string; expected: string | null }[],
   /** Every script the uninstaller ran with (its first line). */
@@ -107,6 +116,13 @@ function connector() {
           }
           if (input.startsWith("set -- --yes --server-delete")) {
             ssh.runs.push(input.slice(0, input.indexOf("\n")));
+            if (ssh.hang) {
+              return new Promise<CommandResult>((_, reject) => {
+                options.signal?.addEventListener("abort", () =>
+                  reject(new SshFailure("closed", "stopped")),
+                );
+              });
+            }
             const { stdout, code, stderr } = ssh.uninstaller;
             return result(stdout, code, stderr);
           }
@@ -152,6 +168,7 @@ beforeEach(async () => {
   keyId = key.body.key.id;
   ssh.mode = "ok";
   ssh.uninstaller = { stdout: "", code: 0, stderr: "" };
+  ssh.hang = false;
   ssh.connects = [];
   ssh.runs = [];
 });
@@ -533,6 +550,175 @@ describe("deleting a server removes Nearzero from it (spec 32.28e)", () => {
     expect(asked?.params.apps).toEqual([service.body.service.appName]);
     const kinds = removalCommands(runner).map((command) => command.kind);
     expect(kinds.lastIndexOf("container.list")).toBeLessThan(kinds.indexOf("server.uninstall"));
+  });
+});
+
+describe("a delete interrupted by a restart runs again (spec 32.29b)", () => {
+  /** The removal's job, as the control plane's worker keeps it. */
+  async function removalJob() {
+    return harness.test.db
+      .selectFrom("job")
+      .select(["state", "attempts"])
+      .where("kind", "=", REMOVAL_JOB)
+      .executeTakeFirstOrThrow();
+  }
+
+  /** What a person following the delete sees, and whether the server is still there. */
+  async function followed(id: string) {
+    const removal = (await owner.get(`/servers/${id}/removal`)).body.removal;
+    const server = await harness.test.db
+      .selectFrom("server")
+      .select("id")
+      .where("id", "=", id)
+      .executeTakeFirst();
+    const deleted = await harness.test.db
+      .selectFrom("audit_event")
+      .select("id")
+      .where("action", "=", "server.deleted")
+      .execute();
+    return { removal, there: server !== undefined, deleted: deleted.length };
+  }
+
+  /** Makes the job's next attempt due now, as its backoff ending would. */
+  async function dueNow(): Promise<void> {
+    await harness.test.db
+      .updateTable("job")
+      .set({ run_at: sql<Date>`now()` })
+      .where("kind", "=", REMOVAL_JOB)
+      .execute();
+  }
+
+  /** Runs the test with a runner hub of its own, which it may stop as the control plane does. */
+  async function withOwnHub(use: (hub: RunnerHub) => Promise<void>): Promise<void> {
+    const services = harness.services as { runners: RunnerHub };
+    const kept = services.runners;
+    const hub = createRunnerHub(harness.test.db, silentLogger, () => harness.services);
+    services.runners = hub;
+    try {
+      await use(hub);
+    } finally {
+      services.runners = kept;
+      hub.stop();
+    }
+  }
+
+  test("stopping while the runner removes Nearzero records nothing; the job runs again and finishes", async () => {
+    const id = await addServer();
+    // Were SSH tried, it would find the server unreachable.
+    ssh.mode = "unreachable";
+    await withOwnHub(async (hub) => {
+      const runner = await FakeRunner.connect(harness.test.db, hub, id);
+      runners.push(runner);
+      for (let i = 0; i < 200 && !hub.connection(id); i++) await Bun.sleep(5);
+      let asked = () => {};
+      const reached = new Promise<void>((resolve) => {
+        asked = resolve;
+      });
+      runner.extraHandlers.set("server.uninstall", () => {
+        asked();
+        return new Promise(() => {});
+      });
+      expect((await owner.delete(`/servers/${id}`)).status).toBe(202);
+      const ran = runRemovals(harness);
+      await reached;
+      hub.stop();
+      await ran;
+    });
+    const stopped = await followed(id);
+    expect(stopped.removal).toMatchObject({ state: "running", uninstall: null });
+    expect(stopped.there).toBe(true);
+    expect(stopped.deleted).toBe(0);
+    expect(ssh.connects).toEqual([]);
+    expect(await removalJob()).toEqual({ state: "queued", attempts: 1 });
+
+    // Nearzero is back, and so is the runner: the delete goes on from where it was.
+    await harness.test.db.deleteFrom("runner").where("server_id", "=", id).execute();
+    const back = await connect(id);
+    back.extraHandlers.set("server.uninstall", async () => ANSWER);
+    await dueNow();
+    await runRemovals(harness);
+    const done = await followed(id);
+    expect(done.removal).toMatchObject({
+      state: "succeeded",
+      message: SETUP_MESSAGES.serverDeleted,
+      uninstall: { outcome: "removed", via: "runner" },
+    });
+    expect(done.there).toBe(false);
+    expect(done.deleted).toBe(1);
+    expect(ssh.connects).toEqual([]);
+  });
+
+  test("stopping while the uninstaller runs over SSH records nothing; the job runs again", async () => {
+    const id = await addServer();
+    ssh.hang = true;
+    expect((await owner.delete(`/servers/${id}`)).status).toBe(202);
+    const worker = new JobWorker({
+      db: harness.test.db,
+      queue: new JobQueue(harness.test.db, { workerId: "removal-worker" }),
+      definitions: [removeServerJob(harness.services, runnerTeardown(harness.services))],
+      log: silentLogger,
+      pollIntervalMs: 20,
+    });
+    worker.start();
+    for (let i = 0; i < 500 && ssh.runs.length === 0; i++) await Bun.sleep(10);
+    expect(ssh.runs).toHaveLength(1);
+    // The control plane stops: the job's grace runs out, and it is told to stop.
+    await worker.stop({ graceMs: 50 });
+    const stopped = await followed(id);
+    expect(stopped.removal).toMatchObject({ state: "running", uninstall: null });
+    expect(stopped.there).toBe(true);
+    expect(stopped.deleted).toBe(0);
+    expect(await removalJob()).toEqual({ state: "queued", attempts: 1 });
+
+    ssh.hang = false;
+    ssh.uninstaller = { stdout: "nzu-delete=removed\n", code: 0, stderr: "" };
+    await dueNow();
+    await runRemovals(harness);
+    const done = await followed(id);
+    expect(done.removal).toMatchObject({
+      state: "succeeded",
+      uninstall: { outcome: "removed", via: "ssh" },
+    });
+    expect(done.there).toBe(false);
+    expect(ssh.runs).toHaveLength(2);
+  });
+
+  test("a runner that can't be asked because Nearzero is stopping isn't taken for an unreachable server", async () => {
+    // Joined with the join command: no host key, so SSH can't be tried either.
+    const id = await addServer("edge-1", { signedIn: false });
+    await withOwnHub(async (hub) => {
+      const runner = await FakeRunner.connect(harness.test.db, hub, id);
+      runners.push(runner);
+      expect((await owner.delete(`/servers/${id}`)).status).toBe(202);
+      hub.stop();
+      await runRemovals(harness);
+    });
+    const stopped = await followed(id);
+    expect(stopped.removal).toMatchObject({ state: "running", uninstall: null });
+    expect(stopped.there).toBe(true);
+    expect(await removalJob()).toEqual({ state: "queued", attempts: 1 });
+  });
+
+  test("after a restart, a runner that was there a moment ago is waited for before SSH", async () => {
+    const id = await addServer("edge-1", { signedIn: false });
+    const runner = await connect(id);
+    runner.extraHandlers.set("server.uninstall", async () => ANSWER);
+    // Heard from a few seconds ago, before Nearzero restarted; not connected again yet.
+    runner.disconnect();
+    await harness.test.db
+      .updateTable("runner")
+      .set({ last_seen_at: new Date(Date.now() - 5_000) })
+      .where("server_id", "=", id)
+      .execute();
+    expect((await owner.delete(`/servers/${id}`)).status).toBe(202);
+    const ran = runRemovals(harness);
+    await Bun.sleep(300);
+    await runner.reconnect();
+    await ran;
+    expect((await followed(id)).removal).toMatchObject({
+      state: "succeeded",
+      uninstall: { outcome: "removed", via: "runner" },
+    });
   });
 });
 

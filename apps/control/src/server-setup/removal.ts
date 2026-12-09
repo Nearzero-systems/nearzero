@@ -459,7 +459,7 @@ export function removeServerJob(services: ControlServices, teardown: ServiceTear
     payload: z.object({ removalId: z.string().regex(/^[0-9a-f-]{36}$/) }),
     maxAttempts: 10,
     lane: "delete",
-    async run({ removalId }, { db, log, signal }) {
+    async run({ removalId }, { db, log, signal, job }) {
       const removal = (await db
         .selectFrom("server_removal")
         .select([...COLUMNS, "requested_by"])
@@ -496,9 +496,14 @@ export function removeServerJob(services: ControlServices, teardown: ServiceTear
       let result = removal.uninstall;
       if (server) {
         // Nearzero removes itself from the server first (spec 32.28e), once: a job that runs
-        // again after this was written goes straight on to the records.
+        // again after this was written goes straight on to the records. When Nearzero stops
+        // before there is an answer, this throws: nothing is written, the records stay, and the
+        // job runs again once Nearzero is back (spec 32.29b).
         if (!result) {
-          result = await removeNearzeroFrom(services, log, server, signal);
+          result = await removeNearzeroFrom(services, log, server, {
+            signal,
+            again: job.attempt > 1,
+          });
           await db
             .updateTable("server_removal")
             .set({ uninstall: JSON.stringify(result) })

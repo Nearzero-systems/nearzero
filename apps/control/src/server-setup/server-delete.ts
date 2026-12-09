@@ -21,7 +21,7 @@ import {
 import uninstaller from "../../../../installer/uninstall.sh" with { type: "text" };
 import type { Db } from "../db/database.ts";
 import type { Logger } from "../log.ts";
-import { RunnerCommandError } from "../runners/hub.ts";
+import { HubStopping, RunnerCommandError } from "../runners/hub.ts";
 import type { ControlServices } from "../services.ts";
 import { AccessFailure, type ServerAccess, signIn } from "./connection.ts";
 import { knownAppNames } from "./known-apps.ts";
@@ -39,6 +39,9 @@ import { remoteCommand } from "./scripts.ts";
  *   in over SSH, with the stored key and the recorded host key only, and runs the uninstaller of
  *   its own version with --server-delete, which removes nothing from the Nearzero host either.
  * - When neither works, the result names the command to run on the server.
+ * - When Nearzero stops meanwhile (its runner hub goes, or the job is told to stop), nothing is
+ *   decided: {@link RemovalInterrupted} is thrown, the job runs again once Nearzero is back, and
+ *   it waits a while for a runner that was there a moment ago to reconnect (spec 32.29b).
  *
  * A server set up before 1.1.0-dev kept no record of what setup added: the Docker CLI plugins its
  * setup log shows Nearzero installed are removed by name, and the firewall rules for 80 and 443
@@ -51,6 +54,13 @@ const RUNNER_DELAY_SECONDS = 5;
 const RUNNER_TIMEOUT_MS = 15 * 60_000;
 /** How long the uninstaller over SSH may take. */
 const SSH_TIMEOUT_MS = 20 * 60_000;
+/**
+ * How long a delete waits for its server's runner to reconnect after Nearzero restarted: runners
+ * try again within 30 seconds (with jitter) once it is back.
+ */
+const RUNNER_RETURN_MS = 60_000;
+/** A runner heard from this recently was there before Nearzero restarted, and comes back. */
+const RUNNER_RECENT_MS = 2 * 60_000;
 /**
  * The version that started recording what setup added (spec 32.23b): 1.1.0-dev already did, and
  * every later version, its pre-releases included, sorts at or after it (spec 32.29b).
@@ -272,6 +282,54 @@ async function everThere(db: Db, server: ServerAccess): Promise<boolean> {
   return run !== undefined;
 }
 
+/**
+ * Nearzero stopped while it removed itself from a server being deleted (spec 32.29b): nothing is
+ * recorded and the server's records stay, and the delete's job runs again once Nearzero is back.
+ */
+export class RemovalInterrupted extends Error {
+  constructor(options?: { cause?: unknown }) {
+    super(
+      "Nearzero stopped while it removed itself from the server; the delete goes on once it is back.",
+      options,
+    );
+    this.name = "RemovalInterrupted";
+  }
+}
+
+/** Nearzero is stopping: its runners are gone, or the job was told to stop. */
+function stopping(services: ControlServices, signal?: AbortSignal): boolean {
+  return services.runners.stopping || signal?.aborted === true;
+}
+
+/**
+ * Waits for the server's runner to reconnect when it was there a moment ago (heard from in the
+ * last 2 minutes) or this delete runs again after Nearzero stopped: a runner reconnects by itself
+ * once Nearzero is back, and it is the one to remove Nearzero (spec 32.29b). True once it is.
+ */
+async function runnerBack(
+  services: ControlServices,
+  serverId: string,
+  options: { again: boolean; signal?: AbortSignal },
+): Promise<boolean> {
+  if (services.runners.connection(serverId)) return true;
+  const seen = await services.db
+    .selectFrom("runner")
+    .select("last_seen_at")
+    .where("server_id", "=", serverId)
+    .where("revoked_at", "is", null)
+    .where("last_seen_at", "is not", null)
+    .orderBy("last_seen_at", "desc")
+    .executeTakeFirst();
+  if (!seen?.last_seen_at) return false;
+  if (!options.again && Date.now() - seen.last_seen_at.getTime() > RUNNER_RECENT_MS) return false;
+  const until = Date.now() + RUNNER_RETURN_MS;
+  while (Date.now() < until && !stopping(services, options.signal)) {
+    await Bun.sleep(250);
+    if (services.runners.connection(serverId)) return true;
+  }
+  return false;
+}
+
 function reasonOf(error: unknown): string {
   if (error instanceof AccessFailure) return error.failure.message;
   return error instanceof Error ? error.message : String(error);
@@ -298,6 +356,8 @@ async function throughRunner(
   apps: string[],
   setup: UnrecordedSetup,
 ): Promise<ServerRemovalResult | null> {
+  // A runner that looks offline because Nearzero is stopping isn't one (spec 32.29b).
+  if (services.runners.stopping) throw new RemovalInterrupted();
   if (!services.runners.connection(server.id)) return null;
   try {
     // The Nearzero host's machine keeps everything: checked here first, so a runner from before
@@ -318,6 +378,11 @@ async function throughRunner(
     if (!readableAnswer(answer)) throw new Error("The runner's answer wasn't one Nearzero reads.");
     return fromRunnerAnswer(answer, server.name, setup.plugins);
   } catch (error) {
+    // Nearzero stopping took the answer away, not the runner: the delete runs again once it is
+    // back, and doesn't go on over SSH (spec 32.29b).
+    if (error instanceof HubStopping || services.runners.stopping) {
+      throw new RemovalInterrupted({ cause: error });
+    }
     const unsupported = error instanceof RunnerCommandError && error.runnerCode === "unsupported";
     log.info("the runner couldn't remove Nearzero from a deleted server; trying SSH", {
       server: server.name,
@@ -369,6 +434,8 @@ async function throughSsh(
       session.close();
     }
   } catch (error) {
+    // Stopped because Nearzero is stopping, not because the server is out of reach (32.29b).
+    if (signal?.aborted) throw new RemovalInterrupted({ cause: error });
     // Signed in, but without sudo the uninstaller can't run: say that, not "couldn't reach".
     if (error instanceof AccessFailure && error.failure.kind === "sudo_missing") {
       return {
@@ -390,26 +457,36 @@ async function throughSsh(
 
 /**
  * Removes Nearzero from a server being deleted, before its records go: its runner, else the
- * uninstaller over SSH, else the command for the person to run there.
+ * uninstaller over SSH, else the command for the person to run there. Throws
+ * {@link RemovalInterrupted} when Nearzero stops before there is an answer (spec 32.29b).
+ * `again`: the delete's job runs again (Nearzero stopped during an earlier attempt).
  */
 export async function removeNearzeroFrom(
   services: ControlServices,
   log: Logger,
   server: ServerAccess,
-  signal?: AbortSignal,
+  options: { signal?: AbortSignal; again?: boolean } = {},
 ): Promise<ServerRemovalResult> {
   const { db } = services;
+  const { signal } = options;
   if (!(await everThere(db, server))) {
     return { outcome: "nothing", via: null, note: null, removed: [], kept: [], commands: [] };
   }
+  if (stopping(services, signal)) throw new RemovalInterrupted();
   const [apps, setup] = await Promise.all([
     knownAppNames(db, server.id),
     unrecordedSetup(db, server.id),
   ]);
+  await runnerBack(services, server.id, {
+    again: options.again === true,
+    ...(signal ? { signal } : {}),
+  });
   const result =
     (await throughRunner(services, log, server, apps, setup)) ??
-    (await throughSsh(services, log, server, apps, setup, signal)) ??
-    unreachableResult(server.name);
+    (await throughSsh(services, log, server, apps, setup, signal));
+  // Neither could be asked because Nearzero is stopping: that isn't "couldn't reach".
+  if (!result && stopping(services, signal)) throw new RemovalInterrupted();
+  if (!result) return unreachableResult(server.name);
   // The web ports a setup before 1.1.0-dev opened stay: whether it added them is unknown.
   if (result.outcome === "removed") {
     for (const firewall of setup.firewalls) {
