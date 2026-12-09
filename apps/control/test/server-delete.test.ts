@@ -700,25 +700,44 @@ describe("a delete interrupted by a restart runs again (spec 32.29b)", () => {
     expect(await removalJob()).toEqual({ state: "queued", attempts: 1 });
   });
 
-  test("after a restart, a runner that was there a moment ago is waited for before SSH", async () => {
+  test("after a restart, a runner that was connected before is waited for before SSH", async () => {
     const id = await addServer("edge-1", { signedIn: false });
-    const runner = await connect(id);
-    runner.extraHandlers.set("server.uninstall", async () => ANSWER);
-    // Heard from a few seconds ago, before Nearzero restarted; not connected again yet.
-    runner.disconnect();
-    await harness.test.db
-      .updateTable("runner")
-      .set({ last_seen_at: new Date(Date.now() - 5_000) })
-      .where("server_id", "=", id)
-      .execute();
-    expect((await owner.delete(`/servers/${id}`)).status).toBe(202);
-    const ran = runRemovals(harness);
-    await Bun.sleep(300);
-    await runner.reconnect();
-    await ran;
+    await withOwnHub(async (hub) => {
+      const runner = await FakeRunner.connect(harness.test.db, hub, id);
+      runners.push(runner);
+      runner.extraHandlers.set("server.uninstall", async () => ANSWER);
+      // Heard from just before Nearzero (this hub) started; not connected again yet.
+      runner.disconnect();
+      await harness.test.db
+        .updateTable("runner")
+        .set({ last_seen_at: new Date(hub.startedAt - 5_000) })
+        .where("server_id", "=", id)
+        .execute();
+      expect((await owner.delete(`/servers/${id}`)).status).toBe(202);
+      const ran = runRemovals(harness);
+      await Bun.sleep(300);
+      await runner.reconnect();
+      await ran;
+    });
     expect((await followed(id)).removal).toMatchObject({
       state: "succeeded",
       uninstall: { outcome: "removed", via: "runner" },
+    });
+  });
+
+  test("a runner that went away while Nearzero ran isn't waited for", async () => {
+    const id = await addServer();
+    const runner = await connect(id);
+    runner.disconnect();
+    for (let i = 0; i < 200 && harness.services.runners.connection(id); i++) await Bun.sleep(5);
+    ssh.uninstaller = { stdout: "nzu-delete=removed\n", code: 0, stderr: "" };
+    const started = Date.now();
+    expect((await owner.delete(`/servers/${id}`)).status).toBe(202);
+    await runRemovals(harness);
+    expect(Date.now() - started).toBeLessThan(20_000);
+    expect((await followed(id)).removal).toMatchObject({
+      state: "succeeded",
+      uninstall: { outcome: "removed", via: "ssh" },
     });
   });
 });

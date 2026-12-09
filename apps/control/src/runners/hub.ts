@@ -261,6 +261,11 @@ export class RunnerHub {
   /** Targets whose runner is being replaced (spec 32.25): their new work waits, with how many holds. */
   readonly #held = new Map<string, number>();
   #stopping = false;
+  /**
+   * When this control plane's hub started (ms): a runner last heard from shortly before was
+   * connected when Nearzero last stopped, and reconnects by itself.
+   */
+  readonly startedAt = Date.now();
   /** Results already received, so a runner resending one after a reconnect is told so. */
   readonly #completed = new Set<string>();
   readonly #seenWrites = new Map<string, number>();

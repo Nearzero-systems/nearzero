@@ -40,8 +40,9 @@ import { remoteCommand } from "./scripts.ts";
  *   its own version with --server-delete, which removes nothing from the Nearzero host either.
  * - When neither works, the result names the command to run on the server.
  * - When Nearzero stops meanwhile (its runner hub goes, or the job is told to stop), nothing is
- *   decided: {@link RemovalInterrupted} is thrown, the job runs again once Nearzero is back, and
- *   it waits a while for a runner that was there a moment ago to reconnect (spec 32.29b).
+ *   decided: {@link RemovalInterrupted} is thrown, and the job runs again once Nearzero is back
+ *   (spec 32.29b). Then a runner that was connected when Nearzero stopped is given the time
+ *   runners take to reconnect before SSH is tried.
  *
  * A server set up before 1.1.0-dev kept no record of what setup added: the Docker CLI plugins its
  * setup log shows Nearzero installed are removed by name, and the firewall rules for 80 and 443
@@ -55,11 +56,11 @@ const RUNNER_TIMEOUT_MS = 15 * 60_000;
 /** How long the uninstaller over SSH may take. */
 const SSH_TIMEOUT_MS = 20 * 60_000;
 /**
- * How long a delete waits for its server's runner to reconnect after Nearzero restarted: runners
- * try again within 30 seconds (with jitter) once it is back.
+ * How long after Nearzero started a delete waits for a runner that was connected before to come
+ * back: runners try again within 30 seconds (with jitter) of losing it.
  */
 const RUNNER_RETURN_MS = 60_000;
-/** A runner heard from this recently was there before Nearzero restarted, and comes back. */
+/** A runner last heard from this long before Nearzero started was connected when it stopped. */
 const RUNNER_RECENT_MS = 2 * 60_000;
 /**
  * The version that started recording what setup added (spec 32.23b): 1.1.0-dev already did, and
@@ -302,14 +303,15 @@ function stopping(services: ControlServices, signal?: AbortSignal): boolean {
 }
 
 /**
- * Waits for the server's runner to reconnect when it was there a moment ago (heard from in the
- * last 2 minutes) or this delete runs again after Nearzero stopped: a runner reconnects by itself
- * once Nearzero is back, and it is the one to remove Nearzero (spec 32.29b). True once it is.
+ * After Nearzero restarted, waits for the server's runner to reconnect when it was connected
+ * before (last heard from in the 2 minutes before this control plane started, and not since): it
+ * comes back by itself, and it is the one to remove Nearzero (spec 32.29b). A runner that went
+ * away while this control plane ran isn't waited for. True once it is connected.
  */
 async function runnerBack(
   services: ControlServices,
   serverId: string,
-  options: { again: boolean; signal?: AbortSignal },
+  signal?: AbortSignal,
 ): Promise<boolean> {
   if (services.runners.connection(serverId)) return true;
   const seen = await services.db
@@ -321,9 +323,11 @@ async function runnerBack(
     .orderBy("last_seen_at", "desc")
     .executeTakeFirst();
   if (!seen?.last_seen_at) return false;
-  if (!options.again && Date.now() - seen.last_seen_at.getTime() > RUNNER_RECENT_MS) return false;
-  const until = Date.now() + RUNNER_RETURN_MS;
-  while (Date.now() < until && !stopping(services, options.signal)) {
+  const started = services.runners.startedAt;
+  const heard = seen.last_seen_at.getTime();
+  if (heard >= started || heard < started - RUNNER_RECENT_MS) return false;
+  const until = started + RUNNER_RETURN_MS;
+  while (Date.now() < until && !stopping(services, signal)) {
     await Bun.sleep(250);
     if (services.runners.connection(serverId)) return true;
   }
@@ -459,16 +463,14 @@ async function throughSsh(
  * Removes Nearzero from a server being deleted, before its records go: its runner, else the
  * uninstaller over SSH, else the command for the person to run there. Throws
  * {@link RemovalInterrupted} when Nearzero stops before there is an answer (spec 32.29b).
- * `again`: the delete's job runs again (Nearzero stopped during an earlier attempt).
  */
 export async function removeNearzeroFrom(
   services: ControlServices,
   log: Logger,
   server: ServerAccess,
-  options: { signal?: AbortSignal; again?: boolean } = {},
+  signal?: AbortSignal,
 ): Promise<ServerRemovalResult> {
   const { db } = services;
-  const { signal } = options;
   if (!(await everThere(db, server))) {
     return { outcome: "nothing", via: null, note: null, removed: [], kept: [], commands: [] };
   }
@@ -477,10 +479,7 @@ export async function removeNearzeroFrom(
     knownAppNames(db, server.id),
     unrecordedSetup(db, server.id),
   ]);
-  await runnerBack(services, server.id, {
-    again: options.again === true,
-    ...(signal ? { signal } : {}),
-  });
+  await runnerBack(services, server.id, signal);
   const result =
     (await throughRunner(services, log, server, apps, setup)) ??
     (await throughSsh(services, log, server, apps, setup, signal));
