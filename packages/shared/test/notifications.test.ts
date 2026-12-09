@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  alreadyTakenOverText,
   CHANNEL_TYPE_INFO,
   CHANNEL_TYPES,
   channelPersonLines,
@@ -252,6 +253,7 @@ describe("whose channel it is, and what stops when someone leaves (spec 32.28f)"
       "This channel sends to where Mia set it. Taking it over sends what you may see there.",
     );
     expect(personLeftText("Mia")).toBe("Stopped: Mia left the workspace");
+    expect(alreadyTakenOverText("Ada")).toBe("Ada already took this over.");
     expect(volumeScheduleName("shop-web-x1-uploads", "web")).toBe(
       "Backups of shop-web-x1-uploads (web)",
     );

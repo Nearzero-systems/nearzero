@@ -1,5 +1,6 @@
 import {
   AppError,
+  alreadyTakenOverText,
   BACKUP_MESSAGES,
   BACKUP_RUN_LABELS,
   backupPrefix,
@@ -21,7 +22,7 @@ import type { WorkspaceAccess } from "../access/grants.ts";
 import { recordAudit } from "../audit/audit.ts";
 import type { Db } from "../db/database.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
-import { leftPeople } from "../members/stopped.ts";
+import { leftPeople, personFacts } from "../members/stopped.ts";
 import { isOurId, serviceTarget } from "../projects/objects.ts";
 import { readDatabaseSettings } from "../service-runtime/databases.ts";
 import { loadService, type ServiceRow } from "../services/records.ts";
@@ -704,6 +705,10 @@ async function requireSharerRights(
  * Take over (spec 32.28f): makes the person who confirms it the schedule's person, without
  * changing anything else. Only for a shared volume's schedule whose person left the workspace,
  * by someone who may edit it: it then runs with their rights, so they need those an edit needs.
+ * When someone else took it over between the read and the write (two managers clicking at once),
+ * nothing changes, nothing is recorded, and the answer is 409 "<name> already took this over."
+ * with whoever has it now (spec 32.29c): a member of this workspace, whose name the schedule's
+ * view shows anyone who may manage it.
  */
 export async function takeOverSchedule(
   services: ControlServices,
@@ -727,13 +732,22 @@ export async function takeOverSchedule(
     throw new AppError("conflict", BACKUP_MESSAGES.schedulePersonStillHere);
   }
   await requireSharerRights(services, actor, row, schedule.volume_name);
-  await services.db
+  const taken = await services.db
     .updateTable("backup_schedule")
     .set({ runs_for: actor.personId, updated_at: sql<Date>`now()` })
     .where("id", "=", schedule.id)
     .where("workspace_id", "=", actor.workspace.id)
     .where("runs_for", "=", schedule.runs_for as string)
-    .execute();
+    .executeTakeFirst();
+  if (Number(taken.numUpdatedRows) === 0) {
+    const now = (await scheduleFor(services, actor, scheduleId)).schedule.runs_for;
+    // Their own second click, sent at once with the first: it's theirs, as asked.
+    if (now === actor.personId) return oneSchedule(services.db, row, schedule.id, actor.access);
+    const name = now
+      ? (await personFacts(services.db, row.workspace_id, [now])).get(now)?.name
+      : undefined;
+    throw new AppError("conflict", alreadyTakenOverText(name ?? "Someone else"));
+  }
   await recordAudit(services.db, services.log, auditActor(actor), {
     action: "backup-schedule.taken-over",
     workspaceId: actor.workspace.id,

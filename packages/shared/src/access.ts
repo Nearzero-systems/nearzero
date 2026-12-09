@@ -291,6 +291,14 @@ export function personLeftText(name: string): string {
   return `Stopped: ${name} left the workspace`;
 }
 
+/**
+ * Take over's answer when someone else took the channel or schedule over first (spec 32.29c):
+ * `name` is the person it belongs to now.
+ */
+export function alreadyTakenOverText(name: string): string {
+  return `${name} already took this over.`;
+}
+
 /** Limits on access policies (spec 04 4.7). */
 export const POLICY_LIMITS = {
   perWorkspace: 100,

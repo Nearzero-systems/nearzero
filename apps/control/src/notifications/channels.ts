@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import {
   AppError,
+  alreadyTakenOverText,
   CHANNEL_TYPE_INFO,
   type ChannelSendsFor,
   type ChannelType,
@@ -513,7 +514,10 @@ export async function updateChannel(
  * Take over (spec 32.28f): makes the person who confirms it the channel's person, without
  * changing anything else. Only for a channel whose person left the workspace, by someone who may
  * manage it; the console asks first, as it then sends what they may see to where the other
- * person set it.
+ * person set it. When someone else took it over between the read and the write (two managers
+ * clicking at once), nothing changes, nothing is recorded, and the answer is 409 "<name> already
+ * took this over." with whoever has it now (spec 32.29c): a member of this workspace, whose name
+ * the channel's view shows anyone who may manage it.
  */
 export async function takeOverChannel(
   services: ControlServices,
@@ -524,7 +528,7 @@ export async function takeOverChannel(
   const found = await channelPeople(services.db, actor.workspace.id, [row]);
   const before = sendsForOf(row, actor, found);
   if (!before.left) throw new AppError("conflict", NOTIFICATION_MESSAGES.personStillHere);
-  await services.db
+  const taken = await services.db
     .updateTable("notification_channel")
     .set({
       sends_for: actor.personId,
@@ -536,7 +540,18 @@ export async function takeOverChannel(
     })
     .where("id", "=", row.id)
     .where("sends_for", "=", row.sends_for as string)
-    .execute();
+    .executeTakeFirst();
+  if (Number(taken.numUpdatedRows) === 0) {
+    const now = await channelFor(services, actor, row.id);
+    const after = sendsForOf(
+      now,
+      actor,
+      await channelPeople(services.db, actor.workspace.id, [now]),
+    );
+    // Their own second click, sent at once with the first: it's theirs, as asked.
+    if (after.you) return getChannel(services, actor, row.id);
+    throw new AppError("conflict", alreadyTakenOverText(after.name ?? "Someone else"));
+  }
   await recordAudit(services.db, services.log, auditActor(actor), {
     action: "notification-channel.taken-over",
     workspaceId: actor.workspace.id,

@@ -11,6 +11,7 @@ import { sql } from "kysely";
 import { setNotificationTransport } from "../src/notifications/transport.ts";
 import { defaultObjects } from "../src/services.ts";
 import {
+  addMemberThroughInvitation,
   type Browser,
   createHarness,
   type Harness,
@@ -365,5 +366,105 @@ describe("what stopped shows, with Take over (spec 32.28f)", () => {
       .where("id", "=", ids.miaChannel)
       .executeTakeFirstOrThrow();
     expect(channel.sends_for).toBe(miaId);
+  });
+});
+
+/**
+ * Sends `requests` while the row is locked, and lets them go only once `waiting` of them wait
+ * for it: each has read the row as it was before any of them writes, as when two people click at
+ * the same moment.
+ */
+async function atOnce<T>(
+  table: "notification_channel" | "backup_schedule",
+  id: string,
+  requests: () => Promise<T>[],
+  waiting = 2,
+): Promise<T[]> {
+  let all: Promise<T[]> = Promise.resolve([]);
+  await h.test.db.transaction().execute(async (trx) => {
+    await sql`select id from ${sql.table(table)} where id = ${id} for update`.execute(trx);
+    all = Promise.all(requests());
+    const deadline = Date.now() + 30_000;
+    for (;;) {
+      const found = await sql<{ n: string }>`
+        select count(*) as n from pg_stat_activity
+         where datname = current_database() and wait_event_type = 'Lock'`.execute(h.test.db);
+      if (Number(found.rows[0]?.n ?? 0) >= waiting) break;
+      if (Date.now() > deadline) throw new Error("The requests never waited for the row.");
+      await Bun.sleep(20);
+    }
+  });
+  return all;
+}
+
+describe("Take over answers the truth (spec 32.29c)", () => {
+  let ada: Browser;
+  let adaId = "";
+
+  beforeEach(async () => {
+    expect((await owner.delete(`/workspace/members/${miaId}`)).status).toBe(200);
+    ada = await addMemberThroughInvitation(h, owner, "ada@example.com", {
+      role: "admin",
+      name: "Ada Admin",
+    });
+    adaId = await personIdOf(h, "ada@example.com");
+  });
+
+  const auditsOf = (action: string) =>
+    h.test.db.selectFrom("audit_event").select("details").where("action", "=", action).execute();
+
+  test("two managers taking a channel over at once: one does; the other is told who, and nothing is recorded for them", async () => {
+    const path = `/notification-channels/${ids.miaChannel}/take-over`;
+    const [first, second] = await atOnce("notification_channel", ids.miaChannel, () => [
+      owner.post(path, {}),
+      ada.post(path, {}),
+    ]);
+    const row = await h.test.db
+      .selectFrom("notification_channel")
+      .select("sends_for")
+      .where("id", "=", ids.miaChannel)
+      .executeTakeFirstOrThrow();
+    expect([ownerId, adaId]).toContain(row.sends_for as string);
+    const ownerWon = row.sends_for === ownerId;
+    const [won, lost] = ownerWon ? [first, second] : [second, first];
+    expect(won?.status).toBe(200);
+    expect(lost?.status).toBe(409);
+    expect(lost?.body.error.message).toBe(
+      `${ownerWon ? "Olivia Owner" : "Ada Admin"} already took this over.`,
+    );
+    expect(await auditsOf("notification-channel.taken-over")).toHaveLength(1);
+  });
+
+  test("one manager's two clicks at once: it's theirs either way, recorded once", async () => {
+    const path = `/notification-channels/${ids.miaChannel}/take-over`;
+    const replies = await atOnce("notification_channel", ids.miaChannel, () => [
+      owner.post(path, {}),
+      owner.post(path, {}),
+    ]);
+    expect(replies.map((reply) => reply.status)).toEqual([200, 200]);
+    expect(replies[1]?.body.channel.sendsFor).toMatchObject({ you: true, left: false });
+    expect(await auditsOf("notification-channel.taken-over")).toHaveLength(1);
+  });
+
+  test("two managers taking a schedule over at once: one does; the other is told who, and nothing is recorded for them", async () => {
+    const path = `/backup-schedules/${ids.shared}/take-over`;
+    const [first, second] = await atOnce("backup_schedule", ids.shared, () => [
+      owner.post(path, {}),
+      ada.post(path, {}),
+    ]);
+    const row = await h.test.db
+      .selectFrom("backup_schedule")
+      .select("runs_for")
+      .where("id", "=", ids.shared)
+      .executeTakeFirstOrThrow();
+    expect([ownerId, adaId]).toContain(row.runs_for as string);
+    const ownerWon = row.runs_for === ownerId;
+    const [won, lost] = ownerWon ? [first, second] : [second, first];
+    expect(won?.status).toBe(200);
+    expect(lost?.status).toBe(409);
+    expect(lost?.body.error.message).toBe(
+      `${ownerWon ? "Olivia Owner" : "Ada Admin"} already took this over.`,
+    );
+    expect(await auditsOf("backup-schedule.taken-over")).toHaveLength(1);
   });
 });
