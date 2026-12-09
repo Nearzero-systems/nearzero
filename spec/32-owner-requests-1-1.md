@@ -611,12 +611,13 @@ Today, when a deploy replaces an automatic hostname (after an environment's defa
 
 Today a server's label is a slug of its name, so every automatic hostname of an app on it, and its wildcard record, carries the server's name. A member given an app but not its server sees that name in the app's own address.
 
-- **New servers get a random label**: 8 lowercase letters and digits, starting with a letter (for example `k3x9q2ab`), unique in the workspace. Their wildcard record is `*.<label>.<platform domain>`, as before. The server's name is never part of it.
+- **New servers get a random label**: 8 lowercase letters and digits, starting with a letter (for example `k3x9q2ab`), unique in the install, since every server's record sits under the one platform domain. Their wildcard record is `*.<label>.<platform domain>`, as before. The server's name is never part of it.
 - **Existing servers keep their labels.** Changing a label would change the wildcard record and every live automatic hostname on that server. The docs say so.
 - **What a member sees for a server they weren't given:**
   - the hostnames of their own services, as they are;
   - no wildcard record name, and no server address. The DNS column says the record belongs to another server: "Waiting for another server's DNS record", or the state words when the record is there;
   - "another server" wherever a message names the server: the suggestion to generate a hostname, and the note about a missing record (in the API, the deploy log and the Agent).
+  - One exception: adding a domain of their own to their app still shows the server's IPv4, because the A record they create needs it.
 - **Zones.** A hostname in a zone always shows the zone's name, because it is the app's address. That's accepted. Elsewhere a zone the member wasn't given still reads "Another DNS zone", as today.
 - **Tests.** A member given an app on a hidden server sees its hostname but not the server's name, label-derived record or address anywhere: services, Domains, the deploy log, the Agent and notifications.
 
