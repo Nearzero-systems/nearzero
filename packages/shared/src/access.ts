@@ -253,6 +253,44 @@ export const ACCESS_MESSAGES = {
   fileOnlyForAuthor: "Only the person who attached this file can open it.",
 } as const;
 
+// ---- Channels and schedules whose person left (spec 32.28f)
+
+/** A notification channel or shared-volume backup schedule that runs for one person. */
+export interface StoppedThing {
+  kind: "channel" | "schedule";
+  id: string;
+  /** What it's called in lists: the channel's name, or "Backups of <volume> (<service>)". */
+  name: string;
+  /** For a schedule, the service whose Backups tab shows it. */
+  serviceId: string | null;
+}
+
+/** What a shared-volume backup schedule is called where it's listed by name. */
+export function volumeScheduleName(volume: string, service: string): string {
+  return `Backups of ${volume} (${service})`;
+}
+
+/** One stopped thing in a sentence: "Channel Ops" or "Backups of data (web)". */
+export function stoppedThingText(thing: Pick<StoppedThing, "kind" | "name">): string {
+  return thing.kind === "channel" ? `Channel ${thing.name}` : thing.name;
+}
+
+/**
+ * The removal dialog's line about what stops (spec 32.28f), or null when nothing does: the
+ * notification channels and shared-volume backup schedules that run for that person.
+ */
+export function stopsOnRemovalText(
+  things: readonly Pick<StoppedThing, "kind" | "name">[],
+): string | null {
+  if (things.length === 0) return null;
+  return `These stop until someone takes them over: ${things.map(stoppedThingText).join(", ")}.`;
+}
+
+/** The badge on a channel or schedule whose person left the workspace (spec 32.28f). */
+export function personLeftText(name: string): string {
+  return `Stopped: ${name} left the workspace`;
+}
+
 /** Limits on access policies (spec 04 4.7). */
 export const POLICY_LIMITS = {
   perWorkspace: 100,

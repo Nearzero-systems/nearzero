@@ -875,6 +875,10 @@ export const BACKUP_MESSAGES = {
    */
   schedulePersonLeft:
     "The person this schedule runs for has left the workspace; edit the schedule to take it over.",
+  /** Take over (spec 32.28f). */
+  scheduleTakenOver: "Backup schedule taken over",
+  schedulePersonStillHere:
+    "This schedule's person is still in the workspace, so there's nothing to take over.",
   reservedVolume: "This volume is Nearzero's own, so no service can back it up or restore over it.",
   foreignVolume:
     "This volume belongs to another service, so this service can't back it up or restore over it.",

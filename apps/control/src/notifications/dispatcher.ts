@@ -7,8 +7,8 @@ import type { ControlServices } from "../services.ts";
 import {
   ChannelPeople,
   eventSubject,
+  hideBackupDestination,
   mayReceive,
-  PERSON_LEFT_REASON,
   payloadFor,
 } from "./audience.ts";
 import { openSecrets } from "./channels.ts";
@@ -47,8 +47,8 @@ type Services = Pick<ControlServices, "db" | "objects">;
 
 /**
  * Turns new events into deliveries: one for each subscribed channel whose person may see what
- * the event is about (spec 32.23a). A channel whose person left the workspace gets none, and its
- * row says why.
+ * the event is about (spec 32.23a). A channel whose person left the workspace gets none; its view
+ * says it stopped until someone takes it over (32.28f).
  */
 export async function fanOut(
   services: Services,
@@ -72,7 +72,6 @@ export async function fanOut(
         .where(sql<boolean>`${event.event} = any(events)`)
         .execute();
       const receiving: string[] = [];
-      const left: string[] = [];
       if (channels.length > 0) {
         const subject = await eventSubject(
           services,
@@ -82,8 +81,7 @@ export async function fanOut(
         );
         for (const channel of channels) {
           const person = await people.of(event.workspace_id, channel.sends_for);
-          if (person === "left") left.push(channel.id);
-          else if (mayReceive(person, subject)) receiving.push(channel.id);
+          if (person !== "left" && mayReceive(person, subject)) receiving.push(channel.id);
         }
       }
       if (receiving.length > 0) {
@@ -91,13 +89,6 @@ export async function fanOut(
           .insertInto("notification_delivery")
           .values(receiving.map((channel) => ({ outbox_id: event.id, channel_id: channel })))
           .onConflict((conflict) => conflict.columns(["outbox_id", "channel_id"]).doNothing())
-          .execute();
-      }
-      if (left.length > 0) {
-        await trx
-          .updateTable("notification_channel")
-          .set({ last_failure: PERSON_LEFT_REASON, last_failure_at: sql<Date>`now()` })
-          .where("id", "in", left)
           .execute();
       }
       await trx
@@ -185,11 +176,11 @@ async function sendOne(
     reason = "the channel's secrets can't be read any more; edit it and enter them again";
   } else {
     // What this channel's person may read: servers and destinations they weren't given aren't
-    // named (32.11, 32.13).
-    const payload = await payloadFor(
+    // named (32.11, 32.13), nor a hidden destination's bucket or endpoint (32.28f).
+    const payload = hideBackupDestination(
       person,
       subject,
-      (event.payload ?? {}) as Record<string, unknown>,
+      await payloadFor(person, subject, (event.payload ?? {}) as Record<string, unknown>),
     );
     const message = buildMessage(event.event, payload, {
       consoleUrl: services.consoleUrl(),

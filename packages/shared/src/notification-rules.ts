@@ -409,6 +409,9 @@ export const NOTIFICATION_MESSAGES = {
     "This channel's secrets can't be read any more (the install's secret changed). Edit it and enter them again.",
   restartOnlyFirst:
     "Nearzero restart notifications are only for the instance administrators' workspace.",
+  takenOver: "Channel taken over",
+  personStillHere:
+    "This channel's person is still in the workspace, so there's nothing to take over.",
 } as const;
 
 export function deleteChannelText(name: string): string {
@@ -425,6 +428,47 @@ export function testFailedText(reason: string): string {
 
 export function lastFailureText(reason: string): string {
   return `Last delivery failed: ${reason}`;
+}
+
+// ---- Whose sight a channel sends by (spec 32.23a, 32.28f)
+
+/** Who a channel sends for: the person who last set where it sends. */
+export interface ChannelSendsFor {
+  /** That person is the one reading. */
+  you: boolean;
+  /** Their name (or email); null when the channel has no known person and the workspace no owner. */
+  name: string | null;
+  /** They're no longer in the workspace: the channel sends nothing until someone takes it over. */
+  left: boolean;
+}
+
+/**
+ * What the edit dialog says about whose channel it is (spec 32.28f): "Sends what <name> may see."
+ * or "Sends what you may see.", and to anyone but its person, what changing where it sends does.
+ */
+export function channelPersonLines(sendsFor: ChannelSendsFor): string[] {
+  if (sendsFor.you) return ["Sends what you may see."];
+  return [
+    `Sends what ${sendsFor.name ?? "the workspace's owners"} may see.`,
+    "Changing where it sends makes it send only what you may see.",
+  ];
+}
+
+/** Take over's question for a channel whose person left (spec 32.28f). */
+export function takeOverChannelText(name: string): string {
+  return `This channel sends to where ${name} set it. Taking it over sends what you may see there.`;
+}
+
+/**
+ * Test messages each person may send, across channel tests and server alert tests (spec
+ * 32.28f). A test through the workspace's email counts once per address.
+ */
+export const TEST_MESSAGE_LIMITS = { perHour: 10, perDay: 50 } as const;
+
+/** The answer to a test over the limit (spec 32.28f); nothing is sent. */
+export function testLimitText(minutes: number): string {
+  const n = Math.max(1, Math.ceil(minutes));
+  return `You've sent a lot of test messages. Try again in ${n} ${n === 1 ? "minute" : "minutes"}.`;
 }
 
 // ---- Checking a channel's fields

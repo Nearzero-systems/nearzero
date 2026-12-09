@@ -15,6 +15,7 @@ import {
   deleteChannel,
   getChannel,
   listChannels,
+  takeOverChannel,
   testChannel,
   updateChannel,
 } from "./channels.ts";
@@ -60,6 +61,15 @@ export function notificationRoutes(services: ControlServices): Hono<AppEnv> {
     return c.json({
       channel: await updateChannel(services, actor, c.req.param("id"), body),
       message: NOTIFICATION_MESSAGES.saved,
+    });
+  });
+
+  // Take over a channel whose person left the workspace (spec 32.28f).
+  app.post("/notification-channels/:id/take-over", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    return c.json({
+      channel: await takeOverChannel(services, actor, c.req.param("id")),
+      message: NOTIFICATION_MESSAGES.takenOver,
     });
   });
 

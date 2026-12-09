@@ -12,8 +12,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sql } from "kysely";
 import { emitBackupEvent } from "../src/backups/events.ts";
+import { accessOfPerson } from "../src/backups/volumes.ts";
 import { migrate } from "../src/db/migrate.ts";
 import { silentLogger } from "../src/log.ts";
+import { PERSON_LEFT_REASON } from "../src/notifications/audience.ts";
 import { dispatchNotifications, fanOut } from "../src/notifications/dispatcher.ts";
 import { emitDeployEvent, recordStart } from "../src/notifications/emit.ts";
 import { recordEvent } from "../src/notifications/outbox.ts";
@@ -248,7 +250,7 @@ describe("a channel sends only what its person may see (spec 32.23a)", () => {
     expect(to("team.example.com")).toHaveLength(2);
   });
 
-  test("a member widening the events of an owner's channel becomes its person: it then sends only what they may see", async () => {
+  test("changing a channel's events never changes its person, whoever does it: the owner's channel keeps sending what the owner may see (32.28f)", async () => {
     // The owner's ntfy channel, for successful deploys; its topic shows to whoever is given it.
     const alerts = (
       await owner.post("/notification-channels", {
@@ -264,44 +266,122 @@ describe("a channel sends only what its person may see (spec 32.23a)", () => {
     });
     const shown = await member.get(`/notification-channels/${alerts}`);
     expect(shown.body.channel.settings.topic).toBe("ops-alerts");
+    expect(shown.body.channel.sendsFor).toEqual({ you: false, name: "Olivia Owner", left: false });
 
+    // Mia widens its events, as the console saves them: its name, its fields as they are, and
+    // the events.
     const widened = await member.patch(`/notification-channels/${alerts}`, {
+      name: "Alerts",
+      fields: { serverUrl: "https://ntfy.example.com", topic: "ops-alerts", priority: 3 },
       events: ["deploy.succeeded", "deploy.failed"],
     });
     expect(widened.status).toBe(200);
     expect(widened.body.channel.events).toEqual(["deploy.succeeded", "deploy.failed"]);
+    expect(widened.body.channel.sendsFor).toEqual({
+      you: false,
+      name: "Olivia Owner",
+      left: false,
+    });
     const row = await h.test.db
       .selectFrom("notification_channel")
       .select(["sends_for", "created_by"])
       .where("id", "=", alerts)
       .executeTakeFirstOrThrow();
-    expect(row).toEqual({ sends_for: memberId, created_by: ownerId });
+    expect(row).toEqual({ sends_for: ownerId, created_by: ownerId });
 
-    // Hidden: zuluweb, on the server Mia was given. Given: alphaweb.
+    // Still the owner's topic, so it gets what the owner may see: the hidden service too. Mia
+    // gets nothing of it through Nearzero: the topic is the owner's.
     await failedDeploy("zuluweb", "alphaSrv", "zuluweb's container exited with code 1.");
     await failedDeploy("alphaweb", "alphaSrv", "alphaweb's container exited with code 1.");
     await dispatch();
-    const topic = to("ntfy.example.com");
-    expect(topic.map((body) => body.title)).toEqual(["Deploy failed: alphaweb"]);
-    expect(JSON.stringify(topic)).not.toMatch(/zulu/i);
-    expect(JSON.stringify(topic)).not.toContain(ids.zuluweb);
+    expect(to("ntfy.example.com").map((body) => body.title)).toEqual([
+      "Deploy failed: zuluweb",
+      "Deploy failed: alphaweb",
+    ]);
+    const seen = await member.get(`/notification-channels/${alerts}`);
+    expect(JSON.stringify(seen.body)).not.toMatch(/zulu/i);
 
-    // The owner pointing it at another topic makes it theirs again. Mia sending the same events,
-    // in another order, changes nothing, and a rename never does.
-    const back = await owner.patch(`/notification-channels/${alerts}`, {
-      fields: { serverUrl: "https://ntfy.example.com", topic: "ops-team" },
+    // Pointing it at another topic is what makes it Mia's.
+    const moved = await member.patch(`/notification-channels/${alerts}`, {
+      fields: { serverUrl: "https://ntfy.example.com", topic: "mia-alerts" },
     });
-    expect(back.status).toBe(200);
-    await member.patch(`/notification-channels/${alerts}`, {
-      name: "Alerts 2",
-      events: ["deploy.failed", "deploy.succeeded"],
-    });
+    expect(moved.body.channel.sendsFor).toEqual({ you: true, name: "Mia Member", left: false });
     await failedDeploy("zuluweb", "alphaSrv", "zuluweb failed again");
+    await failedDeploy("alphaweb", "alphaSrv", "alphaweb failed again");
     await dispatch();
     expect(to("ntfy.example.com").map((body) => body.title)).toEqual([
-      "Deploy failed: alphaweb",
       "Deploy failed: zuluweb",
+      "Deploy failed: alphaweb",
+      "Deploy failed: alphaweb",
     ]);
+  });
+
+  test("only a real change of where it sends repoints a channel: the same secret typed again keeps its person, its internal-address setting and its last failure (32.28f)", async () => {
+    const team = (
+      await owner.post("/notification-channels", {
+        name: "Team",
+        type: "slack",
+        fields: { webhookUrl: "https://hooks.slack.example/services/T1/B1/owner", channel: "" },
+        events: ["deploy.failed"],
+      })
+    ).body.channel.id as string;
+    await giveAccess(h, owner, "mia@example.com", {
+      capabilities: [...MEMBER_CAPABILITIES],
+      scope: { ...MEMBER_SCOPE, notificationChannelIds: [team] },
+    });
+    // An instance administrator set it, so it may reach internal addresses; it failed lately.
+    await h.test.db
+      .updateTable("notification_channel")
+      .set({
+        internal_allowed: true,
+        last_failure: "Slack answered 500",
+        last_failure_at: new Date(),
+      })
+      .where("id", "=", team)
+      .execute();
+    const state = () =>
+      h.test.db
+        .selectFrom("notification_channel")
+        .select(["sends_for", "internal_allowed", "last_failure", "name", "events"])
+        .where("id", "=", team)
+        .executeTakeFirstOrThrow();
+
+    // Mia saves it with the same webhook URL typed again, a new name and other events.
+    const same = await member.patch(`/notification-channels/${team}`, {
+      name: "Team alerts",
+      fields: { webhookUrl: "https://hooks.slack.example/services/T1/B1/owner", channel: "" },
+      events: ["deploy.failed", "deploy.succeeded"],
+    });
+    expect(same.status).toBe(200);
+    expect(same.body.channel.lastFailure).toBe("Last delivery failed: Slack answered 500");
+    expect(await state()).toEqual({
+      sends_for: ownerId,
+      internal_allowed: true,
+      last_failure: "Slack answered 500",
+      name: "Team alerts",
+      events: ["deploy.failed", "deploy.succeeded"],
+    });
+    // Leaving the secret blank is the same.
+    await member.patch(`/notification-channels/${team}`, {
+      fields: { webhookUrl: "", channel: "" },
+    });
+    expect((await state()).sends_for).toBe(ownerId);
+
+    // Another webhook URL repoints it: Mia's now, a clean slate, and no internal addresses.
+    const moved = await member.patch(`/notification-channels/${team}`, {
+      fields: { webhookUrl: "https://hooks.slack.example/services/T1/B1/mia", channel: "" },
+    });
+    expect(moved.status).toBe(200);
+    expect(await state()).toMatchObject({
+      sends_for: memberId,
+      internal_allowed: false,
+      last_failure: null,
+    });
+    // Its channel is where it sends too.
+    await owner.patch(`/notification-channels/${team}`, {
+      fields: { webhookUrl: "", channel: "#ops" },
+    });
+    expect((await state()).sends_for).toBe(ownerId);
   });
 
   test("an owner or admin changing a member's channel's events doesn't take it over, so it still sends only what the member may see", async () => {
@@ -392,6 +472,84 @@ describe("a channel sends only what its person may see (spec 32.23a)", () => {
     expect(JSON.stringify(all)).toContain("Zuludest");
   });
 
+  test("backups: a destination they weren't given is named nowhere, by its name, bucket or endpoint, path-style or virtual-hosted (32.28f)", async () => {
+    const zuludest = (
+      await h.test.db
+        .insertInto("backup_destination")
+        .values({
+          workspace_id: workspaceId,
+          name: "Zuludest",
+          provider: "minio",
+          endpoint: "https://s3.zuludest-store.example:9000",
+          bucket: "zuludestbucket",
+          region: "us-east-1",
+          keys_sealed: "nzs1.x",
+          created_by: ownerId,
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow()
+    ).id;
+    const error = [
+      'PUT "https://zuludestbucket.s3.zuludest-store.example:9000/alphaweb-x1/daily/data.tar.gz": EOF;',
+      'then "https://s3.zuludest-store.example:9000/zuludestbucket/alphaweb-x1/daily/data.tar.gz":',
+      "lookup s3.zuludest-store.example: no such host (bucket zuludestbucket, ZULUDESTBUCKET)",
+    ].join(" ");
+    const row = await h.test.db
+      .insertInto("backup_run")
+      .values({
+        workspace_id: workspaceId,
+        service_id: ids.alphaweb as string,
+        operation: "backup",
+        kind: "volume",
+        service_kind: "redis",
+        service_name: "alphaweb",
+        app_name: "alphaweb-x1",
+        project_name: "Alphaproj",
+        environment_name: "development",
+        server_id: ids.alphaSrv as string,
+        destination_id: zuludest,
+        destination_name: "Zuludest",
+        volume_name: "alphaweb-x1-data",
+        status: "failed",
+        trigger: "schedule",
+        error,
+        file_key: "alphaweb-x1/daily/data.tar.gz",
+        finished_at: new Date(),
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
+    await emitBackupEvent(h.test.db, silentLogger, row);
+    await channel(owner, "Ops", "ops.example.com", ["backup.volume"]);
+    await channel(member, "Mine", "mia.example.com", ["backup.volume"]);
+    await dispatch();
+
+    const mine = to("mia.example.com");
+    expect(mine).toHaveLength(1);
+    const told =
+      'PUT "another destination/alphaweb-x1/daily/data.tar.gz": EOF; then "another destination/alphaweb-x1/daily/data.tar.gz": lookup another destination: no such host (bucket another destination, another destination)';
+    expect(mine[0]).toMatchObject({
+      summary: told,
+      errorMessage: told,
+      data: { destination: "Another destination", error: told, runId: row.id },
+    });
+    expect(JSON.stringify(mine)).not.toMatch(/zuludest/i);
+    // The owner's channel names it all.
+    const all = to("ops.example.com");
+    expect(all[0]?.data.error).toBe(error);
+    expect(JSON.stringify(all)).toContain("zuludestbucket.s3.zuludest-store.example:9000");
+
+    // A chat shared with the workspace takes them out for Mia too, alone and in addresses.
+    const access = await accessOfPerson(h.services, workspaceId, memberId);
+    const redact = (await access?.unseen())?.redact ?? ((text: string) => text);
+    expect(
+      redact(
+        "Backups go to zuludestbucket on s3.zuludest-store.example: https://zuludestbucket.s3.zuludest-store.example:9000/x and https://s3.zuludest-store.example:9000/zuludestbucket/x",
+      ),
+    ).toBe(
+      "Backups go to another destination on another destination: another destination/x and another destination/x",
+    );
+  });
+
   test("server alerts and cleanups: only their servers'; the Nearzero host's are the instance administrators'", async () => {
     const events = ["server.alert", "server.docker-cleanup"];
     await channel(owner, "Ops", "ops.example.com", events);
@@ -439,7 +597,7 @@ describe("a channel sends only what its person may see (spec 32.23a)", () => {
     expect(to("mia.example.com")).toHaveLength(0);
   });
 
-  test("no known person sends for the owners; a person who left sends nothing, and the row says why", async () => {
+  test("no known person sends for the owners; a person who left sends nothing until someone takes it over (32.28f)", async () => {
     // A channel from before 0985 whose creator's account is gone.
     await h.test.db
       .insertInto("notification_channel")
@@ -454,15 +612,25 @@ describe("a channel sends only what its person may see (spec 32.23a)", () => {
       })
       .execute();
     const mine = await channel(member, "Mine", "mia.example.com", ["deploy.failed"]);
+    // Still here: there's nothing to take over.
+    expect((await owner.post(`/notification-channels/${mine}/take-over`, {})).status).toBe(409);
     expect((await owner.delete(`/workspace/members/${memberId}`)).status).toBe(200);
     await failedDeploy("alphaweb", "alphaSrv", "boom");
     await dispatch();
     expect(to("old.example.com")).toHaveLength(1);
     expect(to("mia.example.com")).toHaveLength(0);
+    const listed = (await owner.get("/notification-channels")).body.channels as Body[];
+    expect(listed.find((item) => item.name === "Old")).toMatchObject({
+      sendsFor: { you: true, name: "Olivia Owner", left: false },
+      canTakeOver: false,
+    });
     const row = (await owner.get(`/notification-channels/${mine}`)).body.channel;
-    expect(row.lastFailure).toBe(
-      "Last delivery failed: the person who set where this channel sends has left the workspace; change where it sends or enter its secrets again to take it over",
-    );
+    // It says it stopped; that's no delivery failure.
+    expect(row).toMatchObject({
+      sendsFor: { you: false, name: "Mia Member", left: true },
+      canTakeOver: true,
+      lastFailure: null,
+    });
     // Saving it unchanged doesn't hand the departed person's address the owner's sight.
     expect(
       (
@@ -475,13 +643,59 @@ describe("a channel sends only what its person may see (spec 32.23a)", () => {
     await failedDeploy("zuluweb", "alphaSrv", "boom");
     await dispatch();
     expect(to("mia.example.com")).toHaveLength(0);
-    // Pointing it somewhere takes it over.
-    await owner.patch(`/notification-channels/${mine}`, {
-      fields: { url: "https://ops-new.example.com/hook" },
+
+    // Take over: the owner's now, sending what the owner may see to where Mia set it. Nothing
+    // else changes.
+    const before = await h.test.db
+      .selectFrom("notification_channel")
+      .selectAll()
+      .where("id", "=", mine)
+      .executeTakeFirstOrThrow();
+    const taken = await owner.post(`/notification-channels/${mine}/take-over`, {});
+    expect(taken.status).toBe(200);
+    expect(taken.body).toMatchObject({
+      message: "Channel taken over",
+      channel: { sendsFor: { you: true, name: "Olivia Owner", left: false }, canTakeOver: false },
     });
+    const after = await h.test.db
+      .selectFrom("notification_channel")
+      .selectAll()
+      .where("id", "=", mine)
+      .executeTakeFirstOrThrow();
+    const { sends_for: was, updated_at: _a, ...kept } = before;
+    const { sends_for: now, updated_at: _b, ...still } = after;
+    expect(was).toBe(memberId);
+    expect(now).toBe(ownerId);
+    expect(still).toEqual(kept);
+    const audit = await h.test.db
+      .selectFrom("audit_event")
+      .select(["action", "details"])
+      .where("action", "=", "notification-channel.taken-over")
+      .executeTakeFirstOrThrow();
+    expect(audit.details).toMatchObject({ name: "Mine, kept", from: "Mia Member" });
     await failedDeploy("zuluweb", "alphaSrv", "boom again");
     await dispatch();
-    expect(to("ops-new.example.com")).toHaveLength(1);
+    expect(to("mia.example.com").map((body) => body.headline)).toEqual(["Deploy failed: zuluweb"]);
+    // Once is enough.
+    expect((await owner.post(`/notification-channels/${mine}/take-over`, {})).status).toBe(409);
+  });
+
+  test("a 1.1.0 channel whose stored failure says its person left shows no failure, and Take over clears it", async () => {
+    const mine = await channel(member, "Mine", "mia.example.com", ["deploy.failed"]);
+    await h.test.db
+      .updateTable("notification_channel")
+      .set({ last_failure: PERSON_LEFT_REASON, last_failure_at: new Date() })
+      .where("id", "=", mine)
+      .execute();
+    expect((await owner.delete(`/workspace/members/${memberId}`)).status).toBe(200);
+    expect((await owner.get(`/notification-channels/${mine}`)).body.channel.lastFailure).toBeNull();
+    await owner.post(`/notification-channels/${mine}/take-over`, {});
+    const row = await h.test.db
+      .selectFrom("notification_channel")
+      .select(["last_failure", "last_failure_at"])
+      .where("id", "=", mine)
+      .executeTakeFirstOrThrow();
+    expect(row).toEqual({ last_failure: null, last_failure_at: null });
   });
 
   test("a delivery waiting when its person loses sight of the service is never sent", async () => {

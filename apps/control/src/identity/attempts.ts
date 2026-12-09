@@ -189,6 +189,64 @@ export async function claimAttempts(db: Db, claims: AttemptClaim[]): Promise<num
   });
 }
 
+/**
+ * Claims `units` uses of one bucket under several windows at once (10 an hour and 50 a day, say),
+ * before the guarded thing happens, with the subject locked as in {@link claimAttempts}. Each
+ * window allows the claim when the uses already in it plus `units` stay within its max, or when
+ * it holds none yet (so one use bigger than a whole window, a test to more addresses than the
+ * hourly max, can still go when nothing else counts). On success `units` rows are recorded once,
+ * counting in every window. Otherwise nothing is recorded, and the answer says how many seconds
+ * until the claim would fit.
+ */
+export async function claimUnits(
+  db: Db,
+  limits: readonly AttemptLimit[],
+  subject: string,
+  units: number,
+): Promise<{ ok: true } | { ok: false; retryAfterSeconds: number }> {
+  const bucket = limits[0]?.bucket;
+  if (!bucket || units < 1) return { ok: true };
+  return db.transaction().execute(async (trx) => {
+    await sql`select pg_advisory_xact_lock(hashtextextended(${`attempt:${bucket}:${subject}`}, 0))`.execute(
+      trx,
+    );
+    let wait = 0;
+    for (const limit of limits) {
+      const used = await countAttempts(trx, limit, subject);
+      if (used === 0 || used + units <= limit.max) continue;
+      // The oldest uses that must age out first: all of them when this claim alone is bigger
+      // than the window, else enough to leave room for it.
+      const leaving = units > limit.max ? used : used + units - limit.max;
+      const row = await trx
+        .selectFrom("attempt_record")
+        .select(
+          sql<number>`ceil(extract(epoch from (attempted_at + make_interval(secs => ${limit.windowSeconds}::double precision) - now())))`.as(
+            "seconds",
+          ),
+        )
+        .where("bucket", "=", limit.bucket)
+        .where("subject", "=", subject)
+        .where(
+          "attempted_at",
+          ">",
+          sql<Date>`now() - make_interval(secs => ${limit.windowSeconds}::double precision)`,
+        )
+        .orderBy("attempted_at", "asc")
+        .orderBy("id", "asc")
+        .offset(leaving - 1)
+        .limit(1)
+        .executeTakeFirst();
+      wait = Math.max(wait, Number(row?.seconds ?? 1), 1);
+    }
+    if (wait > 0) return { ok: false as const, retryAfterSeconds: wait };
+    await trx
+      .insertInto("attempt_record")
+      .values(Array.from({ length: units }, () => ({ bucket, subject })))
+      .execute();
+    return { ok: true as const };
+  });
+}
+
 /** Takes back attempts recorded by claimAttempts that turned out not to be failures. */
 export async function releaseAttempts(db: Db, ids: number[]): Promise<void> {
   if (ids.length === 0) return;

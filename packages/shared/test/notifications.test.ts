@@ -2,13 +2,20 @@ import { describe, expect, test } from "bun:test";
 import {
   CHANNEL_TYPE_INFO,
   CHANNEL_TYPES,
+  channelPersonLines,
   checkChannel,
   deleteChannelText,
   eventsText,
   maskedUrl,
   NOTIFICATION_EVENTS,
+  personLeftText,
+  stopsOnRemovalText,
+  TEST_MESSAGE_LIMITS,
+  takeOverChannelText,
   testFailedText,
+  testLimitText,
   testSentText,
+  volumeScheduleName,
 } from "../src/index.ts";
 
 /** Channel fields and their checks (spec 15.2), events in words (15.1, 15.3). */
@@ -218,5 +225,48 @@ describe("events and words", () => {
     );
     expect(testSentText("discord")).toBe("Test sent. Check Discord for the message.");
     expect(testFailedText("Discord answered 401")).toBe("Test failed: Discord answered 401");
+  });
+});
+
+describe("whose channel it is, and what stops when someone leaves (spec 32.28f)", () => {
+  test("the edit dialog says whose sight it sends with, and what changing where it sends does", () => {
+    expect(channelPersonLines({ you: true, name: "Olivia Owner", left: false })).toEqual([
+      "Sends what you may see.",
+    ]);
+    expect(channelPersonLines({ you: false, name: "Olivia Owner", left: false })).toEqual([
+      "Sends what Olivia Owner may see.",
+      "Changing where it sends makes it send only what you may see.",
+    ]);
+    expect(channelPersonLines({ you: false, name: null, left: false })[0]).toBe(
+      "Sends what the workspace's owners may see.",
+    );
+  });
+
+  test("Take over's question, the badge and the removal's line", () => {
+    expect(takeOverChannelText("Mia")).toBe(
+      "This channel sends to where Mia set it. Taking it over sends what you may see there.",
+    );
+    expect(personLeftText("Mia")).toBe("Stopped: Mia left the workspace");
+    expect(volumeScheduleName("shop-web-x1-uploads", "web")).toBe(
+      "Backups of shop-web-x1-uploads (web)",
+    );
+    expect(
+      stopsOnRemovalText([
+        { kind: "channel", name: "Mia alerts" },
+        { kind: "schedule", name: volumeScheduleName("uploads", "web") },
+      ]),
+    ).toBe(
+      "These stop until someone takes them over: Channel Mia alerts, Backups of uploads (web).",
+    );
+    expect(stopsOnRemovalText([])).toBeNull();
+  });
+
+  test("test messages: 10 an hour, 50 a day, and when to try again", () => {
+    expect(TEST_MESSAGE_LIMITS).toEqual({ perHour: 10, perDay: 50 });
+    expect(testLimitText(42)).toBe("You've sent a lot of test messages. Try again in 42 minutes.");
+    expect(testLimitText(0.2)).toBe("You've sent a lot of test messages. Try again in 1 minute.");
+    expect(testLimitText(59.01)).toBe(
+      "You've sent a lot of test messages. Try again in 60 minutes.",
+    );
   });
 });

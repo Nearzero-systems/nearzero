@@ -176,3 +176,63 @@ export function bothRedactors(first: Redactor, second: Redactor): Redactor {
 export function redacts(redact: Redactor): boolean {
   return redact !== unchanged;
 }
+
+// ---- Backup destinations (32.23a, 32.28f)
+
+/**
+ * Everything that names a destination in a log, a notification or a chat (32.23a, 32.28f): its
+ * name, its bucket, and its endpoint's host, alone and in path-style and virtual-hosted addresses.
+ */
+export function destinationWords(
+  row: { name: string; bucket: string | null; endpoint: string | null } | undefined,
+): string[] {
+  if (!row) return [];
+  const words = [row.name];
+  if (row.bucket) words.push(row.bucket);
+  if (!row.endpoint) return words;
+  let url: URL | null = null;
+  try {
+    url = new URL(row.endpoint);
+  } catch {
+    words.push(row.endpoint);
+  }
+  if (url) {
+    for (const host of new Set([url.host, url.hostname])) {
+      if (row.bucket) {
+        words.push(
+          `${url.protocol}//${row.bucket}.${host}`,
+          `${url.protocol}//${host}/${row.bucket}`,
+          `${row.bucket}.${host}`,
+          `${host}/${row.bucket}`,
+        );
+      }
+      words.push(`${url.protocol}//${host}`, host);
+    }
+  }
+  return words;
+}
+
+/**
+ * Replaces each of `words` with `stand` wherever it stands as a whole word, in any letter case,
+ * longest first, also as one label of a longer dotted name: a bucket in front of its store's
+ * host is still the bucket.
+ */
+export function wordsRedactor(
+  words: readonly (string | null | undefined)[],
+  stand: string,
+): Redactor {
+  const kept = [...new Set(words.map((word) => word?.trim() ?? "").filter((word) => word !== ""))];
+  if (kept.length === 0) return unchanged;
+  const regex = new RegExp(
+    kept
+      .sort((a, b) => b.length - a.length)
+      .map((word) => {
+        const before = WORD.test(word.charAt(0)) ? "(?<![\\p{L}\\p{N}_-])" : "";
+        const after = WORD.test(word.charAt(word.length - 1)) ? "(?![\\p{L}\\p{N}_-])" : "";
+        return `${before}${word.replace(SPECIAL, "\\$&")}${after}`;
+      })
+      .join("|"),
+    "giu",
+  );
+  return (value) => (value === "" ? value : value.replace(regex, stand));
+}

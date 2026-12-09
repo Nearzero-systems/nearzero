@@ -5,7 +5,9 @@ import {
   type AlertSettingsRequest,
   type AlertState,
   AppError,
+  type ChannelValue,
   INITIAL_ALERT_STATE,
+  isChannelType,
   type MetricsSample,
   MONITORING_MESSAGES,
   memoryPercent,
@@ -19,6 +21,7 @@ import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import type { Logger } from "../log.ts";
 import { channelTarget } from "../notifications/channels.ts";
 import { recordEvent } from "../notifications/outbox.ts";
+import { claimTestMessages, testMessages } from "../notifications/test-limit.ts";
 import { HOST_TARGET } from "../runners/hub.ts";
 import { HOST_NAME, resolveTarget } from "../servers/targets.ts";
 import type { ControlServices } from "../services.ts";
@@ -64,22 +67,26 @@ async function eventWorkspace(
 }
 
 /**
- * How many channels subscribed to "Server alert" this person sees (spec 32.23a): only channels of
+ * The channels subscribed to "Server alert" this person sees (spec 32.23a): only channels of
  * their own workspace that they were given, so nothing they weren't given is counted.
  */
+async function seenSubscribedChannels(db: Db, actor: WorkspaceActor, workspaceId: string) {
+  if (workspaceId !== actor.workspace.id) return [];
+  const rows = await db
+    .selectFrom("notification_channel")
+    .select(["id", "type", "settings"])
+    .where("workspace_id", "=", workspaceId)
+    .where(sql<boolean>`'server.alert' = any(events)`)
+    .execute();
+  return rows.filter((row) => actor.access.can("channel.see", channelTarget(row.id)));
+}
+
 async function subscribedChannels(
   db: Db,
   actor: WorkspaceActor,
   workspaceId: string,
 ): Promise<number> {
-  if (workspaceId !== actor.workspace.id) return 0;
-  const rows = await db
-    .selectFrom("notification_channel")
-    .select("id")
-    .where("workspace_id", "=", workspaceId)
-    .where(sql<boolean>`'server.alert' = any(events)`)
-    .execute();
-  return rows.filter((row) => actor.access.can("channel.see", channelTarget(row.id))).length;
+  return (await seenSubscribedChannels(db, actor, workspaceId)).length;
 }
 
 export async function alertSettings(
@@ -149,19 +156,36 @@ export async function updateAlertSettings(
   return alertSettings(services, actor, id);
 }
 
-/** "Send a test alert": a Server alert event marked as a test, to the subscribed channels. */
+/**
+ * "Send a test alert": a Server alert event marked as a test, to the subscribed channels.
+ * `limited` says the person has sent too many test messages lately (spec 32.28f): nothing went.
+ */
 export async function sendTestAlert(
   services: ControlServices,
   actor: WorkspaceActor,
   id: string,
-): Promise<{ channels: number; message: string }> {
+): Promise<{ channels: number; message: string; limited?: true }> {
   const target = await resolveTarget(services, actor, id, "server.manage");
   const workspace = await eventWorkspace(services.db, target.key);
   if (!workspace) throw new AppError("not_found", "This server doesn't exist any more.");
   // The test goes to every subscribed channel whose person may see this server (spec 32.23a);
   // the person is told only about the ones they see.
-  const channels = await subscribedChannels(services.db, actor, workspace.id);
+  const seen = await seenSubscribedChannels(services.db, actor, workspace.id);
+  const channels = seen.length;
   if (channels === 0) return { channels, message: MONITORING_MESSAGES.noChannels };
+  // A test message for each channel they see (one per address on the workspace's email),
+  // claimed before anything is recorded; over the limit nothing is (spec 32.28f). Channels they
+  // weren't given aren't counted, so the limit says nothing about them.
+  const messages = seen.reduce(
+    (sum, row) =>
+      sum +
+      (isChannelType(row.type)
+        ? testMessages(row.type, (row.settings ?? {}) as Record<string, ChannelValue>)
+        : 1),
+    0,
+  );
+  const limited = await claimTestMessages(services.db, actor.personId, messages);
+  if (limited) return { channels: 0, message: limited, limited: true };
   const settings = await services.db
     .selectFrom("server_alert_setting")
     .selectAll()

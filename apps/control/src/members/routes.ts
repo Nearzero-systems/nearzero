@@ -34,6 +34,7 @@ import {
   listMembers,
   removeMember,
   setMemberEmail,
+  stoppedNotices,
 } from "./members.ts";
 import { accessThingOptions } from "./scope-options.ts";
 
@@ -80,10 +81,18 @@ export function memberRoutes(services: ControlServices): Hono<AppEnv> {
     });
   });
 
+  // Says what stops with them (spec 32.28f): `stopped`, as the remover may see it.
   app.delete("/workspace/members/:personId", async (c) => {
     const actor = await workspaceActorFor(c, services);
-    await removeMember(services, actor, c.req.param("personId"));
-    return c.json({ removed: true });
+    const { stopped } = await removeMember(services, actor, c.req.param("personId"));
+    return c.json({ removed: true, stopped });
+  });
+
+  // The bell's notices for owners and admins (spec 32.28f): channels and shared-volume backup
+  // schedules that stopped because their person left, until someone takes them over.
+  app.get("/workspace/stopped", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    return c.json({ stopped: await stoppedNotices(services, actor) });
   });
 
   app.get("/workspace/members/:personId/access", async (c) => {

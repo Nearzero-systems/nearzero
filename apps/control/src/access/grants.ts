@@ -352,7 +352,8 @@ export class WorkspaceAccess {
   /**
    * Everything in the workspace the person wasn't given (32.23a): a redactor that takes their
    * names out of text (servers and their addresses, projects, environments, services and their
-   * hostnames, destinations, channels, DNS zones and SSH keys, in any letter case), and their
+   * hostnames, destinations and their buckets and endpoints (32.28f), channels, DNS zones and SSH
+   * keys, in any letter case), and their
    * ids. For text someone else wrote or was shown, such as a chat shared with the workspace.
    * Owners and admins were given everything.
    */

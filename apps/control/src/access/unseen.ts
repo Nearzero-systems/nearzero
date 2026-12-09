@@ -6,6 +6,7 @@ import type { WorkspaceAccess } from "./grants.ts";
 import type { AccessTarget } from "./objects.ts";
 import {
   bothRedactors,
+  destinationWords,
   namesRedactor,
   type Redactor,
   UNSEEN_WORDS,
@@ -79,7 +80,7 @@ export async function loadUnseen(db: Db, access: WorkspaceAccess): Promise<Unsee
       .execute(),
     db
       .selectFrom("backup_destination")
-      .select(["id", "name"])
+      .select(["id", "name", "bucket", "endpoint"])
       .where("workspace_id", "=", workspaceId)
       .execute(),
     db
@@ -141,8 +142,14 @@ export async function loadUnseen(db: Db, access: WorkspaceAccess): Promise<Unsee
     }) satisfies AccessTarget;
   for (const service of services) add(serviceOf(service), UNSEEN_WORDS.service, service.name);
   for (const hostname of hostnames) add(serviceOf(hostname), UNSEEN_WORDS.hostname, hostname.host);
+  // A destination by its name, its bucket and its endpoint's host, alone and in path-style and
+  // virtual-hosted addresses (32.28f), as the backup run views take them out.
   for (const row of destinations) {
-    add({ kind: "backup_destination", id: row.id }, UNSEEN_WORDS.backup_destination, row.name);
+    add(
+      { kind: "backup_destination", id: row.id },
+      UNSEEN_WORDS.backup_destination,
+      ...destinationWords(row),
+    );
   }
   for (const row of channels) {
     add({ kind: "notification_channel", id: row.id }, UNSEEN_WORDS.notification_channel, row.name);

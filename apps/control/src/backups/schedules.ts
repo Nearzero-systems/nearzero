@@ -21,6 +21,7 @@ import type { WorkspaceAccess } from "../access/grants.ts";
 import { recordAudit } from "../audit/audit.ts";
 import type { Db } from "../db/database.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
+import { leftPeople } from "../members/stopped.ts";
 import { isOurId, serviceTarget } from "../projects/objects.ts";
 import { readDatabaseSettings } from "../service-runtime/databases.ts";
 import { loadService, type ServiceRow } from "../services/records.ts";
@@ -152,6 +153,13 @@ export interface ScheduleView {
   /** A queued or running run, shown on the row until it ends. */
   openRun: RunView | null;
   lastRunText: string;
+  /**
+   * A shared volume's schedule whose person left the workspace (spec 32.28f): it fails until
+   * someone takes it over. `name` is that person's.
+   */
+  stopped: { name: string } | null;
+  /** Whether this person may take it over: it stopped and they may manage it. */
+  canTakeOver: boolean;
 }
 
 export function scheduleView(
@@ -160,6 +168,10 @@ export function scheduleView(
   destinationName: string | null,
   runs: { last: RunView | null; open: RunView | null },
   viewer?: WorkspaceAccess,
+  person: { stopped: { name: string } | null; canTakeOver: boolean } = {
+    stopped: null,
+    canTakeOver: false,
+  },
 ): ScheduleView {
   const { last, open } = runs;
   const preset = SCHEDULE_PRESETS.find((item) => item.cron === row.cron)?.key ?? null;
@@ -190,7 +202,41 @@ export function scheduleView(
       : last
         ? BACKUP_RUN_LABELS[last.status]
         : BACKUP_MESSAGES.notRunYet,
+    stopped: person.stopped,
+    canTakeOver: person.canTakeOver,
   };
+}
+
+/**
+ * Whether a schedule stopped because its person left (spec 32.23a, 32.28f): a schedule of a
+ * volume other apps share runs with its person's rights, so it fails while they're gone. Null
+ * when it doesn't depend on anyone, or its person is still here.
+ */
+async function stoppedSchedules(
+  db: Db,
+  row: ServiceRow,
+  schedules: readonly ScheduleRow[],
+  viewer?: WorkspaceAccess,
+): Promise<Map<string, { stopped: { name: string }; canTakeOver: boolean }>> {
+  const out = new Map<string, { stopped: { name: string }; canTakeOver: boolean }>();
+  const left = await leftPeople(
+    db,
+    row.workspace_id,
+    schedules.map((schedule) => (schedule.kind === "volume" ? schedule.runs_for : null)),
+  );
+  for (const schedule of schedules) {
+    const name = schedule.runs_for ? left.get(schedule.runs_for) : undefined;
+    if (name === undefined || !schedule.volume_name) continue;
+    const sharers = await volumeSharers(db, row, schedule.volume_name);
+    if (sharers.length === 0) continue;
+    // Taking it over makes it run with the person's own rights, so it needs what editing needs.
+    const canTakeOver =
+      viewer?.can("destinations.use") === true &&
+      viewer.can("service.backups", serviceTarget(row)) &&
+      sharers.every((sharer) => viewer.can("service.backups", serviceTarget(sharer)));
+    out.set(schedule.id, { stopped: { name }, canTakeOver });
+  }
+  return out;
 }
 
 /** A destination's name as `viewer` may read it (32.13). */
@@ -214,6 +260,7 @@ export async function scheduleViews(
     db,
     schedules.map((schedule) => schedule.id),
   );
+  const stopped = await stoppedSchedules(db, row, schedules, viewer);
   // Each run's error as this person may read it (32.13, 32.23a); as stored without one.
   const readers = viewer ? new RunReaders(db, viewer) : null;
   const read = async (run: RunRow | null | undefined) =>
@@ -230,6 +277,7 @@ export async function scheduleViews(
           open: await read(found?.open),
         },
         viewer,
+        stopped.get(schedule.id),
       );
     }),
   );
@@ -649,6 +697,49 @@ async function requireSharerRights(
   volume: string,
 ): Promise<void> {
   checkSharerRights(actor.access, await volumeSharers(services.db, row, volume), "service.backups");
+}
+
+/**
+ * Take over (spec 32.28f): makes the person who confirms it the schedule's person, without
+ * changing anything else. Only for a shared volume's schedule whose person left the workspace,
+ * by someone who may edit it: it then runs with their rights, so they need those an edit needs.
+ */
+export async function takeOverSchedule(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  scheduleId: string,
+): Promise<ScheduleView> {
+  const { schedule, service } = await scheduleFor(services, actor, scheduleId);
+  const { row } = service;
+  await requireDestination(services, actor, schedule.destination_id, schedule.destination_id);
+  const left =
+    schedule.kind === "volume" && schedule.volume_name && schedule.runs_for
+      ? (await leftPeople(services.db, row.workspace_id, [schedule.runs_for])).get(
+          schedule.runs_for,
+        )
+      : undefined;
+  if (
+    left === undefined ||
+    !schedule.volume_name ||
+    (await volumeSharers(services.db, row, schedule.volume_name)).length === 0
+  ) {
+    throw new AppError("conflict", BACKUP_MESSAGES.schedulePersonStillHere);
+  }
+  await requireSharerRights(services, actor, row, schedule.volume_name);
+  await services.db
+    .updateTable("backup_schedule")
+    .set({ runs_for: actor.personId, updated_at: sql<Date>`now()` })
+    .where("id", "=", schedule.id)
+    .where("workspace_id", "=", actor.workspace.id)
+    .where("runs_for", "=", schedule.runs_for as string)
+    .execute();
+  await recordAudit(services.db, services.log, auditActor(actor), {
+    action: "backup-schedule.taken-over",
+    workspaceId: actor.workspace.id,
+    target: { kind: "backup_schedule", id: schedule.id },
+    details: { serviceId: row.id, volume: schedule.volume_name, from: left },
+  });
+  return oneSchedule(services.db, row, schedule.id, actor.access);
 }
 
 export async function deleteSchedule(

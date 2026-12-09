@@ -1,6 +1,8 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import {
   AppError,
   CHANNEL_TYPE_INFO,
+  type ChannelSendsFor,
   type ChannelType,
   type ChannelValue,
   type CreateChannelRequest,
@@ -21,20 +23,23 @@ import {
   WORKSPACE_EMAIL_KEY,
 } from "@nearzero/shared";
 import { sql } from "kysely";
-import { isWorkspaceAdmin } from "../access/evaluate.ts";
 import type { AccessTarget, ObjectRegistry } from "../access/objects.ts";
 import { recordAudit } from "../audit/audit.ts";
+import { workspaceOwner } from "../backups/volumes.ts";
 import type { Db } from "../db/database.ts";
 import { workspaceRoute } from "../email/transport.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { check } from "../http/validate.ts";
+import { personFacts } from "../members/stopped.ts";
 import { isOurId } from "../projects/objects.ts";
 import { grantToCreator, refreshAccess } from "../projects/scope.ts";
 import type { ControlServices } from "../services.ts";
 import { firstWorkspaceId } from "../workspaces/workspaces.ts";
+import { PERSON_LEFT_REASON } from "./audience.ts";
 import { testMessage } from "./messages.ts";
 import { checkDestinations, DeliveryError, deliver } from "./senders.ts";
 import type { ChannelRow } from "./tables.ts";
+import { claimTestMessages, testMessages } from "./test-limit.ts";
 import { transportOf } from "./transport.ts";
 
 /**
@@ -58,6 +63,14 @@ export interface ChannelView {
   lastDeliveryAt: string | null;
   lastFailure: string | null;
   lastFailureAt: string | null;
+  /**
+   * Who it sends for (spec 32.23a, 32.28f): whoever last set where it sends, or the workspace's
+   * owner when nobody is known. `left`: that person is no longer in the workspace, so it sends
+   * nothing until someone takes it over.
+   */
+  sendsFor: ChannelSendsFor;
+  /** Whether this person may take it over: its person left and they may manage it (32.28f). */
+  canTakeOver: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -98,8 +111,8 @@ function context(id: string): string {
 
 /**
  * Fields that only change how a channel's messages look. Every other field says where it sends
- * (a URL, an address, a chat or a key), and whoever changes one becomes the channel's person: it
- * then sends only what they may see (spec 32.23a, audience.ts).
+ * (a URL, an address, a chat or a key), and whoever changes one to a different value becomes the
+ * channel's person: it then sends only what they may see (spec 32.23a, 32.28f, audience.ts).
  */
 const LOOKS_ONLY: Partial<Record<ChannelType, readonly string[]>> = {
   discord: ["decoration"],
@@ -111,32 +124,45 @@ const LOOKS_ONLY: Partial<Record<ChannelType, readonly string[]>> = {
   pushover: ["priority", "retry", "expire"],
 };
 
-function typed(value: unknown): boolean {
-  if (value === undefined || value === null) return false;
-  if (typeof value === "string") return value.trim() !== "";
-  if (Array.isArray(value)) return value.length > 0;
-  return true;
+/** A field's value as compared: a channel saved before the workspace-email switch has its own. */
+function comparable(key: string, value: unknown): string {
+  if (key === WORKSPACE_EMAIL_KEY) return JSON.stringify(value === true);
+  return JSON.stringify(value ?? null);
 }
 
-/** Whether an edit sets where the channel sends: a key typed, or another field changed. */
+/** Whether two secrets are the same, compared in constant time and never logged or returned. */
+function sameSecret(a: unknown, b: unknown): boolean {
+  const digest = (value: unknown) =>
+    createHash("sha256")
+      .update(JSON.stringify(value ?? null))
+      .digest();
+  return timingSafeEqual(digest(a), digest(b));
+}
+
+type ChannelValues = {
+  settings: Record<string, ChannelValue>;
+  secrets: Record<string, ChannelValue>;
+};
+
+/**
+ * Whether an edit changes where the channel sends (spec 32.28f): a URL, an address, a chat or a
+ * key, set to a different value than the saved one. A secret typed again with the same value
+ * changes nothing; name, events and looks never count.
+ */
 export function setsWhereItSends(
   type: ChannelType,
-  input: Record<string, unknown>,
-  before: Record<string, unknown>,
-  after: Record<string, unknown>,
+  before: ChannelValues,
+  after: ChannelValues,
 ): boolean {
   const looks = LOOKS_ONLY[type] ?? [];
   return CHANNEL_TYPE_INFO[type].fields.some((field) => {
     if (looks.includes(field.key)) return false;
-    if (field.secret) return typed(input[field.key]);
-    return JSON.stringify(before[field.key] ?? null) !== JSON.stringify(after[field.key] ?? null);
+    if (field.secret) return !sameSecret(before.secrets[field.key], after.secrets[field.key]);
+    return (
+      comparable(field.key, before.settings[field.key]) !==
+      comparable(field.key, after.settings[field.key])
+    );
   });
-}
-
-/** Whether a new list of events differs from the saved one, in any order. */
-function changesEvents(before: readonly string[] | null, after: readonly string[]): boolean {
-  const saved = new Set(before ?? []);
-  return saved.size !== new Set(after).size || after.some((event) => !saved.has(event));
 }
 
 export function openSecrets(
@@ -165,7 +191,48 @@ function shownSettings(row: ChannelRow): Record<string, ChannelValue> {
   return settings;
 }
 
-function view(services: ControlServices, row: ChannelRow): ChannelView {
+/** The people a list of channels sends for: their names, and whether they're still members. */
+interface ChannelPeople {
+  /** The workspace's owner, whom a channel with no known person sends for. */
+  owner: string | null;
+  people: Map<string, { name: string; member: boolean }>;
+}
+
+async function channelPeople(
+  db: Db,
+  workspaceId: string,
+  rows: readonly Pick<ChannelRow, "sends_for">[],
+): Promise<ChannelPeople> {
+  const owner = rows.some((row) => row.sends_for === null)
+    ? await workspaceOwner(db, workspaceId)
+    : null;
+  const ids = [...rows.map((row) => row.sends_for), owner].filter((id) => id !== null);
+  return { owner, people: await personFacts(db, workspaceId, ids as string[]) };
+}
+
+/** Who a channel sends for, as this person reads it (spec 32.28f). */
+function sendsForOf(
+  row: Pick<ChannelRow, "sends_for">,
+  actor: WorkspaceActor,
+  found: ChannelPeople,
+): ChannelSendsFor {
+  const id = row.sends_for ?? found.owner;
+  if (!id) return { you: false, name: null, left: false };
+  const person = found.people.get(id);
+  return {
+    you: id === actor.personId,
+    name: person?.name ?? null,
+    // Only a known person can leave: a channel with none sends for the owners (32.23a).
+    left: row.sends_for !== null && person?.member !== true,
+  };
+}
+
+function view(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  row: ChannelRow,
+  found: ChannelPeople,
+): ChannelView {
   const opened = openSecrets(services, row);
   const secrets: ChannelView["secrets"] = {};
   for (const field of CHANNEL_TYPE_INFO[row.type].fields) {
@@ -186,6 +253,11 @@ function view(services: ControlServices, row: ChannelRow): ChannelView {
   const events = (row.events ?? []).filter((event): event is NotificationEvent =>
     (NOTIFICATION_EVENTS as readonly string[]).includes(event),
   );
+  const sendsFor = sendsForOf(row, actor, found);
+  // A channel whose person left says so by `sendsFor`; the reason 1.1.0 stored for it is no
+  // delivery failure.
+  const failure =
+    row.last_failure && row.last_failure !== PERSON_LEFT_REASON ? row.last_failure : null;
   return {
     id: row.id,
     name: row.name,
@@ -197,8 +269,11 @@ function view(services: ControlServices, row: ChannelRow): ChannelView {
     secrets,
     readable: opened.ok,
     lastDeliveryAt: row.last_delivery_at ? new Date(row.last_delivery_at).toISOString() : null,
-    lastFailure: row.last_failure ? lastFailureText(row.last_failure) : null,
-    lastFailureAt: row.last_failure_at ? new Date(row.last_failure_at).toISOString() : null,
+    lastFailure: failure ? lastFailureText(failure) : null,
+    lastFailureAt:
+      failure && row.last_failure_at ? new Date(row.last_failure_at).toISOString() : null,
+    sendsFor,
+    canTakeOver: sendsFor.left && actor.access.can("channel.manage", channelTarget(row.id)),
     createdAt: new Date(row.created_at).toISOString(),
     updatedAt: new Date(row.updated_at).toISOString(),
   };
@@ -232,8 +307,9 @@ export async function listChannels(
       .orderBy(sql`lower(name)`)
       .execute()
   ).filter((row) => actor.access.can("channel.see", channelTarget(row.id)));
+  const found = await channelPeople(services.db, actor.workspace.id, rows);
   return {
-    channels: rows.map((row) => view(services, row)),
+    channels: rows.map((row) => view(services, actor, row, found)),
     total: rows.length,
     can: { create: true, update: true, delete: true },
     events: await allowedEvents(services, actor),
@@ -263,7 +339,8 @@ export async function getChannel(
   actor: WorkspaceActor,
   id: string,
 ): Promise<ChannelView> {
-  return view(services, await channelFor(services, actor, id));
+  const row = await channelFor(services, actor, id);
+  return view(services, actor, row, await channelPeople(services.db, actor.workspace.id, [row]));
 }
 
 function refuse(problems: Record<string, string>): void {
@@ -377,6 +454,7 @@ export async function updateChannel(
   const row = await channelFor(services, actor, id);
   const request = check(updateChannelRequestSchema, input);
   const patch: Record<string, unknown> = {};
+  let repointed = false;
   if (request.fields !== undefined) {
     const opened = openSecrets(services, row);
     const saved = {
@@ -385,34 +463,28 @@ export async function updateChannel(
     };
     const checked = checkChannel(row.type, request.fields, saved);
     refuse(checked.problems);
-    await refuseInternal(services, actor, row.type, checked);
+    // Only a real change of where it sends repoints it (spec 32.28f). That makes this person the
+    // channel's, so it then sends only what they may see (32.23a); it starts with a clean slate,
+    // and may reach private and internal addresses only when an instance administrator set it
+    // (B1-20). A save that leaves where it sends as it was keeps all three.
+    repointed = setsWhereItSends(row.type, saved, checked);
+    if (repointed) {
+      await refuseInternal(services, actor, row.type, checked);
+      patch.last_failure = null;
+      patch.last_failure_at = null;
+      patch.internal_allowed = actor.isInstanceAdmin;
+      patch.sends_for = actor.personId;
+    }
     patch.settings = JSON.stringify(checked.settings);
     patch.secrets_sealed =
       Object.keys(checked.secrets).length > 0
         ? services.secrets.seal(JSON.stringify(checked.secrets), context(row.id))
         : null;
-    // A changed destination starts with a clean slate, and may reach private and internal
-    // addresses only when an instance administrator saved it (B1-20).
-    patch.last_failure = null;
-    patch.last_failure_at = null;
-    patch.internal_allowed = actor.isInstanceAdmin;
-    // Pointing it elsewhere makes this person the channel's: it then sends only what they may
-    // see (spec 32.23a).
-    if (setsWhereItSends(row.type, request.fields, saved.settings, checked.settings)) {
-      patch.sends_for = actor.personId;
-    }
   }
-  if (request.events !== undefined) {
-    const events = await checkEvents(services, actor, request.events);
-    patch.events = events;
-    // Changing what it sends narrows it the way pointing it elsewhere does: a member who changes
-    // the events of a channel someone else set becomes its person, so it then sends only what
-    // they may see. Owners and admins see everything, so their taking it over would widen what
-    // the person's destination gets; it keeps its person (spec 32.23a).
-    if (changesEvents(row.events, events) && !isWorkspaceAdmin(actor.access.role)) {
-      patch.sends_for = actor.personId;
-    }
-  }
+  // Its name and events never change its person, whoever changes them (32.28f): the place it
+  // sends to stays its person's, and gets only what they may see.
+  if (request.events !== undefined)
+    patch.events = await checkEvents(services, actor, request.events);
   if (request.name !== undefined) patch.name = request.name;
   try {
     await services.db
@@ -432,7 +504,44 @@ export async function updateChannel(
     action: "notification-channel.updated",
     workspaceId: actor.workspace.id,
     target: { kind: "notification_channel", id: row.id },
-    details: { name: request.name ?? row.name, changed: Object.keys(request) },
+    details: { name: request.name ?? row.name, changed: Object.keys(request), repointed },
+  });
+  return getChannel(services, actor, row.id);
+}
+
+/**
+ * Take over (spec 32.28f): makes the person who confirms it the channel's person, without
+ * changing anything else. Only for a channel whose person left the workspace, by someone who may
+ * manage it; the console asks first, as it then sends what they may see to where the other
+ * person set it.
+ */
+export async function takeOverChannel(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  id: string,
+): Promise<ChannelView> {
+  const row = await channelFor(services, actor, id);
+  const found = await channelPeople(services.db, actor.workspace.id, [row]);
+  const before = sendsForOf(row, actor, found);
+  if (!before.left) throw new AppError("conflict", NOTIFICATION_MESSAGES.personStillHere);
+  await services.db
+    .updateTable("notification_channel")
+    .set({
+      sends_for: actor.personId,
+      // The reason 1.1.0 stored for a channel whose person left isn't a delivery failure.
+      ...(row.last_failure === PERSON_LEFT_REASON
+        ? { last_failure: null, last_failure_at: null }
+        : {}),
+      updated_at: sql<Date>`now()`,
+    })
+    .where("id", "=", row.id)
+    .where("sends_for", "=", row.sends_for as string)
+    .execute();
+  await recordAudit(services.db, services.log, auditActor(actor), {
+    action: "notification-channel.taken-over",
+    workspaceId: actor.workspace.id,
+    target: { kind: "notification_channel", id: row.id },
+    details: { name: row.name, from: before.name },
   });
   return getChannel(services, actor, row.id);
 }
@@ -479,6 +588,13 @@ export async function testChannel(
   }
   const checked = checkChannel(request.type, request.fields, saved);
   refuse(checked.problems);
+  // Claimed before anything is sent; over the limit nothing is (spec 32.28f).
+  const limited = await claimTestMessages(
+    services.db,
+    actor.personId,
+    testMessages(request.type, checked.settings),
+  );
+  if (limited) return { ok: false, message: limited };
   try {
     await deliver(
       transportOf(services),

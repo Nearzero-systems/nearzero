@@ -1,5 +1,6 @@
 import {
   AppError,
+  BACKUP_MESSAGES,
   createDestinationRequestSchema,
   createScheduleRequestSchema,
   listFilesQuerySchema,
@@ -38,6 +39,7 @@ import {
   deleteSchedule,
   runScheduleNow,
   serviceFor,
+  takeOverSchedule,
   updateSchedule,
 } from "./schedules.ts";
 import { hiddenVolumes } from "./volumes.ts";
@@ -169,6 +171,13 @@ export function backupRoutes(services: ControlServices): Hono<AppEnv> {
   app.delete("/backup-schedules/:id", async (c) => {
     const actor = await workspaceActorFor(c, services);
     return c.json(await deleteSchedule(services, actor, c.req.param("id")));
+  });
+
+  // Take over a shared volume's schedule whose person left the workspace (spec 32.28f).
+  app.post("/backup-schedules/:id/take-over", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    const schedule = await takeOverSchedule(services, actor, c.req.param("id"));
+    return c.json({ schedule, message: BACKUP_MESSAGES.scheduleTakenOver });
   });
 
   // Run now (spec 08 8.3): answers at once; the run carries on in the background.

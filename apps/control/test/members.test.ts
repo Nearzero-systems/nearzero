@@ -560,7 +560,10 @@ describe("members: roles and removal (spec 04 4.7)", () => {
     );
     expect((await mia.delete(`/workspace/members/${benId}`)).status).toBe(403);
 
-    expect((await ada.delete(`/workspace/members/${miaId}`)).body).toEqual({ removed: true });
+    expect((await ada.delete(`/workspace/members/${miaId}`)).body).toEqual({
+      removed: true,
+      stopped: [],
+    });
     // Mia's account remains, and she lands in her own workspace.
     expect((await mia.get("/workspace")).body.workspace.name).toBe("My Workspace");
     expect((await owner.delete(`/workspace/members/${benId}`)).status).toBe(200);

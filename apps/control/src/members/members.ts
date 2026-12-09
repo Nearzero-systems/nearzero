@@ -1,4 +1,4 @@
-import { AppError, MEMBER_LIMIT, type Role } from "@nearzero/shared";
+import { AppError, MEMBER_LIMIT, type Role, type StoppedThing } from "@nearzero/shared";
 import { sql } from "kysely";
 import { recordAudit } from "../audit/audit.ts";
 import type { Db } from "../db/database.ts";
@@ -15,6 +15,7 @@ import {
 } from "../identity/people.ts";
 import type { ControlServices } from "../services.ts";
 import { checkPolicyIds, MEMBER_LIMIT_REACHED, memberCount } from "./invitations.ts";
+import { type PersonThing, stoppedView, thingsRunningFor } from "./stopped.ts";
 
 /** The People tab (spec 04 4.7): the member list, role changes, removal and adding with a password. */
 
@@ -27,6 +28,12 @@ export interface MemberView {
   emailConfirmed: boolean;
   /** For the note under each role: "Everything", the policy names, or "Only what's granted to them". */
   access: { everything: boolean; policies: { id: string; name: string }[]; direct: boolean };
+  /**
+   * What stops if they're removed (spec 32.28f): the notification channels and shared-volume
+   * backup schedules that run for them, as the viewer may see them. Empty for viewers who can't
+   * remove anyone.
+   */
+  stops: StoppedThing[];
 }
 
 export async function listMembers(
@@ -64,6 +71,15 @@ export async function listMembers(
     rows.map((row) => row.id),
   );
   const directIds = new Set(direct.map((row) => row.person_id));
+  // What each one's removal would stop, for the removal dialog (32.28f).
+  const stops = actor.access.can("members.manage")
+    ? await thingsRunningFor(
+        db,
+        workspaceId,
+        { personIds: rows.filter((row) => row.role !== "owner").map((row) => row.id) },
+        actor.access,
+      )
+    : [];
   return rows.map((row) => {
     const everything = row.role !== "member";
     return {
@@ -81,8 +97,13 @@ export async function listMembers(
               .map((item) => ({ id: item.id, name: item.name })),
         direct: !everything && directIds.has(row.id),
       },
+      stops: stops.filter((thing) => thing.personId === row.id).map(stoppedThing),
     };
   });
+}
+
+function stoppedThing(thing: PersonThing): StoppedThing {
+  return { kind: thing.kind, id: thing.id, name: thing.name, serviceId: thing.serviceId };
 }
 
 async function targetMembership(db: Db, workspaceId: string, personId: string) {
@@ -164,7 +185,7 @@ export async function removeMember(
   services: ControlServices,
   actor: WorkspaceActor,
   personId: string,
-): Promise<void> {
+): Promise<{ stopped: StoppedThing[] }> {
   await actor.access.require("members.manage");
   const { db } = services;
   const workspaceId = actor.workspace.id;
@@ -184,6 +205,10 @@ export async function removeMember(
       "Admins can't remove other admins. Ask the workspace owner to do it.",
     );
   }
+  // The channels and shared-volume schedules that run for them stop until someone takes them
+  // over (32.23a, 32.28f): the removal says which, and its audit records them all.
+  const stopping = await thingsRunningFor(db, workspaceId, { personIds: [target.id] });
+  const shown = await thingsRunningFor(db, workspaceId, { personIds: [target.id] }, actor.access);
   await db.transaction().execute(async (trx) => {
     await trx
       .deleteFrom("membership")
@@ -207,8 +232,28 @@ export async function removeMember(
     action: "member.removed",
     workspaceId,
     target: { kind: "person", id: target.id },
-    details: { email: target.email, role: target.role },
+    details: {
+      email: target.email,
+      role: target.role,
+      stopped: stopping.map(({ kind, id, name }) => ({ kind, id, name })),
+    },
   });
+  return { stopped: shown.map(stoppedThing) };
+}
+
+/**
+ * The bell's notices (spec 32.28f): for owners and admins, the channels and shared-volume backup
+ * schedules that stopped because their person left the workspace, until someone takes them over.
+ * Nobody else gets any.
+ */
+export async function stoppedNotices(
+  services: ControlServices,
+  actor: WorkspaceActor,
+): Promise<ReturnType<typeof stoppedView>[]> {
+  if (actor.role !== "owner" && actor.role !== "admin") return [];
+  return (await thingsRunningFor(services.db, actor.workspace.id, "left", actor.access)).map(
+    stoppedView,
+  );
 }
 
 /**
