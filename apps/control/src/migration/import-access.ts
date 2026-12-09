@@ -318,15 +318,18 @@ async function importWorkspace(
       `Workspace ${name}: its invitation email settings are incomplete, so invitations use the server's email until they are set under Settings.`,
     );
   }
-  if (record.hostsAllowed) {
-    await run.db
-      .insertInto("host_allowed_workspace")
-      .values({ workspace_id: id })
-      .onConflict((conflict) => conflict.doNothing())
-      .execute();
+  // Nothing new deploys on the Nearzero host (32.21), so 0.1.x's allowance isn't carried over
+  // (32.28f). The first workspace may use the host for what's already there by being the first.
+  if (record.hostsAllowed && !record.firstWorkspace) {
+    run.dropped("workspaces", name, hostAllowanceDropped(name));
   }
   if (record.firstWorkspace) run.firstWorkspaceId = id;
   return id;
+}
+
+/** The import report's line for a workspace 0.1.x let deploy on its host (spec 32.28f). */
+export function hostAllowanceDropped(workspace: string): string {
+  return `${workspace} was allowed on the 0.1.x host. Nothing new deploys on the Nearzero host, so that wasn't carried over.`;
 }
 
 /** People and workspaces: everything else hangs off them. */

@@ -203,8 +203,11 @@ describe("dry run", () => {
         "Hostname api.apps.example.com: rewriting the path to the app isn't in 1.0, so requests reach it with the path they came with.",
         "bob@example.com also signed in with GitHub. 1.0 signs in with email and password (spec 27), so they use their password.",
         "web: Its health check isn't carried (29a.7).",
+        "Side Projects was allowed on the 0.1.x host. Nothing new deploys on the Nearzero host, so that wasn't carried over.",
       ]),
     );
+    // The first workspace may use the host by being the first, so its report says nothing of it.
+    expect(messages(report.dropped).join("\n")).not.toContain("Acme was allowed on the 0.1.x host");
     expect(messages(report.install)).toEqual(
       expect.arrayContaining([
         "the Nearzero host: 1 certificate and the certificate authority account are kept, so nothing is ordered again.",
@@ -299,11 +302,12 @@ describe("import", () => {
     expect(
       (await h.db.selectFrom("workspace_old_slug").selectAll().execute()).map((row) => row.slug),
     ).toEqual(["acme-old"]);
-    // Acme's own allowance from 0.1.x comes along; Side ran tool on the 0.1.x host, which the
-    // import didn't put there, so that doesn't allow it onto the host (32.21, 32.23b).
+    // No import lets a workspace use the Nearzero host (32.21, 32.28f): neither Side, which
+    // 0.1.x allowed there (and which ran tool on it), nor Acme, which may use it for what's
+    // already there only by being the install's first workspace.
     expect(
       await h.db.selectFrom("host_allowed_workspace").select("workspace_id").execute(),
-    ).toEqual([{ workspace_id: acme.id }]);
+    ).toEqual([]);
     const policies = (
       await h.db
         .selectFrom("workspace_settings")

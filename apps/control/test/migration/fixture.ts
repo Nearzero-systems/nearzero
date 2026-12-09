@@ -197,7 +197,8 @@ export async function richFixture(): Promise<RichFixture> {
         ownerRef: "per_carol",
         personal: false,
         firstWorkspace: false,
-        hostsAllowed: false,
+        // 0.1.x let it deploy on its host; an import never carries that over (32.28f).
+        hostsAllowed: true,
         agentPolicies: policiesOn,
         modelKey: null,
         researchKey: null,
