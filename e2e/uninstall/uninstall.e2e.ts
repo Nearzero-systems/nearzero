@@ -624,7 +624,8 @@ describe("one uninstall on the host (spec 32.10)", () => {
     expect(lines(await mustInHost("docker ps -a --format '{{.Names}}'"))).toEqual(["nz1-registry"]);
     const volumes = lines(await mustInHost("docker volume ls --format '{{.Name}} {{.Labels}}'"));
     for (const volume of volumes) {
-      if (volume.startsWith(`${PACK_UNKNOWN} `)) continue;
+      // Listed as its name alone: lines() trims the empty labels' space away.
+      if (volume.split(" ")[0] === PACK_UNKNOWN) continue;
       expect(volume).not.toMatch(/nearzero|html|postgres/);
     }
     expect(lines(await mustInHost(`docker volume ls -q --filter label=${LABEL}`))).toEqual([]);
