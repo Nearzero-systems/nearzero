@@ -265,6 +265,9 @@ beforeAll(async () => {
       if (Date.now() > deadline) throw new Error(`${name}'s Docker Engine didn't start`);
       await Bun.sleep(1000);
     }
+    // The machine running the suite may not have it yet, as on CI.
+    if ((await $`docker image inspect ${FIXTURE_IMAGE}`.quiet().nothrow()).exitCode !== 0)
+      await $`docker pull -q ${FIXTURE_IMAGE}`.quiet();
     await $`docker save ${FIXTURE_IMAGE} | docker exec -i ${name} docker load`.quiet();
     for (const command of FIXTURES) await must(name, command);
     // Running, healthy, and the service's task up, before anything is read.
