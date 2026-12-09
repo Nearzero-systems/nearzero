@@ -248,7 +248,7 @@ export async function requestRunnerUpdate(
   }
   await endStalled(services, { serverId });
   // A setup run that stopped reporting holds nothing back (spec 32.23c): it ends first.
-  await endStaleRuns(services.db, { serverId, now: services.now() });
+  await endStaleRuns(services.db, { serverId, now: services.now(), log: services.log });
   const facts = (await updateFacts(services, [serverId])).get(serverId);
   if (!facts) return { update: null, queued: false, refusal: null };
   const carried = carriedVersion(services);
@@ -567,7 +567,8 @@ export async function carryOutUpdate(
   try {
     const inProgress = hub.workInProgress(target);
     // A setup run that stopped reporting isn't waited for (spec 32.23c): it ends first.
-    if (inProgress.length === 0) await endStaleRuns(db, { serverId: target, now: services.now() });
+    if (inProgress.length === 0)
+      await endStaleRuns(db, { serverId: target, now: services.now(), log: services.log });
     const wait: RunnerUpdateWait | null =
       inProgress.length > 0 ? "work" : await claim(services, row, context.job.id);
     if (wait) {

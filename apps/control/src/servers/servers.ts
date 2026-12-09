@@ -141,6 +141,7 @@ async function loadViews(
     workspaceId,
     ...(ids ? { serverIds: ourIds(ids) } : {}),
     now: services.now(),
+    log: services.log,
   });
   let query = services.db
     .selectFrom("server as s")

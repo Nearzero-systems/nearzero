@@ -890,7 +890,7 @@ class SetupProcess {
 
   async #succeed(): Promise<void> {
     const now = new Date();
-    await this.#db.transaction().execute(async (trx) => {
+    const succeeded = await this.#db.transaction().execute(async (trx) => {
       // Only a run still running succeeds: one marked stalled meanwhile, with another setup
       // started in its place, stays as it was, and so does the server's state (C2-23).
       const updated = await trx
@@ -904,13 +904,20 @@ class SetupProcess {
         .where("id", "=", this.#run.id)
         .where("state", "=", "running")
         .executeTakeFirst();
-      if (Number(updated.numUpdatedRows) === 0) return;
+      if (Number(updated.numUpdatedRows) === 0) return false;
       await trx
         .updateTable("server")
         .set({ setup_state: "ready", setup_error: null, setup_finished_at: now, updated_at: now })
         .where("id", "=", this.#server.id)
         .execute();
+      return true;
     });
+    // A run already ended as stopped reporting (or stalled) has its end, and its audit record,
+    // from that: its job coming back late records nothing more (spec 32.28d).
+    if (!succeeded) {
+      await this.#log.flush();
+      return;
+    }
     this.#line(SETUP_MESSAGES.completedToast);
     await recordAudit(
       this.#db,
@@ -937,7 +944,7 @@ class SetupProcess {
     for (const hint of failed.hints) this.#line(`  ${hint}`);
     if (failed.fixCommand) this.#line(`  ${failed.fixCommand}`);
     const now = new Date();
-    await this.#db.transaction().execute(async (trx) => {
+    const failedNow = await this.#db.transaction().execute(async (trx) => {
       // Only a run still running fails here: one already ended as stopped reporting (32.23c),
       // with perhaps another setup started since, keeps its end, and the server its state.
       const updated = await trx
@@ -952,13 +959,20 @@ class SetupProcess {
         .where("id", "=", this.#run.id)
         .where("state", "=", "running")
         .executeTakeFirst();
-      if (Number(updated.numUpdatedRows) === 0) return;
+      if (Number(updated.numUpdatedRows) === 0) return false;
       await trx
         .updateTable("server")
         .set({ setup_state: "failed", setup_error: failed.message, updated_at: now })
         .where("id", "=", this.#server.id)
         .execute();
+      return true;
     });
+    // Its end, and its audit record, came from being ended as stopped reporting: a job that
+    // returns late records nothing more (spec 32.28d).
+    if (!failedNow) {
+      await this.#log.flush();
+      return;
+    }
     await recordAudit(
       this.#db,
       this.#services.log,

@@ -434,6 +434,41 @@ async function runSetup(serverId: string, body: Record<string, unknown> = {}) {
   return { started, setup: (await owner.get(`/servers/${serverId}/setup`)).body.setup };
 }
 
+/**
+ * The run's job started this long ago, as a setup lane would have claimed it (the job worker
+ * isn't running in these tests, so its job stays queued otherwise).
+ */
+async function jobStarted(runId: string, agoMs: number): Promise<void> {
+  const run = await harness.test.db
+    .selectFrom("server_setup_run")
+    .select("job_id")
+    .where("id", "=", runId)
+    .executeTakeFirstOrThrow();
+  if (run.job_id === null) throw new Error("the run has no job");
+  await harness.test.db
+    .updateTable("job")
+    .set({
+      state: "running",
+      attempts: 1,
+      started_at: new Date(Date.now() - agoMs),
+      locked_by: "test-worker",
+      locked_until: new Date(Date.now() + 3_600_000),
+    })
+    .where("id", "=", run.job_id)
+    .execute();
+}
+
+/** The audit records of runs that finished on a server, oldest first. */
+async function setupFinishedAudits(serverId: string) {
+  return harness.test.db
+    .selectFrom("audit_event")
+    .select(["actor_kind", "actor_label", "details"])
+    .where("action", "=", "server.setup-finished")
+    .where("target_id", "=", serverId)
+    .orderBy("id")
+    .execute();
+}
+
 describe("signing in (spec 9.3 Failure messages)", () => {
   test("a cloud image that refuses root: the hint, then the button switches user and runs again", async () => {
     server.users.root = { kind: "wrong_user", asks: "ubuntu" };
@@ -651,12 +686,14 @@ describe("runs (spec 9.3)", () => {
     const id = await addServer("root");
     const first = await owner.post(`/servers/${id}/setup`, {});
     const runId = first.body.setup.run.id as string;
-    const quiet = (ms: number) =>
-      harness.test.db
+    const quiet = async (ms: number) => {
+      await jobStarted(runId, ms);
+      await harness.test.db
         .updateTable("server_setup_run")
         .set({ last_activity_at: new Date(Date.now() - ms) })
         .where("id", "=", runId)
         .execute();
+    };
     // Nine quiet minutes: still running (stalled, so starting setup would retry it).
     await quiet(SETUP_STOPPED_REPORTING_MS - 60_000);
     const nine = (await owner.get(`/servers/${id}/setup`)).body.setup;
@@ -703,6 +740,7 @@ describe("runs (spec 9.3)", () => {
     // again; then the old run's own check fails.
     server.duringReach = async () => {
       server.duringReach = undefined;
+      await jobStarted(oldRun, SETUP_STOPPED_REPORTING_MS + 1_000);
       await harness.test.db
         .updateTable("server_setup_run")
         .set({ last_activity_at: new Date(Date.now() - SETUP_STOPPED_REPORTING_MS - 1_000) })
@@ -735,6 +773,12 @@ describe("runs (spec 9.3)", () => {
     // Without the check, the old run's failure would have marked the server Failed.
     expect(shown.readiness).toBe("setup_running");
     expect(shown.setup.error).toBeNull();
+    // 32.28d: the old run's end is recorded once, by Nearzero; its job coming back late with
+    // its own failure records nothing more.
+    const audits = await setupFinishedAudits(id);
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toMatchObject({ actor_kind: "system", actor_label: "Nearzero" });
+    expect(audits[0]?.details).toMatchObject({ runId: oldRun, result: "failed" });
   });
 
   test("32.23c: ending runs that stopped reporting covers every server, and leaves working and finished runs alone", async () => {
@@ -752,6 +796,8 @@ describe("runs (spec 9.3)", () => {
     const quietRun = (await owner.post(`/servers/${quietId}/setup`, {})).body.setup.run.id;
     const busyRun = (await owner.post(`/servers/${busyId}/setup`, {})).body.setup.run.id;
     const long = new Date(Date.now() - SETUP_STOPPED_REPORTING_MS - 60_000);
+    await jobStarted(quietRun, SETUP_STOPPED_REPORTING_MS + 60_000);
+    await jobStarted(busyRun, SETUP_STOPPED_REPORTING_MS + 60_000);
     await harness.test.db
       .updateTable("server_setup_run")
       .set({ last_activity_at: long })
@@ -798,6 +844,7 @@ describe("runs (spec 9.3)", () => {
       const started = await owner.post(`/servers/${id}/setup`, {});
       expect(started.body.started).toBe(true);
       const runId = started.body.setup.run.id as string;
+      await jobStarted(runId, SETUP_STOPPED_REPORTING_MS + 1_000);
       await harness.test.db
         .updateTable("server_setup_run")
         .set({ last_activity_at: new Date(Date.now() - SETUP_STOPPED_REPORTING_MS - 1_000) })
@@ -873,6 +920,83 @@ describe("runs (spec 9.3)", () => {
       typeof ended.failure === "string" ? JSON.parse(ended.failure) : ended.failure
     ) as { message?: string } | null;
     expect(failure?.message).toBe(SETUP_MESSAGES.stoppedReporting);
+  });
+
+  test("32.28d: a run whose job waits for its turn isn't stalled; its 10 minutes start when its job starts", async () => {
+    server.users.root = { kind: "ok" };
+    const id = await addServer("root");
+    const runId = (await owner.post(`/servers/${id}/setup`, {})).body.setup.run.id as string;
+    const quiet = (ms: number) =>
+      harness.test.db
+        .updateTable("server_setup_run")
+        .set({ last_activity_at: new Date(Date.now() - ms) })
+        .where("id", "=", runId)
+        .execute();
+    const state = async () =>
+      (
+        await harness.test.db
+          .selectFrom("server_setup_run")
+          .select("state")
+          .where("id", "=", runId)
+          .executeTakeFirstOrThrow()
+      ).state;
+    // Queued behind another setup for half an hour: not stalled, whoever reads it.
+    await quiet(3 * SETUP_STOPPED_REPORTING_MS);
+    expect(await endStaleRuns(harness.test.db)).toBe(0);
+    expect((await owner.get(`/servers/${id}/setup`)).body.setup.run.state).toBe("running");
+    expect((await owner.get(`/servers/${id}`)).body.server.readiness).toBe("setup_running");
+    // Its job started 9 minutes ago and nothing was heard since: still within its 10 minutes.
+    await jobStarted(runId, SETUP_STOPPED_REPORTING_MS - 60_000);
+    expect(await endStaleRuns(harness.test.db, { serverId: id })).toBe(0);
+    expect(await state()).toBe("running");
+    // Put back in the queue (Nearzero restarted mid-run): waiting again, so not stalled either.
+    const { job_id: jobId } = await harness.test.db
+      .selectFrom("server_setup_run")
+      .select("job_id")
+      .where("id", "=", runId)
+      .executeTakeFirstOrThrow();
+    await harness.test.db
+      .updateTable("job")
+      .set({
+        state: "queued",
+        started_at: new Date(Date.now() - 2 * SETUP_STOPPED_REPORTING_MS),
+        locked_by: null,
+        locked_until: null,
+      })
+      .where("id", "=", jobId as number)
+      .execute();
+    expect(await endStaleRuns(harness.test.db)).toBe(0);
+    // Its job started 11 minutes ago with nothing heard: it stopped reporting.
+    await jobStarted(runId, SETUP_STOPPED_REPORTING_MS + 60_000);
+    expect(await endStaleRuns(harness.test.db)).toBe(1);
+    expect(await state()).toBe("failed");
+  });
+
+  test("32.28d: a run Nearzero ends is recorded as server.setup-finished, failed, by Nearzero, once", async () => {
+    server.users.root = { kind: "ok" };
+    const id = await addServer("root");
+    const runId = (await owner.post(`/servers/${id}/setup`, {})).body.setup.run.id as string;
+    await jobStarted(runId, SETUP_STOPPED_REPORTING_MS + 1_000);
+    await harness.test.db
+      .updateTable("server_setup_run")
+      .set({ last_activity_at: new Date(Date.now() - SETUP_STOPPED_REPORTING_MS - 1_000) })
+      .where("id", "=", runId)
+      .execute();
+    expect(await setupFinishedAudits(id)).toEqual([]);
+    expect(await endStaleRuns(harness.test.db)).toBe(1);
+    // Read again and again: it ended once, and is recorded once.
+    expect(await endStaleRuns(harness.test.db)).toBe(0);
+    await owner.get(`/servers/${id}/setup`);
+    await owner.get("/servers");
+    const audits = await setupFinishedAudits(id);
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toMatchObject({ actor_kind: "system", actor_label: "Nearzero" });
+    expect(audits[0]?.details).toEqual({
+      runId,
+      result: "failed",
+      kind: "stalled",
+      message: SETUP_MESSAGES.stoppedReporting,
+    });
   });
 
   test("the host isn't set up over SSH, and members need the right", async () => {

@@ -240,7 +240,7 @@ export async function setupView(
   await actor.access.require("server.see", { kind: "server", id: serverId });
   // A run that stopped reporting ends before it is shown (spec 32.23c).
   await serverRow(services.db, actor.workspace.id, serverId);
-  await endStaleRuns(services.db, { serverId, now: services.now() });
+  await endStaleRuns(services.db, { serverId, now: services.now(), log: services.log });
   const server = await serverRow(services.db, actor.workspace.id, serverId);
   const run = await latestRun(services.db, serverId);
   // The notices speak of a run in progress, so they come only while the newest run is running
@@ -298,7 +298,12 @@ export async function startSetup(
   // A run that stopped reporting ends as such first (spec 32.23c), so starting again is a new
   // run, not a retry of one that is still going.
   if (isOurId(serverId)) {
-    await endStaleRuns(db, { serverId, workspaceId: actor.workspace.id, now: services.now() });
+    await endStaleRuns(db, {
+      serverId,
+      workspaceId: actor.workspace.id,
+      now: services.now(),
+      log: services.log,
+    });
   }
   const outcome = await db.transaction().execute(async (trx) => {
     const server = await serverRow(trx, actor.workspace.id, serverId, true);

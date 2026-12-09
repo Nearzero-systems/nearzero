@@ -632,11 +632,23 @@ describe("a setup the console started on a moved server (B1-62)", () => {
       })
       .returning("id")
       .executeTakeFirstOrThrow();
-    // Its job is still queued, as when the worker that took it went away.
+    // Its job started long ago and is still marked running, as when the worker that took it
+    // went quiet (a job still waiting for its turn isn't stalled, spec 32.28d).
     const job = await new JobQueue(h.db, { workerId: "console" }).enqueue({
       kind: SETUP_JOB,
       payload: { runId: run.id },
     });
+    await h.db
+      .updateTable("job")
+      .set({
+        state: "running",
+        attempts: 1,
+        started_at: new Date(Date.now() - SETUP_STOPPED_REPORTING_MS - 1_000),
+        locked_by: "gone-worker",
+        locked_until: new Date(Date.now() + 60_000),
+      })
+      .where("id", "=", job.id)
+      .execute();
     await h.db
       .updateTable("server_setup_run")
       .set({ job_id: job.id })

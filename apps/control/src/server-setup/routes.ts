@@ -162,7 +162,11 @@ export function serverSetupRoutes(services: ControlServices): Hono<AppEnv> {
           if (event === "aborted") return;
           if (event === "timeout") {
             // Ending it tells the bus, so the next event here is the run's new state.
-            await endStaleRuns(services.db, { serverId: id, now: services.now() }).catch(() => 0);
+            await endStaleRuns(services.db, {
+              serverId: id,
+              now: services.now(),
+              log: services.log,
+            }).catch(() => 0);
             continue;
           }
           if (event.type === "log") {

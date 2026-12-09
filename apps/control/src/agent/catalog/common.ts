@@ -141,6 +141,7 @@ export async function requireServerReady(
     serverId: server.id,
     workspaceId: ctx.actor.workspace.id,
     now: ctx.services.now(),
+    log: ctx.services.log,
   });
   const row = await ctx.services.db
     .selectFrom("server")

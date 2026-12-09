@@ -95,7 +95,7 @@ export function runnerMoveDriver(services: ControlServices): MoveDriver {
         const until = Date.now() + SETUP_WAIT_MS;
         for (;;) {
           // A run that stopped reporting ends as such (spec 32.23c): never waited on for an hour.
-          await endStaleRuns(db, { serverId, now: services.now() });
+          await endStaleRuns(db, { serverId, now: services.now(), log: services.log });
           const run = await loadRun(db, running.id);
           if (run?.state !== "running") break;
           if (signal.aborted) return { ok: false, reason: "the move was interrupted" };
