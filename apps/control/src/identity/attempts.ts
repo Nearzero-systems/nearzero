@@ -11,6 +11,12 @@ export interface AttemptLimit {
   bucket: string;
   max: number;
   windowSeconds: number;
+  /**
+   * For {@link claimUnits}: one claim bigger than `max` may go when the window holds no uses yet
+   * (a test to more addresses than an hour allows). Without it a claim never takes the window
+   * past its max, however empty it is.
+   */
+  oversizedWhenEmpty?: boolean;
 }
 
 /** 10 failed sign-ins for one email from one client address in 15 minutes (spec 22.4, rule 9). */
@@ -192,11 +198,13 @@ export async function claimAttempts(db: Db, claims: AttemptClaim[]): Promise<num
 /**
  * Claims `units` uses of one bucket under several windows at once (10 an hour and 50 a day, say),
  * before the guarded thing happens, with the subject locked as in {@link claimAttempts}. Each
- * window allows the claim when the uses already in it plus `units` stay within its max, or when
- * it holds none yet (so one use bigger than a whole window, a test to more addresses than the
- * hourly max, can still go when nothing else counts). On success `units` rows are recorded once,
- * counting in every window. Otherwise nothing is recorded, and the answer says how many seconds
- * until the claim would fit.
+ * window allows the claim when the uses already in it plus `units` stay within its max, or, for a
+ * window marked `oversizedWhenEmpty`, when it holds none yet (so a test to more addresses than the
+ * hourly max can still go when nothing else counts). A window without the mark never lets a claim
+ * past its max: one test can't send more than the day allows (spec 32.29c). On success `units`
+ * rows are recorded once, counting in every window. Otherwise nothing is recorded, and the answer
+ * says how many seconds until the claim would fit, or, for a claim bigger than a whole window,
+ * until that window is empty again (a whole window when it already is).
  */
 export async function claimUnits(
   db: Db,
@@ -213,7 +221,13 @@ export async function claimUnits(
     let wait = 0;
     for (const limit of limits) {
       const used = await countAttempts(trx, limit, subject);
-      if (used === 0 || used + units <= limit.max) continue;
+      if (used + units <= limit.max) continue;
+      if (used === 0) {
+        if (limit.oversizedWhenEmpty) continue;
+        // Bigger than the whole window, which is empty: it never fits.
+        wait = Math.max(wait, limit.windowSeconds);
+        continue;
+      }
       // The oldest uses that must age out first: all of them when this claim alone is bigger
       // than the window, else enough to leave room for it.
       const leaving = units > limit.max ? used : used + units - limit.max;

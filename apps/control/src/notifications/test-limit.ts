@@ -13,8 +13,10 @@ import { sendsWithWorkspaceEmail } from "./senders.ts";
  * together across channel tests (`POST /notification-channels/test`) and server alert tests
  * (`POST /servers/:id/alerts/test`). A test through the workspace's email sends one mail per
  * address, so it counts once per address. The messages are claimed before anything is sent;
- * over the limit nothing is sent and the answer says when to try again. The counts live in
- * `attempt_record` (kept a day), so they hold across restarts and control-plane processes.
+ * over the limit nothing is sent and the answer says when to try again. One test may need more
+ * than the hour's 10 when nothing else counts that hour, but never more than what's left of the
+ * day's 50 (spec 32.29c). The counts live in `attempt_record` (kept a day), so they hold across
+ * restarts and control-plane processes.
  */
 
 const BUCKET = "test-message";
@@ -23,6 +25,7 @@ export const TEST_MESSAGE_HOUR: AttemptLimit = {
   bucket: BUCKET,
   max: TEST_MESSAGE_LIMITS.perHour,
   windowSeconds: 60 * 60,
+  oversizedWhenEmpty: true,
 };
 
 export const TEST_MESSAGE_DAY: AttemptLimit = {

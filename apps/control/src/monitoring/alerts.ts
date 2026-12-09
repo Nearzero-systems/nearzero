@@ -19,8 +19,9 @@ import { recordAudit } from "../audit/audit.ts";
 import type { Db } from "../db/database.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import type { Logger } from "../log.ts";
+import { ChannelPeople, mayReceive } from "../notifications/audience.ts";
 import { channelTarget } from "../notifications/channels.ts";
-import { recordEvent } from "../notifications/outbox.ts";
+import { recordEvent, recordEventFor } from "../notifications/outbox.ts";
 import { claimTestMessages, testMessages } from "../notifications/test-limit.ts";
 import { HOST_TARGET } from "../runners/hub.ts";
 import { HOST_NAME, resolveTarget } from "../servers/targets.ts";
@@ -74,7 +75,7 @@ async function seenSubscribedChannels(db: Db, actor: WorkspaceActor, workspaceId
   if (workspaceId !== actor.workspace.id) return [];
   const rows = await db
     .selectFrom("notification_channel")
-    .select(["id", "type", "settings"])
+    .select(["id", "type", "settings", "sends_for"])
     .where("workspace_id", "=", workspaceId)
     .where(sql<boolean>`'server.alert' = any(events)`)
     .execute();
@@ -157,8 +158,9 @@ export async function updateAlertSettings(
 }
 
 /**
- * "Send a test alert": a Server alert event marked as a test, to the subscribed channels.
- * `limited` says the person has sent too many test messages lately (spec 32.28f): nothing went.
+ * "Send a test alert": a Server alert event marked as a test, to the subscribed channels the
+ * sender sees (spec 32.29c). `limited` says the person has sent too many test messages lately
+ * (spec 32.28f): nothing went.
  */
 export async function sendTestAlert(
   services: ControlServices,
@@ -168,14 +170,14 @@ export async function sendTestAlert(
   const target = await resolveTarget(services, actor, id, "server.manage");
   const workspace = await eventWorkspace(services.db, target.key);
   if (!workspace) throw new AppError("not_found", "This server doesn't exist any more.");
-  // The test goes to every subscribed channel whose person may see this server (spec 32.23a);
-  // the person is told only about the ones they see.
+  // The test goes only to the subscribed channels the sender sees (spec 32.29c), never to one
+  // they weren't given, and of those only to the ones whose person may see this server (32.23a).
   const seen = await seenSubscribedChannels(services.db, actor, workspace.id);
   const channels = seen.length;
   if (channels === 0) return { channels, message: MONITORING_MESSAGES.noChannels };
-  // A test message for each channel they see (one per address on the workspace's email),
-  // claimed before anything is recorded; over the limit nothing is (spec 32.28f). Channels they
-  // weren't given aren't counted, so the limit says nothing about them.
+  // A test message for each of those channels (one per address on the workspace's email),
+  // claimed before anything is recorded; over the limit, or more than what's left of the day,
+  // nothing is (spec 32.28f, 32.29c).
   const messages = seen.reduce(
     (sum, row) =>
       sum +
@@ -191,19 +193,32 @@ export async function sendTestAlert(
     .selectAll()
     .where("target", "=", target.key)
     .executeTakeFirst();
-  await recordEvent(services.db, services.log, {
-    workspaceId: workspace.id,
-    event: "server.alert",
-    dedupeKey: `server-alert-test:${target.key}:${Date.now()}:${crypto.randomUUID().slice(0, 8)}`,
-    payload: {
-      server: { id: target.key, name: workspace.name },
-      metric: "cpu",
-      value: settings?.cpu_threshold ?? 90,
-      threshold: settings?.cpu_threshold ?? 90,
-      at: new Date().toISOString(),
-      test: true,
+  const people = new ChannelPeople(services);
+  const receiving: string[] = [];
+  for (const row of seen) {
+    const person = await people.of(workspace.id, row.sends_for);
+    if (person !== "left" && mayReceive(person, { kind: "server", id: target.key })) {
+      receiving.push(row.id);
+    }
+  }
+  await recordEventFor(
+    services.db,
+    services.log,
+    {
+      workspaceId: workspace.id,
+      event: "server.alert",
+      dedupeKey: `server-alert-test:${target.key}:${Date.now()}:${crypto.randomUUID().slice(0, 8)}`,
+      payload: {
+        server: { id: target.key, name: workspace.name },
+        metric: "cpu",
+        value: settings?.cpu_threshold ?? 90,
+        threshold: settings?.cpu_threshold ?? 90,
+        at: new Date().toISOString(),
+        test: true,
+      },
     },
-  });
+    receiving,
+  );
   return {
     channels,
     message: `${MONITORING_MESSAGES.testSent} to ${channels === 1 ? "1 channel" : `${channels} channels`}.`,

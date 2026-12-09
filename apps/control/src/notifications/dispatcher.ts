@@ -25,7 +25,8 @@ import { dispatchSettingsOf } from "./transport.ts";
  * short lease, so several processes never send one twice; each is checked against its channel's
  * person again when it goes out, and its text passes through that person's redaction. A failed
  * delivery is retried 3 times with back-off; the channel's row shows "Last delivery failed:
- * <reason>" until one succeeds again.
+ * <reason>" until one succeeds again. A server alert test is written already fanned out, to the
+ * channels its sender sees only (outbox.ts `recordEventFor`, spec 32.29c).
  */
 
 const FAN_OUT_BATCH = 100;

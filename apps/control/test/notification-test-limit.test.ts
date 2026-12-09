@@ -8,6 +8,8 @@ import {
   test,
 } from "bun:test";
 import { sql } from "kysely";
+import { silentLogger } from "../src/log.ts";
+import { dispatchNotifications } from "../src/notifications/dispatcher.ts";
 import { setNotificationTransport } from "../src/notifications/transport.ts";
 import { defaultObjects } from "../src/services.ts";
 import {
@@ -201,6 +203,24 @@ describe("test messages are rate limited per person (spec 32.28f)", () => {
     expect((await testWebhook(owner)).body.message).toMatch(LIMITED);
   });
 
+  test("a single channel test to 50 addresses goes when nothing else counts that day", async () => {
+    await owner.put("/workspace/email", {
+      provider: "resend",
+      apiKey: "re_workspace_key_5a6b7c8d",
+      from: "Acme Ops <ops@acme.test>",
+    });
+    h.outside.emails.length = 0;
+    const to = Array.from({ length: 50 }, (_, n) => `p${n}@acme.test`).join(", ");
+    const reply = await owner.post("/notification-channels/test", {
+      type: "resend",
+      fields: { workspaceEmail: true, to },
+    });
+    expect(reply.body.ok).toBe(true);
+    expect(h.outside.emails).toHaveLength(50);
+    expect(await counted(ownerId)).toBe(50);
+    expect((await testWebhook(owner)).body.message).toMatch(LIMITED);
+  });
+
   test("50 a day: older messages still count for the day, and the answer says when the oldest leaves", async () => {
     // 50 sent two hours ago: the hour is clear, the day isn't.
     await h.test.db
@@ -226,5 +246,121 @@ describe("test messages are rate limited per person (spec 32.28f)", () => {
       .set({ attempted_at: new Date(Date.now() - 25 * 3_600_000) })
       .execute();
     expect((await testWebhook(owner)).body.ok).toBe(true);
+  });
+});
+
+/**
+ * Spec 32.29c, "A server alert test reaches only the tester's channels": the test goes only to
+ * the channels its sender may see, and counts every message it sends. One test can't send more
+ * than the daily limit: when its messages would exceed what's left of the day's 50, it's refused
+ * with the limit message.
+ */
+describe("a server alert test reaches only the tester's channels (spec 32.29c)", () => {
+  /** A channel through the workspace's email to `count` addresses, for Server alerts. */
+  async function teamMail(name: string, count: number, prefix: string) {
+    const to = Array.from({ length: count }, (_, n) => `${prefix}${n}@acme.test`).join(", ");
+    const reply = await owner.post("/notification-channels", {
+      name,
+      type: "resend",
+      fields: { workspaceEmail: true, to },
+      events: ["server.alert"],
+    });
+    if (reply.status !== 201) throw new Error(JSON.stringify(reply.body));
+    return reply.body.channel.id as string;
+  }
+
+  async function workspaceEmail() {
+    const saved = await owner.put("/workspace/email", {
+      provider: "resend",
+      apiKey: "re_workspace_key_5a6b7c8d",
+      from: "Acme Ops <ops@acme.test>",
+    });
+    expect(saved.status).toBe(200);
+    h.outside.emails.length = 0;
+  }
+
+  test("a member's test goes to their own channel only, never to the owner's 5 addresses beside it", async () => {
+    await workspaceEmail();
+    await teamMail("Team mail", 5, "team");
+    const mia = await addMember(h, owner, "mia@example.com", {
+      capabilities: ["notifications.manage", "servers.manage"],
+      scope: { serverIds: [serverId] },
+    });
+    const miaId = await personIdOf(h, "mia@example.com");
+    const mine = await mia.post("/notification-channels", {
+      name: "Mine",
+      type: "webhook",
+      fields: { url: "https://mia.example.com/hook" },
+      events: ["server.alert"],
+    });
+    expect(mine.status).toBe(201);
+    // Mia's invitation.
+    h.outside.emails.length = 0;
+
+    expect((await mia.post(`/servers/${serverId}/alerts/test`, {})).body).toEqual({
+      channels: 1,
+      message: "Test alert sent to 1 channel.",
+    });
+    expect(await counted(miaId)).toBe(1);
+    await dispatchNotifications(h.services, silentLogger);
+    expect(posted).toEqual(["mia.example.com"]);
+    // The owner's channel, which Mia wasn't given, sent nothing for her test.
+    expect(h.outside.emails).toHaveLength(0);
+
+    // The owner sees both: one webhook and one mail per address, all counted.
+    posted.length = 0;
+    expect((await owner.post(`/servers/${serverId}/alerts/test`, {})).body).toEqual({
+      channels: 2,
+      message: "Test alert sent to 2 channels.",
+    });
+    expect(await counted(ownerId)).toBe(6);
+    await dispatchNotifications(h.services, silentLogger);
+    expect(posted).toEqual(["mia.example.com"]);
+    expect(h.outside.emails.map((email) => email.to).sort()).toEqual([
+      "team0@acme.test",
+      "team1@acme.test",
+      "team2@acme.test",
+      "team3@acme.test",
+      "team4@acme.test",
+    ]);
+  });
+
+  test("a test whose messages are more than the day's 50 is refused, even as the day's first, and sends nothing", async () => {
+    await workspaceEmail();
+    await teamMail("Team mail", 30, "team");
+    const other = await teamMail("Other mail", 30, "other");
+    const limited = (await owner.post(`/servers/${serverId}/alerts/test`, {})).body;
+    expect(limited).toMatchObject({ channels: 0, limited: true });
+    const minutes = Number(LIMITED.exec(limited.message)?.[1]);
+    expect(minutes).toBeGreaterThanOrEqual(24 * 60 - 1);
+    expect(minutes).toBeLessThanOrEqual(24 * 60);
+    expect(await counted(ownerId)).toBe(0);
+    expect(await h.test.db.selectFrom("notification_outbox").select("id").execute()).toHaveLength(
+      0,
+    );
+    await dispatchNotifications(h.services, silentLogger);
+    expect(h.outside.emails).toHaveLength(0);
+
+    // 30 fit what's left of the day; 20 more then go; one more doesn't.
+    expect((await owner.delete(`/notification-channels/${other}`)).status).toBe(200);
+    expect((await owner.post(`/servers/${serverId}/alerts/test`, {})).body).toMatchObject({
+      channels: 1,
+    });
+    expect(await counted(ownerId)).toBe(30);
+    // Out of the hour (so only the day counts).
+    await h.test.db
+      .updateTable("attempt_record")
+      .set({ attempted_at: new Date(Date.now() - 2 * 3_600_000) })
+      .execute();
+    const to = (count: number) =>
+      Array.from({ length: count }, (_, n) => `late${n}@acme.test`).join(", ");
+    const test = (count: number) =>
+      owner.post("/notification-channels/test", {
+        type: "resend",
+        fields: { workspaceEmail: true, to: to(count) },
+      });
+    expect((await test(21)).body.message).toMatch(LIMITED);
+    expect((await test(20)).body.ok).toBe(true);
+    expect(await counted(ownerId)).toBe(50);
   });
 });
