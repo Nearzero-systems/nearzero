@@ -10,6 +10,7 @@ import type { Logger } from "../log.ts";
 import { scheduleMetricsPruning } from "../runners/metrics.ts";
 import { scheduleCleanupTick } from "../server-setup/cleanup.ts";
 import { scheduleRunnerUpdateSweep } from "../server-setup/runner-update.ts";
+import { STALE_SWEEP_JOB, scheduleStaleSweep } from "../server-setup/stale-sweep.ts";
 import { TASK_TICK_KIND, wakeTaskScheduler } from "../tasks/scheduler.ts";
 import { pruneFinishedJobs } from "./prune-finished-jobs.ts";
 import { JobQueue } from "./queue.ts";
@@ -61,6 +62,13 @@ export function controlSchedules(options: { metricsRetentionDays?: number } = {}
       },
     },
     { name: "Docker cleanup", ensure: (db) => scheduleCleanupTick(db) },
+    // Setup runs that stopped reporting end on their own (spec 32.28d): one-minute checks.
+    {
+      name: "stalled setup runs",
+      async ensure(db) {
+        if (!(await chainAlive(db, STALE_SWEEP_JOB))) await scheduleStaleSweep(db);
+      },
+    },
     // A server whose runner update failed is tried again once a day (spec 32.25).
     { name: "runner updates", ensure: (db, now) => scheduleRunnerUpdateSweep(db, now) },
     {

@@ -26,6 +26,8 @@ import { serverSetupPort } from "../src/agent/adapters/server-setup.ts";
 import { requireServerReady } from "../src/agent/catalog/common.ts";
 import { readServerCapability } from "../src/agent/catalog/servers.ts";
 import type { WorkspaceActor } from "../src/http/actor.ts";
+import { controlSchedules, keepSchedules } from "../src/jobs/schedules.ts";
+import { silentLogger } from "../src/log.ts";
 import { registerProjectObjects } from "../src/projects/objects.ts";
 import { createLinkCertificate } from "../src/runners/link-certificate.ts";
 import { serveRunnerLink } from "../src/runners/link-paths.ts";
@@ -44,6 +46,11 @@ import {
   type SshShell,
   type SshTarget,
 } from "../src/server-setup/ssh.ts";
+import {
+  STALE_SWEEP_EVERY_MS,
+  STALE_SWEEP_JOB,
+  staleSweepJob,
+} from "../src/server-setup/stale-sweep.ts";
 import { registerServerObjects } from "../src/servers/servers.ts";
 import { generateKeyPair } from "../src/ssh-keys/format.ts";
 import { isInstanceAdmin, resolveActiveWorkspace } from "../src/workspaces/workspaces.ts";
@@ -997,6 +1004,89 @@ describe("runs (spec 9.3)", () => {
       kind: "stalled",
       message: SETUP_MESSAGES.stoppedReporting,
     });
+  });
+
+  test("32.28d: a check every minute ends a run that stopped reporting with nobody reading, and books the next", async () => {
+    server.users.root = { kind: "ok" };
+    const id = await addServer("root");
+    const runId = (await owner.post(`/servers/${id}/setup`, {})).body.setup.run.id as string;
+    await jobStarted(runId, SETUP_STOPPED_REPORTING_MS + 60_000);
+    await harness.test.db
+      .updateTable("server_setup_run")
+      .set({ last_activity_at: new Date(Date.now() - SETUP_STOPPED_REPORTING_MS - 60_000) })
+      .where("id", "=", runId)
+      .execute();
+    // The schedule keeper books the chain, once however often it asks.
+    await keepSchedules(harness.test.db, silentLogger, controlSchedules());
+    await keepSchedules(harness.test.db, silentLogger, controlSchedules());
+    const sweeps = () =>
+      harness.test.db
+        .selectFrom("job")
+        .select(["id", "run_at"])
+        .where("kind", "=", STALE_SWEEP_JOB)
+        .where("state", "=", "queued")
+        .execute();
+    expect(await sweeps()).toHaveLength(1);
+    expect(staleSweepJob.lane).toBe("schedule");
+    await harness.test.db.deleteFrom("job").where("kind", "=", STALE_SWEEP_JOB).execute();
+    const check = () =>
+      staleSweepJob.run({}, {
+        db: harness.test.db,
+        log: silentLogger,
+        job: { id: 1, kind: STALE_SWEEP_JOB, payload: {}, attempt: 1, maxAttempts: 2 },
+        signal: new AbortController().signal,
+      } as never);
+    // Nothing reads the server: the check alone ends the run, and the server reads Failed.
+    await check();
+    const run = await harness.test.db
+      .selectFrom("server_setup_run")
+      .select(["state", "failure"])
+      .where("id", "=", runId)
+      .executeTakeFirstOrThrow();
+    expect(run.state).toBe("failed");
+    expect(run.failure).toMatchObject({
+      kind: "stalled",
+      message: SETUP_MESSAGES.stoppedReporting,
+    });
+    const shown = await harness.test.db
+      .selectFrom("server")
+      .select(["setup_state", "setup_error"])
+      .where("id", "=", id)
+      .executeTakeFirstOrThrow();
+    expect(shown).toEqual({ setup_state: "failed", setup_error: SETUP_MESSAGES.stoppedReporting });
+    // The next check is booked about a minute later; checking again ends nothing more.
+    const next = await sweeps();
+    expect(next).toHaveLength(1);
+    expect(next[0]?.run_at.getTime() ?? 0).toBeGreaterThan(
+      Date.now() + STALE_SWEEP_EVERY_MS - 15_000,
+    );
+    await check();
+    expect(await setupFinishedAudits(id)).toHaveLength(1);
+  });
+
+  test("32.28d: the check leaves a run whose job is still waiting for its turn", async () => {
+    server.users.root = { kind: "ok" };
+    const id = await addServer("root");
+    const runId = (await owner.post(`/servers/${id}/setup`, {})).body.setup.run.id as string;
+    // Queued for longer than 10 minutes behind other setups, never started.
+    await harness.test.db
+      .updateTable("server_setup_run")
+      .set({ last_activity_at: new Date(Date.now() - SETUP_STOPPED_REPORTING_MS - 60_000) })
+      .where("id", "=", runId)
+      .execute();
+    await staleSweepJob.run({}, {
+      db: harness.test.db,
+      log: silentLogger,
+      job: { id: 1, kind: STALE_SWEEP_JOB, payload: {}, attempt: 1, maxAttempts: 2 },
+      signal: new AbortController().signal,
+    } as never);
+    const run = await harness.test.db
+      .selectFrom("server_setup_run")
+      .select("state")
+      .where("id", "=", runId)
+      .executeTakeFirstOrThrow();
+    expect(run.state).toBe("running");
+    expect(await setupFinishedAudits(id)).toEqual([]);
   });
 
   test("the host isn't set up over SSH, and members need the right", async () => {

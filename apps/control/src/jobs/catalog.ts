@@ -13,6 +13,7 @@ import { cleanupRunJob, cleanupTickJob } from "../server-setup/cleanup.ts";
 import { runSetupJob } from "../server-setup/job.ts";
 import { removeServerJob, uninstallRunnerJob } from "../server-setup/removal.ts";
 import { runnerUpdateJob, runnerUpdateSweepJob } from "../server-setup/runner-update.ts";
+import { staleSweepJob } from "../server-setup/stale-sweep.ts";
 import { uninstallServersJob } from "../server-setup/uninstall-servers.ts";
 import { runnerTeardown } from "../service-runtime/teardown.ts";
 import type { ControlServices } from "../services.ts";
@@ -39,8 +40,10 @@ export function createJobCatalog(services: ControlServices): AnyJobDefinition[] 
     // Backups: the one scheduler (backups.tick) and every run (spec 17.2, 24 P5).
     backupTickJob(services),
     runBackupJob(services),
-    // Servers over SSH: setup, the daily Docker cleanup, deleting with services (spec 9.3–9.6).
+    // Servers over SSH: setup and its stalled runs ending, the daily Docker cleanup, deleting
+    // servers (spec 9.3–9.6, 32.28d, 32.28e).
     runSetupJob(services),
+    staleSweepJob,
     cleanupTickJob,
     cleanupRunJob(services),
     removeServerJob(services, runnerTeardown(services)),
