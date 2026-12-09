@@ -12,9 +12,11 @@ interface Props {
   label: string;
   kind?: "label" | "deploy" | "text";
   class?: string;
+  /** The label in full, for a pill that may be cut with an ellipsis. */
+  title?: string;
 }
 
-const { status, label, kind = "label", class: className } = Astro.props;
+const { status, label, kind = "label", class: className, title } = Astro.props;
 ---
 
-<span class:list={["nz-pill", className]} data-status={status} data-kind={kind}>{label}</span>
+<span class:list={["nz-pill", className]} data-status={status} data-kind={kind} title={title}>{label}</span>

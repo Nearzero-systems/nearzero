@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { SERVER_DELETE_SENTENCE, unreachableRemovalNote } from "@nearzero/shared/browser";
-import { $ } from "bun";
+import { $, SQL } from "bun";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
 import { addFakeServer, type FakeServer } from "../test-support/fake-runner-link.ts";
 import { menuItems } from "../test-support/menus.ts";
@@ -25,6 +25,10 @@ import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
  * - the hostname table never scrolls sideways at 1280, 1024, 768 and 375px with a long
  *   hostname, a long DNS note and a long service name (spec 32.28a); screenshots in Light and
  *   Dark go to SHOTS_32_28A (default test-artifacts/32-28a/);
+ * - a member given an app but not its server reads "Waiting for another server's DNS record" in
+ *   that table: the label is cut with an ellipsis inside its column, whole in its title, and on
+ *   phones its note has a line of its own (spec 32.29d); screenshots go to SHOTS_32_29D (default
+ *   test-artifacts/32-29d/);
  * - the Deployments page lists the deploy and its detail shows the build log.
  *
  *   bun test e2e/operations.e2e.ts --timeout=300000      (builds the console first)
@@ -37,6 +41,9 @@ import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
 const CONSOLE_ROOT = resolve(import.meta.dir, "..");
 const BUILD = "test-artifacts/m2d-build";
 const SHOTS = process.env.SHOTS_32_28A ?? resolve(CONSOLE_ROOT, "test-artifacts", "32-28a");
+const SHOTS_32_29D = process.env.SHOTS_32_29D ?? resolve(CONSOLE_ROOT, "test-artifacts", "32-29d");
+/** What a member reads while a server they weren't given has no DNS record (spec 32.28c). */
+const OTHER_SERVER_LABEL = "Waiting for another server's DNS record";
 const OWNER = { email: "owner@example.com", password: "owner-password-1" };
 const INSECURE_CONTEXT = `(() => {
   for (const [owner, name] of [[Crypto.prototype, "randomUUID"], [Crypto.prototype, "subtle"], [Navigator.prototype, "clipboard"]]) {
@@ -798,6 +805,156 @@ describe("deploys, domains, servers and deployments, end to end", () => {
       await api
         .call("POST", `/services/${created.service.id}/delete`, {
           confirm: name,
+          alsoDeleteCopyIds: [],
+        })
+        .catch(() => null);
+    }
+    expect(found).toEqual([]);
+  }, 240_000);
+
+  test("a long hostname state fits its column at 1280, 1024, 768 and 375px (spec 32.29d)", async () => {
+    // A project whose environment gives apps hostnames under the platform domain, so its app's
+    // hostname sits under the server's wildcard record; Mia is given the app but not its server.
+    const project = await api.call<{ project: { id: string }; environmentId: string }>(
+      "POST",
+      "/projects",
+      { name: "hidden-server" },
+    );
+    await api.call("PUT", `/domains/defaults/${project.environmentId}`, { source: "platform" });
+    const created = await api.call<{ service: { id: string } }>(
+      "POST",
+      `/environments/${project.environmentId}/services`,
+      {
+        serverId: server?.id,
+        kind: "application",
+        name: "quiet",
+        settings: { image: "nginx:alpine", servicePort: 80 },
+      },
+    );
+    const generated = await api.call<{ hostname: { id: string; hostname: string } }>(
+      "POST",
+      `/services/${created.service.id}/hostnames/generate`,
+      { path: "/" },
+    );
+    const added = await api.call<{ member: { person: { id: string } } }>(
+      "POST",
+      "/workspace/members",
+      { email: "mia@example.com", role: "member", password: "member-password-1" },
+    );
+    await api.call("PUT", `/workspace/members/${added.member.person.id}/access`, {
+      capabilities: [],
+      scope: { serviceIds: [created.service.id] },
+    });
+    const mia = await ApiSession.signIn(stack.consoleUrl, "mia@example.com", "member-password-1");
+    await mia.call("POST", "/onboarding/name", { name: "Mia" }).catch(() => {});
+    // Not checked yet reads the same as no record; the test resolver answers nothing, so the
+    // stored check is cleared before each look.
+    const db = new SQL(stack.env.DATABASE_URL as string);
+    const unchecked = () =>
+      db`update hostname set dns = null, dns_checked_at = null where id = ${generated.hostname.id}`;
+    await mkdir(SHOTS_32_29D, { recursive: true });
+    const found: string[] = [];
+    try {
+      for (const width of [1280, 1024, 768, 375]) {
+        for (const theme of ["light", "dark"]) {
+          const own = await browser.newContext({
+            viewport: { width, height: 900 },
+            deviceScaleFactor: 1,
+            isMobile: width < 640,
+            hasTouch: width < 640,
+          });
+          await own.addInitScript(INSECURE_CONTEXT);
+          await own.addCookies([
+            { name: "nz_session", value: mia.sessionToken(), url: stack.consoleUrl },
+            { name: "nz_theme", value: theme, url: stack.consoleUrl },
+          ]);
+          const target = await own.newPage();
+          watch(target);
+          try {
+            await unchecked();
+            await target.goto(`${base}/domains?view=automatic`);
+            const row = target.locator(`[data-hostname-row="${generated.hostname.id}"]`);
+            await row.waitFor();
+            const label = `${theme} ${width}px`;
+            const measured = await row.evaluate((element) => {
+              const box = (part: Element | null | undefined) => {
+                const rect = part?.getBoundingClientRect();
+                return rect
+                  ? { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom }
+                  : null;
+              };
+              const wrap = element.closest<HTMLElement>(".nz-hostnames-table");
+              const dns = element.querySelector('[data-hostname-cell="dns"]');
+              const pill = dns?.querySelector<HTMLElement>(".nz-pill");
+              return {
+                scroll: wrap ? { width: wrap.scrollWidth, client: wrap.clientWidth } : null,
+                page: document.documentElement.scrollWidth - window.innerWidth,
+                dns: box(dns),
+                https: box(element.querySelector('[data-hostname-cell="https"]')),
+                actions: box(element.querySelector('[data-hostname-cell="actions"]')),
+                pill: pill
+                  ? {
+                      left: pill.getBoundingClientRect().left,
+                      right: pill.getBoundingClientRect().right,
+                      top: pill.getBoundingClientRect().top,
+                      bottom: pill.getBoundingClientRect().bottom,
+                      text: (pill.textContent ?? "").trim(),
+                      title: pill.title,
+                      cut: pill.scrollWidth > pill.clientWidth,
+                      ellipsis: getComputedStyle(pill).textOverflow === "ellipsis",
+                    }
+                  : null,
+                note: box(dns?.querySelector(".nz-hn-note")),
+              };
+            });
+            const { pill, note, dns } = measured;
+            if (!measured.scroll || measured.scroll.width > measured.scroll.client)
+              found.push(
+                `${label}: the table scrolls sideways (${JSON.stringify(measured.scroll)})`,
+              );
+            if (measured.page > 0) found.push(`${label}: the page scrolls by ${measured.page}px`);
+            if (!pill || !note || !dns) {
+              found.push(`${label}: no DNS state (${JSON.stringify(measured)})`);
+              continue;
+            }
+            // The whole label is in the pill and its title, whatever is shown of it.
+            if (pill.text !== OTHER_SERVER_LABEL || pill.title !== OTHER_SERVER_LABEL)
+              found.push(`${label}: the label isn't whole in the pill and its title`);
+            // The pill and the note stay inside the DNS cell, so nothing reaches the column on
+            // its right: HTTPS at 1280px, Actions where DNS and HTTPS share a column.
+            for (const [name, part] of [
+              ["label", pill],
+              ["note", note],
+            ] as const) {
+              if (part.left < dns.left - 0.5 || part.right > dns.right + 0.5)
+                found.push(
+                  `${label}: the ${name} spills out of its cell (${JSON.stringify(part)})`,
+                );
+            }
+            const next = width >= 1280 ? measured.https : width >= 640 ? measured.actions : null;
+            if (next && pill.right > next.left + 0.5)
+              found.push(`${label}: the label overlaps the next column`);
+            // Where the column is narrower than the label, it ends with an ellipsis.
+            if (width >= 640 && !(pill.cut && pill.ellipsis))
+              found.push(`${label}: the label isn't cut with an ellipsis`);
+            // On phones the note has a line of its own under the label, not a sliver beside it.
+            if (width < 640 && !(note.top >= pill.bottom - 0.5 && note.right - note.left >= 200))
+              found.push(`${label}: the note isn't on its own line (${JSON.stringify(note)})`);
+            await target.screenshot({
+              path: join(SHOTS_32_29D, `domains-hidden-server-${width}-${theme}.png`),
+              fullPage: true,
+            });
+          } finally {
+            await own.close();
+          }
+        }
+      }
+    } finally {
+      await db.close();
+      await api.call("DELETE", `/domains/hostnames/${generated.hostname.id}`).catch(() => null);
+      await api
+        .call("POST", `/services/${created.service.id}/delete`, {
+          confirm: "quiet",
           alsoDeleteCopyIds: [],
         })
         .catch(() => null);

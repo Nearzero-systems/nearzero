@@ -15,11 +15,13 @@ import VisitButton from "../ui/VisitButton.astro";
  * Details and a row menu. The Hostnames tab draws one, or one per part (spec 32.26).
  *
  * It never scrolls sideways (spec 32.28a; styles/operations.css lays it out): long names are cut
- * with an ellipsis (whole in their title, and while their cell has keyboard focus); from 640 to
- * 1279px DNS and HTTPS share one column, headed "Status" on screen, each line labelled; on phones
- * each row stacks. Its cells stay in their own columns at every width, so a screen reader hears
- * DNS and HTTPS as their headers; the labels on screen are hidden from it, and the table names
- * its roles outright since the grid changes its display.
+ * with an ellipsis (whole in their title, and while their cell has keyboard focus), and so is a
+ * long state such as "Waiting for another server's DNS record" (whole in its title, 32.29d);
+ * from 640 to 1279px DNS and HTTPS share one column, headed "Status" on screen, each line
+ * labelled; on phones each row stacks, each note on a line of its own. Its cells stay in their
+ * own columns at every width, so a screen reader hears DNS and HTTPS as their headers; the labels
+ * on screen are hidden from it, and the table names its roles outright since the grid changes
+ * its display.
  */
 interface Props {
   rows: HostnameEntry[];
@@ -88,7 +90,7 @@ const { rows, workspace } = Astro.props;
           ].map((column) => (
             <td role="cell" class:list={["nz-hn-state", `nz-hn-${column.key}`]} data-hostname-cell={column.key}>
               <span class="nz-hn-state-label nz-small nz-dim" aria-hidden="true">{column.label}</span>
-              <StatusPill status={column.pill} label={column.state.label} />
+              <StatusPill status={column.pill} label={column.state.label} title={column.state.label} />
               {column.state.note && (
                 <span class="nz-small nz-dim nz-clamp-2 nz-hn-note" title={column.state.note}>{column.state.note}</span>
               )}

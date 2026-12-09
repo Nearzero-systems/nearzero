@@ -734,7 +734,8 @@
   }
 
   /* A state: its pill, then its note. The "DNS" and "HTTPS" labels show where the two share a
-     column or a row. */
+     column or a row. A pill is never wider than its column: a long state ("Waiting for another
+     server's DNS record") is cut with an ellipsis, whole in its title (spec 32.29d). */
   .nz-hostnames-table td.nz-hn-state {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -748,6 +749,11 @@
 
   .nz-hn-state > .nz-pill {
     grid-area: pill;
+    display: block;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .nz-hn-state-label {
@@ -832,8 +838,9 @@
   }
 
   /* Phones (spec 21.8, 32.28a): each hostname is a stacked row: the hostname and its source
-     with the actions at the row's end, the service under it, then DNS and HTTPS as two lines,
-     each its label, its pill and its note. The headers stay for screen readers. */
+     with the actions at the row's end, the service under it, then DNS and HTTPS, each its label
+     and its pill, with its note on a line of its own under the pill (32.29d). The headers stay
+     for screen readers. */
   @media (max-width: 639.98px) {
     .nz-hostnames-table .nz-table,
     .nz-hostnames-table .nz-table tbody {
@@ -895,10 +902,12 @@
     }
 
     .nz-hostnames-table td.nz-hn-state {
-      grid-template-columns: minmax(2.5rem, max-content) max-content minmax(0, 1fr);
-      grid-template-areas: "label pill note";
+      grid-template-columns: minmax(2.5rem, max-content) minmax(0, 1fr);
+      grid-template-areas:
+        "label pill"
+        ". note";
       align-items: baseline;
-      gap: 0 8px;
+      gap: 2px 8px;
     }
   }
 
