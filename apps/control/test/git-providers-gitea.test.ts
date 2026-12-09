@@ -142,6 +142,27 @@ describe("a Gitea server over HTTP", () => {
     expect(inspected.body.manifests.length).toBeGreaterThan(2);
   });
 
+  test("an internal repository counts as private, as GitLab's does (spec 32.29d)", async () => {
+    const web = hosts.gitea.repositories.find((item) => item.fullName === "team/web");
+    if (!web) throw new Error("The fake Gitea has no team/web.");
+    // A pasted address is read over HTTPS; the same host and port is this Gitea.
+    const url = `${base.replace(/^http:/, "https:")}/team/web.git`;
+    const lookup = () => owner.post("/git-providers/lookup", { url });
+    try {
+      web.private = false;
+      const open = await lookup();
+      expect(open.status).toBe(200);
+      expect(open.body.match.repository).toMatchObject({ fullName: "team/web", private: false });
+      // The new-application page fetches it through the connection only when it's private.
+      web.internal = true;
+      const internal = await lookup();
+      expect(internal.body.match.repository).toMatchObject({ fullName: "team/web", private: true });
+    } finally {
+      web.private = true;
+      web.internal = false;
+    }
+  });
+
   test("a signed push from Gitea becomes a deploy request at that commit", async () => {
     const { environments } = await makeProject(owner, "Shop");
     const created = await makeService(owner, environments.development as string, {

@@ -13,6 +13,8 @@ export interface FakeRepository {
   id: number;
   defaultBranch: string;
   private: boolean;
+  /** Gitea: seen only by signed-in users. */
+  internal?: boolean;
   branches: string[];
   /** path → content */
   files: Record<string, string>;
@@ -508,6 +510,7 @@ export function giteaRoutes(
     name: item.fullName.split("/")[1],
     owner: { login: item.fullName.split("/")[0] },
     private: item.private,
+    internal: item.internal === true,
     default_branch: item.defaultBranch,
     html_url: `${host.base}/${item.fullName}`,
     clone_url: `${host.base}/${item.fullName}.git`,

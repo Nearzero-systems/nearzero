@@ -10,6 +10,7 @@ import {
   isPublicGitUrl,
   mayBeConnectedRepository,
   portProblem,
+  privateMatch,
   privateRepositoryNote,
   type RepositoryMatch,
   repositoryName,
@@ -483,17 +484,27 @@ describe("creating an application (spec 06 6.1)", () => {
     );
   });
 
-  test("a pasted private repository a connected provider sees (spec 32.27a)", () => {
+  test("a pasted private repository a connected provider sees (spec 32.27a, 32.29d)", () => {
     const match = (account: string | null): RepositoryMatch => ({
       provider: { id: "p1", kind: "github", kindLabel: "GitHub", name: "Acme on GitHub", account },
       repository: { fullName: "acme/web", name: "web", private: true, defaultBranch: "main" },
     });
+    // The connection may be shared, not the person's own: "the", not "your" (32.29d).
     expect(privateRepositoryNote(match("acme"))).toBe(
-      "This repository is private. Nearzero will fetch it with your GitHub connection acme.",
+      "This repository is private. Nearzero will fetch it with the GitHub connection acme.",
     );
     // A connection without an account name is called by its own name.
     expect(privateRepositoryNote(match(null))).toBe(
-      "This repository is private. Nearzero will fetch it with your GitHub connection Acme on GitHub.",
+      "This repository is private. Nearzero will fetch it with the GitHub connection Acme on GitHub.",
+    );
+    // Only a provider that says the repository is private fetches it (32.29d): a public one whose
+    // branch lookup failed for another reason (a timeout) keeps its address.
+    const open = { ...match("acme"), repository: { ...match("acme").repository, private: false } };
+    expect(privateMatch(match("acme"))).toEqual(match("acme"));
+    expect(privateMatch(open)).toBeNull();
+    expect(privateMatch(null)).toBeNull();
+    expect(readFileSync(resolve(SRC, "client/new-application.ts"), "utf8")).toContain(
+      "match = privateMatch(await connectedRepository(address));",
     );
     // Only HTTPS addresses are offered to the providers; SSH ones start at main as before.
     expect(mayBeConnectedRepository(" https://github.com/acme/web ")).toBe(true);

@@ -213,8 +213,9 @@ describe("connecting Gitea and importing a repository", () => {
     await page.locator("[data-app-public-url]").getByRole("button", { name: "Continue" }).click();
     const configure = page.locator("[data-app-configure]");
     await configure.waitFor({ state: "visible", timeout: 30_000 });
+    // The connection may be shared rather than the person's own: "the", not "your" (32.29d).
     expect(await configure.locator("[data-branch-note]").textContent()).toBe(
-      "This repository is private. Nearzero will fetch it with your Gitea connection gitea-user.",
+      "This repository is private. Nearzero will fetch it with the Gitea connection gitea-user.",
     );
     expect(await configure.locator("#nz-app-repo").inputValue()).toBe("team/docs");
     expect(await configure.locator("#nz-app-branch").inputValue()).toBe("main");
@@ -247,6 +248,33 @@ describe("connecting Gitea and importing a repository", () => {
       provider: "gitea",
       repository: "team/docs",
     });
+  }, 90_000);
+
+  test("a public repository the Gitea connection sees, whose branch lookup failed, keeps its address (spec 32.29d)", async () => {
+    // Nearzero's own lookup fails here for another reason than signing in (the host can't be
+    // reached from it), and Gitea says the repository is public: nothing calls it private, and
+    // it is fetched from its address, with main.
+    const web = gitea.hosts.gitea.repositories.find((item) => item.fullName === "team/web");
+    if (!web) throw new Error("The fake Gitea has no team/web.");
+    web.private = false;
+    try {
+      await page.goto(newApp());
+      const url = page.locator("#nz-app-repo-url");
+      await url.waitFor();
+      const address = `${gitea.base.replace(/^http:/, "https:")}/team/web.git`;
+      await url.fill(address);
+      await page.locator("[data-app-public-url]").getByRole("button", { name: "Continue" }).click();
+      const configure = page.locator("[data-app-configure]");
+      await configure.waitFor({ state: "visible", timeout: 30_000 });
+      expect(await configure.locator("[data-branch-note]").textContent()).toBe(
+        "The default branch couldn't be looked up, so the branch is main. Change it if the repository uses another.",
+      );
+      expect(await configure.locator("#nz-app-repo").inputValue()).toBe(address);
+      expect(await configure.locator("#nz-app-branch").inputValue()).toBe("main");
+      expect(await configure.getAttribute("data-git-source")).not.toBe("provider");
+    } finally {
+      web.private = true;
+    }
   }, 90_000);
 
   test("no script errors, and no code or token in any address", () => {

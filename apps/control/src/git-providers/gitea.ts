@@ -37,7 +37,9 @@ function repositoryOf(item: Record<string, unknown>, host: string): RepositorySu
     fullName,
     name: String(item.name ?? ""),
     owner: String(owner?.login ?? owner?.username ?? fullName.split("/")[0] ?? ""),
-    private: item.private === true,
+    // Internal (only signed-in users see it) can't be fetched without signing in either, as
+    // GitLab's internal (spec 32.29d).
+    private: item.private === true || item.internal === true,
     defaultBranch: typeof item.default_branch === "string" ? item.default_branch : null,
     webUrl: typeof item.html_url === "string" ? item.html_url : null,
     cloneUrl: cleanCloneUrl(String(item.clone_url ?? ""), host),

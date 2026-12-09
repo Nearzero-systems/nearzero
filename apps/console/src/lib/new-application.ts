@@ -67,10 +67,21 @@ export function mayBeConnectedRepository(value: string): boolean {
 }
 
 /**
- * "This repository is private. Nearzero will fetch it with your GitHub connection acme." (spec
- * 32.27a), shown when the wizard switches a pasted address to the provider that sees it.
+ * The provider a pasted address is fetched through (spec 32.27a, 32.29d): only one that says the
+ * repository is private (not publicly visible). A branch lookup also fails for a public
+ * repository whose host timed out or couldn't be reached, and the provider may see that one too:
+ * it stays a public address, fetched without signing in.
+ */
+export function privateMatch(match: RepositoryMatch | null): RepositoryMatch | null {
+  return match?.repository.private === true ? match : null;
+}
+
+/**
+ * "This repository is private. Nearzero will fetch it with the GitHub connection acme." (spec
+ * 32.27a, 32.29d), shown when the wizard switches a pasted address to the provider that sees it.
+ * The connection may be shared rather than the person's own, so it is "the", not "your".
  */
 export function privateRepositoryNote(match: RepositoryMatch): string {
   const account = match.provider.account || match.provider.name;
-  return `This repository is private. Nearzero will fetch it with your ${match.provider.kindLabel} connection ${account}.`;
+  return `This repository is private. Nearzero will fetch it with the ${match.provider.kindLabel} connection ${account}.`;
 }

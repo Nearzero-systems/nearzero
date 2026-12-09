@@ -9,6 +9,7 @@ import {
   isPublicGitUrl,
   mayBeConnectedRepository,
   portProblem,
+  privateMatch,
   privateRepositoryNote,
   type RepositoryMatch,
   repositoryName,
@@ -135,7 +136,8 @@ function fetchThroughProvider(
  * "main", stays editable, and a note says so (spec 6.1; B3-29). Only an address that isn't a
  * repository URL at all keeps the person on this step. An HTTPS address that can't be read
  * without signing in is offered to the connected providers this person may use: when one sees
- * the repository, the app fetches it through that provider, and the note says so (spec 32.27a).
+ * the repository and says it's private, the app fetches it through that provider, and the note
+ * says so (spec 32.27a, 32.29d).
  */
 async function continuePublic(page: HTMLElement, form: HTMLFormElement): Promise<void> {
   const input = form.querySelector<HTMLInputElement>('input[name="repositoryUrl"]');
@@ -171,8 +173,10 @@ async function continuePublic(page: HTMLElement, form: HTMLFormElement): Promise
     }
     branch = "main";
     fellBack = true;
-    // It can't be read without signing in: maybe a connected provider sees it (spec 32.27a).
-    if (mayBeConnectedRepository(address)) match = await connectedRepository(address);
+    // Maybe it can't be read without signing in: a connected provider that sees it and says
+    // it's private fetches it (spec 32.27a). Any other failure (a timeout, a host that can't
+    // be reached) keeps the address, with main (32.29d).
+    if (mayBeConnectedRepository(address)) match = privateMatch(await connectedRepository(address));
   } finally {
     form.removeAttribute("data-busy");
     submit?.removeAttribute("aria-disabled");
