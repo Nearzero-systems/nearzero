@@ -1120,6 +1120,31 @@ describe("Update runner (spec 32.25)", () => {
   });
 });
 
+describe("a server being deleted isn't updated (spec 32.29b)", () => {
+  test("its runner connecting or Update runner queues nothing while the delete runs", async () => {
+    const id = await setUpServer();
+    expect((await owner.delete(`/servers/${id}`)).status).toBe(202);
+    await connect(id, OLD);
+    await Bun.sleep(200);
+    expect(await updatesOf(id)).toEqual([]);
+    const pressed = await owner.post(`/servers/${id}/runner/update`, {});
+    expect(pressed.status).toBe(409);
+    expect(pressed.body.error.message).toBe("prod-1 is being deleted.");
+    expect(await updatesOf(id)).toEqual([]);
+  });
+
+  test("one queued before the delete waits for it, and touches nothing", async () => {
+    const id = await setUpServer();
+    await connect(id, OLD);
+    const update = await queued(id);
+    expect((await owner.delete(`/servers/${id}`)).status).toBe(202);
+    expect(await workOnServer(harness.test.db, id)).toBe("the server's delete");
+    expect(await carryOut(update.id)).toBe("deferred");
+    expect((await updatesOf(id))[0]).toMatchObject({ state: "waiting", waiting_for: "work" });
+    expect(ssh.scripts).toEqual([]);
+  });
+});
+
 describe("the Agent reports updates and can't start one (spec 32.25)", () => {
   test("its server answers carry the runner's version and a failed update", async () => {
     const id = await setUpServer();

@@ -100,7 +100,7 @@ Validation (spec words): "Enter an IP address or hostname without a protocol, pa
 
 Labels (spec 10.2, 32.28c) are chosen once, at creation: 8 random lowercase letters and digits starting with a letter (`chooseLabel`, from `services.domains.random`), unique across the install, never from the server's name, so neither its automatic hostnames nor its wildcard record name it. Renaming never changes them. Servers added by earlier versions keep the label that was a slug of their name (lowercase letters, digits and dashes, at most 40 characters): changing it would change the wildcard record and every live automatic hostname on that server. A server moved from 0.1.x keeps its own label when it is free and valid, and gets a random one otherwise.
 
-Delete with services: "Server has active services, please delete them first" (409), unless `?deleteServices=true` ([`server-setup.md`](server-setup.md)).
+Delete with services: "Server has active services, please delete them first" (409), unless `?deleteServices=true` ([`server-setup.md`](server-setup.md)). Not while setup runs there or its runner is being updated (409, spec 32.29b), and while a delete runs, setup and a runner update don't start on the server: "<server> is being deleted." (409).
 
 A server that joined with the join command becomes ready when its runner connects and reports every mandatory check (Docker, the private network, the router and its folder). A server set up over SSH (spec 9.3) is marked ready by its setup run, after the validation of spec 9.4: see [`server-setup.md`](server-setup.md), which also covers deleting a server with its services.
 

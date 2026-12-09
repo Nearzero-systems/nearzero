@@ -97,7 +97,7 @@ Then "Setup Server: ✅" and the validation below; missing mandatory checks fail
 
 | Endpoint | Needs | Request | Response |
 | --- | --- | --- | --- |
-| `POST /servers/:id/setup` | Add and remove servers on that server | `{ sshUser? }` (the wrong-user button: changes the SSH user first, audited) | 202 `{ setup: SetupView, started }` |
+| `POST /servers/:id/setup` | Add and remove servers on that server | `{ sshUser? }` (the wrong-user button: changes the SSH user first, audited) | 202 `{ setup: SetupView, started }`; 409 "<server> is being deleted." while its delete runs (spec 32.29b) |
 | `POST /servers/:id/setup/remove-legacy` | Add and remove servers on that server | | 202 `{ setup: SetupView, started }`; 409 unless the newest run stopped with `legacy_found` |
 | `GET /servers/:id/setup` | Server access | | `{ setup: SetupView }` |
 | `GET /servers/:id/setup/events?run=` | Server access | | Server-sent events, below |
@@ -169,6 +169,8 @@ Every delete is a removal the person follows, carried out by one job (`servers.r
 
 - `DELETE /servers/:id`: 202 `{ deleted: false, removal, message }` ("Removing Nearzero from the server, then deleting it.").
 - With services and without `?deleteServices=true`: 409 "Server has active services, please delete them first" (or, when one of them wasn't given to the person, that the server has services they weren't given, naming none).
+- While setup runs there: 409 "<server> is being set up. Cancel setup, or wait for it to finish, then delete it." While its runner is being updated: 409 "<server>'s runner is being updated. Wait for it to finish, then delete it." (spec 32.29b; a run or an update that stopped reporting ends first and keeps nothing out, and an update that only waits its turn doesn't either). With the server's row locked as setup and an update lock it to start, so neither starts beside a delete.
+- While the delete runs, nothing new lands on the server: setup starting and a runner update (asked for or queued on connect) answer 409 "<server> is being deleted." (spec 32.29b). An update queued before the delete waits for it ("work"), and goes with the server.
 - With `?deleteServices=true` (the dialog's checkbox): the same 202 ("Deleting the server's services, then the server."). Each project's services on the server become one delete run (the same runs, items and teardown as a project delete); the person needs delete rights on every one of them. When one couldn't be removed, the server is kept with each service's reason, and nothing below happens.
 - Then Nearzero removes itself from the server, the way the host's uninstaller removes it from a connected server (32.10, 32.23b): its containers, volumes, networks and images, the build cache its builds made, the firewall rules and Docker CLI plugins setup recorded adding, setup's SSH configuration backup, Nearzero's Docker daemon log, and its runner, folders and files. Docker, the docker group and anything of the person's stay.
   - Its runner does it (`server.uninstall` with the apps Nearzero ran there, docs/runner-protocol.md), after the control plane checked through `container.list` that no container carrying `dev.nearzero.component=control` runs on that Docker.
@@ -196,7 +198,7 @@ Upgrading Nearzero replaces only the host's runner (the installer). A server's r
 - **Audit.** Every update, finished or failed, is recorded as `server.runner-update-finished` by the system actor "Nearzero", with the server's name and both versions.
 - **The Agent** reports each server's runner version and any update that waits, runs or failed (`list_servers`, `read_server`); it can't start one.
 
-`POST /servers/:id/runner/update` (Update runner; **Add and remove servers**, `server.manage`) → 202 `{ runner }` with the update queued; 409 with the reason when there is nothing to do ("This server's runner is already up to date.", "The runner on this server is already being updated.", "Set this server up first: its runner is updated once setup has finished.", "Setup is running on this server; it installs this Nearzero's runner."); 400 for `host` ("The Nearzero host's runner is updated by the installer, not over SSH.").
+`POST /servers/:id/runner/update` (Update runner; **Add and remove servers**, `server.manage`) → 202 `{ runner }` with the update queued; 409 with the reason when there is nothing to do ("This server's runner is already up to date.", "The runner on this server is already being updated.", "Set this server up first: its runner is updated once setup has finished.", "Setup is running on this server; it installs this Nearzero's runner.", "<server> is being deleted."); 400 for `host` ("The Nearzero host's runner is updated by the installer, not over SSH.").
 
 ## Settings
 

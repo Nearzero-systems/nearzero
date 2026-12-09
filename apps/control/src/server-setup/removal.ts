@@ -1,6 +1,8 @@
 import {
   ACCESS_MESSAGES,
   AppError,
+  deleteWhileRunnerUpdateMessage,
+  deleteWhileSetupMessage,
   isProductionEnvironment,
   RUNNER_CLOSE,
   SERVER_MESSAGES,
@@ -24,8 +26,12 @@ import { revokeRunner } from "../runners/credentials.ts";
 import { forgetServerDomains } from "../servers/servers.ts";
 import type { ControlServices } from "../services.ts";
 import { AccessFailure, loadServerAccess, type ServerAccess, signIn } from "./connection.ts";
+import { jobAlive } from "./removing.ts";
+import { endStalled } from "./runner-update.ts";
+import { isStalled, latestRun } from "./runs.ts";
 import { remoteCommand, uninstallRunnerScript } from "./scripts.ts";
 import { removeNearzeroFrom } from "./server-delete.ts";
+import { endStaleRuns } from "./stale.ts";
 
 /**
  * Deleting a server (spec 09 9.6, 32.28e). Every delete is a removal the person follows. With
@@ -167,12 +173,6 @@ export async function removalView(
   };
 }
 
-async function jobAlive(db: Db, jobId: number | null): Promise<boolean> {
-  if (jobId === null) return false;
-  const job = await db.selectFrom("job").select("state").where("id", "=", jobId).executeTakeFirst();
-  return job?.state === "queued" || job?.state === "running";
-}
-
 export async function latestRemoval(
   services: ControlServices,
   actor: WorkspaceActor,
@@ -216,7 +216,16 @@ export async function startServerRemoval(
     );
   }
   const { db } = services;
+  // A setup run or an update that stopped reporting doesn't keep the delete out (32.23c, 32.25).
+  await endStalled(services, { serverId });
+  await endStaleRuns(db, {
+    serverId,
+    workspaceId: actor.workspace.id,
+    now: services.now(),
+    log: services.log,
+  });
   const row = await db.transaction().execute(async (trx) => {
+    // Setup starting and a runner update starting lock the same row (runs.ts, runner-update.ts).
     const server = await trx
       .selectFrom("server")
       .select(["id", "name"])
@@ -245,6 +254,19 @@ export async function startServerRemoval(
         .execute();
       for (const runId of running.run_ids) await closeUntrackedRun(trx, runId);
     }
+    // Not while setup runs there or its runner is being updated (spec 32.29b): both work on the
+    // server over SSH, and the removal would take away what they put there.
+    const setup = await latestRun(trx, serverId);
+    if (setup?.state === "running" && !(await isStalled(trx, setup))) {
+      throw new AppError("conflict", deleteWhileSetupMessage(server.name));
+    }
+    const updating = await trx
+      .selectFrom("runner_update")
+      .select("id")
+      .where("server_id", "=", serverId)
+      .where("state", "=", "running")
+      .executeTakeFirst();
+    if (updating) throw new AppError("conflict", deleteWhileRunnerUpdateMessage(server.name));
     const ids = (
       await trx.selectFrom("service").select("id").where("server_id", "=", serverId).execute()
     ).map((item) => item.id);

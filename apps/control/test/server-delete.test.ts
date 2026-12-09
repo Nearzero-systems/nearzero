@@ -722,6 +722,117 @@ describe("a delete interrupted by a restart runs again (spec 32.29b)", () => {
   });
 });
 
+describe("a server can't be deleted while it's being set up or its runner updated (spec 32.29b)", () => {
+  async function workspaceOf(id: string): Promise<string> {
+    const row = await harness.test.db
+      .selectFrom("server")
+      .select("workspace_id")
+      .where("id", "=", id)
+      .executeTakeFirstOrThrow();
+    return row.workspace_id;
+  }
+
+  async function removals(id: string) {
+    return harness.test.db
+      .selectFrom("server_removal")
+      .select("state")
+      .where("server_id", "=", id)
+      .execute();
+  }
+
+  test("setup running: 409 with how to go on, and nothing starts", async () => {
+    const id = await addServer();
+    const run = await harness.test.db
+      .insertInto("server_setup_run")
+      .values({
+        server_id: id,
+        workspace_id: await workspaceOf(id),
+        state: "running",
+        steps: "[]",
+        ssh_user: "root",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    for (const path of [`/servers/${id}`, `/servers/${id}?deleteServices=true`]) {
+      const refused = await owner.delete(path);
+      expect(refused.status).toBe(409);
+      expect(refused.body.error.message).toBe(
+        "edge-1 is being set up. Cancel setup, or wait for it to finish, then delete it.",
+      );
+    }
+    expect(await removals(id)).toEqual([]);
+
+    // Once setup has finished, the delete goes ahead.
+    await harness.test.db
+      .updateTable("server_setup_run")
+      .set({ state: "succeeded", finished_at: new Date() })
+      .where("id", "=", run.id)
+      .execute();
+    expect((await owner.delete(`/servers/${id}`)).status).toBe(202);
+  });
+
+  test("a setup run that stopped reporting doesn't keep the delete out", async () => {
+    const id = await addServer();
+    await harness.test.db
+      .insertInto("server_setup_run")
+      .values({
+        server_id: id,
+        workspace_id: await workspaceOf(id),
+        state: "running",
+        steps: "[]",
+        ssh_user: "root",
+        last_activity_at: new Date(Date.now() - 24 * 60 * 60_000),
+      })
+      .execute();
+    expect((await owner.delete(`/servers/${id}`)).status).toBe(202);
+  });
+
+  test("its runner being updated: 409, and nothing starts", async () => {
+    const id = await addServer();
+    const update = await harness.test.db
+      .insertInto("runner_update")
+      .values({
+        server_id: id,
+        workspace_id: await workspaceOf(id),
+        from_version: "1.0.0-dev",
+        to_version: "1.1.0-dev",
+        trigger: "connected",
+        state: "running",
+        started_at: new Date(),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const refused = await owner.delete(`/servers/${id}`);
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.message).toBe(
+      "edge-1's runner is being updated. Wait for it to finish, then delete it.",
+    );
+    expect(await removals(id)).toEqual([]);
+
+    // One that only waits its turn doesn't: the delete goes ahead, and the update keeps waiting.
+    await harness.test.db
+      .updateTable("runner_update")
+      .set({ state: "waiting", started_at: null })
+      .where("id", "=", update.id)
+      .execute();
+    expect((await owner.delete(`/servers/${id}`)).status).toBe(202);
+  });
+
+  test("while it is being deleted, setup and a runner update don't start", async () => {
+    const id = await addServer();
+    expect((await owner.delete(`/servers/${id}`)).status).toBe(202);
+    const setup = await owner.post(`/servers/${id}/setup`, {});
+    expect(setup.status).toBe(409);
+    expect(setup.body.error.message).toBe("edge-1 is being deleted.");
+    const runs = await harness.test.db
+      .selectFrom("server_setup_run")
+      .select("id")
+      .where("server_id", "=", id)
+      .execute();
+    expect(runs).toEqual([]);
+  });
+});
+
 describe("what the removal reads and writes (spec 32.28e)", () => {
   test("only setups before 1.1.0-dev count: 1.1.0-dev and later recorded what they added (32.29b)", async () => {
     const id = await addServer();

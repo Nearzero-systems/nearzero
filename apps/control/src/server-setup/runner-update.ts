@@ -1,5 +1,6 @@
 import {
   AppError,
+  beingDeletedMessage,
   compareVersions,
   formatBytes,
   RUNNER_UPDATE_MESSAGES,
@@ -24,6 +25,7 @@ import type { ControlServices } from "../services.ts";
 import { AccessFailure, loadServerAccess, signIn } from "./connection.ts";
 import { setupBus } from "./log.ts";
 import { keyValues, type SystemFacts, scriptLine } from "./parse.ts";
+import { beingDeleted, serversBeingDeleted } from "./removing.ts";
 import { loadRunnerBinary, MissingRunnerError } from "./runner-binaries.ts";
 import { remoteCommand } from "./scripts.ts";
 import { setupSettings } from "./settings.ts";
@@ -98,6 +100,8 @@ export interface UpdateFacts {
   /** Setup finished on it at least once, so its runner is where setup puts it. */
   setUp: boolean;
   setupRunning: boolean;
+  /** Its removal runs: nothing new starts on it (spec 32.29b). */
+  beingDeleted: boolean;
   /** Its runner's version: the connected one's, else the last one it reported. */
   runnerVersion: string | null;
   latest: RunnerUpdateRow | null;
@@ -111,7 +115,7 @@ export async function updateFacts(
   const ids = serverIds.filter((id) => id !== HOST_TARGET);
   if (ids.length === 0) return out;
   const { db } = services;
-  const [servers, runners, runs, latest] = await Promise.all([
+  const [servers, runners, runs, latest, deleting] = await Promise.all([
     db.selectFrom("server").select(["id", "workspace_id", "name"]).where("id", "in", ids).execute(),
     db
       .selectFrom("runner")
@@ -132,6 +136,7 @@ export async function updateFacts(
       .orderBy("server_id")
       .orderBy("created_at", "desc")
       .execute(),
+    serversBeingDeleted(db, ids),
   ]);
   for (const server of servers) {
     const live = services.runners.connection(server.id);
@@ -141,6 +146,7 @@ export async function updateFacts(
       name: server.name,
       setUp: runs.some((run) => run.server_id === server.id && run.state === "succeeded"),
       setupRunning: runs.some((run) => run.server_id === server.id && run.state === "running"),
+      beingDeleted: deleting.has(server.id),
       runnerVersion:
         live?.runnerVersion ||
         runners.find((runner) => runner.server_id === server.id)?.runner_version ||
@@ -162,6 +168,7 @@ function isOpen(row: RunnerUpdateRow | null): boolean {
 
 /** Why the runner can't be updated now, or null when it can. */
 export function updateRefusal(facts: UpdateFacts, carried: string): string | null {
+  if (facts.beingDeleted) return beingDeletedMessage(facts.name);
   if (!facts.setUp) return RUNNER_UPDATE_MESSAGES.notSetUp;
   if (isOpen(facts.latest)) return RUNNER_UPDATE_MESSAGES.alreadyRunning;
   if (facts.setupRunning) return RUNNER_UPDATE_MESSAGES.setupRunning;
@@ -417,10 +424,12 @@ export async function endStalled(
 
 /**
  * What runs on a server now that an update must not interrupt (spec 32.25 "only while nothing
- * runs"): a build or deploy, a task run, a backup or restore, the daily Docker cleanup. Null when
- * nothing does.
+ * runs"): a build or deploy, a task run, a backup or restore, the daily Docker cleanup, or the
+ * server's delete (spec 32.29b: an update queued before it waits, and goes with the server).
+ * Null when nothing does.
  */
 export async function workOnServer(db: Db, serverId: string): Promise<string | null> {
+  if (await beingDeleted(db, serverId)) return "the server's delete";
   const deploy = await db
     .selectFrom("deployment")
     .select("id")

@@ -1,5 +1,6 @@
 import {
   AppError,
+  beingDeletedMessage,
   isSshUser,
   RUNNER_UPDATE_MESSAGES,
   SETUP_MESSAGES,
@@ -22,6 +23,7 @@ import { HOST_TARGET } from "../runners/hub.ts";
 import type { ControlServices } from "../services.ts";
 import { setupBus } from "./log.ts";
 import { controlAddressView } from "./reach.ts";
+import { beingDeleted } from "./removing.ts";
 import { endStalled } from "./runner-update.ts";
 import { endStaleRuns } from "./stale.ts";
 import type { SetupRunState, StoredStep } from "./tables.ts";
@@ -307,6 +309,10 @@ export async function startSetup(
   }
   const outcome = await db.transaction().execute(async (trx) => {
     const server = await serverRow(trx, actor.workspace.id, serverId, true);
+    // Not on a server being deleted (spec 32.29b): its delete locks the same row to start.
+    if (await beingDeleted(trx, serverId)) {
+      throw new AppError("conflict", beingDeletedMessage(server.name));
+    }
     // Setup and a runner update both replace the runner over SSH (spec 32.25): one at a time.
     const updating = await trx
       .selectFrom("runner_update")

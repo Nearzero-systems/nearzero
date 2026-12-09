@@ -79,3 +79,24 @@ export const FIREWALL_CLOSE_COMMANDS: Record<SetupFirewall, string> = {
 export function firewallKeptLine(firewall: SetupFirewall): string {
   return `the ${firewall} rules allowing 80/tcp, 443/tcp and 443/udp, because Nearzero can't tell whether its setup added them (it was set up before 1.1.0-dev, which kept no record)`;
 }
+
+/**
+ * A server can't be deleted while setup runs there (spec 32.29b): the delete answers 409 with
+ * this.
+ */
+export function deleteWhileSetupMessage(server: string): string {
+  return `${server} is being set up. Cancel setup, or wait for it to finish, then delete it.`;
+}
+
+/** A server can't be deleted while its runner is being updated (spec 32.29b). */
+export function deleteWhileRunnerUpdateMessage(server: string): string {
+  return `${server}'s runner is being updated. Wait for it to finish, then delete it.`;
+}
+
+/**
+ * Nothing new lands on a server being deleted (spec 32.29b): creating a service on it, moving
+ * one to it, deploying to it, setting it up or updating its runner answers 409 with this.
+ */
+export function beingDeletedMessage(server: string): string {
+  return `${server} is being deleted.`;
+}
