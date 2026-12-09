@@ -5,6 +5,7 @@ import {
   compareVersions,
   FIREWALL_CLOSE_COMMANDS,
   firewallKeptLine,
+  noSudoRemovalReason,
   refusedRemovalNote,
   SETUP_FIREWALLS,
   SETUP_PLUGIN_FILES,
@@ -365,6 +366,17 @@ async function throughSsh(
       session.close();
     }
   } catch (error) {
+    // Signed in, but without sudo the uninstaller can't run: say that, not "couldn't reach".
+    if (error instanceof AccessFailure && error.failure.kind === "sudo_missing") {
+      return {
+        outcome: "refused",
+        via: "ssh",
+        note: refusedRemovalNote(server.name, noSudoRemovalReason(server.user)),
+        removed: [],
+        kept: [],
+        commands: [UNINSTALL_STEP],
+      };
+    }
     log.info("couldn't sign in to remove Nearzero from a deleted server", {
       server: server.name,
       reason: reasonOf(error),

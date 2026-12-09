@@ -48,6 +48,11 @@ export function alsoHostRemovalNote(server: string): string {
   return `${server} is also the Nearzero host, so nothing was removed from it.`;
 }
 
+/** Why the uninstaller couldn't run over SSH: setup's user signed in, but has no passwordless sudo. */
+export function noSudoRemovalReason(user: string): string {
+  return `the user "${user}" has no passwordless sudo there, so the uninstaller couldn't run.`;
+}
+
 /** The uninstaller there refused, with its own reason (one sentence or more). */
 export function refusedRemovalNote(server: string, reason: string): string {
   const said = reason.trim().replace(/[^.!?]$/, (last) => `${last}.`);

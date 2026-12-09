@@ -3,14 +3,15 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import {
   deployWaitsForRunnerUpdate,
+  noSudoRemovalReason,
   passwordlessSudoMessage,
   RUNNER_UPDATE_MESSAGES,
+  refusedRemovalNote,
   runnerUpdateFailedMessage,
   runnerUpdateWaitingMessage,
   runnerUpdatingMessage,
   SETUP_MESSAGES,
   SETUP_STEPS,
-  unreachableRemovalNote,
   VALIDATION_VERDICTS,
   VERSION,
   wrongUserMessage,
@@ -587,14 +588,14 @@ describe("(a) a cloud image that refuses root", () => {
     expect(view.run.failure.fixCommand).toBe(
       "echo 'nosudo ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/nosudo",
     );
-    // Deleting it: SSH signs in, but its user can't use sudo, so nothing was removed (spec
-    // 32.28e); nothing of Nearzero was there yet either.
+    // Deleting it: SSH signs in, but its user can't use sudo, so nothing was removed and the
+    // result says why (spec 32.28e); nothing of Nearzero was there yet either.
     expect((await owner.request("DELETE", `/servers/${id}`)).status).toBe(202);
     const removal = await removalOf(id);
     expect(removal).toMatchObject({
       state: "succeeded",
-      uninstall: { outcome: "unreachable" },
-      message: `Server deleted. ${unreachableRemovalNote("no-sudo")}`,
+      uninstall: { outcome: "refused", via: "ssh" },
+      message: `Server deleted. ${refusedRemovalNote("no-sudo", noSudoRemovalReason("nosudo"))}`,
     });
   }, 300_000);
 

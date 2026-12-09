@@ -11,6 +11,7 @@ import {
   alsoHostRemovalNote,
   FIREWALL_CLOSE_COMMANDS,
   firewallKeptLine,
+  noSudoRemovalReason,
   refusedRemovalNote,
   SETUP_MESSAGES,
   UNINSTALL_COMMAND,
@@ -61,8 +62,9 @@ const UBUNTU = `PRETTY_NAME="Ubuntu 24.04.3 LTS"\nID=ubuntu\nID_LIKE=debian\nVER
 
 /** The server SSH reaches, as these tests script it. */
 const ssh = {
-  /** "ok" signs in; "unreachable" never answers; "reject" refuses the key. */
-  mode: "ok" as "ok" | "unreachable" | "reject",
+  /** "ok" signs in; "unreachable" never answers; "reject" refuses the key; "nosudo" signs in
+   * but its user has no passwordless sudo. */
+  mode: "ok" as "ok" | "unreachable" | "reject" | "nosudo",
   /** What the uninstaller answers: its output, exit code and errors. */
   uninstaller: { stdout: "", code: 0, stderr: "" },
   /** Every sign-in, with the host key it expected. */
@@ -93,7 +95,11 @@ function connector() {
         async exec(command: string, options: ExecOptions = {}) {
           const input = typeof options.stdin === "string" ? options.stdin : "";
           if (command.startsWith("echo ::nz-ok::")) return result("::nz-ok::\n");
-          if (command === "sudo -n true") return result("");
+          if (command === "sudo -n true") {
+            return ssh.mode === "nosudo"
+              ? result("", 1, "sudo: a password is required")
+              : result("");
+          }
           if (input.includes("::os-release::begin")) {
             return result(
               `uid=0\nuser=root\narch=x86_64\nbash=/bin/bash\nsudo=/usr/bin/sudo\nsystemd=yes\nmem_kb=2000000\nswap_kb=0\ndisk_free_kb=40000000\n::os-release::begin\n${UBUNTU}::os-release::end\n`,
@@ -151,12 +157,15 @@ beforeEach(async () => {
 });
 
 /** A server setup signed in to (its host key recorded), as a finished setup leaves it. */
-async function addServer(name = "edge-1", options: { signedIn?: boolean } = {}): Promise<string> {
+async function addServer(
+  name = "edge-1",
+  options: { signedIn?: boolean; user?: string } = {},
+): Promise<string> {
   const added = await owner.post("/servers", {
     name,
     sshKeyId: keyId,
     address: "198.51.100.61",
-    sshUser: "root",
+    sshUser: options.user ?? "root",
   });
   expect(added.status).toBe(201);
   const id = added.body.server.id as string;
@@ -360,6 +369,25 @@ describe("deleting a server removes Nearzero from it (spec 32.28e)", () => {
         commands: [{ what: "Remove Nearzero from the server", command: UNINSTALL_COMMAND }],
       },
     });
+    expect((await owner.get(`/servers/${id}`)).status).toBe(404);
+  });
+
+  test("SSH signs in but its user has no passwordless sudo: it is deleted, and the result says so", async () => {
+    const id = await addServer("edge-1", { user: "ubuntu" });
+    ssh.mode = "nosudo";
+    const deleted = await deleteServerNow(harness, owner, id);
+    const note = refusedRemovalNote("edge-1", noSudoRemovalReason("ubuntu"));
+    expect(note).toBe(
+      "Nearzero couldn't remove itself from edge-1: the user \"ubuntu\" has no passwordless sudo there, so the uninstaller couldn't run. To remove it later, run this on the server: curl -fsSL https://cdn.nearzero.dev/uninstall.sh | sudo bash",
+    );
+    expect(deleted.removal).toMatchObject({
+      state: "succeeded",
+      message: `${SETUP_MESSAGES.serverDeleted}. ${note}`,
+      uninstall: { outcome: "refused", via: "ssh", note, removed: [], kept: [] },
+    });
+    // It signed in, and the uninstaller never ran.
+    expect(ssh.connects).toHaveLength(1);
+    expect(ssh.runs).toEqual([]);
     expect((await owner.get(`/servers/${id}`)).status).toBe(404);
   });
 
