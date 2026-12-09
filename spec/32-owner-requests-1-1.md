@@ -706,7 +706,7 @@ The owner asked for every bug to be found and fixed before the first stable rele
 - **A container that stops during the check fails the deploy.** A new container that isn't running when its sockets are read fails like a failed start, instead of skipping the check.
 - **A typed port isn't overwritten.** The port a deploy finds is saved only while the service port is still automatic; a port typed during the deploy stays.
 - **Saving the port can't take the app down.** If saving the found port fails after traffic moved, the deploy logs it and succeeds; the new version keeps serving.
-- **A cancel after traffic moved doesn't mark a serving version cancelled.** Once the routes point at the new version, the deploy finishes: stopping the old version, removing volumes and syncing published ports run to the end, and the deployment ends active. A cancel that lands then logs "Traffic had already moved to the new version, so the deploy finished." The same holds for databases.
+- **A cancel after traffic moved doesn't mark a serving version cancelled.** Once the routes point at the new version, the deploy finishes: stopping the old version, removing volumes and syncing published ports run to the end, and the deployment ends active. A cancel that lands then logs "Traffic had already moved to the new version, so the deploy finished." The same holds for databases. Likewise, a step after the switch that fails (the old container can't be removed, a volume can't be deleted, the firewall sync fails) is logged as a warning naming what was left behind, and the deployment still ends active.
 
 ### 32.29b Servers
 
