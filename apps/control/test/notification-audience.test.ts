@@ -21,6 +21,7 @@ import { emitDeployEvent, recordStart } from "../src/notifications/emit.ts";
 import { recordEvent } from "../src/notifications/outbox.ts";
 import { setNotificationTransport } from "../src/notifications/transport.ts";
 import { defaultObjects } from "../src/services.ts";
+import { whileLocked } from "./support/at-once.ts";
 import { createTestDatabase, MIGRATIONS_DIR, type TestDatabase } from "./support/database.ts";
 import {
   type Browser,
@@ -382,6 +383,56 @@ describe("a channel sends only what its person may see (spec 32.23a)", () => {
       fields: { webhookUrl: "", channel: "#ops" },
     });
     expect((await state()).sends_for).toBe(ownerId);
+  });
+
+  test("two saves at once can't mix a repoint with old settings: the one that lands second is refused (32.29c)", async () => {
+    const mine = await channel(member, "Mine", "mia.example.com", ["deploy.failed"]);
+    const path = `/notification-channels/${mine}`;
+    // Mia points it elsewhere while the owner, from the dialog opened before, renames it: the
+    // dialog sends every field as it was read.
+    const [repoint, rename] = await whileLocked(h.test.db, "notification_channel", mine, () => [
+      member.patch(path, {
+        name: "Mine",
+        fields: { url: "https://mia-new.example.com/hook" },
+        events: ["deploy.failed"],
+      }),
+      owner.patch(path, {
+        name: "Mine, renamed",
+        fields: { url: "https://mia.example.com/hook" },
+        events: ["deploy.failed"],
+      }),
+    ]);
+    expect([repoint?.status, rename?.status].sort()).toEqual([200, 409]);
+    const lost = repoint?.status === 409 ? repoint : rename;
+    expect(lost?.body.error.message).toBe(
+      "This channel changed while you were editing it. Reopen it and try again.",
+    );
+    const audits = await h.test.db
+      .selectFrom("audit_event")
+      .select("details")
+      .where("action", "=", "notification-channel.updated")
+      .execute();
+    expect(audits).toHaveLength(1);
+    // Whichever landed, the channel is all of it: where it sends, its name and its person.
+    const row = await h.test.db
+      .selectFrom("notification_channel")
+      .select(["name", "sends_for"])
+      .where("id", "=", mine)
+      .executeTakeFirstOrThrow();
+    expect(row.sends_for).toBe(memberId);
+    await failedDeploy("alphaweb", "alphaSrv", "boom");
+    await dispatch();
+    if (repoint?.status === 200) {
+      expect(row.name).toBe("Mine");
+      expect(to("mia-new.example.com")).toHaveLength(1);
+      expect(to("mia.example.com")).toHaveLength(0);
+    } else {
+      expect(row.name).toBe("Mine, renamed");
+      expect(to("mia.example.com")).toHaveLength(1);
+      expect(to("mia-new.example.com")).toHaveLength(0);
+    }
+    // Reopened, the save goes.
+    expect((await owner.patch(path, { name: "Mine, again" })).status).toBe(200);
   });
 
   test("an owner or admin changing a member's channel's events doesn't take it over, so it still sends only what the member may see", async () => {

@@ -10,6 +10,7 @@ import {
 import { sql } from "kysely";
 import { setNotificationTransport } from "../src/notifications/transport.ts";
 import { defaultObjects } from "../src/services.ts";
+import { whileLocked } from "./support/at-once.ts";
 import {
   addMemberThroughInvitation,
   type Browser,
@@ -369,32 +370,13 @@ describe("what stopped shows, with Take over (spec 32.28f)", () => {
   });
 });
 
-/**
- * Sends `requests` while the row is locked, and lets them go only once `waiting` of them wait
- * for it: each has read the row as it was before any of them writes, as when two people click at
- * the same moment.
- */
-async function atOnce<T>(
+/** Sends the requests as two people clicking at the same moment would. */
+function atOnce<T>(
   table: "notification_channel" | "backup_schedule",
   id: string,
   requests: () => Promise<T>[],
-  waiting = 2,
 ): Promise<T[]> {
-  let all: Promise<T[]> = Promise.resolve([]);
-  await h.test.db.transaction().execute(async (trx) => {
-    await sql`select id from ${sql.table(table)} where id = ${id} for update`.execute(trx);
-    all = Promise.all(requests());
-    const deadline = Date.now() + 30_000;
-    for (;;) {
-      const found = await sql<{ n: string }>`
-        select count(*) as n from pg_stat_activity
-         where datname = current_database() and wait_event_type = 'Lock'`.execute(h.test.db);
-      if (Number(found.rows[0]?.n ?? 0) >= waiting) break;
-      if (Date.now() > deadline) throw new Error("The requests never waited for the row.");
-      await Bun.sleep(20);
-    }
-  });
-  return all;
+  return whileLocked(h.test.db, table, id, requests);
 }
 
 describe("Take over answers the truth (spec 32.29c)", () => {

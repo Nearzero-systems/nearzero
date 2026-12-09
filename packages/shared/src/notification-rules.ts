@@ -412,6 +412,8 @@ export const NOTIFICATION_MESSAGES = {
   takenOver: "Channel taken over",
   personStillHere:
     "This channel's person is still in the workspace, so there's nothing to take over.",
+  /** A save of a channel that changed since it was read (spec 32.29c). */
+  changedWhileEditing: "This channel changed while you were editing it. Reopen it and try again.",
 } as const;
 
 export function deleteChannelText(name: string): string {

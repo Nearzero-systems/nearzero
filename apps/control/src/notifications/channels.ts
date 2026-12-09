@@ -317,15 +317,22 @@ export async function listChannels(
   };
 }
 
+/**
+ * A channel's version as read: when it last changed, to the microsecond (a JavaScript Date keeps
+ * only milliseconds), so a save can apply only to the channel it was worked out from (32.29c).
+ */
+const VERSION = sql<string>`(extract(epoch from updated_at) * 1000000)::bigint::text`;
+
 async function channelFor(
   services: ControlServices,
   actor: WorkspaceActor,
   id: string,
-): Promise<ChannelRow> {
+): Promise<ChannelRow & { version: string }> {
   if (!isOurId(id)) throw new AppError("not_found", NOTIFICATION_MESSAGES.notFound);
   const row = await services.db
     .selectFrom("notification_channel")
     .selectAll()
+    .select(VERSION.as("version"))
     .where("id", "=", id)
     .where("workspace_id", "=", actor.workspace.id)
     .executeTakeFirst();
@@ -487,12 +494,18 @@ export async function updateChannel(
   if (request.events !== undefined)
     patch.events = await checkEvents(services, actor, request.events);
   if (request.name !== undefined) patch.name = request.name;
+  // Everything above was worked out from the channel as read. It applies only to that channel:
+  // a save in between (a repoint, a Take over) would otherwise mix with it, such as its new
+  // person with its old address (spec 32.29c).
+  let saved: bigint;
   try {
-    await services.db
+    const result = await services.db
       .updateTable("notification_channel")
       .set({ ...patch, updated_at: sql<Date>`now()` })
       .where("id", "=", row.id)
-      .execute();
+      .where(VERSION, "=", row.version)
+      .executeTakeFirst();
+    saved = result.numUpdatedRows;
   } catch (error) {
     if (isUniqueViolation(error)) {
       throw new AppError("conflict", NOTIFICATION_MESSAGES.nameTaken, {
@@ -500,6 +513,11 @@ export async function updateChannel(
       });
     }
     throw error;
+  }
+  if (saved === 0n) {
+    // Deleted meanwhile: "not found", as for any channel that isn't there.
+    await channelFor(services, actor, row.id);
+    throw new AppError("conflict", NOTIFICATION_MESSAGES.changedWhileEditing);
   }
   await recordAudit(services.db, services.log, auditActor(actor), {
     action: "notification-channel.updated",
