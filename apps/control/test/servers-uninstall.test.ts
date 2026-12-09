@@ -301,7 +301,7 @@ describe("servers-uninstall (spec 32.10)", () => {
         service_id: null,
         project_id: null,
         environment_id: null,
-        service_kind: "app",
+        service_kind: "application",
         service_name: "gone",
         app_name: "gone-q1w2e3",
         project_name: "uninstall-apps",
