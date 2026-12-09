@@ -1286,6 +1286,54 @@ iptables() { printf '%s\\n' "iptables $*" >>"$NZ1_FW"; }`;
     const parsed = Bun.spawnSync(["sh", "-n"], { stdin: new TextEncoder().encode(block) });
     expect(parsed.exitCode).toBe(0);
   });
+
+  test("32.29b: a second pass skips the rules and plugins the first removed, so the person's own stay", async () => {
+    const root = await setUpServer([
+      "firewall ufw 443/tcp",
+      "firewall firewalld 80/tcp",
+      "firewall iptables 443/udp",
+      "cli-plugin docker-compose",
+      "folder /somewhere/else",
+    ]);
+    try {
+      // The list is used again, as when the uninstaller runs after the runner's own pass: in
+      // between, the person installed a plugin of their own under the same name.
+      const result = await uninstallWith(
+        root,
+        `${FIREWALLS}
+nzu_remove_setup_added
+printf 'theirs' >"$NZU_CLI_PLUGINS/docker-compose"
+NZU_SETUP_REMOVED=""
+nzu_remove_setup_added
+echo "---"; printf '%s' "$NZU_SETUP_REMOVED"; echo "---"; cat "$NZ1_FW"`,
+      );
+      expect(result.code).toBe(0);
+      const [, again = "", calls = ""] = result.out.split("---\n");
+      expect(calls.trim().split("\n")).toEqual([
+        "ufw delete allow 443/tcp",
+        "firewall-cmd --permanent --remove-port=80/tcp",
+        "iptables -D INPUT -p udp --dport 443 -j ACCEPT",
+        "firewall-cmd --reload",
+      ]);
+      expect(again).toBe("");
+      expect(
+        await Bun.file(join(root, "usr/local/lib/docker/cli-plugins/docker-compose")).text(),
+      ).toBe("theirs");
+      // The list says what was done; the lines it doesn't act on stay as they were.
+      expect(await Bun.file(join(root, "var/lib/nearzero/setup-added")).text()).toBe(
+        [
+          "done firewall ufw 443/tcp",
+          "done firewall firewalld 80/tcp",
+          "done firewall iptables 443/udp",
+          "done cli-plugin docker-compose",
+          "folder /somewhere/else",
+          "",
+        ].join("\n"),
+      );
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("uninstall.sh for Nearzero's server delete (spec 32.28e)", () => {

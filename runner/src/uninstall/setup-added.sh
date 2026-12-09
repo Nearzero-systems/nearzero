@@ -10,6 +10,10 @@
 #   firewall ufw|firewalld|iptables 80/tcp|443/tcp|443/udp   a rule it opened (none already there)
 #   cli-plugin docker-compose|docker-buildx                   a Docker CLI plugin it installed
 #   folder /usr/local/lib/docker[/cli-plugins]                a folder it made for them
+# Each rule and plugin is removed once (spec 32.29b): once the list has been used, its firewall
+# and cli-plugin lines read "done <line>", which every later pass skips (the runner's removal
+# script after its answer, a delete or an uninstaller that runs again), so an identical rule or a
+# plugin the person added since stays.
 # A setup before 1.1.0-dev kept no list: Nearzero's server delete names the plugins its log shows
 # it installed (NZU_SETUP_PLUGINS, docker-compose and docker-buildx only; spec 32.28e), and the
 # firewall rules it may have opened stay.
@@ -58,6 +62,12 @@ nzu_remove_setup_added() {
     # The folders it made for the plugins, once nothing else is in them.
     if grep -qx "folder $NZU_CLI_PLUGINS" "$NZU_SETUP_ADDED"; then rmdir "$NZU_CLI_PLUGINS" 2>/dev/null; fi
     if grep -qx "folder ${NZU_CLI_PLUGINS%/*}" "$NZU_SETUP_ADDED"; then rmdir "${NZU_CLI_PLUGINS%/*}" 2>/dev/null; fi
+    # Done: the rules and plugins it listed are marked, so no later pass removes them again.
+    if sed -e 's/^ *firewall /done &/' -e 's/^ *cli-plugin /done &/' "$NZU_SETUP_ADDED" \
+      >"$NZU_SETUP_ADDED.nearzero-new" 2>/dev/null; then
+      mv -f "$NZU_SETUP_ADDED.nearzero-new" "$NZU_SETUP_ADDED" 2>/dev/null
+    fi
+    rm -f "$NZU_SETUP_ADDED.nearzero-new"
   fi
   for nzu_what in $NZU_SETUP_PLUGINS; do
     case "$nzu_what" in

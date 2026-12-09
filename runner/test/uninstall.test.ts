@@ -366,8 +366,18 @@ describe("server.uninstall (spec 32.10)", () => {
     expect(scripts[0]).toBe(setupAddedScript({ setupPlugins: ["docker-compose"] }));
     expect(scripts[0]).toContain(SETUP_ADDED_BLOCK);
     expect(scripts[0]).toContain("NZU_SETUP_PLUGINS='docker-compose'\nnzu_remove_setup_added\n");
-    // The plugins a setup before 1.1.0 installed go in the removal script too.
-    expect(scripts[1]).toContain("NZU_SETUP_PLUGINS='docker-compose'\nnzu_remove_setup_added\n");
+    // The plugins a setup before 1.1.0-dev installed went then: the removal script leaves them
+    // (spec 32.29b), unless that couldn't run.
+    expect(scripts[1]).toContain("NZU_SETUP_PLUGINS=''\nnzu_remove_setup_added\n");
+    const failed = deps({ capture: async () => null });
+    await uninstallServer(
+      { delaySeconds: 0, setupPlugins: ["docker-compose"] },
+      context(pretendDocker()),
+      failed.value,
+    );
+    expect(failed.scripts[1]).toContain(
+      "NZU_SETUP_PLUGINS='docker-compose'\nnzu_remove_setup_added\n",
+    );
     const parsed = Bun.spawnSync(["sh", "-n"], { stdin: new TextEncoder().encode(scripts[0]) });
     expect(parsed.exitCode).toBe(0);
   });
@@ -507,6 +517,98 @@ describe("server.uninstall (spec 32.10)", () => {
 
   test("the command is in the runner's table, so the control plane can send it", () => {
     expect(handlerFor("server.uninstall")).toBeDefined();
+  });
+});
+
+describe("what setup added is removed once (spec 32.29b)", () => {
+  /**
+   * Both scripts, run for real against a pretend server in a temporary folder: their paths point
+   * there, and ufw, firewall-cmd and iptables are stand-ins that write each call down.
+   */
+  test("the list is used before the answer; the removal script after it skips what that removed", async () => {
+    const root = await mkdtemp(join(tmpdir(), "nz1-setup-once-"));
+    try {
+      const bin = join(root, "usr/local/sbin");
+      const plugins = join(root, "usr/local/lib/docker/cli-plugins");
+      const calls = join(root, "calls");
+      await mkdir(bin, { recursive: true });
+      await mkdir(plugins, { recursive: true });
+      await mkdir(join(root, "var/lib/nearzero"), { recursive: true });
+      for (const name of ["ufw", "firewall-cmd", "iptables"]) {
+        await writeFile(join(bin, name), `#!/bin/sh\nprintf '%s\\n' "${name} $*" >>'${calls}'\n`, {
+          mode: 0o755,
+        });
+      }
+      await writeFile(
+        join(root, "var/lib/nearzero/setup-added"),
+        "firewall ufw 80/tcp\nfirewall firewalld 443/tcp\nfirewall iptables 443/udp\ncli-plugin docker-compose\n",
+      );
+      for (const plugin of ["docker-compose", "docker-buildx"]) {
+        await writeFile(join(plugins, plugin), "setup's");
+      }
+      // Every path the scripts name is the pretend server's; the stand-ins come first on PATH.
+      const inRoot = (text: string) =>
+        text.replace(/(?<=[\s"'=])\/(etc|var|run|usr\/local)\//g, `${root}/$1/`);
+      const env = { PATH: `${bin}:/usr/sbin:/usr/bin:/sbin:/bin` };
+      let scripts = 0;
+      const value: UninstallDeps = {
+        uid: () => 0,
+        run: async () => false,
+        // Run to its end here, so the test can look at what it did.
+        detach: async (argv) => Bun.spawnSync([...argv.slice(-2)], { env }).exitCode === 0,
+        writeScript: async (text) => {
+          const local = inRoot(text);
+          expect(local.split(root).join("<root>")).not.toMatch(
+            /[\s"'=]\/(etc|var|run|usr\/local)\//,
+          );
+          const path = join(root, `script-${scripts++}.sh`);
+          await writeFile(path, local, { mode: 0o700 });
+          return path;
+        },
+        capture: async (argv) => {
+          const ran = Bun.spawnSync([...argv], { env });
+          // Between the two, the person installs plugins of their own under the same names.
+          for (const plugin of ["docker-compose", "docker-buildx"]) {
+            await writeFile(join(plugins, plugin), "theirs");
+          }
+          return ran.exitCode === 0 ? ran.stdout.toString() : null;
+        },
+        systemd: async () => false,
+        firewall: async () => ({ removed: [], notRemoved: [] }),
+        pid: 0,
+      };
+      const answer = await uninstallServer(
+        { delaySeconds: 0, setupPlugins: ["docker-buildx"] },
+        context(pretendDocker()),
+        value,
+      );
+      expect(answer.files).toBe("removing");
+      expect(answer.setupRemoved).toEqual([
+        "the ufw rule allowing 80/tcp",
+        "the firewalld rule allowing 443/tcp",
+        "the iptables rule allowing 443/udp",
+        "the Docker CLI plugin docker-compose",
+        "the Docker CLI plugin docker-buildx",
+      ]);
+      // The removal script ran: Nearzero's folders are gone.
+      expect(scripts).toBe(2);
+      expect(
+        await readFile(join(root, "var/lib/nearzero/setup-added"), "utf8").catch(() => null),
+      ).toBe(null);
+      // Each rule went once: an identical rule the person added since stays.
+      expect((await readFile(calls, "utf8")).trim().split("\n")).toEqual([
+        "ufw delete allow 80/tcp",
+        "firewall-cmd --permanent --remove-port=443/tcp",
+        "iptables -D INPUT -p udp --dport 443 -j ACCEPT",
+        "firewall-cmd --reload",
+      ]);
+      // And each plugin: the person's own, put there since, stay.
+      for (const plugin of ["docker-compose", "docker-buildx"]) {
+        expect(await readFile(join(plugins, plugin), "utf8")).toBe("theirs");
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });
 

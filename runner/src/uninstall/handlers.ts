@@ -45,9 +45,12 @@ import { SETUP_ADDED_BLOCK } from "./setup-added.ts";
  *   stopping the service doesn't stop the removal.
  *
  * What server setup added goes before it answers too, so the answer names it (`setupRemoved`,
- * spec 32.28e), and again in the removal script, which also removes the SSH configuration backup
- * and the daemon log should anything have come back. The plugins a setup from before 1.1.0-dev
- * installed, which it kept no list of, are named by the control plane (`setupPlugins`).
+ * spec 32.28e), and the removal script runs the list again, which also removes the SSH
+ * configuration backup and the daemon log should anything have come back. Each rule and plugin is
+ * removed once (spec 32.29b): the first pass marks the list's lines done, which the second skips,
+ * and the plugins a setup from before 1.1.0-dev installed, which it kept no list of and the
+ * control plane names (`setupPlugins`), go to the removal script only when the first pass
+ * couldn't run.
  *
  * The router stops being kept first, so it isn't put back while this runs. The Nearzero host's
  * runner refuses: the uninstaller on the host removes it with everything else. A server's runner
@@ -434,7 +437,14 @@ export async function uninstallServer(
     .map((line) => line.slice("nzu-setup-removed=".length).trim())
     .filter(Boolean);
   if (said === null) kept.push("some of what server setup added, which couldn't be removed");
-  const files = await scheduleRemoval(params.delaySeconds, deps, prefix, setupPlugins);
+  // The plugins it named went above, so the removal script names them only when that couldn't
+  // run: a plugin of the person's own under the same name stays (spec 32.29b).
+  const files = await scheduleRemoval(
+    params.delaySeconds,
+    deps,
+    prefix,
+    said === null ? setupPlugins : [],
+  );
   context.log.info("removed Nearzero from this server", { ...removed, kept: kept.length, files });
   return { removed, kept, files, setupRemoved };
 }

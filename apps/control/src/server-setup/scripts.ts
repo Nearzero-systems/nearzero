@@ -139,6 +139,8 @@ nz_pkg() {
  *   firewall ufw|firewalld|iptables 80/tcp|443/tcp|443/udp   a rule it opened (not one already there)
  *   cli-plugin docker-compose|docker-buildx                   a Docker CLI plugin it installed
  *   folder /usr/local/lib/docker[/cli-plugins]                a folder it made for them
+ * Removing them marks the firewall and cli-plugin lines "done <line>" (spec 32.29b), so a later
+ * pass skips them; a setup after that adds its own line again.
  * Its SSH configuration backup and Nearzero's Docker daemon log carry Nearzero's name, as does
  * /var/lib/nearzero itself (made by every step, so it is there even after a setup that stopped
  * early), and go with Nearzero anyway.
