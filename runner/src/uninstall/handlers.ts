@@ -6,6 +6,7 @@ import {
   isNearzeroPackCache,
   NEARZERO_LABELS,
   type ParsedCommandParams,
+  packCacheApp,
   type ServerUninstallAnswer,
   type UninstallCommandKind,
 } from "@nearzero/shared";
@@ -26,9 +27,11 @@ import { SETUP_ADDED_BLOCK } from "./setup-added.ts";
  * - the networks of the Compose stacks it deployed: projects named by those containers' and
  *   Nearzero's volumes' Compose labels, and by the stack folders in its work folder
  *   (`<work>/compose/<project>`, which only the runner writes);
- * - volumes and networks carrying `dev.nearzero.edition=1`, and the buildpacks caches pack named
- *   itself for Nearzero's images (`pack-cache-nearzero_<app>_…`, spec 32.24), each unless a
- *   container that isn't Nearzero's uses it;
+ * - volumes and networks carrying `dev.nearzero.edition=1`, and the buildpacks launch caches
+ *   pack named itself for Nearzero's images (`pack-cache-nearzero_<app>_….launch`, spec 32.24)
+ *   when `<app>` is an app Nearzero ran here (a folder under its apps folder, or an app the
+ *   control plane names, spec 32.28f), each unless a container that isn't Nearzero's uses it;
+ *   one named like that for an app it doesn't know stays, and is listed as kept;
  * - images carrying `dev.nearzero.edition=1`, the images it recorded pulling for builds and the
  *   build cache records it recorded its builds making, each unless something else uses it;
  * - the firewall rules it added for published ports (firewall.json), by syncing with nothing
@@ -182,6 +185,14 @@ async function stackProjects(context: CommandContext): Promise<string[]> {
   return [...projects].filter((project) => PROJECT_NAME.test(project)).sort();
 }
 
+/** The apps whose folders are in the work folder (`<work>/apps/<app>`, one per app it built). */
+async function appFolders(context: CommandContext): Promise<string[]> {
+  const entries = await readdir(join(context.workDirectory, "apps"), {
+    withFileTypes: true,
+  }).catch(() => []);
+  return entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+}
+
 async function readLines(path: string): Promise<string[]> {
   return (await readFile(path, "utf8").catch(() => ""))
     .split("\n")
@@ -189,8 +200,12 @@ async function readLines(path: string): Promise<string[]> {
     .filter((line) => /^[^\s]+$/.test(line));
 }
 
+/** What `server.uninstall` is given; its lists may be left out, as an older control plane does. */
+export type UninstallParams = Pick<ParsedCommandParams<"server.uninstall">, "delaySeconds"> &
+  Partial<Omit<ParsedCommandParams<"server.uninstall">, "delaySeconds">>;
+
 export async function uninstallServer(
-  params: ParsedCommandParams<"server.uninstall">,
+  params: UninstallParams,
   context: CommandContext,
   deps: UninstallDeps = systemDeps,
 ): Promise<ServerUninstallAnswer> {
@@ -217,6 +232,8 @@ export async function uninstallServer(
   const pulled = await readLines(join(context.workDirectory, PULLED_IMAGES_FILE));
   const cache = await readBuildCacheRecord(join(context.workDirectory, BUILD_CACHE_FILE));
   const projects = await stackProjects(context);
+  // The apps Nearzero ran here, whose pack caches are its own (spec 32.28f).
+  const apps = new Set([...(params.apps ?? []), ...(await appFolders(context))]);
 
   for (const container of await docker.listContainers({ all: true, labels: [EDITION] })) {
     const name = (container.Names?.[0] ?? container.Id).replace(/^\//, "");
@@ -261,9 +278,16 @@ export async function uninstallServer(
     }
   }
   // The buildpacks caches pack named itself, without labels, for Nearzero's images (spec 32.24):
-  // matched by the exact name pack gives them, so a person's own pack caches stay.
+  // matched by the exact name pack gives them, so a person's own pack caches stay, and only for
+  // an app Nearzero ran here (spec 32.28f).
   for (const volume of await docker.listVolumes([])) {
     if (!isNearzeroPackCache(volume.Name)) continue;
+    if (!packCacheApp(volume.Name, apps)) {
+      kept.push(
+        `the volume ${volume.Name}, named like a build cache of Nearzero's but for an app Nearzero didn't run on this server`,
+      );
+      continue;
+    }
     try {
       await docker.removeVolume(volume.Name);
       removed.volumes++;

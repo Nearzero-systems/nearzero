@@ -1,22 +1,57 @@
 import { describe, expect, test } from "bun:test";
-import { isNearzeroPackCache, NEARZERO_PACK_CACHE, packVolumeText } from "../src/index.ts";
+import {
+  isNearzeroPackCache,
+  NEARZERO_PACK_CACHE,
+  packCacheApp,
+  packVolumeText,
+} from "../src/index.ts";
 
 /**
- * The buildpacks caches pack named itself for Nearzero's images (spec 32.24, 32.10): only the
- * names pack 0.40 gives `nearzero/<app name>:<8 hex>` match, never a person's own pack caches.
+ * The buildpacks caches pack named itself for Nearzero's images (spec 32.24, 32.10, 32.28f): only
+ * the launch caches pack 0.40 named for `nearzero/<app name>:<8 hex>` match, never a person's own
+ * pack caches, and they are Nearzero's only for an app Nearzero ran there.
  */
 
 describe("Nearzero's own pack-named caches", () => {
-  test("pack's names for Nearzero's images match, whatever the cache", () => {
+  test("pack's launch caches for Nearzero's images match", () => {
     for (const name of [
       "pack-cache-nearzero_web-abc123_1a2b3c4d-0123456789ab.launch",
-      "pack-cache-nearzero_web-abc123_1a2b3c4d-0123456789ab.build",
-      "pack-cache-nearzero_web-abc123_1a2b3c4d-0123456789ab.kaniko",
       // pack spells aux, com, con, lpt, nul and prn with underscores.
       "pack-cache-nearzero_shop-c_o_nsole-x1y2z3_deadbeef-ba9876543210.launch",
     ]) {
       expect({ name, ours: isNearzeroPackCache(name) }).toEqual({ name, ours: true });
     }
+  });
+
+  test("32.28f: only launch caches: Nearzero's runners never made build or kaniko ones", () => {
+    for (const name of [
+      "pack-cache-nearzero_web-abc123_1a2b3c4d-0123456789ab.build",
+      "pack-cache-nearzero_web-abc123_1a2b3c4d-0123456789ab.kaniko",
+    ]) {
+      expect({ name, ours: isNearzeroPackCache(name) }).toEqual({ name, ours: false });
+      expect({ name, ours: isNearzeroPackCache(name, "web-abc123") }).toEqual({
+        name,
+        ours: false,
+      });
+    }
+  });
+
+  test("32.28f: a matching name is Nearzero's only for an app Nearzero ran there", () => {
+    const apps = ["web-abc123", "shop-console-x1y2z3"];
+    expect(packCacheApp("pack-cache-nearzero_web-abc123_1a2b3c4d-0123456789ab.launch", apps)).toBe(
+      "web-abc123",
+    );
+    expect(
+      packCacheApp("pack-cache-nearzero_shop-c_o_nsole-x1y2z3_deadbeef-ba9876543210.launch", apps),
+    ).toBe("shop-console-x1y2z3");
+    // Named like Nearzero's, for an app it doesn't know: not taken for Nearzero's.
+    expect(packCacheApp("pack-cache-nearzero_blog-q1w2e3_0badf00d-00112233aabb.launch", apps)).toBe(
+      null,
+    );
+    expect(packCacheApp("pack-cache-nearzero_web-abc123_1a2b3c4d-0123456789ab.launch", [])).toBe(
+      null,
+    );
+    expect(packCacheApp("pack-cache-myapp_latest-0123456789ab.launch", ["myapp"])).toBe(null);
   });
 
   test("a person's own pack caches, and anything else, never match", () => {
@@ -54,7 +89,7 @@ describe("Nearzero's own pack-named caches", () => {
     // The app's name as pack writes it.
     expect(
       isNearzeroPackCache(
-        "pack-cache-nearzero_shop-c_o_nsole-x1y2z3_deadbeef-ba9876543210.build",
+        "pack-cache-nearzero_shop-c_o_nsole-x1y2z3_deadbeef-ba9876543210.launch",
         "shop-console-x1y2z3",
       ),
     ).toBe(true);

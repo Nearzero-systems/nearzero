@@ -75,15 +75,18 @@ export const BUILD_CACHE_COMPONENT = "build-cache";
  * The buildpacks caches pack named itself, without labels: before each cache got its own
  * `--cache` value (spec 32.24), pack 0.40 read only the first of the two, and made a new launch
  * cache volume on every build, which teardown and uninstall must still find (spec 32.10). pack
- * names such a volume `pack-cache-<repository>_<tag>-<12 hex digits>.<build|launch|kaniko>`, the
- * repository's `/` turned into `_` and every aux, com, con, lpt, nul and prn in the name spelled
- * with underscores (a_u_x). Nearzero builds `nearzero/<app name>:<first 8 hex digits of the
- * deployment id>`, so its caches are `pack-cache-nearzero_<app name>_<8 hex>-<12 hex>.<kind>`;
- * a person's own (`pack-cache-myapp_latest-…`, `pack-cache-library_…`) never match. The
- * uninstaller matches the same pattern (installer/uninstall.sh, NZU_PACK_CACHE).
+ * names such a volume `pack-cache-<repository>_<tag>-<12 hex digits>.launch`, the repository's
+ * `/` turned into `_` and every aux, com, con, lpt, nul and prn in the name spelled with
+ * underscores (a_u_x). Nearzero builds `nearzero/<app name>:<first 8 hex digits of the
+ * deployment id>`, so its caches are `pack-cache-nearzero_<app name>_<8 hex>-<12 hex>.launch`;
+ * a person's own (`pack-cache-myapp_latest-…`, `pack-cache-library_…`) never match. Only launch
+ * caches: Nearzero's runners never made `.build` or `.kaniko` ones (spec 32.28f). A name that
+ * matches is Nearzero's only when its app is one Nearzero ran on that server
+ * ({@link packCacheApp}). The uninstaller matches the same pattern (installer/uninstall.sh,
+ * NZU_PACK_CACHE).
  */
 export const NEARZERO_PACK_CACHE =
-  /^pack-cache-nearzero_[a-z0-9._-]+_[0-9a-f]{8}-[0-9a-f]{12}\.(build|launch|kaniko)$/;
+  /^pack-cache-nearzero_[a-z0-9._-]+_[0-9a-f]{8}-[0-9a-f]{12}\.launch$/;
 
 const PACK_RESERVED = ["aux", "com", "con", "lpt", "nul", "prn"];
 
@@ -95,7 +98,7 @@ export function packVolumeText(text: string): string {
 }
 
 /**
- * Whether a volume is a cache pack named itself for one of Nearzero's images; given an app
+ * Whether a volume is named like a cache pack made for one of Nearzero's images; given an app
  * name, for that app's own image (`nearzero/<app name>`, which no other service builds).
  */
 export function isNearzeroPackCache(volume: string, appName?: string): boolean {
@@ -104,6 +107,17 @@ export function isNearzeroPackCache(volume: string, appName?: string): boolean {
   const prefix = `pack-cache-nearzero_${packVolumeText(appName)}_`;
   return (
     volume.startsWith(prefix) &&
-    /^[0-9a-f]{8}-[0-9a-f]{12}\.(build|launch|kaniko)$/.test(volume.slice(prefix.length))
+    /^[0-9a-f]{8}-[0-9a-f]{12}\.launch$/.test(volume.slice(prefix.length))
   );
+}
+
+/**
+ * The app of those given that a pack cache volume was made for, or null when its name matches
+ * none of them (spec 32.28f): a cache named like Nearzero's for an app Nearzero didn't run there
+ * isn't taken for Nearzero's.
+ */
+export function packCacheApp(volume: string, apps: Iterable<string>): string | null {
+  if (!NEARZERO_PACK_CACHE.test(volume)) return null;
+  for (const app of apps) if (isNearzeroPackCache(volume, app)) return app;
+  return null;
 }

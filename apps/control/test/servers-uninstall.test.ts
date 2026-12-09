@@ -6,6 +6,7 @@ import { createJobCatalog } from "../src/jobs/catalog.ts";
 import { JobQueue } from "../src/jobs/queue.ts";
 import { JobWorker } from "../src/jobs/worker.ts";
 import { silentLogger } from "../src/log.ts";
+import { knownAppNames } from "../src/server-setup/known-apps.ts";
 import {
   field,
   managedServers,
@@ -152,7 +153,7 @@ describe("servers-uninstall (spec 32.10)", () => {
       "result\tremoved\tweb-1\t198.51.100.41\tkept the image nginx:alpine, which a container of yours uses",
     ]);
     expect(removed.commands.filter((command) => command.kind === "server.uninstall")).toEqual([
-      { kind: "server.uninstall", params: { delaySeconds: 5 } },
+      { kind: "server.uninstall", params: { delaySeconds: 5, apps: [] } },
     ]);
     const rows = await h.test.db.selectFrom("server_uninstall").selectAll().execute();
     expect(rows.map((row) => [row.server_name, row.state]).sort()).toEqual([
@@ -253,6 +254,104 @@ describe("servers-uninstall (spec 32.10)", () => {
         .set({ name: "old-1" })
         .where("id", "=", ids.old ?? "")
         .execute();
+    }
+  });
+
+  test("32.28f: the apps Nearzero ran on a server go with server.uninstall, and only that server's", async () => {
+    const workspace = await h.test.db
+      .selectFrom("server")
+      .select("workspace_id")
+      .where("id", "=", ids.web ?? "")
+      .executeTakeFirstOrThrow();
+    const project = await h.test.db
+      .insertInto("project")
+      .values({ workspace_id: workspace.workspace_id, name: "uninstall-apps" })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const environment = await h.test.db
+      .insertInto("environment")
+      .values({
+        workspace_id: workspace.workspace_id,
+        project_id: project.id,
+        name: "development",
+        is_default: true,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const service = (name: string, serverId: string) => ({
+      workspace_id: workspace.workspace_id,
+      project_id: project.id,
+      environment_id: environment.id,
+      kind: "redis" as const,
+      name,
+      app_name_base: name,
+      app_name: `${name}-abc123`,
+      server_id: serverId,
+      settings: "{}",
+    });
+    await h.test.db
+      .insertInto("service")
+      .values([service("cache", ids.web ?? ""), service("elsewhere", ids.db ?? "")])
+      .execute();
+    // A deployment there whose service is gone still names an app Nearzero ran there.
+    await h.test.db
+      .insertInto("deployment")
+      .values({
+        workspace_id: workspace.workspace_id,
+        service_id: null,
+        project_id: null,
+        environment_id: null,
+        service_kind: "app",
+        service_name: "gone",
+        app_name: "gone-q1w2e3",
+        project_name: "uninstall-apps",
+        environment_name: "development",
+        server_id: ids.web ?? "",
+        server_name: "web-1",
+        trigger: "manual",
+        requested_by: null,
+        requested_commit: null,
+        requested_tag: null,
+        commit_hash: null,
+        builder: null,
+        framework: null,
+        image: null,
+        container_name: null,
+        error: null,
+        cancel_requested_at: null,
+        job_id: null,
+      })
+      .execute();
+    expect(await knownAppNames(h.test.db, ids.web ?? "")).toEqual(["cache-abc123", "gone-q1w2e3"]);
+    removed.commands.length = 0;
+    removed.extraHandlers.set("server.uninstall", async () => ({
+      removed: {
+        containers: 0,
+        volumes: 0,
+        networks: 0,
+        images: 0,
+        buildCache: 0,
+        firewallRules: 0,
+      },
+      kept: [],
+      files: "removing",
+    }));
+    try {
+      await serversUninstallCommand(["run"], h.services, fakeIo([]), {
+        pollMs: 1,
+        sleep: async () => {
+          while (await worker.runOnce()) {}
+        },
+      });
+      expect(removed.commands.filter((command) => command.kind === "server.uninstall")).toEqual([
+        {
+          kind: "server.uninstall",
+          params: { delaySeconds: 5, apps: ["cache-abc123", "gone-q1w2e3"] },
+        },
+      ]);
+    } finally {
+      await h.test.db.deleteFrom("deployment").execute();
+      await h.test.db.deleteFrom("service").execute();
     }
   });
 

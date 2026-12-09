@@ -493,9 +493,11 @@ NZU_PROJECT_LABEL="com.docker.compose.project=nearzero1"
 # The buildx builder Railpack builds use (its BuildKit container and cache carry the label).
 NZU_BUILDER="nearzero-railpack"
 # The buildpacks caches pack named itself, without labels, for Nearzero's images (spec 32.24):
-# exactly the names pack 0.40 gives nearzero/<app name>:<8 hex digits>, so a person's own pack
-# caches never match (the same pattern as NEARZERO_PACK_CACHE in packages/shared build-rules.ts).
-NZU_PACK_CACHE='^pack-cache-nearzero_[a-z0-9._-]+_[0-9a-f]{8}-[0-9a-f]{12}\.(build|launch|kaniko)$'
+# exactly the names pack 0.40 gives the launch cache of nearzero/<app name>:<8 hex digits>, so a
+# person's own pack caches never match (the same pattern as NEARZERO_PACK_CACHE in
+# packages/shared build-rules.ts; Nearzero's runners never made build or kaniko caches). Such a
+# cache is Nearzero's only when its app is one Nearzero ran here (spec 32.28f, NZU_APPS).
+NZU_PACK_CACHE='^pack-cache-nearzero_[a-z0-9._-]+_[0-9a-f]{8}-[0-9a-f]{12}\.launch$'
 # The control plane's container, which lists the servers and asks their runners (spec 32.10), and
 # the bundled database, read when the control plane can't be asked (spec 32.23b).
 NZU_CONTROL="nearzero-control"
@@ -659,9 +661,56 @@ nzu_ids() {
   esac
 }
 
-# pack's own caches for Nearzero's images (NZU_PACK_CACHE), by name.
+# The apps Nearzero ran on this server (spec 32.28f): a folder each in the runner's work folders
+# (<work>/apps/<app>, one per app it built from source). Read once, before the runner's state
+# goes.
+NZU_APPS=""
+NZU_APPS_READ=0
+
+nzu_read_apps() {
+  local work folder
+  [ "$NZU_APPS_READ" = 1 ] && return 0
+  NZU_APPS_READ=1
+  while IFS= read -r work; do
+    for folder in "$work"/apps/*/; do
+      [ -d "$folder" ] || continue
+      folder="${folder%/}"
+      NZU_APPS=$(nzu_add "$NZU_APPS" "${folder##*/}")
+    done
+  done < <(nzu_work_dirs)
+  return 0
+}
+
+# An app's name as pack writes it in a cache's name: aux, com, con, lpt, nul and prn spelled with
+# underscores, in that order (packVolumeText in packages/shared build-rules.ts).
+nzu_pack_text() {
+  printf '%s' "$1" | sed 's/aux/a_u_x/g; s/com/c_o_m/g; s/con/c_o_n/g; s/lpt/l_p_t/g; s/nul/n_u_l/g; s/prn/p_r_n/g'
+}
+
+# Whether a cache named like pack's for a Nearzero image is for one of the apps Nearzero ran here.
+nzu_pack_cache_known() {
+  local volume="$1" app rest
+  for app in $NZU_APPS; do
+    case "$app" in [a-z]*) ;; *) continue ;; esac
+    case "$app" in *[!a-z0-9-]*) continue ;; esac
+    rest="${volume#pack-cache-nearzero_"$(nzu_pack_text "$app")"_}"
+    [ "$rest" != "$volume" ] || continue
+    printf '%s\n' "$rest" | grep -Eqx '[0-9a-f]{8}-[0-9a-f]{12}\.launch' && return 0
+  done
+  return 1
+}
+
+# pack's own caches for Nearzero's images (NZU_PACK_CACHE), by name, for the apps Nearzero ran
+# here; with "unknown", those named so for an app Nearzero doesn't know, which stay.
 nzu_pack_caches() {
-  docker volume ls -q 2>/dev/null | grep -E "$NZU_PACK_CACHE"
+  local volume
+  for volume in $(docker volume ls -q 2>/dev/null | grep -E "$NZU_PACK_CACHE"); do
+    if nzu_pack_cache_known "$volume"; then
+      [ "${1:-}" = unknown ] || printf '%s\n' "$volume"
+    else
+      [ "${1:-}" != unknown ] || printf '%s\n' "$volume"
+    fi
+  done
 }
 
 # Anything of Nearzero 1.0's on this server, server setup's own files included (even after a
@@ -676,6 +725,7 @@ nzu_anything_installed() {
     [ -e "$path" ] && return 0
   done
   if nzu_docker; then
+    nzu_read_apps
     [ -n "$(nzu_ids container)$(nzu_ids volume)$(nzu_ids network)$(nzu_pack_caches)" ] && return 0
   fi
   return 1
@@ -1003,11 +1053,15 @@ nzu_stack_projects() {
   } 2>/dev/null | grep -E '^[a-z0-9][a-z0-9_-]{0,62}$' | grep -vx 'nearzero1' | sort -u
 }
 
-# pack's caches kept because something else still uses them, one line each.
+# pack's caches kept because something else still uses them, one line each, and those named like
+# Nearzero's for an app it didn't run here (spec 32.28f).
 NZU_KEPT_VOLUMES=""
+NZU_KEPT_UNKNOWN_CACHES=""
 
 nzu_remove_docker_objects() {
   local ids projects project volume users
+  # The apps whose pack caches are Nearzero's, before the runner's state volume goes.
+  nzu_read_apps
   projects=$(nzu_stack_projects)
   if [ -f "$NZU_DIR/compose.yml" ] && [ -f "$NZU_DIR/.env" ]; then
     nzu_compose --profile '*' down --volumes --timeout 30 >/dev/null 2>&1 </dev/null
@@ -1027,6 +1081,10 @@ nzu_remove_docker_objects() {
       NZU_KEPT_VOLUMES="$NZU_KEPT_VOLUMES
   $volume${users:+, used by $(nzu_join $users)}"
     fi
+  done
+  for volume in $(nzu_pack_caches unknown); do
+    NZU_KEPT_UNKNOWN_CACHES="$NZU_KEPT_UNKNOWN_CACHES
+  $volume"
   done
   ids=$(nzu_ids network)
   # shellcheck disable=SC2086
@@ -1062,6 +1120,7 @@ NZU_RUNNER_CACHE=""
 
 nzu_read_runner_pulled() {
   local work
+  nzu_read_apps
   while IFS= read -r work; do
     if [ -r "$work/pulled-images" ]; then
       NZU_RUNNER_PULLED="$NZU_RUNNER_PULLED
@@ -1508,6 +1567,10 @@ main() {
   if [ -n "$NZU_KEPT_VOLUMES" ]; then
     nzu_say "These build cache volumes pack made for Nearzero were kept because something else still"
     nzu_say "uses them:$NZU_KEPT_VOLUMES"
+  fi
+  if [ -n "$NZU_KEPT_UNKNOWN_CACHES" ]; then
+    nzu_say "These volumes are named like build caches pack made for Nearzero, but for apps Nearzero"
+    nzu_say "didn't run here, so they were kept:$NZU_KEPT_UNKNOWN_CACHES"
   fi
 }
 

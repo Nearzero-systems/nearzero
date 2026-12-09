@@ -4,7 +4,7 @@ import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { processSpecs } from "../../container/supervise.ts";
-import { NEARZERO_PACK_CACHE } from "../../packages/shared/src/build-rules.ts";
+import { isNearzeroPackCache, NEARZERO_PACK_CACHE } from "../../packages/shared/src/build-rules.ts";
 import { VERSION } from "../../packages/shared/src/version.ts";
 import { checksumLine, PATHS, sha256 } from "../scripts/files.ts";
 import { releaseFiles } from "../scripts/release.ts";
@@ -499,18 +499,31 @@ printf '%s\n' "$calls" | grep 'builder' | sort -u`,
   });
 });
 
-describe("uninstall.sh and the caches pack named itself for Nearzero's images (spec 32.24)", () => {
+describe("uninstall.sh and the caches pack named itself for Nearzero's images (spec 32.24, 32.28f)", () => {
   const OURS = [
     "pack-cache-nearzero_web-abc123_1a2b3c4d-0123456789ab.launch",
-    "pack-cache-nearzero_shop-c_o_nsole-x1y2z3_deadbeef-ba9876543210.build",
+    "pack-cache-nearzero_shop-c_o_nsole-x1y2z3_deadbeef-ba9876543210.launch",
   ];
   const IN_USE = "pack-cache-nearzero_blog-q1w2e3_0badf00d-00112233aabb.launch";
+  /** Named like Nearzero's, for an app Nearzero never ran on this server. */
+  const UNKNOWN = "pack-cache-nearzero_other-z9y8x7_1a2b3c4d-0123456789ab.launch";
   const THEIRS = [
     "pack-cache-myapp_latest-0123456789ab.launch",
     "pack-cache-library_nearzero_latest-0123456789ab.launch",
     "pack-cache-nearzero_web_latest-0123456789ab.launch",
+    // Nearzero's runners never made build or kaniko caches.
+    "pack-cache-nearzero_web-abc123_1a2b3c4d-0123456789ab.build",
+    "pack-cache-nearzero_web-abc123_1a2b3c4d-0123456789ab.kaniko",
     "mine_data",
   ];
+  /** The apps Nearzero ran here: a folder each in the runner's work folder. */
+  const APPS = ["web-abc123", "shop-console-x1y2z3", "blog-q1w2e3"];
+  async function withApps(root: string): Promise<string> {
+    for (const app of APPS) {
+      await Bun.$`mkdir -p ${root}/var/lib/nearzero-runner/work/apps/${app}`.quiet();
+    }
+    return root;
+  }
   /** A stand-in Docker with pack's caches: two of Nearzero's, one a person's container uses. */
   const DOCKER = (volumes: string[]) => `calls=""
 docker() {
@@ -526,19 +539,22 @@ docker $*"
 }`;
 
   test("only Nearzero's go; one a container that isn't Nearzero's uses stays, and is named", async () => {
-    const root = await pretendServer();
+    const root = await withApps(await pretendServer());
     try {
       const run = await uninstallWith(
         root,
-        `${DOCKER([...OURS, IN_USE, ...THEIRS])}
+        `${DOCKER([...OURS, IN_USE, UNKNOWN, ...THEIRS])}
 nzu_remove_docker_objects
 printf '%s\\n' "$calls" | grep 'volume rm'
-printf 'kept:%s\\n' "$NZU_KEPT_VOLUMES"`,
+printf 'kept:%s\\n' "$NZU_KEPT_VOLUMES"
+printf 'unknown:%s\\n' "$NZU_KEPT_UNKNOWN_CACHES"`,
       );
       for (const name of OURS) expect(run.out).toContain(`docker volume rm ${name}\n`);
       expect(run.out).not.toContain(`volume rm ${IN_USE}`);
+      expect(run.out).not.toContain(`volume rm ${UNKNOWN}`);
       for (const name of THEIRS) expect(run.out).not.toContain(name);
       expect(run.out).toContain(`kept:\n  ${IN_USE}, used by mine-builder, mine-old\n`);
+      expect(run.out).toContain(`unknown:\n  ${UNKNOWN}\n`);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -549,39 +565,68 @@ printf 'kept:%s\\n' "$NZU_KEPT_VOLUMES"`,
     expect(source).toContain(`\nNZU_PACK_CACHE='${NEARZERO_PACK_CACHE.source}'\n`);
   });
 
-  test("caches an earlier uninstall left count as Nearzero's, so it removes them; a person's don't", async () => {
+  test("32.28f: for each app, it takes the same names for that app's caches as Nearzero's code does", async () => {
+    const apps = ["web-abc123", "shop-console-x1y2z3", "a-comprnaux", "conulpt", "web"];
+    const names = [
+      ...OURS,
+      IN_USE,
+      UNKNOWN,
+      ...THEIRS,
+      "pack-cache-nearzero_a-c_o_mp_r_na_u_x_0badf00d-00112233aabb.launch",
+      "pack-cache-nearzero_c_o_n_u_l_p_t_0badf00d-00112233aabb.launch",
+      "pack-cache-nearzero_web_0badf00d-00112233aabb.launch",
+      "pack-cache-nearzero_web-abc12_1a2b3c4d-0123456789ab.launch",
+      "pack-cache-nearzero_web-abc123x_1a2b3c4d-0123456789ab.launch",
+    ];
     const root = await mkdtemp(join(tmpdir(), "nz1-pack-cache-"));
     try {
-      const ours = await uninstallWith(
-        root,
-        `${DOCKER([OURS[0] as string, ...THEIRS])}\nnzu_anything_installed && echo installed`,
-      );
-      expect(ours.out.trim()).toBe("installed");
-      const rerun = await uninstallWith(
-        root,
-        `${DOCKER([OURS[0] as string, ...THEIRS])}\nmain --yes\necho "---"; printf '%s\\n' "$calls" | grep 'volume rm'`,
-      );
-      expect({ code: rerun.code, rm: rerun.out.split("---\n")[1] }).toEqual({
-        code: 0,
-        rm: `docker volume rm ${OURS[0]}\n`,
-      });
-      const theirs = await uninstallWith(
-        root,
-        `${DOCKER(THEIRS)}\nnzu_anything_installed || echo nothing`,
-      );
-      expect(theirs.out.trim()).toBe("nothing");
+      for (const app of apps) {
+        const run = await uninstallWith(
+          root,
+          `${DOCKER(names)}\nNZU_APPS_READ=1 NZU_APPS=${app}\nnzu_pack_caches`,
+        );
+        expect({ app, caches: run.out.trim().split("\n").filter(Boolean) }).toEqual({
+          app,
+          caches: names.filter((name) => isNearzeroPackCache(name, app)),
+        });
+      }
     } finally {
       await rm(root, { recursive: true, force: true });
     }
   });
 
-  test("its last lines name a cache it kept", async () => {
-    const root = await pretendServer();
+  test("32.28f: a cache named like Nearzero's for an app it didn't run here doesn't count, and stays", async () => {
+    const root = await mkdtemp(join(tmpdir(), "nz1-pack-cache-"));
     try {
-      const run = await uninstallWith(root, `${DOCKER([...OURS, IN_USE])}\nmain --yes`);
+      // What an earlier uninstall left: the cache, with no record of its app any more.
+      const left = await uninstallWith(
+        root,
+        `${DOCKER([OURS[0] as string, ...THEIRS])}\nnzu_anything_installed || echo nothing`,
+      );
+      expect(left.out.trim()).toBe("nothing");
+      const rerun = await uninstallWith(
+        root,
+        `${DOCKER([OURS[0] as string, ...THEIRS])}\nmain --yes\necho "---"; printf '%s\\n' "$calls" | grep 'volume rm'`,
+      );
+      expect(rerun.out).toContain(
+        "Nearzero isn't installed on this server, so nothing was removed.",
+      );
+      expect(rerun.out).not.toContain("volume rm");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("its last lines name a cache it kept, and one it didn't take for Nearzero's", async () => {
+    const root = await withApps(await pretendServer());
+    try {
+      const run = await uninstallWith(root, `${DOCKER([...OURS, IN_USE, UNKNOWN])}\nmain --yes`);
       expect(run.code).toBe(0);
       expect(run.out).toContain(
         `These build cache volumes pack made for Nearzero were kept because something else still\nuses them:\n  ${IN_USE}, used by mine-builder, mine-old\n`,
+      );
+      expect(run.out).toContain(
+        `These volumes are named like build caches pack made for Nearzero, but for apps Nearzero\ndidn't run here, so they were kept:\n  ${UNKNOWN}\n`,
       );
     } finally {
       await rm(root, { recursive: true, force: true });

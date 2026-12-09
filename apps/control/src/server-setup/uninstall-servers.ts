@@ -6,6 +6,7 @@ import type { Db } from "../db/database.ts";
 import { defineJob } from "../jobs/definition.ts";
 import { JobQueue } from "../jobs/queue.ts";
 import type { ControlServices } from "../services.ts";
+import { knownAppNames } from "./known-apps.ts";
 import type { ServerUninstallState } from "./tables.ts";
 
 /**
@@ -145,7 +146,8 @@ async function uninstallOne(
     const answer = (await services.runners.command(
       serverId,
       "server.uninstall",
-      { delaySeconds: RUNNER_DELAY_SECONDS },
+      // The apps Nearzero ran there, whose pack caches are its own (spec 32.28f).
+      { delaySeconds: RUNNER_DELAY_SECONDS, apps: await knownAppNames(db, serverId) },
       { timeoutMs: SERVER_TIMEOUT_MS },
     )) as ServerUninstallAnswer;
     if (answer.files === "no_rights") {

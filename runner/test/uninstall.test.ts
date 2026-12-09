@@ -277,31 +277,65 @@ describe("server.uninstall (spec 32.10)", () => {
     );
   });
 
-  test("the buildpacks caches pack named itself for Nearzero's images go; the person's stay (32.24)", async () => {
+  test("the buildpacks caches pack named itself for Nearzero's apps here go; the person's stay (32.24, 32.28f)", async () => {
     const world = pretendDocker();
     const inUse = "pack-cache-nearzero_blog-q1w2e3_0badf00d-00112233aabb.launch";
+    const unknown = "pack-cache-nearzero_other-z9y8x7_1a2b3c4d-0123456789ab.launch";
     world.volumes.push(
       { id: "p1", name: "pack-cache-nearzero_web-abc123_1a2b3c4d-0123456789ab.launch", labels: {} },
       {
         id: "p2",
-        name: "pack-cache-nearzero_shop-c_o_nsole-x1y2z3_deadbeef-ba9876543210.build",
+        name: "pack-cache-nearzero_shop-c_o_nsole-x1y2z3_deadbeef-ba9876543210.launch",
         labels: {},
       },
       { id: "p3", name: inUse, labels: {}, inUse: true },
       { id: "p4", name: "pack-cache-myapp_latest-0123456789ab.launch", labels: {} },
       { id: "p5", name: "pack-cache-nearzero_web_latest-0123456789ab.launch", labels: {} },
+      // Nearzero's runners never made build or kaniko caches: such names aren't its.
+      {
+        id: "p6",
+        name: "pack-cache-nearzero_web-abc123_1a2b3c4d-0123456789ab.build",
+        labels: {},
+      },
+      // Named like Nearzero's, for an app Nearzero never ran here.
+      { id: "p7", name: unknown, labels: {} },
     );
-    const answer = await uninstallServer({ delaySeconds: 0 }, context(world), deps().value);
+    // web-abc123 was built here (its folder); the control plane names the other two.
+    await mkdir(join(work, "apps", "web-abc123"), { recursive: true });
+    const answer = await uninstallServer(
+      { delaySeconds: 0, apps: ["shop-console-x1y2z3", "blog-q1w2e3"] },
+      context(world),
+      deps().value,
+    );
     expect(world.volumes.map((one) => one.name)).toEqual([
       "mine_data",
       inUse,
       "pack-cache-myapp_latest-0123456789ab.launch",
       "pack-cache-nearzero_web_latest-0123456789ab.launch",
+      "pack-cache-nearzero_web-abc123_1a2b3c4d-0123456789ab.build",
+      unknown,
     ]);
-    // Its two labelled volumes and two of pack's; the one a container uses is named.
+    // Its two labelled volumes and two of pack's; the one a container uses is named, and so is
+    // the one whose app Nearzero doesn't know.
     expect(answer.removed.volumes).toBe(4);
     expect(answer.kept).toContain(
       `the volume ${inUse}, which a container that isn't Nearzero's uses`,
+    );
+    expect(answer.kept).toContain(
+      `the volume ${unknown}, named like a build cache of Nearzero's but for an app Nearzero didn't run on this server`,
+    );
+    expect(answer.kept.join("\n")).not.toContain(".build");
+  });
+
+  test("32.28f: with no app known, no pack cache is taken for Nearzero's", async () => {
+    const world = pretendDocker();
+    const ours = "pack-cache-nearzero_web-abc123_1a2b3c4d-0123456789ab.launch";
+    world.volumes.push({ id: "p1", name: ours, labels: {} });
+    const answer = await uninstallServer({ delaySeconds: 0 }, context(world), deps().value);
+    expect(world.volumes.map((one) => one.name)).toContain(ours);
+    expect(world.calls).not.toContain(`rm volume ${ours}`);
+    expect(answer.kept.some((line) => line.startsWith(`the volume ${ours}, named like`))).toBe(
+      true,
     );
   });
 

@@ -76,6 +76,10 @@ const MANAGER_IMAGE = "docker:29-dind";
 const COMMAND = "curl -fsSL https://cdn.nearzero.dev/uninstall.sh | sudo bash";
 /** pack 0.40's name for a cache of nearzero/<app>:<deployment>, as builds before 32.24 left. */
 const PACK_OURS = "pack-cache-nearzero_web-old-k3x9q2_1a2b3c4d-0123456789ab.launch";
+/** The app it was for, built from source there (the runner's folder for it says so, 32.28f). */
+const PACK_APP = "web-old-k3x9q2";
+/** Named like Nearzero's, for an app Nearzero never ran there: it stays, listed as kept (32.28f). */
+const PACK_UNKNOWN = "pack-cache-nearzero_web-gone-q1w2e3_1a2b3c4d-0123456789ab.launch";
 /** pack's name for a cache of the person's own image, nz1-mine:latest. */
 const PACK_THEIRS = "pack-cache-nz1-mine_latest-0123456789ab.launch";
 
@@ -553,9 +557,15 @@ describe("apps, databases and volumes on both", () => {
   }, 600_000);
 
   test("pack's own caches: one a Nearzero image's build left before 32.24, one of the person's", async () => {
+    // The app's folder in each runner's work folder, as its builds from source left it.
+    await mustInHost(
+      `dir=$(docker volume inspect --format '{{.Mountpoint}}' nearzero-runner-state) && mkdir -p "$dir/work/apps/${PACK_APP}"`,
+    );
+    await mustOnServer(`mkdir -p /var/lib/nearzero-runner/work/apps/${PACK_APP}`);
     for (const run of [(command: string) => mustInHost(command), mustOnServer]) {
       await run(`docker volume create ${PACK_OURS} >/dev/null`);
       await run(`docker volume create ${PACK_THEIRS} >/dev/null`);
+      await run(`docker volume create ${PACK_UNKNOWN} >/dev/null`);
       // No label: only the name says whose it is.
       expect(await run(`docker volume inspect --format '{{json .Labels}}' ${PACK_OURS}`)).toMatch(
         /^(null|\{\})\n$/,
@@ -563,6 +573,7 @@ describe("apps, databases and volumes on both", () => {
       const volumes = lines(await run("docker volume ls -q"));
       expect(volumes).toContain(PACK_OURS);
       expect(volumes).toContain(PACK_THEIRS);
+      expect(volumes).toContain(PACK_UNKNOWN);
     }
   }, 120_000);
 });
@@ -597,6 +608,14 @@ describe("one uninstall on the host (spec 32.10)", () => {
     expect(out).toContain("Nearzero manages these servers:");
     expect(out).toContain(`edge-1 (${serverIp})`);
     expect(out).toContain(`✓ Removed Nearzero from edge-1 (${serverIp})`);
+    // The server's runner and the host's uninstaller each keep the cache of an app they don't
+    // know, and say so (32.28f).
+    expect(out).toContain(
+      `kept the volume ${PACK_UNKNOWN}, named like a build cache of Nearzero's but for an app Nearzero didn't run on this server`,
+    );
+    expect(out).toContain(
+      `These volumes are named like build caches pack made for Nearzero, but for apps Nearzero\ndidn't run here, so they were kept:\n  ${PACK_UNKNOWN}\n`,
+    );
     expect(out).toContain("✓ Removed Nearzero");
     expect(out).not.toContain("Nearzero is still on these servers:");
   }, 1_800_000);
@@ -604,11 +623,16 @@ describe("one uninstall on the host (spec 32.10)", () => {
   test("the host: nothing of Nearzero's in docker ps, volumes, networks, images, build cache or folders", async () => {
     expect(lines(await mustInHost("docker ps -a --format '{{.Names}}'"))).toEqual(["nz1-registry"]);
     const volumes = lines(await mustInHost("docker volume ls --format '{{.Name}} {{.Labels}}'"));
-    for (const volume of volumes) expect(volume).not.toMatch(/nearzero|html|postgres/);
+    for (const volume of volumes) {
+      if (volume.startsWith(`${PACK_UNKNOWN} `)) continue;
+      expect(volume).not.toMatch(/nearzero|html|postgres/);
+    }
     expect(lines(await mustInHost(`docker volume ls -q --filter label=${LABEL}`))).toEqual([]);
-    // pack's cache for a Nearzero image goes; the person's own pack cache stays (32.24).
+    // pack's cache for a Nearzero image goes; the person's own pack cache stays (32.24), and so
+    // does one named like Nearzero's for an app Nearzero didn't run there (32.28f).
     expect(lines(await mustInHost("docker volume ls -q"))).not.toContain(PACK_OURS);
     expect(lines(await mustInHost("docker volume ls -q"))).toContain(PACK_THEIRS);
+    expect(lines(await mustInHost("docker volume ls -q"))).toContain(PACK_UNKNOWN);
     expect(lines(await mustInHost("docker network ls --format '{{.Name}}'"))).toEqual([
       "bridge",
       "host",
@@ -653,12 +677,11 @@ describe("one uninstall on the host (spec 32.10)", () => {
     expect((await onServer("pgrep -f nearzero-runner")).out.trim()).toBe("");
     expect(lines(await mustOnServer("docker ps -a --format '{{.Names}}'"))).toEqual(["nz1-mine"]);
     // The person's volumes stay, the one no container uses (32.23b) and their own pack cache
-    // included; pack's cache for a Nearzero image goes (32.24).
-    expect(lines(await mustOnServer("docker volume ls -q"))).toEqual([
-      "nz1-mine-data",
-      "nz1-mine-unused",
-      PACK_THEIRS,
-    ]);
+    // included; pack's cache for a Nearzero image goes (32.24); one named like it for an app
+    // Nearzero didn't run there stays (32.28f).
+    expect(lines(await mustOnServer("docker volume ls -q"))).toEqual(
+      ["nz1-mine-data", "nz1-mine-unused", PACK_THEIRS, PACK_UNKNOWN].sort(),
+    );
     expect(lines(await mustOnServer("docker network ls --format '{{.Name}}'"))).toEqual([
       "bridge",
       "host",

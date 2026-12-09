@@ -568,7 +568,7 @@ describe("a deleted service's build caches go with it (B2-22)", () => {
     expect([...runner.volumes.keys()]).toEqual([`${service.appName}-data`]);
   });
 
-  test("and the caches pack named itself for its image, only its own (32.24)", async () => {
+  test("and the launch caches pack named itself for its image, only its own (32.24, 32.28f)", async () => {
     const service = await app({ image: "nginx:alpine", servicePort: 80 });
     await deployAndRun(service.id);
     const ours = (tag: string, kind: string) =>
@@ -579,8 +579,11 @@ describe("a deleted service's build caches go with it (B2-22)", () => {
       `pack-cache-nearzero_${service.appName}x_1a2b3c4d-0123456789ab.launch`,
       "pack-cache-myapp_latest-0123456789ab.launch",
       `pack-cache-nearzero_${service.appName}_latest-0123456789ab.launch`,
+      // Nearzero's runners never made build or kaniko caches: such a name isn't its (32.28f).
+      ours("deadbeef", "build"),
+      ours("deadbeef", "kaniko"),
     ];
-    for (const name of [ours("1a2b3c4d", "launch"), ours("deadbeef", "build"), inUse, ...others]) {
+    for (const name of [ours("1a2b3c4d", "launch"), inUse, ...others]) {
       runner.volumes.set(name, {});
     }
     runner.containers.set("mine-1", {

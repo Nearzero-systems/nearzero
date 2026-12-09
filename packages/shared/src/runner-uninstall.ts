@@ -22,10 +22,19 @@ import { z } from "zod";
  * The Nearzero host's runner (in a container) refuses: the uninstaller on the host removes it.
  */
 
+/** An app's name as Nearzero gives it (the image is `nearzero/<app name>`, spec 32.28f). */
+export const UNINSTALL_APP_NAME = /^[a-z][a-z0-9-]{0,62}$/;
+
 export const uninstallCommandSchemas = {
   "server.uninstall": z.object({
     /** Seconds the runner waits after answering before it stops and removes its files. */
     delaySeconds: z.number().int().min(0).max(120).default(5),
+    /**
+     * The apps Nearzero ran on the server, as the control plane knows them (its services' and
+     * deployments' app names), beside the runner's own app folders: a pack cache named like
+     * Nearzero's goes only for one of these (spec 32.28f). Older runners ignore it.
+     */
+    apps: z.array(z.string().regex(UNINSTALL_APP_NAME)).max(2_000).default([]),
   }),
 } as const;
 
