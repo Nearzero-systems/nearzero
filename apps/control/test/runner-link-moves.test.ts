@@ -71,14 +71,23 @@ class FakeSocket extends EventTarget {
   }
 }
 
-async function eventually<T>(what: string, check: () => T | null | false | undefined, ms = 15_000) {
+type Maybe<T> = T | null | false | undefined;
+
+async function eventually<T>(what: string, check: () => Maybe<T> | Promise<Maybe<T>>, ms = 15_000) {
   const deadline = Date.now() + ms;
   while (Date.now() < deadline) {
-    const value = check();
+    const value = await check();
     if (value) return value;
     await Bun.sleep(20);
   }
   throw new Error(`Timed out waiting for ${what}`);
+}
+
+/** The runner's saved link file, or null while it isn't written (or is half written). */
+async function savedLink(state: string): Promise<Record<string, unknown> | null> {
+  return readFile(join(state, SAVED_LINK_FILE), "utf8")
+    .then((text) => JSON.parse(text) as Record<string, unknown>)
+    .catch(() => null);
 }
 
 /** One hub and what crossed its links. */
@@ -529,9 +538,10 @@ describe("remote runners are always encrypted (spec 31; G3-01, C2-07, C4-02 to C
         rig.hub.command(serverId, "router.files", {}, { timeoutMs: 200 }),
       ).rejects.toThrow();
       expect(rig.commandsSent()).toEqual([]);
-      const row = await eventually("the problem on the server's page", async () => true).then(() =>
-        linkRow(runnerId),
-      );
+      const row = await eventually("the problem on the server's page", async () => {
+        const found = await linkRow(runnerId);
+        return found.link_problem ? found : null;
+      });
       expect(row.link_problem).toContain("Run setup again on the server");
       session.stop();
       rig.hub.stop();
@@ -680,8 +690,10 @@ describe("remote runners are always encrypted (spec 31; G3-01, C2-07, C4-02 to C
     expect(welcome).toMatchObject({ fallback: PINNED });
     await eventually("the fallback kept", () => first.fallback?.url === PINNED.url);
     expect(first.fallback).toMatchObject(PINNED);
-    await eventually("the fallback saved", async () => true);
-    const saved = JSON.parse(await readFile(join(state, SAVED_LINK_FILE), "utf8"));
+    // The runner writes the file after it takes the fallback, so the test waits for the file.
+    const saved = await eventually("the fallback saved", () =>
+      savedLink(state).then((link) => (link?.fallback ? link : null)),
+    );
     expect(saved).toMatchObject({ url: DOMAIN.url, fallback: PINNED, from: DOMAIN.url });
     first.stop();
     await eventually("the runner to go", () => !rig.hub.isOnline(serverId));
@@ -741,14 +753,17 @@ describe("remote runners are always encrypted (spec 31; G3-01, C2-07, C4-02 to C
     expect(await rig.hub.refreshLinks()).toBe(0);
     // It says so in its next hello (and heartbeats), which `runner-link status` reads.
     session.dropConnection();
-    await eventually("the next pin recorded", async () => true);
     await eventually("the runner to report it", () =>
       rig.connections.at(-1)?.fromRunner.some((m) => m.type === "hello" && m.link?.next === NEXT),
     );
     await eventually("online", () => rig.hub.isOnline(serverId));
-    await Bun.sleep(100);
-    expect((await linkRow(runnerId)).link_next).toBe(NEXT);
-    const saved = JSON.parse(await readFile(join(state, SAVED_LINK_FILE), "utf8"));
+    await eventually(
+      "the next pin recorded",
+      async () => (await linkRow(runnerId)).link_next === NEXT,
+    );
+    const saved = await eventually("the next pin saved", () =>
+      savedLink(state).then((link) => (link?.nextFingerprint === NEXT ? link : null)),
+    );
     expect(saved).toMatchObject({ nextFingerprint: NEXT, fallback: PINNED });
     // After the switch, the control plane's certificate is the next one: its welcome gives the
     // new fingerprint, and the runner drops the old one.
