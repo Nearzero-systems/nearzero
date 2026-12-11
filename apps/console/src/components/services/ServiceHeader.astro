@@ -3,6 +3,7 @@ import { PENDING_REDEPLOY_LABEL } from "@nearzero/shared/browser";
 import type { ServiceDetail, ServiceHostnames } from "../../lib/data/index.ts";
 import { confirmText, hasPendingChanges, headerActions, liveUrl } from "../../lib/deploys.ts";
 import { composeFormat, isDatabase, isRoutable } from "../../lib/projects.ts";
+import PushDeploysPaused from "../deploys/PushDeploysPaused.astro";
 import Button from "../ui/Button.astro";
 import Icon from "../ui/Icon.astro";
 import LinkTabs from "../ui/LinkTabs.astro";
@@ -20,7 +21,8 @@ import PendingChanges from "./PendingChanges.astro";
  *
  * With saved changes waiting for a deploy (spec 32.27c), Redeploy (a database's Deploy) becomes
  * the filled main button with a small dot, named "Redeploy (changes waiting)" for screen readers,
- * and the "changes waiting" banner shows under the strip.
+ * and the "changes waiting" banner shows under the strip. After a rollback, "Push deploys are
+ * paused because you rolled back." shows there too, with Resume push deploys (spec 33.2).
  */
 interface Props {
   service: ServiceDetail;
@@ -144,4 +146,9 @@ const primaryVariant = waiting ? "primary" : database ? "secondary" : "outline";
   </div>
 </div>
 <PendingChanges service={service} />
+{
+  service.pushDeploysPaused && (
+    <PushDeploysPaused serviceId={service.id} canResume={service.can.configure} />
+  )
+}
 <LiveAt serviceId={service.id} />

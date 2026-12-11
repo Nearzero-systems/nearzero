@@ -66,13 +66,21 @@ export interface DeploymentView {
   durationMs: number | null;
   running: boolean;
   log: { lines: number; bytes: number; truncated: boolean };
-  can: { cancel: boolean; redeploy: boolean };
+  /** For a rollback (spec 33.2a), the earlier deployment it went back to; null otherwise. */
+  rollbackOf: { id: string; commit: string | null; title: string } | null;
+  /** `rollback`: "Redeploy this version" (33.2), on an earlier successful app or Compose version. */
+  can: { cancel: boolean; redeploy: boolean; rollback: boolean };
 }
 
 export interface DeploymentDetail extends DeploymentView {
   urls: string[];
   servingNewer: string | null;
   newerDeploymentId: string | null;
+  /**
+   * Only on the rollback that paused its service's push deploys (spec 33.2a); `canResume` with
+   * configure rights.
+   */
+  pushDeploysPaused: { serviceId: string; canResume: boolean } | null;
 }
 
 export interface DeploymentLog {

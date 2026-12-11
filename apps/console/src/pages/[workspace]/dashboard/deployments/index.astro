@@ -1,10 +1,13 @@
 ---
 import { DEPLOYMENT_STATUS_LABELS, DEPLOYMENT_STATUSES } from "@nearzero/shared/browser";
 import DeployDescription from "../../../../components/deploys/DeployDescription.astro";
+import ConfirmActionDialog from "../../../../components/services/ConfirmActionDialog.astro";
 import NoAccessShell from "../../../../components/settings/NoAccessShell.astro";
 import Button from "../../../../components/ui/Button.astro";
 import EmptyState from "../../../../components/ui/EmptyState.astro";
 import Icon from "../../../../components/ui/Icon.astro";
+import Menu from "../../../../components/ui/Menu.astro";
+import MenuItem from "../../../../components/ui/MenuItem.astro";
 import PageHead from "../../../../components/ui/PageHead.astro";
 import StatusPill from "../../../../components/ui/StatusPill.astro";
 import TableWrap from "../../../../components/ui/TableWrap.astro";
@@ -23,12 +26,16 @@ import {
   deploymentPillLabel,
   durationLabel,
   listTrigger,
+  rollbackConfirm,
 } from "../../../../lib/deploys.ts";
 import { dashboardContext } from "../../../../lib/page.ts";
 import { dashboardPath } from "../../../../lib/routes.ts";
 
 // Deployments (spec 11.1): every deployment of the services the person can see, filtered and
-// paged on the server, with running and queued rows updating live (client/deployments.ts).
+// paged on the server, with running and queued rows updating live (client/deployments.ts). An
+// earlier successful version of an app or Compose service has a row menu with Redeploy this
+// version for people with deploy rights (spec 33.2); its button is a cell of its own, outside the
+// row's link.
 const ctx = await dashboardContext(Astro);
 if (ctx instanceof Response) return ctx;
 // Hidden from the sidebar when nothing in it is theirs (spec 32.13).
@@ -113,11 +120,17 @@ const statusOptions = [
                 <th>Deployed</th>
                 <th>Duration</th>
                 <th>Status</th>
+                <th class="nz-deploy-col-actions"><span class="nz-visually-hidden">Actions</span></th>
               </tr>
             </thead>
             <tbody>
               {page.deployments.map((item) => (
-                <tr data-deployment-row={item.id} data-status={item.status} data-started={item.startedAt ?? item.createdAt}>
+                <tr
+                  data-deployment-row={item.id}
+                  data-status={item.status}
+                  data-started={item.startedAt ?? item.createdAt}
+                  data-rollback={item.can.rollback ? "true" : "false"}
+                >
                   <td class="nz-deploy-service-cell">
                     <a class="nz-row-link nz-deploy-cell" href={`${base}/${encodeURIComponent(item.id)}`}>
                       <span class="nz-truncate" title={item.service.name}>{item.service.name}</span>
@@ -134,6 +147,31 @@ const statusOptions = [
                   </td>
                   <td class="nz-deploy-col-status" data-status-cell>
                     <StatusPill status={deploymentPill(item.status)} label={deploymentPillLabel(item.status, item.statusLabel)} kind="deploy" />
+                  </td>
+                  <td class="nz-deploy-col-actions">
+                    {item.can.rollback && (
+                      <>
+                        <Button
+                          variant="icon"
+                          icon="more"
+                          label={`Actions for ${item.service.name} ${item.shortCommit ?? item.title}`}
+                          popovertarget={`nz-deploy-menu-${item.id}`}
+                          aria-haspopup="menu"
+                          aria-expanded="false"
+                        />
+                        <Menu id={`nz-deploy-menu-${item.id}`} label={`Actions for ${item.service.name}`} placement="bottom-end">
+                          <MenuItem
+                            data-service-action="rollback"
+                            data-deployment-id={item.id}
+                            data-deployment-base={`${base}/`}
+                            data-confirm-text={rollbackConfirm(item)}
+                            data-confirm-label="Redeploy this version"
+                          >
+                            Redeploy this version
+                          </MenuItem>
+                        </Menu>
+                      </>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -155,5 +193,8 @@ const statusOptions = [
       )
     }
   </div>
+  <Fragment slot="dialogs">
+    <ConfirmActionDialog />
+  </Fragment>
 </AppShell>
 )}

@@ -1105,14 +1105,19 @@
     min-height: 41px;
     padding: 6px 14px 6px 20px;
     border: 0;
-    border-top: 1px solid var(--nz-line);
     border-radius: 0;
     font-size: 12px;
     line-height: 16px;
   }
 
-  .nz-fold li:first-child > .nz-deploy-row {
-    border-top: 0;
+  /* With row menus (spec 33.2) the menu's button takes the row's right padding. */
+  .nz-fold .nz-deploy-rows--menus .nz-deploy-row {
+    padding-right: 8px;
+  }
+
+  .nz-fold .nz-deploy-row-menu,
+  .nz-fold .nz-deploy-menu-slot {
+    margin-right: 10px;
   }
 
   /* One line (spec 32.18): the title in 500 weight, cut with an ellipsis, then the short commit

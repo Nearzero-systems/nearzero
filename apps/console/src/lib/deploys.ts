@@ -1,3 +1,4 @@
+import { rollbackConfirmText, rollbackVersionName, shortCommit } from "@nearzero/shared/browser";
 import { ApiError } from "./api-error.ts";
 import type { DeployStart } from "./data/types.ts";
 
@@ -299,4 +300,52 @@ export function liveUrl(hostnames: readonly { url: string; service: unknown }[])
 export function liveAtFromLog(text: string): string | null {
   const match = text.match(/It's live at: (https?:\/\/[^\s,]+)/);
   return match?.[1] ?? null;
+}
+
+// ---- Rollbacks (spec 33.2, 33.2a)
+
+/**
+ * The version "Redeploy this version" goes back to, as its confirmation names it: the short
+ * commit, else when it went live ("the version of 2026-12-09 14:05 UTC"), the words the
+ * rollback's own title uses when it has neither a commit nor an image digest.
+ */
+export function rollbackVersion(deployment: {
+  commit: string | null;
+  finishedAt: string | null;
+  createdAt: string;
+}): string {
+  return rollbackVersionName({
+    commit: deployment.commit,
+    imageDigest: null,
+    at: new Date(deployment.finishedAt ?? deployment.createdAt),
+  });
+}
+
+/** 'Go back to 4f2a91c "Fix checkout totals"? Your current variables and settings are kept.' */
+export function rollbackConfirm(deployment: {
+  commit: string | null;
+  title: string;
+  finishedAt: string | null;
+  createdAt: string;
+}): string {
+  return rollbackConfirmText(rollbackVersion(deployment), deployment.title);
+}
+
+/** A rollback's target as its deployment page links it: '4f2a91c "Fix checkout totals"'. */
+export function rolledBackTo(target: { commit: string | null; title: string }): string {
+  const commit = shortCommit(target.commit);
+  return commit ? `${commit} "${target.title}"` : target.title;
+}
+
+/**
+ * Splits a sentence around the phrase that becomes a link, such as "Backups tab" in the
+ * database note (33.2a), so the words stay the shared ones. Null when the phrase isn't there.
+ */
+export function aroundLink(
+  text: string,
+  phrase: string,
+): { before: string; link: string; after: string } | null {
+  const at = text.indexOf(phrase);
+  if (at < 0) return null;
+  return { before: text.slice(0, at), link: phrase, after: text.slice(at + phrase.length) };
 }

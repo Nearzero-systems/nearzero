@@ -1,5 +1,7 @@
 ---
+import { ROLLBACK_DATABASE_NOTE } from "@nearzero/shared/browser";
 import DeployLog from "../../../../components/deploys/DeployLog.astro";
+import PushDeploysPaused from "../../../../components/deploys/PushDeploysPaused.astro";
 import ConfirmActionDialog from "../../../../components/services/ConfirmActionDialog.astro";
 import Button from "../../../../components/ui/Button.astro";
 import EmptyState from "../../../../components/ui/EmptyState.astro";
@@ -9,17 +11,23 @@ import Time from "../../../../components/ui/Time.astro";
 import UrlRow from "../../../../components/ui/UrlRow.astro";
 import AppShell from "../../../../layouts/AppShell.astro";
 import {
+  aroundLink,
   deploymentPill,
   deploymentPillLabel,
   durationLabel,
+  rollbackConfirm,
+  rolledBackTo,
   TRIGGER_LABELS,
 } from "../../../../lib/deploys.ts";
 import { dashboardContext } from "../../../../lib/page.ts";
 import { dashboardPath, servicePath } from "../../../../lib/routes.ts";
 
 // A deployment's detail (spec 11.2) at its own address: Open service, Redeploy (apps and
-// Compose, not while building), Cancel (queued and building), the fields, and the build log,
-// which streams while it runs (client/deploy-log.ts) and refreshes the page when it ends.
+// Compose, not while building), Redeploy this version (an earlier successful version, spec
+// 33.2), Cancel (queued and building), the fields, and the build log, which streams while it
+// runs (client/deploy-log.ts) and refreshes the page when it ends. A database's earlier version
+// points to Restore on its Backups tab instead; a rollback links the version it went back to, and
+// the one that paused its service's push deploys says so, with Resume push deploys (33.2a).
 const ctx = await dashboardContext(Astro);
 if (ctx instanceof Response) return ctx;
 const slug = ctx.workspace.slug;
@@ -59,6 +67,23 @@ const fields: [string, string | null][] = deployment
       ["Server", deployment.server.name],
     ]
   : [];
+// Databases have no rollback: their earlier versions point to Restore on the Backups tab.
+const databaseNote =
+  deployment?.service.type === "database" && deployment.status === "previous" && serviceHref
+    ? aroundLink(ROLLBACK_DATABASE_NOTE, "Backups tab")
+    : null;
+const backupsHref =
+  databaseNote && deployment?.service.id && deployment.project.id && deployment.environment.id
+    ? servicePath(
+        slug,
+        deployment.project.id,
+        deployment.environment.id,
+        deployment.service.id,
+        "backups",
+      )
+    : null;
+const rollbackOf = deployment?.rollbackOf ?? null;
+const paused = deployment?.pushDeploysPaused ?? null;
 const now = new Date();
 function triggerLabel(trigger: string): string {
   const label = TRIGGER_LABELS[trigger] ?? trigger;
@@ -97,6 +122,18 @@ function triggerLabel(trigger: string): string {
                 Redeploy
               </Button>
             )}
+            {deployment.can.rollback && (
+              <Button
+                variant="outline"
+                data-service-action="rollback"
+                data-deployment-id={deployment.id}
+                data-deployment-base={`${list}/`}
+                data-confirm-text={rollbackConfirm(deployment)}
+                data-confirm-label="Redeploy this version"
+              >
+                Redeploy this version
+              </Button>
+            )}
             {deployment.can.cancel && (
               <Button
                 variant="outline"
@@ -112,7 +149,15 @@ function triggerLabel(trigger: string): string {
           </div>
         </div>
 
+        {paused && (
+          <PushDeploysPaused serviceId={paused.serviceId} canResume={paused.canResume} />
+        )}
         <div class="nz-body">
+          {databaseNote && backupsHref && (
+            <p class="nz-inline-note nz-deployment-note" data-rollback-database-note>
+              {databaseNote.before}<a class="nz-text-link" href={backupsHref}>{databaseNote.link}</a>{databaseNote.after}
+            </p>
+          )}
           <div class="nz-acc-box">
             <details class="nz-acc" open>
               <summary class="nz-acc-head">
@@ -145,10 +190,20 @@ function triggerLabel(trigger: string): string {
                   </dd>
                 </div>
                 {fields.filter(([, value]) => value).map(([label, value]) => (
-                  <div>
-                    <dt>{label}</dt>
-                    <dd class:list={[(label === "Commit" || label === "Repository") && "nz-code", label === "Error" && "nz-danger-text"]}>{value}</dd>
-                  </div>
+                  <>
+                    <div>
+                      <dt>{label}</dt>
+                      <dd class:list={[(label === "Commit" || label === "Repository") && "nz-code", label === "Error" && "nz-danger-text"]}>{value}</dd>
+                    </div>
+                    {label === "Deployment" && rollbackOf && (
+                      <div>
+                        <dt>Rolled back to</dt>
+                        <dd data-rolled-back-to>
+                          <a class="nz-text-link" href={`${list}/${encodeURIComponent(rollbackOf.id)}`}>{rolledBackTo(rollbackOf)}</a>
+                        </dd>
+                      </div>
+                    )}
+                  </>
                 ))}
                 <div>
                   <dt>Deployed</dt>

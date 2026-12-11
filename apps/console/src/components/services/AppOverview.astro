@@ -2,6 +2,7 @@
 import type { DeploymentView, ServiceDetail, ServiceHostnames } from "../../lib/data/index.ts";
 import { sourceFacts } from "../../lib/git-providers.ts";
 import { applicationSource, SERVICE_STATUS, servicePortFact } from "../../lib/projects.ts";
+import { dashboardPath } from "../../lib/routes.ts";
 import { appSource } from "../../lib/runtime-rules.ts";
 import DeployLive from "../deploys/DeployLive.astro";
 import DeploymentsPanel from "../deploys/DeploymentsPanel.astro";
@@ -120,6 +121,10 @@ const tabs = [
 
     {shownSource.type !== "image" && <BuildPanel service={service} />}
 
-    <DeploymentsPanel serviceName={service.name} deployments={deployments} />
+    <DeploymentsPanel
+      serviceName={service.name}
+      deployments={deployments}
+      deploymentsBase={`${dashboardPath(workspace, "deployments")}/`}
+    />
   </div>
 </div>

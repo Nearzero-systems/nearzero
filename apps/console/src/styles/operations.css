@@ -398,25 +398,42 @@
     list-style: none;
   }
 
-  .nz-deploy-row {
+  /* A row is its own button (it opens the log) and, for an earlier version that can go back,
+     a row menu's button beside it (spec 33.2), never inside it. The hairline and the hover tint
+     belong to the whole line. In a list with menus, rows without one keep the menu's room, so
+     the pills line up. */
+  .nz-deploy-item {
     display: flex;
     align-items: center;
-    gap: 8px;
-    width: 100%;
-    padding: 8px 4px;
     border-top: 1px solid var(--nz-line);
+  }
+
+  .nz-deploy-item:first-child {
+    border-top: 0;
+  }
+
+  .nz-deploy-item:hover {
+    background: var(--nz-hover);
+  }
+
+  .nz-deploy-row {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 8px 4px;
     background: none;
     color: inherit;
     text-align: left;
     cursor: pointer;
   }
 
-  li:first-child > .nz-deploy-row {
-    border-top: 0;
-  }
-
-  .nz-deploy-row:hover {
-    background: var(--nz-hover);
+  .nz-deploy-row-menu,
+  .nz-deploy-menu-slot {
+    flex: none;
+    width: 26px;
+    margin-right: 4px;
   }
 
   .nz-deploy-row-main {
@@ -489,6 +506,13 @@
     display: block;
   }
 
+  /* The row menu's cell (spec 33.2): as wide as its button, after Status's own padding. Rows
+     without a menu leave it empty. */
+  .nz-deployments-table .nz-table :is(th, td).nz-deploy-col-actions {
+    padding-left: 0;
+    padding-right: 8px;
+  }
+
   /* Desktops (spec 32.18): every column fits with no sideways scroll and Status is never cut.
      The table is a grid whose rows share its columns. Type, Deployed, Duration and Status keep
      their natural width, and so do Project, Environment and Server unless that would push the
@@ -504,7 +528,7 @@
       display: grid;
       grid-template-columns:
         minmax(auto, 1fr) max-content repeat(3, minmax(auto, max-content))
-        max-content max-content max-content;
+        max-content max-content max-content max-content;
     }
 
     .nz-deployments-table .nz-table thead,
@@ -550,13 +574,14 @@
 
   /* Narrow desktops (1024 to 1279px): the room is tight, so cells are padded 6px at the sides
      (8px at the table's edges) and the time and duration may take two lines (the rows are two lines tall anyway). From
-     about 1100px that leaves ordinary names ("production", a 20-character project, "Nearzero
-     host") their natural width; below it they're cut evenly as above. */
+     about 1130px that leaves ordinary names ("production", a 20-character project, "Nearzero
+     host") their natural width (1100px before the row menus' column, spec 33.2a); below it
+     they're cut evenly as above. */
   @media (min-width: 1024px) and (max-width: 1279.98px) {
     .nz-deployments-table .nz-table {
       grid-template-columns:
         minmax(auto, 1fr) max-content repeat(3, minmax(auto, max-content))
-        min-content min-content max-content;
+        min-content min-content max-content max-content;
     }
 
     .nz-deployments-table .nz-table th,
@@ -571,6 +596,10 @@
 
     .nz-deployments-table .nz-table :is(th, td):last-child {
       padding-right: 8px;
+    }
+
+    .nz-deployments-table .nz-table :is(th, td).nz-deploy-col-actions {
+      padding-left: 0;
     }
 
     .nz-deployments-table .nz-table td.nz-deploy-col-time,
@@ -628,6 +657,28 @@
     .nz-deployments-table td.nz-deploy-col-time {
       grid-area: time;
       justify-self: end;
+    }
+
+    /* Row menus (spec 33.2) at the right of the status and time, every row keeping their room
+       once any row has one, so the pills line up. */
+    .nz-table-wrap.nz-deployments-table .nz-table tbody tr td.nz-deploy-col-actions {
+      display: none;
+      grid-area: actions;
+    }
+
+    .nz-deployments-table:has(td.nz-deploy-col-actions .nz-btn) .nz-table tbody tr {
+      grid-template-columns: minmax(0, 1fr) auto 26px;
+      grid-template-areas:
+        "main status actions"
+        "main time actions";
+    }
+
+    .nz-table-wrap.nz-deployments-table:has(td.nz-deploy-col-actions .nz-btn)
+      .nz-table
+      tbody
+      tr
+      td.nz-deploy-col-actions {
+      display: block;
     }
   }
 
@@ -722,6 +773,12 @@
     overflow-wrap: anywhere;
   }
 
+  /* A database's earlier version points to Restore on its Backups tab (spec 33.2). */
+  .nz-deployment-note {
+    margin: 0 0 12px;
+    overflow-wrap: anywhere;
+  }
+
   .nz-pager {
     display: flex;
     flex-wrap: wrap;
@@ -803,7 +860,8 @@
     gap: 6px;
   }
 
-  .nz-pending + .nz-live-at {
+  .nz-pending + .nz-live-at,
+  .nz-pending + .nz-pending {
     margin: 8px 12px 0;
   }
 

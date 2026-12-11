@@ -11,9 +11,12 @@ import { dismissToasts, showToast } from "./toasts.ts";
  * Deploying goes through the same `startDeploy` as the pages' data layer (lib/deploys.ts).
  *
  * - `data-service-action="deploy|redeploy|start|stop|reload"` with `data-service-id` and
- *   `data-confirm-text`, or `data-service-action="cancel|redeploy-deployment"` with
+ *   `data-confirm-text`, or `data-service-action="cancel|redeploy-deployment|rollback"` with
  *   `data-deployment-id`: "Confirm action" first, then the call, then a toast that names the
  *   action (errors stay until dismissed) and the page refreshes or follows the new deploy.
+ *   `rollback` is "Redeploy this version" (spec 33.2), which opens the new deployment.
+ * - `data-service-action="resume-push"` with `data-service-id`: Resume push deploys after a
+ *   rollback (33.2a), the API's words as the toast.
  * - `data-deploy="<service id>"` deploys at once (inside dialogs that already asked).
  * - A form with `data-deploy-on-save="<service id>"` deploys after it saved ("Save & deploy").
  * - `[data-deploy-watch]` (a service page while a deploy runs) follows that deploy and refreshes
@@ -210,20 +213,34 @@ async function cancelDeployment(deploymentId: string): Promise<boolean> {
   }
 }
 
-/** Redeploy from a deployment (spec 11.2): "Redeployment queued", then open the new one. */
-async function redeployDeployment(deploymentId: string, opener: HTMLElement): Promise<void> {
+/**
+ * Starts a deployment from an earlier one and opens it: Redeploy (spec 11.2, "Redeployment
+ * queued") and Redeploy this version (33.2, "Rollback started" or the queue's words). The
+ * opener says "Redeploying" meanwhile; a refusal shows the API's words (a 409 for a version that
+ * can't go back) and stays until dismissed.
+ */
+async function startFromDeployment(
+  deploymentId: string,
+  opener: HTMLElement,
+  what: "redeploy" | "rollback",
+): Promise<void> {
+  // A row menu's item stays as it is: its menu has closed.
+  const inMenu = opener.closest("[data-menu]") !== null;
   const label = opener.textContent;
   opener.setAttribute("aria-disabled", "true");
-  opener.textContent = "Redeploying";
+  if (!inMenu) opener.textContent = "Redeploying";
   try {
     const answer = await callApi<{
       deployment: { id: string; service?: { id: string | null } | null };
       message: string;
-    }>("POST", `/deployments/${encodeURIComponent(deploymentId)}/redeploy`);
+    }>("POST", `/deployments/${encodeURIComponent(deploymentId)}/${what}`);
     const serviceId = answer.deployment.service?.id;
     if (serviceId) dismissToasts(deployOfferTag(serviceId));
-    showToast(answer.message || "Redeployment queued", { tone: "success" });
-    opener.textContent = "Waiting for logs";
+    showToast(
+      answer.message || (what === "rollback" ? "Rollback started" : "Redeployment queued"),
+      { tone: "success" },
+    );
+    if (!inMenu) opener.textContent = "Waiting for logs";
     const base = opener.dataset.deploymentBase;
     if (base) {
       await navigate(`${base}${encodeURIComponent(answer.deployment.id)}`);
@@ -234,7 +251,24 @@ async function redeployDeployment(deploymentId: string, opener: HTMLElement): Pr
     showToast(asApiError(error).message, { tone: "error", persist: true });
   } finally {
     opener.removeAttribute("aria-disabled");
-    opener.textContent = label;
+    if (!inMenu) opener.textContent = label;
+  }
+}
+
+/** Resume push deploys after a rollback (33.2a): the API's words, then the note goes away. */
+async function resumePushDeploys(serviceId: string): Promise<boolean> {
+  try {
+    const answer = await callApi<{ resumed: boolean; message: string }>(
+      "POST",
+      `/services/${encodeURIComponent(serviceId)}/push-deploys/resume`,
+    );
+    showToast(answer.message || "Push deploys resumed. The next push deploys.", {
+      tone: "success",
+    });
+    return true;
+  } catch (error) {
+    showToast(asApiError(error).message, { tone: "error", persist: true });
+    return false;
   }
 }
 
@@ -249,7 +283,11 @@ async function run(opener: HTMLElement): Promise<void> {
   } else if (action === "cancel") {
     if (await cancelDeployment(opener.dataset.deploymentId ?? "")) await refreshPage();
   } else if (action === "redeploy-deployment") {
-    await redeployDeployment(opener.dataset.deploymentId ?? "", opener);
+    await startFromDeployment(opener.dataset.deploymentId ?? "", opener, "redeploy");
+  } else if (action === "rollback") {
+    await startFromDeployment(opener.dataset.deploymentId ?? "", opener, "rollback");
+  } else if (action === "resume-push") {
+    if (await resumePushDeploys(serviceId)) await refreshPage();
   } else if (action === "make-public" || action === "make-private") {
     // Make public / Make private (spec 8.2): the API restarts a deployed database by itself.
     try {

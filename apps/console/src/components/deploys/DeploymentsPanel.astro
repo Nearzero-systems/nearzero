@@ -1,8 +1,11 @@
 ---
 import { DEPLOY_TRIGGER_LABELS } from "@nearzero/shared/browser";
 import type { DeploymentView } from "../../lib/data/index.ts";
-import { deploymentPill, deploymentPillLabel } from "../../lib/deploys.ts";
+import { deploymentPill, deploymentPillLabel, rollbackConfirm } from "../../lib/deploys.ts";
+import Button from "../ui/Button.astro";
 import Fold from "../ui/Fold.astro";
+import Menu from "../ui/Menu.astro";
+import MenuItem from "../ui/MenuItem.astro";
 import StatusPill from "../ui/StatusPill.astro";
 import Time from "../ui/Time.astro";
 import DeployDescription from "./DeployDescription.astro";
@@ -13,15 +16,23 @@ import DeployDescription from "./DeployDescription.astro";
  * Webhook, Agent, Redeploy) on one line cut with an ellipsis (spec 32.18), the calendar time and
  * a round status pill. A row opens "Deployment logs"
  * (DeploymentLogDialog) with Copy and Close.
+ *
+ * An earlier successful version of an app or Compose service, for people with deploy rights, has
+ * a row menu beside its row with Redeploy this version (spec 33.2), which asks first and then
+ * opens the new deployment under `deploymentsBase` (client/deploys.ts). The menu's button sits
+ * beside the row's own button, never inside it, so opening the menu doesn't open the log.
  */
 interface Props {
   serviceName: string;
   deployments: DeploymentView[];
   open?: boolean;
+  /** The Deployments page's address with a trailing slash, where a rollback opens. */
+  deploymentsBase?: string;
 }
 
-const { serviceName, deployments, open = true } = Astro.props;
+const { serviceName, deployments, open = true, deploymentsBase } = Astro.props;
 const now = new Date();
+const menus = deployments.some((item) => item.can.rollback);
 ---
 
 <Fold
@@ -34,29 +45,57 @@ const now = new Date();
     deployments.length === 0 ? (
       <p class="nz-fold-empty">No deployments yet. Each deploy of {serviceName} shows here with its status and log.</p>
     ) : (
-      <ul class="nz-deploy-rows">
-        {deployments.map((item) => (
-          <li>
-            <button
-              type="button"
-              class="nz-deploy-row"
-              data-dialog-open="nz-deployment-log"
-              data-deployment-log-open={item.id}
-              data-deployment-live={item.status === "queued" || item.status === "building" ? "true" : "false"}
-              data-dialog-fill={JSON.stringify({ title: item.title, status: item.statusLabel })}
-            >
-              <span class="nz-deploy-row-main">
-                <DeployDescription
-                  title={item.title}
-                  shortCommit={item.shortCommit}
-                  trigger={item.trigger !== "manual" || item.shortCommit ? (DEPLOY_TRIGGER_LABELS[item.trigger] ?? "Manual") : null}
-                />
-              </span>
-              <Time date={item.createdAt} now={now} class="nz-dim nz-deploy-row-time" />
-              <StatusPill status={deploymentPill(item.status)} label={deploymentPillLabel(item.status, item.statusLabel)} kind="deploy" />
-            </button>
-          </li>
-        ))}
+      <ul class:list={["nz-deploy-rows", menus && "nz-deploy-rows--menus"]}>
+        {deployments.map((item) => {
+          const menuId = `nz-deploy-menu-${item.id}`;
+          return (
+            <li class="nz-deploy-item" data-deploy-item={item.id}>
+              <button
+                type="button"
+                class="nz-deploy-row"
+                data-dialog-open="nz-deployment-log"
+                data-deployment-log-open={item.id}
+                data-deployment-live={item.status === "queued" || item.status === "building" ? "true" : "false"}
+                data-dialog-fill={JSON.stringify({ title: item.title, status: item.statusLabel })}
+              >
+                <span class="nz-deploy-row-main">
+                  <DeployDescription
+                    title={item.title}
+                    shortCommit={item.shortCommit}
+                    trigger={item.trigger !== "manual" || item.shortCommit ? (DEPLOY_TRIGGER_LABELS[item.trigger] ?? "Manual") : null}
+                  />
+                </span>
+                <Time date={item.createdAt} now={now} class="nz-dim nz-deploy-row-time" />
+                <StatusPill status={deploymentPill(item.status)} label={deploymentPillLabel(item.status, item.statusLabel)} kind="deploy" />
+              </button>
+              {item.can.rollback && (
+                <>
+                  <Button
+                    variant="icon"
+                    icon="more"
+                    class="nz-deploy-row-menu"
+                    label={`Actions for ${item.title}`}
+                    popovertarget={menuId}
+                    aria-haspopup="menu"
+                    aria-expanded="false"
+                  />
+                  <Menu id={menuId} label={`Actions for ${item.title}`} placement="bottom-end">
+                    <MenuItem
+                      data-service-action="rollback"
+                      data-deployment-id={item.id}
+                      data-deployment-base={deploymentsBase}
+                      data-confirm-text={rollbackConfirm(item)}
+                      data-confirm-label="Redeploy this version"
+                    >
+                      Redeploy this version
+                    </MenuItem>
+                  </Menu>
+                </>
+              )}
+              {menus && !item.can.rollback && <span class="nz-deploy-menu-slot" aria-hidden="true" />}
+            </li>
+          );
+        })}
       </ul>
     )
   }

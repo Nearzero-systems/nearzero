@@ -265,7 +265,8 @@
     padding-top: 16px;
   }
 
-  .nz-cs-notes .nz-live-at {
+  .nz-cs-notes .nz-live-at,
+  .nz-cs-notes .nz-pending {
     margin: 0;
   }
 

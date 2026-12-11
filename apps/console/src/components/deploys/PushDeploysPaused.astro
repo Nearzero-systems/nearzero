@@ -1,0 +1,39 @@
+---
+import { PUSH_DEPLOYS_PAUSED_NOTE } from "@nearzero/shared/browser";
+import Button from "../ui/Button.astro";
+import Icon from "../ui/Icon.astro";
+
+/**
+ * "Push deploys are paused because you rolled back." (spec 33.2, 33.2a), on the service page
+ * (apps under the header, Compose under its actions) and on the rollback deployment's page, in
+ * the "changes waiting" banner's look. Resume push deploys shows to people with configure
+ * rights; it asks nothing first, since the pause only holds back the next push
+ * (client/deploys.ts).
+ */
+interface Props {
+  serviceId: string;
+  canResume: boolean;
+  class?: string;
+}
+
+const { serviceId, canResume, class: className } = Astro.props;
+---
+
+<div class:list={["nz-pending", className]} role="status" data-push-paused={serviceId}>
+  <Icon name="info" />
+  <p class="nz-pending-text">{PUSH_DEPLOYS_PAUSED_NOTE}</p>
+  {
+    canResume && (
+      <span class="nz-pending-tools">
+        <Button
+          variant="outline"
+          data-service-action="resume-push"
+          data-service-id={serviceId}
+          data-no-confirm="true"
+        >
+          Resume push deploys
+        </Button>
+      </span>
+    )
+  }
+</div>

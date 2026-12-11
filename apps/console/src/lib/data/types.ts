@@ -426,6 +426,11 @@ export interface ServiceDetail extends ServiceView {
    * deploying, when its variables can't be read, and for Compose; absent from older answers.
    */
   pendingChanges?: PendingChanges | null;
+  /**
+   * Push deploys paused by a rollback (spec 33.2a): the rollback, the commit it went back to and
+   * when it went live; null while pushes deploy. Absent from older answers.
+   */
+  pushDeploysPaused?: { deploymentId: string; commit: string | null; at: string } | null;
 }
 
 /**

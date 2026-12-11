@@ -12,6 +12,7 @@ import { composeFile, composeFormat } from "../../lib/projects.ts";
 import { dashboardPath } from "../../lib/routes.ts";
 import DeployLive from "../deploys/DeployLive.astro";
 import DeploymentsPanel from "../deploys/DeploymentsPanel.astro";
+import PushDeploysPaused from "../deploys/PushDeploysPaused.astro";
 import Button from "../ui/Button.astro";
 import Dialog from "../ui/Dialog.astro";
 import Field from "../ui/Field.astro";
@@ -39,7 +40,9 @@ import ServiceVariables from "./ServiceVariables.astro";
  * the container picker and a terminal box; the Variables card; "Containers" with its table and row menu; Volume backups;
  * then what 1.0 adds: Deployments, Domains per inner service, the deploy webhook (repositories)
  * and the Danger zone. Preview, the containers and their actions load in the browser
- * (client/compose.ts); every action asks "Confirm action" first (client/deploys.ts).
+ * (client/compose.ts); every action asks "Confirm action" first (client/deploys.ts). After a
+ * rollback a note under the buttons says push deploys are paused, with Resume push deploys
+ * (spec 33.2).
  */
 interface Props {
   service: ServiceDetail;
@@ -210,6 +213,11 @@ const innerServices = overview?.services ?? [];
     }
   </div>
   <div class="nz-cs-notes">
+    {
+      service.pushDeploysPaused && (
+        <PushDeploysPaused serviceId={service.id} canResume={service.can.configure} />
+      )
+    }
     <LiveAt serviceId={service.id} />
     {
       overview?.formatNote && (
@@ -354,7 +362,12 @@ const innerServices = overview?.services ?? [];
     </div>
     <div class="nz-cs-body">
       <div class="nz-folds">
-        <DeploymentsPanel serviceName={service.name} deployments={deployments} open />
+        <DeploymentsPanel
+          serviceName={service.name}
+          deployments={deployments}
+          deploymentsBase={`${dashboardPath(workspace, "deployments")}/`}
+          open
+        />
       </div>
     </div>
   </section>

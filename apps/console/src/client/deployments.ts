@@ -7,7 +7,9 @@ import { refreshPage } from "./api.ts";
  * The Deployments page in the browser (spec 11.1): the search applies after a short pause and
  * the filters at once (both change the address, so a view can be shared), and running and queued
  * rows update live from GET /deployments/stream. A deployment that isn't on the page yet (a new
- * one) reloads the first page; "… so far" durations tick while building.
+ * one) reloads the first page; "… so far" durations tick while building. So does one that went
+ * live, which turns its service's running version into Previous version, with the row menu's
+ * Redeploy this version (spec 33.2), and one whose row menu comes or goes.
  */
 
 let source: EventSource | null = null;
@@ -72,15 +74,24 @@ function follow(page: HTMLElement): void {
       `[data-deployment-row="${CSS.escape(deployment.id)}"]`,
     );
     if (row) {
+      const wentLive =
+        (row.dataset.status === "queued" || row.dataset.status === "building") &&
+        (deployment.status === "active" || deployment.status === "not_running");
+      const menuChanged = (row.dataset.rollback === "true") !== (deployment.can?.rollback === true);
       updateRow(row, deployment);
+      if (wentLive || menuChanged) reloadSoon();
       return;
     }
     // A new deployment shows on the first page of an unfiltered or matching view.
     const params = new URLSearchParams(location.search);
     if ((params.get("page") ?? "1") !== "1") return;
-    window.clearTimeout(reloadTimer);
-    reloadTimer = window.setTimeout(() => void refreshPage(), 800);
+    reloadSoon();
   });
+}
+
+function reloadSoon(): void {
+  window.clearTimeout(reloadTimer);
+  reloadTimer = window.setTimeout(() => void refreshPage(), 800);
 }
 
 function stop(): void {
