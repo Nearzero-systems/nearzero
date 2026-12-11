@@ -163,6 +163,23 @@ These choices fill in 33.2. Where they and 33.2 disagree, 33.2 wins.
 - While `pushDeploysPaused` is set, the service page (apps and Compose) and the rollback deployment's page show "Push deploys are paused because you rolled back." with **Resume push deploys**.
 - The deploy settings card has a number field "Versions kept for rollback" (1–20), with the disk space line underneath: "Kept images use 1.2 GB on <server>." or "Couldn't read the kept images: <why>".
 
+What building the console settled (2026-12-11):
+- **Naming the version.** The confirmation names a version by its short commit. Without one it says "the version of 2026-12-09 14:05 UTC" (when it went live), since the console isn't given the image digest.
+- **Row menus.** The menu holds one item, Redeploy this version.
+  - On the Deployments list it has a column of its own at the right, headed "Actions" for screen readers only. Rows without a menu leave the cell empty.
+  - That column takes 34px. Ordinary project, environment and server names (32.18) now stay whole from about 1130px wide, not 1100px. Below that they are cut as before.
+  - In the Deployments panel its button sits beside the row's button, not inside it, so opening it never opens the log. Rows without a menu keep its room, so the pills line up.
+  - On phones it sits at the right of the status and time.
+  - The Deployments list reloads its rows when a deploy goes live, so the version it replaced gets its menu.
+- **The rollback's page** shows "Rolled back to" under Deployment, with the target's short commit and title ('4f2a91c "Fix checkout totals"'), linking the target. Without a commit, just its title.
+- **The pause note** sits where "changes waiting" does: under an app's header on every tab, under the Compose page's buttons, and under the deployment page's header.
+  - Resume push deploys shows only with configure rights, and asks nothing first. Its toast is the API's message.
+- **Versions kept for rollback**
+  - It is a row like the switches above it, described as "Images of this many earlier versions stay on the server, so going back to one needs no rebuild." On the Compose page it sits under the buttons.
+  - Save saves it. The browser refuses anything but a whole number from 1 to 20 with "Keep from 1 to 20 versions.", as the API does. The toast is "Versions kept for rollback saved".
+  - The disk line is read after the page shows, and only once its fold is open, since it asks the server.
+  - Before any version is kept it says "No versions are kept yet." For a server the person wasn't given it says "on its server". Someone who can't see the service's deployments gets no line.
+
 **The Agent**
 - `rollback_service` takes a service name and an optional version (a commit prefix or a deployment id). With no version it picks the newest "previous" deployment.
 - It confirms first with a form like delete_project's: "Roll web back to 4f2a91c "Fix checkout totals", deployed 2 days ago? Your current variables and settings are kept." with the buttons "Roll back" and "Cancel".

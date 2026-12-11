@@ -7,13 +7,14 @@ import { type AgentStack, startAgentStack } from "../test-support/agent-stack.ts
 
 /**
  * Spec 32.18 in the browser: long deployment descriptions don't push the table.
- * - The Deployments page at 1024, 1100, 1279, 1280 and 1440px in Light, Dark and Dusk: no
+ * - The Deployments page at 1024, 1100, 1130, 1279, 1280 and 1440px in Light, Dark and Dusk: no
  *   sideways scroll (page or table), every column header and every Status pill inside the table
  *   and uncut, the long message cut with an ellipsis on one line, its short commit and trigger
  *   whole after it, and ordinary project, environment and server names ("checkout-redesign-v2",
- *   "production", "Nearzero host") at their natural width, uncut, from 1100px. At 1024px only
- *   "production" can stay whole; the others are cut only as far as needed (Service at its
- *   narrowest), their whole text in their titles.
+ *   "production", "Nearzero host") at their natural width, uncut, from 1130px (1100px before
+ *   the row menus' column, spec 33.2a). Below it only "production" is sure to stay whole; the
+ *   others are cut only as far as needed (Service at its narrowest), their whole text in their
+ *   titles.
  * - A pathological project name is cut only so the table stays on the page (Service at its
  *   narrowest, the other names whole), and shows whole on hover (its title) and, wrapped, while
  *   its row has keyboard focus, with no column changing width.
@@ -188,7 +189,7 @@ afterAll(async () => {
 describe("the Deployments page (spec 32.18)", () => {
   test("at desktop widths every column shows, Status is never cut and the message is", async () => {
     for (const theme of THEMES) {
-      for (const width of [1024, 1100, 1279, 1280, 1440]) {
+      for (const width of [1024, 1100, 1130, 1279, 1280, 1440]) {
         const { context, page } = await newPage(width, theme);
         await open(page, `/${agent.workspace}/dashboard/deployments`);
         const where = `${width}px ${theme}`;
@@ -249,6 +250,8 @@ describe("the Deployments page (spec 32.18)", () => {
           "Deployed",
           "Duration",
           "Status",
+          // The row menus' column (spec 33.2), named for screen readers only.
+          "Actions",
         ]);
         for (const head of table.heads) {
           expect(head.inside && head.whole, `${where}: ${head.text}`).toBe(true);
@@ -262,23 +265,23 @@ describe("the Deployments page (spec 32.18)", () => {
         for (const pill of table.pills) {
           expect(pill.inside && pill.whole, `${where}: ${pill.text}`).toBe(true);
         }
-        // Project, environment and server at their natural width: from 1100px ordinary names
-        // aren't cut. At 1024px they can't all be whole (the columns' natural widths and
-        // Service's narrowest add up to more than the page), so "production" stays whole and the
-        // others are cut only as far as needed: Service is at its narrowest, its tightest message
-        // down to about one letter and its ellipsis. Every cut name keeps its whole text in its
-        // title.
+        // Project, environment and server at their natural width: from 1130px ordinary names
+        // aren't cut (1100px before the row menus' column took its 34px, spec 33.2a). Below it
+        // they can't all be whole (the columns' natural widths and Service's narrowest add up to
+        // more than the page), so "production" stays whole and the others are cut only as far as
+        // needed: Service is at its narrowest, its tightest message down to about one letter and
+        // its ellipsis. Every cut name keeps its whole text in its title.
         expect(table.names).toHaveLength(12);
         const sizes = `${table.widths.join(" ")} in ${table.wrap}`;
         for (const name of table.names) {
           expect([PROJECT, ENVIRONMENT, SERVER]).toContain(name.text);
           expect(name.title).toBe(name.text);
-          if (width >= 1100 || name.text === ENVIRONMENT) {
+          if (width >= 1130 || name.text === ENVIRONMENT) {
             expect(name.whole, `${where}: ${name.text} (${sizes})`).toBe(true);
           }
         }
         if (table.names.some((name) => !name.whole)) {
-          expect(width, `${where}: a name is cut (${sizes})`).toBe(1024);
+          expect(width, `${where}: a name is cut (${sizes})`).toBeLessThan(1130);
           expect(
             table.message,
             `${where}: Service isn't at its narrowest (${sizes})`,
@@ -317,7 +320,7 @@ describe("the Deployments page (spec 32.18)", () => {
     const db = new SQL(url.toString());
     await db`update deployment set project_name = ${ENDLESS} where status = 'active'`;
     try {
-      for (const width of [1024, 1100, 1279, 1440]) {
+      for (const width of [1024, 1100, 1130, 1279, 1440]) {
         const { context, page } = await newPage(width, "dusk");
         await open(page, `/${agent.workspace}/dashboard/deployments`);
         const where = `${width}px`;
@@ -364,15 +367,23 @@ describe("the Deployments page (spec 32.18)", () => {
           title: ENDLESS,
           inside: true,
         });
-        expect(resting.others.sort(), where).toEqual(
-          width >= 1100
-            ? [
-                ...Array(3).fill(PROJECT),
-                ...Array(4).fill(ENVIRONMENT),
-                ...Array(4).fill(SERVER),
-              ].sort()
-            : Array(4).fill(ENVIRONMENT),
-        );
+        if (width >= 1130 || width === 1024) {
+          expect(resting.others.sort(), where).toEqual(
+            width >= 1130
+              ? [
+                  ...Array(3).fill(PROJECT),
+                  ...Array(4).fill(ENVIRONMENT),
+                  ...Array(4).fill(SERVER),
+                ].sort()
+              : Array(4).fill(ENVIRONMENT),
+          );
+        } else {
+          // In between, "production" is sure to be whole; the others may be cut.
+          expect(
+            resting.others.filter((name) => name === ENVIRONMENT),
+            where,
+          ).toHaveLength(4);
+        }
         expect(resting.message, where).toBeLessThanOrEqual(resting.em * 1.5);
         // Too long for any of these widths: cut, and whole while its row has keyboard focus,
         // wrapped in its column: no column changes width.
