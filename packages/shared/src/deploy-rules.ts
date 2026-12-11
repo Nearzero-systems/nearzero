@@ -547,6 +547,57 @@ export function rollbackConfirmText(version: string, title: string): string {
   return `Go back to ${version} "${title}"? Your current variables and settings are kept.`;
 }
 
+// ---- Compose rollbacks (spec 33.2, 33.2a)
+
+/** A Compose version deployed before 0993: its files weren't kept. */
+export const ROLLBACK_NO_COMPOSE_FILES =
+  "This version was deployed before Nearzero kept Compose files, so it can't be brought back.";
+/** A repository stack's version whose commit wasn't recorded: its files can't be fetched again. */
+export const ROLLBACK_COMPOSE_NO_COMMIT =
+  "This version's commit wasn't recorded, so its files can't be fetched again. Deploy the commit you want instead.";
+
+/** A repository stack's version, on a Compose service that no longer deploys from a repository. */
+export function rollbackComposeNotGitMessage(version: string): string {
+  return `${version} came from a Git repository, and this Compose service no longer deploys from one, so it can't be brought back. Deploy the version you want instead.`;
+}
+
+/** "web", "web and api", "web, api and db". */
+function listWords(names: readonly string[]): string {
+  return names.length <= 1
+    ? (names[0] ?? "")
+    : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/** The deploy log's first line of a Compose rollback: which file it runs. */
+export function composeRollbackFileLine(version: string): string {
+  return `Using the Compose file that ran for ${version}.`;
+}
+
+/** Every built image of the version is still on the server: nothing is built. */
+export function composeRollbackReuseLine(version: string): string {
+  return `Using the images built for ${version}; nothing is rebuilt.`;
+}
+
+/**
+ * Built services that name their own image (`image:` beside `build:`): each build replaces that
+ * image, so no version of it is kept, and the stack is built again.
+ */
+export function composeOwnImageLine(services: readonly string[], version: string): string {
+  const one = services.length === 1;
+  return `${listWords(services)} ${one ? "names its own image" : "name their own images"}, which each build replaces, so ${version} is built again.`;
+}
+
+/** Pulled services that run the exact images the version pulled. */
+export function composePinnedLine(services: readonly string[], version: string): string {
+  const one = services.length === 1;
+  return `${listWords(services)} ${one ? "runs the exact image" : "run the exact images"} ${version} pulled, by digest.`;
+}
+
+/** A pulled service with no digest recorded: it runs its tag as written. */
+export function composeUnpinnedLine(service: string, image: string): string {
+  return `${service} isn't pinned: no digest was recorded for it, so it runs ${image} as that tag is today.`;
+}
+
 // ---- A container's last output in a deploy log (31b G2-01)
 
 /** How much of a crashed container's last output a deploy log keeps. */

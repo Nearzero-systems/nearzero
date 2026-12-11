@@ -18,7 +18,6 @@ import {
 } from "@nearzero/shared";
 import { sql } from "kysely";
 import { ObjectRegistry } from "../src/access/objects.ts";
-import { COMPOSE_ROLLBACK_UNAVAILABLE } from "../src/compose-runtime/deploy.ts";
 import { HostnameProviders } from "../src/deploys/hostnames.ts";
 import { pruneDeployments } from "../src/deploys/retention.ts";
 import { createJobCatalog } from "../src/jobs/catalog.ts";
@@ -444,48 +443,6 @@ describe("Redeploy this version (spec 33.2, 33.2a)", () => {
       title: "Rolled back to aaaaaaa",
       source: { type: "git" },
     });
-  });
-
-  test("a Compose service's rollback fails before anything changes, for now", async () => {
-    const { environments } = await makeProject(owner, "Stack");
-    const stack = (
-      await makeService(owner, environments.development as string, {
-        kind: "compose",
-        name: "stack",
-        settings: { format: "compose", composeFile: "services:\n  web:\n    image: nginx\n" },
-      })
-    ).service as { id: string; appName: string; projectId: string; environmentId: string };
-    const workspace = await h.test.db
-      .selectFrom("workspace")
-      .select("id")
-      .executeTakeFirstOrThrow();
-    const target = await h.test.db
-      .insertInto("deployment")
-      .values({
-        workspace_id: workspace.id,
-        service_id: stack.id,
-        project_id: stack.projectId,
-        environment_id: stack.environmentId,
-        service_kind: "compose",
-        service_name: "stack",
-        app_name: stack.appName,
-        project_name: "Stack",
-        environment_name: "development",
-        server_name: "Nearzero host",
-        status: "previous",
-        trigger: "manual",
-        finished_at: new Date(),
-      })
-      .returning("id")
-      .executeTakeFirstOrThrow();
-    expect((await deployment(target.id)).can.rollback).toBe(true);
-    const reply = await rollback(target.id);
-    expect(reply.status).toBe(202);
-    await runJobs();
-    const failed = await deployment(reply.body.deployment.id);
-    expect(failed.status).toBe("failed");
-    expect(failed.error).toBe(COMPOSE_ROLLBACK_UNAVAILABLE);
-    expect(runner.commands.some((command) => command.kind.startsWith("compose."))).toBe(false);
   });
 });
 

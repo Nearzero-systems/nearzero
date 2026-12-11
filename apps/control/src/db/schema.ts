@@ -647,6 +647,16 @@ export interface DeploymentTable {
    * when the runner didn't report one (an older runner) and for other sources.
    */
   image_digest: ColumnType<string | null, string | null | undefined, string | null>;
+  /**
+   * What a successful Compose deploy ran (0993, spec 33.2a), so a rollback can run it again:
+   * `{ composeFile, additionsFile, images: { <service>: <repo@sha256:…> } }`, the digests of its
+   * pulled services. Null before 1.2 and for other kinds (compose-runtime/rollback.ts reads it).
+   */
+  compose_files: ColumnType<
+    Record<string, unknown> | null,
+    string | null | undefined,
+    string | null
+  >;
   created_at: DbTime;
   started_at: Date | null;
   finished_at: Date | null;

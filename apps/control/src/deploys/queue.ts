@@ -460,8 +460,8 @@ export async function deployGoingOn(db: Db, target: string): Promise<boolean> {
  * Whether a deployment builds anything (G2-05): an app from Git or an uploaded archive does,
  * unless it is a Reload; an image app only pulls; a Compose stack does when one of its services
  * has a build step (a stack whose file isn't known yet counts as building); databases never do.
- * An app's rollback counts as no build (33.2a): it reuses its target's image, and only learns
- * on the server that the image is gone; then it says so (markBuilding).
+ * A rollback, of an app or a Compose stack, counts as no build (33.2a): it reuses its target's
+ * images, and only learns on the server that one is gone; then it says so (markBuilding).
  */
 async function deploymentBuilds(
   trx: Db,
@@ -469,7 +469,7 @@ async function deploymentBuilds(
 ): Promise<boolean> {
   if (row.service_kind !== "application" && row.service_kind !== "compose") return false;
   if (row.trigger === "reload" || !row.service_id) return false;
-  if (row.trigger === "rollback" && row.service_kind === "application") return false;
+  if (row.trigger === "rollback") return false;
   const service = await trx
     .selectFrom("service")
     .select("settings")

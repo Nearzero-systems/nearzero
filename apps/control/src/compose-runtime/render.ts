@@ -17,9 +17,10 @@ import { type FolderContext, placeOf } from "./privileged.ts";
  * service's variables. The additions carry Nearzero's labels (which service and deployment a
  * container belongs to, and the router's hostnames for it), drop container_name (so copies in
  * other environments and other stacks can't collide), tag built images per deployment (so a
- * failed deploy can go back to the previous images), and write bind mounts inside the service's
- * folder through ${NEARZERO_SERVICE_FOLDER}, the folder as the Docker Engine sees it. Secrets
- * never appear in them: values reach Compose only through the env file.
+ * failed deploy can go back to the previous images, and a rollback can run an earlier version's
+ * tags and pulled digests in their place, spec 33.2a), and write bind mounts inside the
+ * service's folder through ${NEARZERO_SERVICE_FOLDER}, the folder as the Docker Engine sees it.
+ * Secrets never appear in them: values reach Compose only through the env file.
  */
 
 export const COMPOSE_LABEL = "dev.nearzero.compose-service";
@@ -54,6 +55,11 @@ export interface AdditionsInput {
   /** null for Preview: the labels then say the deployment's id is set at deploy. */
   deploymentId: string | null;
   routes: RouteForLabels[];
+  /**
+   * The image an inner service runs instead of its own or its per-deployment tag: a rollback's
+   * version's built tags and pulled digests (spec 33.2a).
+   */
+  images?: Readonly<Record<string, string>>;
 }
 
 export interface Additions {
@@ -116,7 +122,10 @@ export function renderAdditions(input: AdditionsInput): Additions {
       entry.container_name = reset;
     }
     const built = service.build !== undefined && service.build !== null;
-    if (built && service.image === undefined) {
+    const image = input.images?.[name];
+    if (image !== undefined) {
+      entry.image = quoted(image);
+    } else if (built && service.image === undefined) {
       entry.image = quoted(builtImage(appName, name, deploymentId ?? "00000000"));
     }
     const ownLabels: Record<string, string> = {

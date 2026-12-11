@@ -6,6 +6,9 @@ import {
   CRASH_OUTPUT_MAX_CHARS,
   CRASH_OUTPUT_MAX_LINES,
   cleanContainerOutput,
+  composeOwnImageLine,
+  composePinnedLine,
+  composeUnpinnedLine,
   databaseConnectionUrl,
   firstFailureLine,
   GIT_URL_CREDENTIALS,
@@ -276,6 +279,24 @@ describe("rollback descriptions (spec 33.2a)", () => {
   test("the console's confirmation", () => {
     expect(rollbackConfirmText("4f2a91c", "Fix checkout totals")).toBe(
       'Go back to 4f2a91c "Fix checkout totals"? Your current variables and settings are kept.',
+    );
+  });
+
+  test("a Compose rollback's log names its services in plain words", () => {
+    expect(composePinnedLine(["web"], "4f2a91c")).toBe(
+      "web runs the exact image 4f2a91c pulled, by digest.",
+    );
+    expect(composePinnedLine(["web", "api", "db"], "4f2a91c")).toBe(
+      "web, api and db run the exact images 4f2a91c pulled, by digest.",
+    );
+    expect(composeOwnImageLine(["worker"], "4f2a91c")).toBe(
+      "worker names its own image, which each build replaces, so 4f2a91c is built again.",
+    );
+    expect(composeOwnImageLine(["web", "worker"], "4f2a91c")).toBe(
+      "web and worker name their own images, which each build replaces, so 4f2a91c is built again.",
+    );
+    expect(composeUnpinnedLine("db", "postgres:17")).toBe(
+      "db isn't pinned: no digest was recorded for it, so it runs postgres:17 as that tag is today.",
     );
   });
 });

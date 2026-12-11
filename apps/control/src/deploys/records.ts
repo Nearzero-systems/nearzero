@@ -24,8 +24,11 @@ import { isOurId, serviceTarget } from "../projects/objects.ts";
  * service: people with access to the service; a removed service's rows only owners and admins.
  */
 
-/** A deployment's columns as views read them; what it applied stays with "changes waiting". */
-export type DeploymentRow = Omit<Selectable<DeploymentTable>, "applied">;
+/**
+ * A deployment's columns as views read them; what it applied stays with "changes waiting", and
+ * the Compose files it ran with Compose rollbacks (compose-runtime/rollback.ts).
+ */
+export type DeploymentRow = Omit<Selectable<DeploymentTable>, "applied" | "compose_files">;
 
 export interface DeploymentView {
   id: string;

@@ -7,7 +7,9 @@ import type { FakeContainer, FakeRunner } from "./fake-runner.ts";
  * Compose runtime's runner commands on a FakeRunner the way the real runner would, against the
  * fake's pretend Docker. `compose.deploy` reads the two files it is sent, merges Nearzero's
  * labels over each service, and replaces the project's containers with one running container
- * per service. Tests steer it: a file Compose refuses, a pull that fails, a service that crashes.
+ * per service, answering the digests of the pulled ones' images (the FakeRunner's `digests`,
+ * none when `reportsDigests` is off). Tests steer it: a file Compose refuses, a pull that
+ * fails, a service that crashes.
  */
 
 export interface FakeCompose {
@@ -104,6 +106,7 @@ export function installFakeCompose(runner: FakeRunner): FakeCompose {
       }
     }
     const containers: { id: string; name: string; service: string; state: string }[] = [];
+    const digests: Record<string, string> = {};
     for (const [service, definition] of Object.entries(user?.services ?? {})) {
       const extra = additions?.services?.[service] ?? {};
       const id = `${"f".repeat(4)}${String(next++).padStart(8, "0")}${"0".repeat(52)}`;
@@ -139,8 +142,20 @@ export function installFakeCompose(runner: FakeRunner): FakeCompose {
       }
       containers.push({ id, name: container.name, service, state: container.state });
       write(` Container ${container.name}  Started\n`);
+      // As the runner reads them from the containers (spec 33.2a): a pulled image's digest, by
+      // the FakeRunner's rule; a built one has none.
+      if (definition.build === undefined) digests[service] = runner.digestOf(container.image);
     }
-    return { ok: true, stage: null, message: null, touched: true, containers, notConnected: [] };
+    return {
+      ok: true,
+      stage: null,
+      message: null,
+      touched: true,
+      containers,
+      notConnected: [],
+      // A runner from before 1.2 sends none.
+      ...(runner.reportsDigests ? { digests } : {}),
+    };
   });
   runner.extraHandlers.set("container.restart", async (params) => {
     const container = runner.containers.get(String(params.id));

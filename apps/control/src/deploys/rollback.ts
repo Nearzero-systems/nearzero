@@ -142,6 +142,7 @@ export async function rollbackTargetOf(
       "framework",
       "source",
       "applied",
+      "compose_files",
       "created_at",
       "finished_at",
     ])

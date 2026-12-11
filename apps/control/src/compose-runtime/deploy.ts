@@ -3,6 +3,7 @@ import {
   type ComposeDeployed,
   type ComposePrepared,
   cleanContainerOutput,
+  composeRollbackFileLine,
   NEARZERO_LABELS,
   PRIVATE_NETWORK,
 } from "@nearzero/shared";
@@ -19,7 +20,7 @@ import {
   routePrefix,
   writeLateNotes,
 } from "../deploys/pipeline.ts";
-import type { DeployOutcome } from "../deploys/queue.ts";
+import { type DeployOutcome, markBuilding } from "../deploys/queue.ts";
 import { movedNotFinalized } from "../migration/moves.ts";
 import { removeRoute, upsertRoute } from "../routing/routes.ts";
 import { HOST_TARGET } from "../runners/hub.ts";
@@ -32,6 +33,12 @@ import { hostDecision, recordApproval } from "./host-policy.ts";
 import { parseComposeFile, servicesOf } from "./model.ts";
 import { missingMessage, planStack, type StackPlan, saveInventory, webService } from "./plan.ts";
 import { builtImage, innerAlias, type RouteForLabels } from "./render.ts";
+import {
+  type ComposeRollbackImages,
+  composeRollbackImages,
+  composeRollbackTarget,
+  recordedDigests,
+} from "./rollback.ts";
 import {
   type ComposeSource,
   composeSourceOf,
@@ -58,6 +65,10 @@ import {
  * A failure before `up` leaves the running stack exactly as it was. A failure after it starts the
  * previous deployment's files again (their images are kept), or stops the new containers when
  * there was no earlier version.
+ *
+ * A successful deploy keeps what it ran on its deployment (`compose_files`, 0993), and a rollback
+ * runs an earlier deployment's files and images again with today's settings (spec 33.2a,
+ * rollback.ts).
  */
 
 export const NO_COMPOSE_FILE =
@@ -83,6 +94,7 @@ async function setFields(
     builder: string;
     image: string;
     source: string;
+    compose_files: string;
   }>,
 ): Promise<void> {
   await ctx.services.db
@@ -112,11 +124,15 @@ export async function stackVariables(
   };
 }
 
-/** Fetches a repository source onto the server (the app pipeline's fetch, same rules). */
+/**
+ * Fetches a repository source onto the server (the app pipeline's fetch, same rules). A
+ * rollback keeps its "Rolled back to …" description (33.2a).
+ */
 async function fetchRepository(
   ctx: PipelineContext,
   service: ServiceRow,
   source: Exclude<ComposeSource, { type: "raw" }>,
+  keepTitle: boolean,
 ): Promise<void> {
   const fetched = await fetchGitSource(ctx, {
     workspaceId: service.workspace_id,
@@ -127,7 +143,7 @@ async function fetchRepository(
   });
   await setFields(ctx, {
     commit_hash: fetched.commit,
-    title: fetched.subject.slice(0, 300) || ctx.deployment.title,
+    ...(keepTitle ? {} : { title: fetched.subject.slice(0, 300) || ctx.deployment.title }),
   });
 }
 
@@ -478,23 +494,23 @@ function hostnameRouteLabels(routes: HostnameRoute[], fallback: string | null): 
   });
 }
 
-/** A Compose service's rollback until its own pipeline lands (spec 33.2a "Compose"). */
-export const COMPOSE_ROLLBACK_UNAVAILABLE = "Compose rollbacks aren't available yet.";
-
 export async function deployCompose(
   ctx: PipelineContext,
   service: ServiceRow,
 ): Promise<DeployOutcome> {
   const { services, deployment, log, ops } = ctx;
   const { db } = services;
-  // Rollbacks of Compose services (33.2a) run the target's Compose files and images. Until they
-  // do, one fails here, before anything changes: the running version keeps serving.
-  if (deployment.trigger === "rollback") throw new DeployFailure(COMPOSE_ROLLBACK_UNAVAILABLE);
-  const source = composeSourceOf(service.settings);
+  const today = composeSourceOf(service.settings);
+  // A rollback runs its target's files (33.2a): a version it can't bring back fails here, before
+  // anything is fetched or changed, and the running stack keeps serving.
+  const rollback =
+    deployment.trigger === "rollback" ? await composeRollbackTarget(ctx, today) : null;
+  const source = rollback?.source ?? today;
   if (!source) throw new DeployFailure(NO_COMPOSE_FILE);
   const onHost = ops.target === HOST_TARGET;
   await setFields(ctx, {
-    source: JSON.stringify(describeComposeSource(source)),
+    // A rollback keeps the source its target recorded, saved when it was asked for.
+    ...(rollback ? {} : { source: JSON.stringify(describeComposeSource(source)) }),
     builder: "compose",
   });
   if (service.settings?.format === "stack") {
@@ -514,8 +530,8 @@ export async function deployCompose(
   let file: string;
   let extraEnvFiles: string[] = [];
   let checkValues: Record<string, string> = {};
-  if (source.type === "raw") log.line("Using the Compose file saved on this service.");
-  else await fetchRepository(ctx, service, source);
+  if (source.type !== "raw") await fetchRepository(ctx, service, source, rollback !== null);
+  else if (!rollback) log.line("Using the Compose file saved on this service.");
   ops.checkCancelled();
   const prepared = (await ops.command(
     "compose.prepare",
@@ -542,11 +558,15 @@ export async function deployCompose(
     );
   }
   if (source.type !== "raw") {
-    if (prepared.composeFile === null) {
+    if (rollback) {
+      // The file that ran, not the one at that commit now: they are the same unless it was moved.
+      file = rollback.files.composeFile;
+    } else if (prepared.composeFile === null) {
       throw new DeployFailure(`The repository has no Compose file at ./${source.composePath}.`);
+    } else {
+      file = prepared.composeFile;
+      log.line(`Using ./${source.composePath} from the repository.`);
     }
-    file = prepared.composeFile;
-    log.line(`Using ./${source.composePath} from the repository.`);
     extraEnvFiles = prepared.envFiles;
     checkValues = prepared.envValues ?? {};
     if (extraEnvFiles.length > 0) {
@@ -557,6 +577,7 @@ export async function deployCompose(
   } else {
     file = source.composeFile;
   }
+  if (rollback) log.line(composeRollbackFileLine(rollback.version));
   if (!prepared.composeVersion) {
     throw new DeployFailure(
       onHost
@@ -619,6 +640,14 @@ export async function deployCompose(
         : `Warning: ${finding.message}`,
     );
   }
+  // A rollback's images (33.2a): the version's built tags while they are all on the server,
+  // else a build; its pulled services' recorded digests. A rollback starts as no build, and
+  // counts as one once it has to build, as an app's does.
+  let rolled: ComposeRollbackImages | null = null;
+  if (rollback) {
+    rolled = await composeRollbackImages(ctx, service, rollback, first.plan.inventory.services);
+    if (rolled.build) await markBuilding(db, deployment.id);
+  }
 
   // 3. Hostnames, then the final files.
   const web = webService(first.plan.inventory.services);
@@ -639,12 +668,13 @@ export async function deployCompose(
     checkValues,
     routes: hostnameRouteLabels(answer.routes, web?.name ?? null),
     onHost,
+    ...(rolled ? { images: rolled.images } : {}),
   });
   if (!plan.ok) throw new DeployFailure(`The Compose file can't be used: ${plan.problem}`);
   const final: StackPlan = plan.plan;
   const secrets = variables.map((variable) => variable.value).filter((value) => value.length >= 4);
   const deploySettings = readAppSettings(service.settings).deploy;
-  const builds = final.inventory.services.some((item) => item.build);
+  const builds = rolled ? rolled.build : final.inventory.services.some((item) => item.build);
   const previous = await previousVersion(ctx, service.id);
   const innerNames = final.inventory.services.map((item) => item.name);
   const routedInner = [
@@ -790,6 +820,23 @@ export async function deployCompose(
         ),
       );
     });
+  // What this version ran, kept with it so a rollback can run it again (33.2a, 0993): the pulled
+  // services' digests the runner read from the containers (none from a runner before 1.2).
+  await setFields(ctx, {
+    compose_files: JSON.stringify({
+      composeFile: file,
+      additionsFile: final.additions.text,
+      images: recordedDigests(final.inventory.services, deployed.digests, rolled?.images),
+    }),
+  }).catch((error: unknown) => {
+    log.line(
+      liveButLine(
+        "its Compose files couldn't be kept with it",
+        error,
+        "Going back to this version later won't be possible; deploy again to keep them.",
+      ),
+    );
+  });
   if (decision.approve) {
     await recordApproval(db, service.id, final.findings, deployment.requested_by).catch(
       (error: unknown) => {
@@ -804,24 +851,25 @@ export async function deployCompose(
     );
   }
   // The built images this version runs: shown on the deployment, and kept by pruning while it
-  // is a kept version (33.2a). The outcome records them too, so finishing keeps them.
+  // is a kept version (33.2a). The outcome records them too, so finishing keeps them. A rollback
+  // that reused its version's images runs that version's tags, and records them.
   let built: string | null = null;
-  if (builds) {
-    const tags = final.inventory.services
-      .filter((item) => item.build && item.image === null)
-      .map((item) => builtImage(service.app_name, item.name, deployment.id));
-    if (tags.length > 0) {
-      built = tags.join(", ").slice(0, 1000);
-      await setFields(ctx, { image: built }).catch((error: unknown) => {
-        log.line(
-          liveButLine(
-            "its built images couldn't be shown on this deployment",
-            error,
-            "Nothing else is affected.",
-          ),
-        );
-      });
-    }
+  const tags = final.inventory.services
+    .filter((item) => item.build && item.image === null)
+    .map(
+      (item) => rolled?.images[item.name] ?? builtImage(service.app_name, item.name, deployment.id),
+    );
+  if (tags.length > 0) {
+    built = tags.join(", ").slice(0, 1000);
+    await setFields(ctx, { image: built }).catch((error: unknown) => {
+      log.line(
+        liveButLine(
+          "its built images couldn't be shown on this deployment",
+          error,
+          "Nothing else is affected.",
+        ),
+      );
+    });
   }
   await pruneImages(ctx, service, built).catch(() => {});
 

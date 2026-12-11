@@ -68,6 +68,8 @@ type PlanInput = {
   checkValues?: Readonly<Record<string, string>>;
   routes: RouteForLabels[];
   onHost: boolean;
+  /** Images inner services run instead of the file's (a rollback's, spec 33.2a; render.ts). */
+  images?: Readonly<Record<string, string>>;
 };
 
 export function planStack(input: PlanInput): PlanResult {
@@ -117,6 +119,7 @@ function planStackOnce(input: PlanInput): PlanResult {
     serviceId: input.serviceId,
     deploymentId: input.deploymentId,
     routes: input.routes,
+    ...(input.images ? { images: input.images } : {}),
   });
   return {
     ok: true,
