@@ -1,5 +1,5 @@
 import { isEmailAddress, normalizeEmail } from "@nearzero/shared/browser";
-import { PORT_RANGE_MESSAGE, portFieldProblem } from "../lib/number-fields.ts";
+import { PORT_RANGE_MESSAGE, portFieldProblem, wholeNumberInRange } from "../lib/number-fields.ts";
 
 /**
  * Checks forms in the browser before they are sent (spec 4.1, 4.3, 5.1). A form opts in with
@@ -10,6 +10,7 @@ import { PORT_RANGE_MESSAGE, portFieldProblem } from "../lib/number-fields.ts";
  *   data-email-list="10"  (comma, semicolon or newline separated addresses)
  *   data-port  (empty, or a whole number from 1 to 65535; the value is its own message, else
  *              "Enter a port from 1 to 65535.")
+ *   data-whole="Keep from 1 to 20 versions."  (a whole number within the input's min and max)
  * The server checks everything again.
  */
 
@@ -42,6 +43,12 @@ function problem(field: Field): string | null {
   if (data.port !== undefined) {
     const port = portFieldProblem(value, unreadable);
     if (port) return data.port || PORT_RANGE_MESSAGE;
+  }
+  if (data.whole !== undefined && field instanceof HTMLInputElement) {
+    const min = Number(field.min || Number.NEGATIVE_INFINITY);
+    const max = Number(field.max || Number.POSITIVE_INFINITY);
+    if (!wholeNumberInRange(value, min, max, unreadable))
+      return data.whole || "Enter a whole number.";
   }
   if (data.required !== undefined && !value) return data.required || "This field is required.";
   if (!value) return null;

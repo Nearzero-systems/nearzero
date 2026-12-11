@@ -1,4 +1,10 @@
-import { rollbackConfirmText, rollbackVersionName, shortCommit } from "@nearzero/shared/browser";
+import {
+  formatBytes,
+  type KeptVersionsView,
+  rollbackConfirmText,
+  rollbackVersionName,
+  shortCommit,
+} from "@nearzero/shared/browser";
 import { ApiError } from "./api-error.ts";
 import type { DeployStart } from "./data/types.ts";
 
@@ -335,6 +341,17 @@ export function rollbackConfirm(deployment: {
 export function rolledBackTo(target: { commit: string | null; title: string }): string {
   const commit = shortCommit(target.commit);
   return commit ? `${commit} "${target.title}"` : target.title;
+}
+
+/**
+ * The line under "Versions kept for rollback" (33.2a): "Kept images use 1.25 GB on prod-1.", or
+ * "Couldn't read the kept images: <why>" when the server couldn't be asked. Before anything
+ * deployed, "No versions are kept yet." A server the person wasn't given isn't named.
+ */
+export function keptImagesLine(view: KeptVersionsView, server: string | null): string {
+  if (view.unavailable !== undefined) return `Couldn't read the kept images: ${view.unavailable}`;
+  if (view.versions.length === 0) return "No versions are kept yet.";
+  return `Kept images use ${formatBytes(view.totalBytes ?? 0)} on ${server || "its server"}.`;
 }
 
 /**

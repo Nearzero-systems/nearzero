@@ -872,6 +872,53 @@
     max-width: var(--nz-narrow-w);
   }
 
+  /* ---------- Versions kept for rollback (spec 33.2) ----------
+     A settings row like the switches above it: the label and its description at the left, the
+     number and Save at the right (wrapping under them on phones), then the field's error and
+     the disk space the kept images use. */
+  .nz-keep-versions {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .nz-fold-body .nz-keep-versions {
+    padding-top: 8px;
+    border-top: 1px solid var(--nz-line);
+  }
+
+  .nz-keep-versions-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+  }
+
+  .nz-keep-versions-controls {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .nz-keep-versions-input {
+    width: 4.5rem;
+  }
+
+  .nz-kept-images {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-kept-images-wait {
+    display: inline-block;
+    width: 14rem;
+    max-width: 100%;
+    height: 12px;
+    vertical-align: middle;
+  }
+
   /* ---------- Overview facts, hostnames, webhook ---------- */
   .nz-domain-fact {
     display: flex;

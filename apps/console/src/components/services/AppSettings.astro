@@ -10,11 +10,13 @@ import FormError from "../ui/FormError.astro";
 import Switch from "../ui/Switch.astro";
 import DangerZone from "./DangerZone.astro";
 import HostnameRows from "./HostnameRows.astro";
+import KeepVersionsField from "./KeepVersionsField.astro";
 
 /**
  * An application's Settings tab (spec 06 6.6, 6.9, 21.10), one box of folds: Deployment settings
  * (closed: Autodeploy and the deploy webhook for Git and image sources, Clean cache; upload
- * sources have no webhook, 30b R2-03), Domains (open: the
+ * sources have no webhook, 30b R2-03; Versions kept for rollback with the disk space they
+ * use, 33.2), Domains (open: the
  * service port, each hostname with Copy, Visit and Manage, Add domain, the workspace's Domains),
  * and the Danger zone (closed). Switches save at once (PATCH …/deploy-settings); the webhook is
  * shown, copied and replaced by client/service-page.ts.
@@ -25,9 +27,11 @@ interface Props {
   workspace: string;
   hostnames: ServiceHostnames | null;
   webhook: WebhookView | null;
+  /** The service's server by name, for the kept images' line; null when not given (33.2a). */
+  serverName?: string | null;
 }
 
-const { service, afterDelete, workspace, hostnames, webhook } = Astro.props;
+const { service, afterDelete, workspace, hostnames, webhook, serverName = null } = Astro.props;
 const source = appSource(service.settings);
 const git = source.type === "git" || source.type === "provider";
 // Image apps redeploy when their registry calls the webhook (30b R2-03).
@@ -48,7 +52,7 @@ const domainsHref = dashboardPath(workspace, "domains");
 <div class="nz-folds">
   <Fold
     title="Deployment settings"
-    info="Autodeploy, the deploy webhook and the build cache."
+    info="Autodeploy, the deploy webhook, the build cache and the versions kept for rollback."
     id="nz-deploy-settings"
   >
     <div class="nz-stack-sm nz-switch-list">
@@ -79,6 +83,7 @@ const domainsHref = dashboardPath(workspace, "domains");
         data-service-id={service.id}
       />
     </div>
+    <KeepVersionsField service={service} serverName={serverName} />
     {
       hooks && webhook && (
         <div class="nz-webhook" data-webhook data-service-id={service.id}>

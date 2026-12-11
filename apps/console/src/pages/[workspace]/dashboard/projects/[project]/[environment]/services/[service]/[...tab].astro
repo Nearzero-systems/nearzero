@@ -62,7 +62,9 @@ const overview = tab === "overview";
 const [variables, server, hostnames, deployments, connection, webhook, sshKeys] = await Promise.all(
   [
     needsVariables ? ctx.data.serviceVariables(service.id) : Promise.resolve(null),
-    database && tab === "settings" && service.serverId
+    // The database's runtime server, and the server an app's or Compose service's kept images
+    // are on (spec 33.2a).
+    (tab === "settings" || service.kind === "compose") && service.serverId
       ? ctx.data.server(service.serverId)
       : Promise.resolve(null),
     routable ? ctx.data.serviceHostnames(service.id).catch(() => null) : Promise.resolve(null),
@@ -129,6 +131,7 @@ const title = tab === "overview" ? service.name : `${SERVICE_TAB_LABELS[tab]} ·
         webhook={webhook}
         canGenerate={suggestion?.available === true}
         sshKeys={sshKeys}
+        serverName={server?.name ?? null}
       />
     )
   }
@@ -163,7 +166,7 @@ const title = tab === "overview" ? service.name : `${SERVICE_TAB_LABELS[tab]} ·
   }
   {
     service.kind === "application" && tab === "settings" && (
-      <AppSettings service={service} afterDelete={servicesHref} workspace={slug} hostnames={hostnames} webhook={webhook} />
+      <AppSettings service={service} afterDelete={servicesHref} workspace={slug} hostnames={hostnames} webhook={webhook} serverName={server?.name ?? null} />
     )
   }
   {isDatabase(service) && tab === "settings" && <DatabaseSettings service={service} server={server} afterDelete={servicesHref} />}

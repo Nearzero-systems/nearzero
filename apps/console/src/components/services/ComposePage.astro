@@ -25,6 +25,7 @@ import BackupsPanel from "./BackupsPanel.astro";
 import DangerZone from "./DangerZone.astro";
 import GitUrlSourceTab from "./GitUrlSourceTab.astro";
 import HostnameRows from "./HostnameRows.astro";
+import KeepVersionsField from "./KeepVersionsField.astro";
 import LiveAt from "./LiveAt.astro";
 import LogsPanel from "./LogsPanel.astro";
 import ProviderSourceTab from "./ProviderSourceTab.astro";
@@ -40,9 +41,9 @@ import ServiceVariables from "./ServiceVariables.astro";
  * the container picker and a terminal box; the Variables card; "Containers" with its table and row menu; Volume backups;
  * then what 1.0 adds: Deployments, Domains per inner service, the deploy webhook (repositories)
  * and the Danger zone. Preview, the containers and their actions load in the browser
- * (client/compose.ts); every action asks "Confirm action" first (client/deploys.ts). After a
- * rollback a note under the buttons says push deploys are paused, with Resume push deploys
- * (spec 33.2).
+ * (client/compose.ts); every action asks "Confirm action" first (client/deploys.ts). Under the
+ * buttons: Versions kept for rollback with the disk space they use, and after a rollback the
+ * note that push deploys are paused, with Resume push deploys (spec 33.2).
  */
 interface Props {
   service: ServiceDetail;
@@ -58,6 +59,8 @@ interface Props {
   canGenerate?: boolean;
   /** The workspace's SSH keys for the Git tab, or null when the person can't use them. */
   sshKeys?: { id: string; name: string }[] | null;
+  /** The service's server by name, for the kept images' line; null when not given (33.2a). */
+  serverName?: string | null;
 }
 
 const {
@@ -72,6 +75,7 @@ const {
   webhook = null,
   canGenerate = false,
   sshKeys = null,
+  serverName = null,
 } = Astro.props;
 const overview = await composeOverview(Astro, service.id);
 const file = composeFile(service);
@@ -211,6 +215,9 @@ const innerServices = overview?.services ?? [];
         </Button>
       )
     }
+  </div>
+  <div class="nz-cs-body nz-cs-keep">
+    <KeepVersionsField service={service} serverName={serverName} />
   </div>
   <div class="nz-cs-notes">
     {

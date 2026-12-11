@@ -1,4 +1,11 @@
-import { splitWatchPaths, UPLOAD_MAX_BYTES, UPLOAD_TOO_LARGE } from "@nearzero/shared/browser";
+import {
+  type KeptVersionsView,
+  splitWatchPaths,
+  UPLOAD_MAX_BYTES,
+  UPLOAD_TOO_LARGE,
+} from "@nearzero/shared/browser";
+import { apiErrorFrom, UNREACHABLE_MESSAGE } from "../lib/api-error.ts";
+import { keptImagesLine } from "../lib/deploys.ts";
 import { checkMountRows, checkPortRows } from "../lib/runtime-rules.ts";
 import { asApiError, callApi, clearErrors, refreshPage, sendForm, showFormError } from "./api.ts";
 import { closeDeployLog, openDeployLog } from "./deploy-log.ts";
@@ -10,7 +17,8 @@ import { showToast } from "./toasts.ts";
  * A service page's own behaviors (spec 6.2–6.9, 8.2): the Deployments list's log dialog, the
  * "Live at" banner's Dismiss, Create URL, the Source tabs (image with registry credentials, Git
  * URL, the .zip upload with progress), the Build panel, Deployment settings switches and the
- * deploy webhook, and the Advanced tab's Ports and Mounts editors with the offer to deploy.
+ * deploy webhook, the disk space of the versions kept for rollback, and the Advanced tab's Ports
+ * and Mounts editors with the offer to deploy.
  */
 
 function value(form: HTMLFormElement, name: string): string {
@@ -344,6 +352,44 @@ async function saveSetting(input: HTMLInputElement): Promise<void> {
   }
 }
 
+// ---------- Versions kept for rollback (spec 33.2, 33.2a)
+
+/**
+ * Fills in the disk space the kept images use, read from the service's server. Asked after the
+ * page shows, and only once its line can be seen: at once, or when its fold opens. Read with
+ * fetch, not callApi, so reading it changes nothing on the page. Someone who may not see the
+ * service's deployments gets no line.
+ */
+async function loadKeptImages(line: HTMLElement): Promise<void> {
+  if (line.dataset.loading !== undefined) return;
+  line.dataset.loading = "";
+  let words: string | null;
+  try {
+    const response = await fetch(
+      `/api/v1/services/${encodeURIComponent(line.dataset.keptImages ?? "")}/kept-versions`,
+      { headers: { accept: "application/json" }, credentials: "same-origin" },
+    );
+    const answer = (await response.json().catch(() => null)) as unknown;
+    if (response.ok) {
+      words = keptImagesLine(answer as KeptVersionsView, line.dataset.serverName || null);
+    } else if (response.status === 403 || response.status === 404) {
+      words = null;
+    } else {
+      words = `Couldn't read the kept images: ${apiErrorFrom(response.status, answer).message}`;
+    }
+  } catch {
+    words = `Couldn't read the kept images: ${UNREACHABLE_MESSAGE}`;
+  }
+  line.textContent = words ?? "";
+  line.hidden = words === null;
+}
+
+function showKeptImages(root: ParentNode): void {
+  for (const line of root.querySelectorAll<HTMLElement>("[data-kept-images]")) {
+    if (!line.closest("details:not([open])")) void loadKeptImages(line);
+  }
+}
+
 function toggleWebhook(button: HTMLElement): void {
   const box = button.closest<HTMLElement>("[data-webhook]");
   const url = box?.querySelector<HTMLElement>("[data-webhook-url]");
@@ -462,6 +508,17 @@ export function initServicePage(): void {
       if (!dialog?.matches?.("#nz-deployment-log")) return;
       const root = dialog.querySelector<HTMLElement>("[data-deploy-log]");
       if (root) closeDeployLog(root);
+    },
+    true,
+  );
+
+  document.addEventListener("astro:page-load", () => showKeptImages(document));
+  // A fold opening shows the kept images' line inside it.
+  document.addEventListener(
+    "toggle",
+    (event) => {
+      const fold = event.target;
+      if (fold instanceof HTMLDetailsElement && fold.open) showKeptImages(fold);
     },
     true,
   );

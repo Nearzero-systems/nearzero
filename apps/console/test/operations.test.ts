@@ -301,6 +301,7 @@ describe("runtime settings (spec 6.3, 6.6, 6.8)", () => {
       autodeploy: true,
       cleanCache: false,
       stabilitySeconds: 3,
+      keepVersions: 5,
     });
   });
 

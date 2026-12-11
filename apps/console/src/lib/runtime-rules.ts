@@ -1,6 +1,9 @@
 import {
   absolutePathProblem,
+  DEFAULT_KEEP_VERSIONS,
   formatBytes,
+  MAX_KEEP_VERSIONS,
+  MIN_KEEP_VERSIONS,
   type MountRow,
   mountRows,
   volumeNameProblem,
@@ -26,6 +29,8 @@ export interface DeploySettings {
   autodeploy: boolean;
   cleanCache: boolean;
   stabilitySeconds: number;
+  /** "Versions kept for rollback" (spec 33.2a), 1–20. */
+  keepVersions: number;
 }
 
 export interface AppSourceView {
@@ -71,7 +76,17 @@ export function deploySettings(settings: Record<string, unknown>): DeploySetting
     autodeploy: raw.autodeploy === true,
     cleanCache: raw.cleanCache === true,
     stabilitySeconds: typeof raw.stabilitySeconds === "number" ? raw.stabilitySeconds : 10,
+    keepVersions: keepVersionsOf(raw.keepVersions),
   };
+}
+
+/**
+ * A saved "Versions kept for rollback" as the control plane reads it (spec 33.2a): within 1–20,
+ * and 5 when it isn't a number (a Compose service saved before 33.2 has none).
+ */
+export function keepVersionsOf(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return DEFAULT_KEEP_VERSIONS;
+  return Math.min(MAX_KEEP_VERSIONS, Math.max(MIN_KEEP_VERSIONS, Math.round(value)));
 }
 
 export function portRows(settings: Record<string, unknown>): PortRow[] {

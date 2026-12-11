@@ -270,6 +270,11 @@
     margin: 0;
   }
 
+  /* Versions kept for rollback under the buttons (spec 33.2), as wide as a form. */
+  .nz-cs-keep {
+    max-width: 40rem;
+  }
+
   /* Provider: text tabs with no fill or line; the current one darker. */
   .nz-cs-tabs .nz-tabs {
     flex-wrap: wrap;

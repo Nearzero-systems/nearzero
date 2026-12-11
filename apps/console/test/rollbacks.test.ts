@@ -1,12 +1,27 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { PUSH_DEPLOYS_PAUSED_NOTE, ROLLBACK_DATABASE_NOTE } from "@nearzero/shared/browser";
-import { aroundLink, rollbackConfirm, rollbackVersion, rolledBackTo } from "../src/lib/deploys.ts";
+import {
+  KEEP_VERSIONS_REFUSED,
+  MAX_KEEP_VERSIONS,
+  MIN_KEEP_VERSIONS,
+  PUSH_DEPLOYS_PAUSED_NOTE,
+  ROLLBACK_DATABASE_NOTE,
+} from "@nearzero/shared/browser";
+import {
+  aroundLink,
+  keptImagesLine,
+  rollbackConfirm,
+  rollbackVersion,
+  rolledBackTo,
+} from "../src/lib/deploys.ts";
+import { wholeNumberInRange } from "../src/lib/number-fields.ts";
+import { deploySettings, keepVersionsOf } from "../src/lib/runtime-rules.ts";
 
 /**
  * Rollbacks in the console (spec 33.2, 33.2a): the confirmation's words, the link to the
- * version a rollback went back to and the database note's link.
+ * version a rollback went back to, the database note's link, "Versions kept for rollback" and
+ * the disk space line under it.
  */
 
 const SRC = resolve(import.meta.dir, "../src");
@@ -81,5 +96,68 @@ describe("Redeploy this version (spec 33.2)", () => {
     const client = read("client/deploys.ts");
     expect(client).toContain("/push-deploys/resume");
     expect(client).toContain('action === "rollback"');
+  });
+});
+
+describe("Versions kept for rollback (spec 33.2a)", () => {
+  test("a saved value reads as the control plane reads it: 1 to 20, else 5", () => {
+    expect(deploySettings({ deploy: { keepVersions: 8 } }).keepVersions).toBe(8);
+    // A Compose service saved before 33.2 has none.
+    expect(deploySettings({ deploy: { autodeploy: true } }).keepVersions).toBe(5);
+    expect(deploySettings({}).keepVersions).toBe(5);
+    expect(keepVersionsOf(0)).toBe(MIN_KEEP_VERSIONS);
+    expect(keepVersionsOf(99)).toBe(MAX_KEEP_VERSIONS);
+    expect(keepVersionsOf(2.6)).toBe(3);
+    expect(keepVersionsOf("7")).toBe(5);
+    expect(keepVersionsOf(Number.NaN)).toBe(5);
+  });
+
+  test("the field takes a whole number from 1 to 20 and refuses anything else", () => {
+    for (const text of ["1", "5", "20", " 12 ", "05"]) {
+      expect(wholeNumberInRange(text, MIN_KEEP_VERSIONS, MAX_KEEP_VERSIONS), text).toBe(true);
+    }
+    for (const text of ["", "0", "21", "-1", "2.5", "1e1", "five", "+3"]) {
+      expect(wholeNumberInRange(text, MIN_KEEP_VERSIONS, MAX_KEEP_VERSIONS), text).toBe(false);
+    }
+    // A number input the browser couldn't read reports an empty value.
+    expect(wholeNumberInRange("", 1, 20, true)).toBe(false);
+    const field = read("components/services/KeepVersionsField.astro");
+    expect(field).toContain("data-whole={KEEP_VERSIONS_REFUSED}");
+    expect(field).toContain("min={MIN_KEEP_VERSIONS}");
+    expect(field).toContain("max={MAX_KEEP_VERSIONS}");
+    expect(read("client/forms.ts")).toContain("wholeNumberInRange(value, min, max, unreadable)");
+    expect(KEEP_VERSIONS_REFUSED).toBe("Keep from 1 to 20 versions.");
+  });
+
+  test("the line under it: the kept images' size on the server, or why it couldn't be read", () => {
+    const versions = [
+      {
+        deploymentId: "d1",
+        commit: COMMIT,
+        title: "Fix checkout totals",
+        image: "nearzero/web-abc123:4f2a91c0",
+        present: true,
+        bytes: 1_342_177_280,
+      },
+    ];
+    expect(keptImagesLine({ keep: 5, versions, totalBytes: 1_342_177_280 }, "prod-1")).toBe(
+      "Kept images use 1.25 GB on prod-1.",
+    );
+    expect(keptImagesLine({ keep: 5, versions, totalBytes: 52_428_800 }, "Nearzero host")).toBe(
+      "Kept images use 50.0 MB on Nearzero host.",
+    );
+    // A server the person wasn't given isn't named.
+    expect(keptImagesLine({ keep: 5, versions, totalBytes: 52_428_800 }, null)).toBe(
+      "Kept images use 50.0 MB on its server.",
+    );
+    expect(
+      keptImagesLine(
+        { keep: 5, versions: [], totalBytes: null, unavailable: "prod-1 isn't connected." },
+        "prod-1",
+      ),
+    ).toBe("Couldn't read the kept images: prod-1 isn't connected.");
+    expect(keptImagesLine({ keep: 5, versions: [], totalBytes: 0 }, "prod-1")).toBe(
+      "No versions are kept yet.",
+    );
   });
 });
