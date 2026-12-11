@@ -425,6 +425,147 @@ describe("projects, environments, services and variables, end to end", () => {
     );
   }, 60_000);
 
+  test("Show values on the Variables card works while editing, and the .env text hides only values (spec 32.34)", async () => {
+    const variables = `${stack.consoleUrl}/acme/dashboard/projects/${project}/${development}/services/${database}/variables`;
+    await page.goto(variables);
+    const reveal = page.locator(".nz-vars-card [data-vars-reveal]");
+    const own = page.locator(`#nz-own-variables-${database}`);
+    const shownCell = (name: string, value: string) =>
+      own.locator(`[data-var-name="${name}"] [data-var-value]`, { hasText: value });
+    await reveal.click();
+    await shownCell("API_URL", "https://own.example.com").waitFor();
+    expect((await reveal.textContent())?.trim()).toBe("Hide values");
+
+    // Edit opens with the values still shown, and both buttons say so.
+    await own.getByRole("button", { name: "Edit", exact: true }).click();
+    await own.locator("[data-row-value]").first().waitFor();
+    const toggle = own.locator("[data-vars-toggle-values]");
+    expect(await toggle.textContent()).toBe("Hide values");
+    const masked = () =>
+      own
+        .locator("[data-row-value]")
+        .evaluateAll((boxes) => boxes.map((box) => box.classList.contains("nz-masked")));
+    expect(await masked()).toEqual([false, false]);
+
+    // The card's Hide values hides them in the open editor too, and the editor's button follows.
+    await reveal.click();
+    await own.locator('[data-vars-toggle-values][aria-pressed="false"]').waitFor();
+    expect(await toggle.textContent()).toBe("Show values");
+    expect(await reveal.getAttribute("aria-pressed")).toBe("false");
+    expect(await masked()).toEqual([true, true]);
+
+    // The .env text hides only the values: names and comments stay readable.
+    await own.getByRole("button", { name: "Edit as .env" }).click();
+    const area = own.locator("[data-vars-text]");
+    await area.waitFor();
+    const look = () =>
+      own.locator(".nz-env-text").evaluate((field) => {
+        const box = field.querySelector("textarea") as HTMLTextAreaElement;
+        const drawn = field.querySelector(".nz-env-backdrop-text") as HTMLElement;
+        const backdrop = field.querySelector(".nz-env-backdrop") as HTMLElement;
+        const boxStyle = getComputedStyle(box);
+        const drawnStyle = getComputedStyle(drawn);
+        const boxRect = box.getBoundingClientRect();
+        const drawnRect = drawn.getBoundingClientRect();
+        const bar = drawn.querySelector(".nz-env-hidden");
+        const font = (style: CSSStyleDeclaration) =>
+          [
+            style.fontFamily,
+            style.fontSize,
+            style.lineHeight,
+            style.letterSpacing,
+            style.tabSize,
+          ].join(" | ");
+        return {
+          hidden: field.dataset.hidden,
+          boxColor: boxStyle.color,
+          backdrop: getComputedStyle(backdrop).display,
+          drawn: drawn.textContent,
+          bars: [...drawn.querySelectorAll(".nz-env-hidden")].map((item) => item.textContent),
+          barColor: bar ? getComputedStyle(bar).color : null,
+          left:
+            drawnRect.left -
+            (boxRect.left +
+              Number.parseFloat(boxStyle.borderLeftWidth) +
+              Number.parseFloat(boxStyle.paddingLeft)),
+          top:
+            drawnRect.top -
+            (boxRect.top +
+              Number.parseFloat(boxStyle.borderTopWidth) +
+              Number.parseFloat(boxStyle.paddingTop)),
+          sameFont: font(boxStyle) === font(drawnStyle),
+        };
+      });
+    const hidden = await look();
+    expect(hidden).toMatchObject({
+      hidden: "true",
+      boxColor: "rgba(0, 0, 0, 0)",
+      backdrop: "block",
+      drawn: OWN,
+      bars: ["https://own.example.com", "3"],
+      barColor: "rgba(0, 0, 0, 0)",
+      sameFont: true,
+    });
+    // The copy underneath starts exactly where the box's own text does.
+    expect(Math.abs(hidden.left)).toBeLessThan(0.5);
+    expect(Math.abs(hidden.top)).toBeLessThan(0.5);
+    // A value typed while hidden is hidden as it is typed.
+    await area.fill(`${OWN}NEW_TOKEN=typed-secret\n`);
+    expect((await look()).bars).toEqual(["https://own.example.com", "3", "typed-secret"]);
+
+    // The editor's own Show values shows them, and the card's button follows.
+    await toggle.click();
+    await page.locator('.nz-vars-card [data-vars-reveal][aria-pressed="true"]').waitFor();
+    expect((await reveal.textContent())?.trim()).toBe("Hide values");
+    const shown = await look();
+    expect(shown.hidden).toBe("false");
+    expect(shown.boxColor).not.toBe("rgba(0, 0, 0, 0)");
+    expect(shown.backdrop).toBe("none");
+    // Cancel shows the list as the button says: with its values.
+    await own.getByRole("button", { name: "Cancel" }).click();
+    await shownCell("API_URL", "https://own.example.com").waitFor();
+    await shownCell("RETRIES", "3").waitFor();
+
+    await mkdir(join(CONSOLE_ROOT, "test-artifacts", "32-34"), { recursive: true });
+    for (const width of [1280, 375]) {
+      for (const theme of ["light", "dark"]) {
+        const context = await browser.newContext({
+          viewport: { width, height: 900 },
+          deviceScaleFactor: 2,
+          isMobile: width < 640,
+          hasTouch: width < 640,
+        });
+        await context.addInitScript(INSECURE_CONTEXT);
+        await context.addCookies([
+          { name: "nz_session", value: api.sessionToken(), url: stack.consoleUrl },
+          { name: "nz_theme", value: theme, url: stack.consoleUrl },
+        ]);
+        const target = await context.newPage();
+        watch(target);
+        try {
+          await target.goto(variables);
+          const panel = target.locator(`#nz-own-variables-${database}`);
+          await panel.getByRole("button", { name: "Edit", exact: true }).click();
+          await panel.getByRole("button", { name: "Edit as .env" }).click();
+          await panel.locator('.nz-env-text[data-hidden="true"]').waitFor();
+          expect(
+            await target.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+          ).toBeLessThanOrEqual(0);
+          await target.locator(".nz-vars-card").screenshot({
+            path: join(CONSOLE_ROOT, "test-artifacts", "32-34", `env-hidden-${width}-${theme}.png`),
+          });
+          await target.locator(".nz-vars-card [data-vars-reveal]").click();
+          await panel.locator('.nz-env-text[data-hidden="false"]').waitFor();
+          await target.locator(".nz-vars-card").screenshot({
+            path: join(CONSOLE_ROOT, "test-artifacts", "32-34", `env-shown-${width}-${theme}.png`),
+          });
+        } finally {
+          await context.close();
+        }
+      }
+    }
+  }, 120_000);
+
   test("the service is deleted together with its copy in production", async () => {
     await page.goto(
       `${stack.consoleUrl}/acme/dashboard/projects/${project}/${development}/services/${database}/settings`,

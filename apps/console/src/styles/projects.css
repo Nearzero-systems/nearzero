@@ -63,6 +63,57 @@
     -webkit-text-security: disc;
   }
 
+  /*
+   * The .env text with its values hidden (spec 32.34): the box's own text goes transparent over
+   * a copy drawn underneath with the same font, padding and border, where each value is a bar.
+   * Names and comments stay readable, and the caret and selection still work in the box.
+   */
+  .nz-env-text {
+    position: relative;
+  }
+
+  .nz-env-text > .nz-env-backdrop {
+    display: none;
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    user-select: none;
+    transition: none;
+  }
+
+  .nz-env-backdrop-text {
+    width: max-content;
+    min-width: 100%;
+    white-space: pre;
+  }
+
+  .nz-env-text[data-hidden="true"] > .nz-env-backdrop {
+    display: block;
+  }
+
+  /* Showing or hiding values is instant: a fading text colour would leave the box blank. */
+  .nz-env-text > textarea {
+    transition: border-color 120ms ease-out;
+  }
+
+  .nz-env-text[data-hidden="true"] > textarea {
+    position: relative;
+    background: transparent;
+    color: transparent;
+    caret-color: var(--nz-text);
+  }
+
+  .nz-env-text[data-hidden="true"] > textarea::selection {
+    color: transparent;
+  }
+
+  .nz-env-hidden {
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--nz-text-faint) 45%, transparent);
+    color: transparent;
+  }
+
   .nz-empty--compact {
     padding: 20px 12px;
   }

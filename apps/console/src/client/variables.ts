@@ -4,6 +4,7 @@ import { iconSvg } from "../lib/icons.ts";
 import {
   apiProblems,
   type EditorRow,
+  envTextParts,
   FORM_COMMENTS_NOTE,
   formProblems,
   pasteRows,
@@ -159,9 +160,21 @@ function render(editor: Editor): void {
     area.value = editor.text;
     area.dataset.varsText = "";
     area.setAttribute("aria-label", ".env text");
-    area.classList.toggle("nz-masked", !editor.showValues);
     noAutofill(area);
-    parts.push(area);
+    // Values are hidden by bars drawn under the text, so names and comments stay readable
+    // (spec 32.34); masking the box itself would hide every character.
+    const field = document.createElement("div");
+    field.className = "nz-env-text";
+    const backdrop = document.createElement("div");
+    backdrop.className = "nz-textarea nz-code-input nz-env-backdrop";
+    backdrop.setAttribute("aria-hidden", "true");
+    const drawn = document.createElement("div");
+    drawn.className = "nz-env-backdrop-text";
+    backdrop.append(drawn);
+    field.append(backdrop, area);
+    area.addEventListener("input", () => drawHiddenValues(area));
+    area.addEventListener("scroll", () => followScroll(area));
+    parts.push(field);
     const hint = document.createElement("p");
     hint.className = "nz-hint";
     hint.textContent = TEXT_MODE_HINT;
@@ -177,7 +190,10 @@ function render(editor: Editor): void {
   tools.className = "nz-var-tools";
   if (editor.mode === "form") tools.append(button("Add variable", { "data-vars-add-row": "" }));
   tools.append(
-    button(editor.showValues ? "Hide values" : "Show values", { "data-vars-toggle-values": "" }),
+    button(editor.showValues ? "Hide values" : "Show values", {
+      "data-vars-toggle-values": "",
+      "aria-pressed": String(editor.showValues),
+    }),
     button(editor.mode === "form" ? "Edit as .env" : "Use the form", { "data-vars-mode": "" }),
   );
   const end = document.createElement("span");
@@ -190,7 +206,57 @@ function render(editor: Editor): void {
   parts.push(tools);
 
   host.replaceChildren(...parts);
+  const area = host.querySelector<HTMLTextAreaElement>("[data-vars-text]");
+  if (area) hideTextValues(area, !editor.showValues);
   renderStatus(editor);
+}
+
+/** Hides or shows the values in the .env text box, leaving names and comments readable. */
+function hideTextValues(area: HTMLTextAreaElement, hide: boolean): void {
+  const field = area.closest<HTMLElement>(".nz-env-text");
+  if (!field) return;
+  field.dataset.hidden = hide ? "true" : "false";
+  drawHiddenValues(area);
+}
+
+/** Redraws the text under the box: readable parts as they are, values as bars. */
+function drawHiddenValues(area: HTMLTextAreaElement): void {
+  const field = area.closest<HTMLElement>(".nz-env-text");
+  const drawn = field?.querySelector<HTMLElement>(".nz-env-backdrop-text");
+  if (!field || !drawn) return;
+  if (field.dataset.hidden !== "true") {
+    drawn.replaceChildren();
+    return;
+  }
+  drawn.replaceChildren(
+    ...envTextParts(area.value).map((part) => {
+      if (!part.value) return document.createTextNode(part.text);
+      const bar = document.createElement("span");
+      bar.className = "nz-env-hidden";
+      bar.textContent = part.text;
+      return bar;
+    }),
+  );
+  followScroll(area);
+}
+
+function followScroll(area: HTMLTextAreaElement): void {
+  const drawn = area.closest(".nz-env-text")?.querySelector<HTMLElement>(".nz-env-backdrop-text");
+  if (drawn) drawn.style.transform = `translate(${-area.scrollLeft}px, ${-area.scrollTop}px)`;
+}
+
+/** Shows or hides an open editor's values in place, keeping what was typed, focus and scroll. */
+function showEditorValues(editor: Editor, showing: boolean): void {
+  editor.showValues = showing;
+  for (const input of editor.host.querySelectorAll<HTMLElement>("[data-row-value]"))
+    input.classList.toggle("nz-masked", !showing);
+  const area = editor.host.querySelector<HTMLTextAreaElement>("[data-vars-text]");
+  if (area) hideTextValues(area, !showing);
+  const toggle = editor.host.querySelector<HTMLElement>("[data-vars-toggle-values]");
+  if (toggle) {
+    toggle.textContent = showing ? "Hide values" : "Show values";
+    toggle.setAttribute("aria-pressed", String(showing));
+  }
 }
 
 /** The problems, notes, warnings and size under the editor; redrawn as people type. */
@@ -248,6 +314,7 @@ async function openEditor(root: HTMLElement, addRow: boolean): Promise<void> {
     return;
   }
   const start = startEditing(revealed.text);
+  const control = revealControlOf(root);
   const editor: Editor = {
     root,
     host,
@@ -256,7 +323,8 @@ async function openEditor(root: HTMLElement, addRow: boolean): Promise<void> {
     rows: start.rows,
     text: revealed.text,
     version: revealed.version,
-    showValues: false,
+    // Values already shown on the card stay shown in the editor (spec 32.34).
+    showValues: control?.getAttribute("aria-pressed") === "true",
     notes: [],
     problems: [],
     reason: start.reason,
@@ -393,6 +461,8 @@ async function toggleViewValues(roots: HTMLElement[], control: HTMLElement): Pro
     for (const root of roots) {
       for (const cell of root.querySelectorAll<HTMLElement>("[data-var-value]"))
         cell.textContent = cell.dataset.empty === "true" ? "empty" : "••••••••";
+      const editor = editors.get(root);
+      if (editor) showEditorValues(editor, false);
     }
     setRevealLabel(control, false);
     return;
@@ -406,11 +476,29 @@ async function toggleViewValues(roots: HTMLElement[], control: HTMLElement): Pro
         const value = values.get(name);
         cell.textContent = value === undefined || value === "" ? "empty" : value;
       }
+      const editor = editors.get(root);
+      if (editor) showEditorValues(editor, true);
     });
     setRevealLabel(control, true);
   } catch (error) {
     showToast(asApiError(error).message, { tone: "error" });
   }
+}
+
+/**
+ * The Show values button that covers a panel: its own (a card of its own), or the service card's
+ * one naming it in data-vars-for. One button, one choice, for the list and an open editor alike.
+ */
+function revealControlOf(root: HTMLElement): HTMLElement | null {
+  const own = root.querySelector<HTMLElement>("[data-vars-reveal]");
+  if (own) return own;
+  if (!root.id) return null;
+  for (const control of document.querySelectorAll<HTMLElement>(
+    "[data-vars-reveal][data-vars-for]",
+  )) {
+    if ((control.dataset.varsFor ?? "").split(" ").includes(root.id)) return control;
+  }
+  return null;
 }
 
 /** The panels a Show values button works on: its own, or the ids in data-vars-for (a card's). */
@@ -447,8 +535,10 @@ export function initVariables(): void {
         .querySelector<HTMLInputElement>(`[data-row-name="${editor.rows.length - 1}"]`)
         ?.focus();
     } else if (target?.closest("[data-vars-toggle-values]")) {
-      editor.showValues = !editor.showValues;
-      render(editor);
+      // The editor's button and the card's say the same thing and do the same thing (32.34).
+      const control = revealControlOf(editor.root);
+      if (control) void toggleViewValues(revealRoots(control), control);
+      else showEditorValues(editor, !editor.showValues);
     } else if (target?.closest("[data-vars-mode]")) {
       switchMode(editor);
     } else if (target?.closest("[data-vars-cancel]")) {

@@ -67,6 +67,58 @@ export function startEditing(text: string): EditorStart {
   };
 }
 
+/** A piece of .env text, and whether it is (part of) a value. */
+export interface EnvTextPart {
+  text: string;
+  value: boolean;
+}
+
+const QUOTE_CHARACTERS = ['"', "'", "`"];
+
+/**
+ * The .env text cut into what stays readable and what is a value (spec 32.34), so hiding values
+ * while the text is edited hides only them: names, `=`, comments and blank lines stay readable.
+ * A value runs from after `=` (and any spaces) to the end of its line. One that opens a quote it
+ * doesn't close runs on through the line holding the closing quote, as the readers take it. A
+ * line with no `=` (a name being typed) stays readable. Joining the parts gives the text back.
+ */
+export function envTextParts(text: string): EnvTextPart[] {
+  const parts: EnvTextPart[] = [];
+  const push = (piece: string, value: boolean) => {
+    if (piece === "") return;
+    const last = parts.at(-1);
+    if (last && last.value === value) last.text += piece;
+    else parts.push({ text: piece, value });
+  };
+  const lines = text.split("\n");
+  let openQuote: string | null = null;
+  lines.forEach((line, index) => {
+    const end = index < lines.length - 1 ? "\n" : "";
+    if (openQuote !== null) {
+      push(line, true);
+      if (line.includes(openQuote)) openQuote = null;
+      push(end, false);
+      return;
+    }
+    const trimmed = line.trim();
+    const equals = line.indexOf("=");
+    if (trimmed === "" || trimmed.startsWith("#") || equals < 0) {
+      push(line + end, false);
+      return;
+    }
+    const after = line.slice(equals + 1);
+    const value = after.trimStart();
+    push(line.slice(0, equals + 1) + after.slice(0, after.length - value.length), false);
+    push(value, true);
+    const quote = value[0];
+    if (quote && QUOTE_CHARACTERS.includes(quote) && value.indexOf(quote, 1) < 0) {
+      openQuote = quote;
+    }
+    push(end, false);
+  });
+  return parts;
+}
+
 /** The text the form's rows become, keeping comments and unchanged lines exactly. */
 export function textOfRows(original: string, rows: readonly EnvRowInput[]): string {
   return textFromRows(original, rows);

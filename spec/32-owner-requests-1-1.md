@@ -832,3 +832,29 @@ The owner asked to see which service each request went to (in place of the Durat
   - Refresh shows a request that came in since and moves "Last refreshed" on;
   - the detail names the service;
   - a click on the service opens its page.
+
+## 32.34 Show values works while editing (2026-12-11)
+
+The owner found that Show values and Hide values on a service's Variables card did nothing they could see. The card's button only changed the read-only list, which is hidden while the editor is open. The editor had a second Show values button of its own, at its foot, and the two could say opposite things. In the .env text, hiding values hid every character, comments and names included.
+
+- **One choice per card.** The card's Show values (or a shared-variables card's own) covers the list and an open editor alike, so it always does something you can see:
+  - Edit opens with values shown when the card shows them, and hidden when it doesn't.
+  - The card's button shows or hides the values in the open editor in place, keeping what was typed, the caret and the scroll position.
+  - The editor's own Show values button does the same as the card's. Both always say the same thing, and the list under the editor follows, so Cancel shows the list as the button says.
+  - Where nothing else covers the editor (no Show values on the card), its own button works on it alone, as before.
+- **The .env text hides only values.** Names, `=`, comments and blank lines stay readable. Each value becomes a bar the length of the value.
+  - A value runs from after `=` (and any spaces) to the end of its line. One that opens a quote it doesn't close runs on through the line holding the closing quote.
+  - A line with no `=` (a name being typed) stays readable.
+  - The caret, typing, selection, scrolling and resizing work as before. What is typed into a value is hidden as it is typed.
+  - The text box's own characters are drawn transparent over a copy drawn underneath with the same font, padding and border, where the values are bars. Masking the box itself (`-webkit-text-security`) hides every character, so it is no longer used there. The form's value boxes still use it.
+
+**Acceptance (32.34)**
+
+- Unit tests: only the values are hidden; joining the parts gives the text back; an empty value, a comment and a line with no `=` stay readable; a quote left open hides the lines up to the one that closes it.
+- Browser tests:
+  - the card's Show values, then Edit: the editor opens with values shown, and its own button says Hide values;
+  - the card's Hide values hides them in the open editor, and the editor's button follows;
+  - in the .env text: the comments and names are readable, the values are bars, the drawn copy starts exactly where the box's text does in the same font, and a value typed while hidden is hidden;
+  - the editor's Show values shows them, the card's button follows, and after Cancel the list shows the values;
+  - screenshots at 1280 and 375px, light and dark, in test-artifacts/32-34.
+

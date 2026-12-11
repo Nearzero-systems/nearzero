@@ -37,6 +37,7 @@ import {
 } from "../src/lib/teardown.ts";
 import {
   apiProblems,
+  envTextParts,
   formProblems,
   pasteRows,
   problemLabel,
@@ -268,6 +269,40 @@ describe("the variables editor (spec 05 5.5)", () => {
       { line: 0, message: "Someone saved a newer version." },
     ]);
     expect(warningsFor(["NEXT_PUBLIC_API_KEY", "VITE_URL"])).toHaveLength(1);
+  });
+
+  test("hiding values in the .env text hides only the values (spec 32.34)", () => {
+    const hidden = (text: string) =>
+      envTextParts(text)
+        .filter((part) => part.value)
+        .map((part) => part.text);
+    const text =
+      "# MONGODB_URI: the Internal URL\nMONGODB_URI=mongodb://u:p@db:27017/\nREDIS_URL=\n\n" +
+      "export TOKEN = 'abc def'\nNAME_BEING_TYPED\nKEY=a=b # not a comment\n";
+    const parts = envTextParts(text);
+    // Joining the parts gives the text back, so the bars sit exactly over the values.
+    expect(parts.map((part) => part.text).join("")).toBe(text);
+    expect(hidden(text)).toEqual(["mongodb://u:p@db:27017/", "'abc def'", "a=b # not a comment"]);
+    // Names, comments, an empty value and a line with no `=` stay readable.
+    const shown = parts
+      .filter((part) => !part.value)
+      .map((part) => part.text)
+      .join("");
+    for (const readable of [
+      "# MONGODB_URI: the Internal URL",
+      "REDIS_URL=\n",
+      "export TOKEN = ",
+      "NAME_BEING_TYPED",
+    ])
+      expect(shown).toContain(readable);
+    // A quote left open hides the lines up to the one that closes it.
+    expect(hidden('KEY="first\nsecond\nthird"\nNEXT=1\n# after')).toEqual([
+      '"first',
+      "second",
+      'third"',
+      "1",
+    ]);
+    expect(envTextParts("")).toEqual([]);
   });
 });
 
