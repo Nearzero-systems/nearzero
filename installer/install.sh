@@ -22,7 +22,7 @@ set -o pipefail
 
 # --- Release constants (the release script stamps the first two) ------------------------------
 
-NZ_VERSION="1.2.0"
+NZ_VERSION="1.3.0"
 NZ_IMAGE_REPOSITORY="ghcr.io/nearzero-systems/nearzero"
 
 NZ_INSTALL_COMMAND="curl -fsSL https://cdn.nearzero.dev/install.sh | sudo bash"

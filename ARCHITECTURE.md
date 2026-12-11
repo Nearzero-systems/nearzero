@@ -112,7 +112,7 @@ The control-plane side is a runner gateway module: it authenticates connections,
 
 ## Shared package
 
-**(M0)** `packages/shared` holds what the console, the control plane and the runner must agree on: the product version (`1.2.0`, reported by `/api/v1/health` and every log), the API error shape and codes, request-id rules, response schemas, and the control plane's configuration schema. Later it gains the request and response schemas of every endpoint and the runner protocol's message schemas, so both ends validate the same shapes.
+**(M0)** `packages/shared` holds what the console, the control plane and the runner must agree on: the product version (`1.3.0`, reported by `/api/v1/health` and every log), the API error shape and codes, request-id rules, response schemas, and the control plane's configuration schema. Later it gains the request and response schemas of every endpoint and the runner protocol's message schemas, so both ends validate the same shapes.
 
 ## Errors
 
