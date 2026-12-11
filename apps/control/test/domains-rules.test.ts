@@ -1,7 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { isZoneMailbox, retryRefusal, zoneSchema } from "@nearzero/shared";
 import { factsFor } from "../src/domains/certificates.ts";
-import { checkName, findZone, inRange, proxiedNote, proxyOf } from "../src/domains/dns-check.ts";
+import {
+  CachedChecks,
+  checkName,
+  findZone,
+  inRange,
+  proxiedNote,
+  proxyOf,
+  RESOLVERS_CATCHING_UP,
+} from "../src/domains/dns-check.ts";
 import { detectProvider, providerSteps, recordTitle } from "../src/domains/providers.ts";
 import { type DnsLookup, LookupError } from "../src/domains/settings.ts";
 import { renderCorefile, renderZone, soaMailbox } from "../src/domains/zones.ts";
@@ -201,6 +209,61 @@ describe("DNS check statuses (spec 10.5, 10.6)", () => {
       zone: "example.org",
       nameservers: [],
     });
+  });
+});
+
+describe("checks that resolvers haven't caught up with (spec 32.35)", () => {
+  // Public resolvers still remember that the name didn't exist; the zone's own nameserver
+  // (at 192.0.2.53) has the record now.
+  const answers: Record<string, string[]> = { "app.example.com": ["203.0.113.10"] };
+  const asked: string[] = [];
+  const stale = (): DnsLookup => ({
+    ...lookup({
+      "example.com": { ns: ["ada.ns.example.net"] },
+      "ada.ns.example.net": { a: ["192.0.2.53"] },
+      "moved.example.com": { a: ["198.51.100.7"] },
+    }),
+    resolve4At: async (server, name) => {
+      asked.push(`${name}@${server}`);
+      const found = server === "192.0.2.53" ? answers[name] : undefined;
+      if (!found) throw new LookupError("not_found", `${name} doesn't exist`);
+      return found;
+    },
+  });
+
+  test("the name's own nameservers are asked when public resolvers don't see it pointing here", async () => {
+    const checks = new CachedChecks(stale);
+    const added = await checks.check("app.example.com", "203.0.113.10");
+    expect(added.status).toBe("points_here");
+    expect(added.message).toBe(
+      `app.example.com points at this server (203.0.113.10). ${RESOLVERS_CATCHING_UP}`,
+    );
+    expect(asked).toEqual(["app.example.com@192.0.2.53"]);
+    // A record the nameserver doesn't have either stays "doesn't resolve yet".
+    expect((await checks.check("other.example.com", "203.0.113.10")).status).toBe("no_record");
+    // Moved to this server: the nameserver's answer wins over the resolvers' old address.
+    answers["moved.example.com"] = ["203.0.113.10"];
+    expect((await checks.check("moved.example.com", "203.0.113.10")).status).toBe("points_here");
+    // Pointing elsewhere at the nameserver too: the resolvers' answer stands.
+    answers["moved.example.com"] = ["198.51.100.9"];
+    expect((await checks.check("moved.example.com", "203.0.113.10", true)).status).toBe(
+      "points_elsewhere",
+    );
+  });
+
+  test("Check now looks again instead of reusing the last 20 seconds' answer", async () => {
+    let address = "198.51.100.7";
+    const changing = (): DnsLookup => ({
+      ...lookup({}),
+      resolve4: async () => [address],
+    });
+    const checks = new CachedChecks(changing);
+    expect((await checks.check("app.example.com", "203.0.113.10")).status).toBe("points_elsewhere");
+    address = "203.0.113.10";
+    expect((await checks.check("app.example.com", "203.0.113.10")).status).toBe("points_elsewhere");
+    expect((await checks.check("app.example.com", "203.0.113.10", true)).status).toBe(
+      "points_here",
+    );
   });
 });
 

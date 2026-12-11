@@ -858,3 +858,48 @@ The owner found that Show values and Hide values on a service's Variables card d
   - the editor's Show values shows them, the card's button follows, and after Cancel the list shows the values;
   - screenshots at 1280 and 375px, light and dark, in test-artifacts/32-34.
 
+## 32.35 Add domain checks the record by itself (2026-12-11)
+
+The owner added the A record for their own domain, but Add domain kept saying it didn't resolve. Check again changed nothing they could see, and the box was hard to read: in Dusk, whole sentences were in the code font and the name broke in the middle of a word. They asked for the check to run by itself and for a clearer design.
+
+- **Why Check again seemed to do nothing.**
+  - The dialog checks the name while it is typed, before the record exists. Public resolvers then remember that the name doesn't exist for as long as the zone says (30 minutes for a Cloudflare zone), so later checks kept getting the old answer.
+  - The control plane asked every question through one resolver for its whole life, and that resolver keeps the answers it gets: a "doesn't exist" for as long as the zone says, so the server itself went on saying it for up to half an hour, whatever public DNS said by then. Each question now gets a resolver of its own; the only cache left is the control plane's 20 seconds, which Check now and the checks by themselves skip.
+  - The control plane also reused an answer for 20 seconds, and the dialog redrew the same words with no sign that it had checked.
+- **The check looks where the record is.** When public resolvers don't see the name pointing at the server ("doesn't resolve", another address, or only IPv6), the zone's own nameservers are asked directly. When they have the record pointing at the server, the check says "Points here", adding "Its DNS provider has the record; resolvers that looked it up before may take a few more minutes to see it." Anything else keeps the public answer.
+- **It checks by itself.** While the dialog is open on a name that doesn't point at the server yet, it checks again every 15 seconds, looking DNS up again each time (the API's `fresh`). It stops once the name points here, or when the name, the mode or the dialog changes. The generated domain's missing server record checks itself the same way.
+- **Check now** (it was Check again) looks again at once. It shows "Checking…" while it runs, for at least 0.4 seconds, so a click is seen to work. The time of the last check moves on even when the answer is the same.
+- **The card.**
+  - The title "DNS record" with a status pill:
+    - Points here (green);
+    - Not found yet (amber);
+    - Points somewhere else (red);
+    - Proxied by Cloudflare (amber);
+    - Only an IPv6 record (amber);
+    - Couldn't look up DNS (red);
+    - Server address unknown (amber).
+  - Where to add it: "Add it at your DNS provider, in the records of nearzero.dev. Keep the proxy off (DNS only): Let's Encrypt has to reach this server directly."
+  - Type, Name and Value as three labelled fields, the name and the value each with a copy button. On phones they sit one under the other.
+  - The name is as DNS providers' forms want it, relative to the zone (`cosmobot`, or `@` for the zone itself), and "Copy record name" copies that. Under it: "Some providers want the full name: cosmobot.nearzero.dev".
+  - One plain sentence on what DNS says. While not found: "No A record for cosmobot.nearzero.dev yet. Add the record above at your DNS provider; new records usually show up within a few minutes. Add domain turns on once it points here." Once found: "cosmobot.nearzero.dev points at this server (13.51.16.1). You can add it now."
+  - Check now, with "Checked 16:12:03 · checks again by itself every 15 seconds" (the browser's clock). Once it points here, just "Checked 16:12:03".
+  - Sentences are in the interface font in every theme; only the name and the address use the code font.
+- Add domain still turns on only once the name points at the server (or inside a zone Nearzero runs), as 10.6 says.
+
+**Acceptance (32.35)**
+
+- Control tests:
+  - against a DNS server the test runs, which answers "doesn't exist" with a 30-minute SOA as Cloudflare does: a record added after a check that didn't find it is found by the next question, and Check now turns "no record" into "points here" (with one resolver kept for the process, the first fails);
+  - the zone's nameservers are asked when public resolvers don't see the name pointing here, and their "points here" wins;
+  - a name the nameserver doesn't have either stays "no record";
+  - an address that moved to this server counts, but one pointing elsewhere at the nameserver too keeps the public answer;
+  - `fresh` looks again instead of reusing the last 20 seconds' answer.
+- Console unit tests: each status's pill and words, the zone-run case in the API's words, and "Checked …" with and without "checks again by itself".
+- Browser test, against a DNS server the test runs:
+  - "Not found yet" with Type A, Name `shop`, the server's address and the copy buttons;
+  - the full-name line and the sentence;
+  - Add domain off;
+  - Check now shows "Checking…" and the time moves on;
+  - the sentences aren't in a code font in Dusk or Light;
+  - the record added while the dialog is open turns it into "Points here" with no click, and Add domain turns on;
+  - nothing spills out of the card at 375 and 1440px in Light, Dark and Dusk, with screenshots.

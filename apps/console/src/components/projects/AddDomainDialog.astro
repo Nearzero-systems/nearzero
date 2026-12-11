@@ -10,7 +10,8 @@ import FormError from "../ui/FormError.astro";
  * The Add domain dialog (spec 10.6), opened by "No domain yet" cards, Add New → Domain, Create
  * URL and a service's Domains section with `data-dialog-fill='{"serviceId", "mode"}'`. Generate
  * shows "It will be live at …" and the server's missing record with Check again; Use my own
- * domain shows the A record and checks it before adding. Port and path, and a Compose service
+ * domain shows the A record (Type, Name, Value) and whether DNS has it, checked by itself every
+ * 15 seconds until it points here, with Check now and the time of the last check (spec 32.35). Port and path, and a Compose service
  * picker for Compose services. Adding is all or nothing (client/domains.ts).
  */
 interface Props {
@@ -75,11 +76,21 @@ const first = services[0];
         />
         <p class="nz-field-error" data-field-error hidden></p>
       </div>
-      <div class="nz-record-card" data-domain-own-record hidden>
-        <p class="nz-small">Add this record at your DNS provider, as DNS only (not proxied):</p>
-        <div class="nz-record" data-domain-own-record-row></div>
-        <p class="nz-small" data-domain-own-status aria-live="polite"></p>
-        <div><Button variant="outline" icon="refresh" data-domain-own-check>Check again</Button></div>
+      <!-- The record to add and whether DNS has it yet, checked by itself every 15 seconds (32.35). -->
+      <div class="nz-record-card nz-dns-card" data-domain-own-record hidden>
+        <div class="nz-dns-card-head">
+          <p class="nz-label">DNS record</p>
+          <span class="nz-pill" data-kind="text" data-status="idle" data-domain-own-pill>Checking…</span>
+        </div>
+        <p class="nz-hint nz-dns-card-where" data-domain-own-where></p>
+        <div data-domain-own-fields></div>
+        <p class="nz-hint" data-domain-own-full hidden></p>
+        <p class="nz-dns-card-status" data-domain-own-status aria-live="polite"></p>
+        <p class="nz-inline-note nz-warn-note" data-domain-own-help hidden></p>
+        <div class="nz-dns-card-check">
+          <Button variant="outline" data-domain-own-check>Check now</Button>
+          <span class="nz-dns-card-checked" data-domain-own-checked></span>
+        </div>
       </div>
     </div>
 

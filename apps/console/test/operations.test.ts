@@ -19,11 +19,13 @@ import {
   chooseDomainsTab,
   chooseHostnameView,
   dnsPill,
+  domainCheckedText,
   HOSTNAME_VIEWS,
   hostnameViewCounts,
   hostnameViewOf,
   httpsPill,
   httpsStepMessage,
+  ownDomainCheck,
   parseHostnameFilter,
   parseHostnameView,
   serviceLine,
@@ -585,5 +587,66 @@ describe("terminals through the console (spec 6.7)", () => {
     expect(headers["x-forwarded-proto"]).toBe("http");
     expect(headers.host).toBeUndefined();
     expect(headers["x-request-id"]).toMatch(/^req_/);
+  });
+});
+
+describe("Add domain's record check (spec 32.35)", () => {
+  const base = {
+    name: "app.example.com",
+    message: "app.example.com points at this server (203.0.113.10).",
+    canAdd: false,
+    addressKnown: true,
+  };
+
+  test("a pill and plain words for each answer, and why Add domain is still off", () => {
+    expect(ownDomainCheck({ ...base, status: "points_here", canAdd: true })).toEqual({
+      label: "Points here",
+      tone: "ok",
+      text: "app.example.com points at this server (203.0.113.10). You can add it now.",
+    });
+    expect(ownDomainCheck({ ...base, status: "no_record" })).toEqual({
+      label: "Not found yet",
+      tone: "warn",
+      text: "No A record for app.example.com yet. Add the record above at your DNS provider; new records usually show up within a few minutes. Add domain turns on once it points here.",
+    });
+    const elsewhere = ownDomainCheck({
+      ...base,
+      status: "points_elsewhere",
+      message:
+        "app.example.com points at 198.51.100.7, not 203.0.113.10. Change its A record to 203.0.113.10.",
+    });
+    expect(elsewhere.label).toBe("Points somewhere else");
+    expect(elsewhere.tone).toBe("fail");
+    expect(elsewhere.text).toEndWith("Add domain turns on once it points here.");
+    expect(
+      ownDomainCheck({
+        ...base,
+        status: "proxied",
+        proxiedBy: "Cloudflare",
+        message: "Turn off the proxy.",
+      }),
+    ).toMatchObject({ label: "Proxied by Cloudflare", tone: "warn" });
+    // A zone Nearzero runs: it may be added before DNS answers, in the API's words.
+    expect(
+      ownDomainCheck({
+        ...base,
+        status: "no_record",
+        canAdd: true,
+        message: "DNS doesn't point to this server yet. Nearzero keeps checking.",
+      }).text,
+    ).toBe("DNS doesn't point to this server yet. Nearzero keeps checking.");
+    expect(ownDomainCheck({ ...base, status: "no_record", addressKnown: false }).label).toBe(
+      "Server address unknown",
+    );
+  });
+
+  test("when it was checked, in the browser's clock, and that it checks again by itself", () => {
+    const at = new Date(2026, 11, 11, 16, 12, 3).toISOString();
+    expect(domainCheckedText(at, true)).toBe(
+      "Checked 16:12:03 · checks again by itself every 15 seconds",
+    );
+    expect(domainCheckedText(at, false)).toBe("Checked 16:12:03");
+    expect(domainCheckedText(null, true)).toBe("Checks by itself every 15 seconds");
+    expect(domainCheckedText(null, false)).toBe("");
   });
 });

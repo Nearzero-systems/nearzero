@@ -896,6 +896,160 @@ async function phoneProblems(target: Page, label: string, root: string): Promise
   );
 }
 
+describe("spec 32.35: Add domain checks a domain of one's own by itself", () => {
+  test("Not found yet turns into Points here with no click; Check now shows it ran; Type, Name and Value to copy", async () => {
+    const created = await api.call<{ project: { id: string }; environmentId: string }>(
+      "POST",
+      "/projects",
+      { name: "shop" },
+    );
+    const app = await api.call<{ service: { id: string } }>(
+      "POST",
+      `/environments/${created.environmentId}/services`,
+      {
+        serverId: ids.edge,
+        kind: "application",
+        name: "web",
+        settings: { image: "nginx:alpine", servicePort: 80 },
+      },
+    );
+    const settings = `${base}/projects/${created.project.id}/${created.environmentId}/services/${app.service.id}/settings`;
+    const own = "shop.own-domain.test";
+    // Edge is set up, so the app can go there; its address is what the record points at.
+    const address = SERVERS.edge.address;
+    await page.goto(settings);
+    await page.locator('[data-dialog-open="nz-add-domain"]').first().click();
+    const dialog = page.locator("#nz-add-domain");
+    await dialog.locator("label", { hasText: "Use my own domain" }).click();
+    await dialog.locator("[data-domain-host]").fill(own);
+    const card = dialog.locator("[data-domain-own-record]");
+    const pill = card.locator("[data-domain-own-pill]");
+    const checked = card.locator("[data-domain-own-checked]");
+    const status = card.locator("[data-domain-own-status]");
+    await card.locator('[data-domain-own-pill][data-status="warn"]').waitFor();
+    expect(await pill.textContent()).toBe("Not found yet");
+    // Type, Name and Value, the name as DNS providers' forms want it, each with its copy button.
+    expect(
+      await card
+        .locator(".nz-record-field")
+        .evaluateAll((fields) =>
+          fields.map((field) => [
+            field.querySelector("dt")?.textContent,
+            field.querySelector("dd")?.textContent?.trim(),
+          ]),
+        ),
+    ).toEqual([
+      ["Type", "A"],
+      ["Name", "shop"],
+      ["Value", address],
+    ]);
+    expect(
+      await card.getByRole("button", { name: "Copy record name" }).getAttribute("data-copy"),
+    ).toBe("shop");
+    expect(
+      await card.getByRole("button", { name: "Copy record value" }).getAttribute("data-copy"),
+    ).toBe(address);
+    expect(await card.locator("[data-domain-own-full]").textContent()).toBe(
+      `Some providers want the full name: ${own}`,
+    );
+    expect(await status.textContent()).toBe(
+      `No A record for ${own} yet. Add the record above at your DNS provider; new records usually show up within a few minutes. Add domain turns on once it points here.`,
+    );
+    expect(await checked.textContent()).toMatch(
+      /^Checked \d\d:\d\d:\d\d · checks again by itself every 15 seconds$/,
+    );
+    expect(await dialog.locator("[data-domain-submit]").isDisabled()).toBe(true);
+
+    // Check now shows that it runs, and the time of the last check moves on.
+    const before = await checked.textContent();
+    await Bun.sleep(1_100);
+    await card.getByRole("button", { name: "Check now" }).click();
+    await card.locator('[data-domain-own-check][aria-busy="true"]').waitFor();
+    expect(await card.locator("[data-domain-own-check]").textContent()).toBe("Checking…");
+    await card.locator("[data-domain-own-check]:not([aria-busy])").waitFor();
+    expect(await card.locator("[data-domain-own-check]").textContent()).toBe("Check now");
+    expect(await checked.textContent()).not.toBe(before);
+
+    // Sentences are in the interface font in every theme, Dusk's code-font small text included.
+    for (const theme of ["dusk", "light"]) {
+      await page.evaluate((name) => {
+        document.documentElement.dataset.theme = name;
+      }, theme);
+      const fonts = await card.evaluate((element) =>
+        ["[data-domain-own-where]", "[data-domain-own-status]", "[data-domain-own-checked]"].map(
+          (selector) => getComputedStyle(element.querySelector(selector) as Element).fontFamily,
+        ),
+      );
+      for (const font of fonts) expect(font, theme).not.toContain("Mono");
+    }
+
+    // The record is added at the DNS provider: the dialog sees it by itself, with no click.
+    dns.set(own, "A", [address]);
+    await card.locator('[data-domain-own-pill][data-status="ok"]').waitFor({ timeout: 45_000 });
+    expect(await pill.textContent()).toBe("Points here");
+    expect(await status.textContent()).toBe(
+      `${own} points at this server (${address}). You can add it now.`,
+    );
+    expect(await checked.textContent()).toMatch(/^Checked \d\d:\d\d:\d\d$/);
+    expect(await dialog.locator("[data-domain-submit]").isDisabled()).toBe(false);
+    await dialog.screenshot({ path: join(SHOTS, "32-35-points-here-light.png") });
+
+    // The card at 375px and on a desktop, in Light, Dark and Dusk, before the record is there.
+    const waiting = "later.own-domain.test";
+    for (const width of [1440, 375]) {
+      for (const theme of THEMES) {
+        const own2 = await browser.newContext({
+          viewport: { width, height: 900 },
+          deviceScaleFactor: 2,
+          isMobile: width < 640,
+          hasTouch: width < 640,
+        });
+        await own2.addInitScript(INSECURE_CONTEXT);
+        await own2.addCookies([
+          { name: "nz_session", value: api.sessionToken(), url: stack.consoleUrl },
+          { name: "nz_theme", value: theme, url: stack.consoleUrl },
+        ]);
+        const target = await own2.newPage();
+        watch(target);
+        try {
+          await target.goto(settings);
+          await target.locator('[data-dialog-open="nz-add-domain"]').first().click();
+          const sheet = target.locator("#nz-add-domain");
+          await sheet.locator("label", { hasText: "Use my own domain" }).click();
+          await sheet.locator("[data-domain-host]").fill(waiting);
+          await sheet.locator('[data-domain-own-pill][data-status="warn"]').waitFor();
+          // Nothing in the card is wider than the card.
+          const spills = await sheet.locator("[data-domain-own-record]").evaluate((element) => {
+            const box = element.getBoundingClientRect();
+            return [...element.querySelectorAll("*")]
+              .filter((child) => {
+                const rect = child.getBoundingClientRect();
+                return (
+                  rect.width > 0 && (rect.left < box.left - 0.5 || rect.right > box.right + 0.5)
+                );
+              })
+              .map((child) => child.className);
+          });
+          expect(spills, `${width} ${theme}`).toEqual([]);
+          // The server's address is on one line, never cut in the middle of a number.
+          expect(
+            await sheet
+              .locator(".nz-record-field")
+              .nth(2)
+              .locator(".nz-record-value")
+              .evaluate((element) => element.getClientRects().length),
+            `${width} ${theme}`,
+          ).toBe(1);
+          await sheet.screenshot({ path: join(SHOTS, `32-35-not-found-${width}-${theme}.png`) });
+        } finally {
+          await own2.close();
+        }
+      }
+    }
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+  }, 240_000);
+});
+
 describe("spec 32.1, 32.2, 32.3 and 32.9 at 375px in Light, Dark and Dusk", () => {
   test("the Servers page, the dialog as a full-height sheet, Add server, SSH keys and the Domains panel", async () => {
     const found: string[] = [];

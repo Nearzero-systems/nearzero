@@ -260,6 +260,68 @@ export function wizardDnsLabel(
   }
 }
 
+/** How often the Add domain dialog checks a record by itself until it points here (32.35). */
+export const DOMAIN_RECHECK_MS = 15_000;
+
+export interface DomainCheckView {
+  label: string;
+  tone: Pill;
+  text: string;
+}
+
+/**
+ * What the Add domain dialog says about the record of a domain of one's own (spec 32.35): a
+ * pill, then one plain sentence or two. "Not found yet" rather than "doesn't resolve", and why
+ * Add domain is still off.
+ */
+export function ownDomainCheck(input: {
+  status: string;
+  name: string;
+  message: string;
+  proxiedBy?: string | null;
+  canAdd: boolean;
+  addressKnown: boolean;
+}): DomainCheckView {
+  if (input.status === "points_here") {
+    return { label: "Points here", tone: "ok", text: `${input.message} You can add it now.` };
+  }
+  const waiting = input.canAdd ? "" : " Add domain turns on once it points here.";
+  if (!input.addressKnown) {
+    return { label: "Server address unknown", tone: "warn", text: input.message };
+  }
+  if (input.status === "no_record") {
+    return {
+      label: "Not found yet",
+      tone: "warn",
+      text: input.canAdd
+        ? input.message
+        : `No A record for ${input.name} yet. Add the record above at your DNS provider; new records usually show up within a few minutes.${waiting}`,
+    };
+  }
+  const tone = dnsPill(input.status);
+  return {
+    label: wizardDnsLabel(input.status, input.proxiedBy ?? null),
+    tone: tone === "idle" ? "warn" : tone,
+    text: `${input.message}${waiting}`,
+  };
+}
+
+/** "Checked 16:12:03", in the browser's clock, and whether it checks again by itself. */
+export function domainCheckedText(iso: string | null, again: boolean): string {
+  const date = iso ? new Date(iso) : null;
+  const known = date && !Number.isNaN(date.getTime());
+  const time = known
+    ? [date.getHours(), date.getMinutes(), date.getSeconds()]
+        .map((part) => String(part).padStart(2, "0"))
+        .join(":")
+    : null;
+  const seconds = DOMAIN_RECHECK_MS / 1000;
+  if (!time) return again ? `Checks by itself every ${seconds} seconds` : "";
+  return again
+    ? `Checked ${time} · checks again by itself every ${seconds} seconds`
+    : `Checked ${time}`;
+}
+
 /** DNS records' types the records dialog offers (spec 10.8). */
 export const RECORD_TYPES = ["A", "AAAA", "CNAME", "TXT", "MX", "CAA", "NS"] as const;
 

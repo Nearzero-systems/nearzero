@@ -1271,7 +1271,12 @@ export async function servicesWithoutDomain(services: ControlServices, actor: Wo
 export async function previewHostname(
   services: ControlServices,
   actor: WorkspaceActor,
-  input: { hostname: string; serviceId?: string | undefined; serverId?: string | undefined },
+  input: {
+    hostname: string;
+    serviceId?: string | undefined;
+    serverId?: string | undefined;
+    fresh?: boolean | undefined;
+  },
 ) {
   const checked = checkHostnameInput(input.hostname);
   if (!checked.ok) return { valid: false, message: checked.message, canAdd: false };
@@ -1309,7 +1314,7 @@ export async function previewHostname(
   const check = await dnsChecks(services).check(
     host,
     info?.ipv4 ?? null,
-    false,
+    input.fresh === true,
     info?.unknownAddress ?? null,
   );
   const found = await dnsChecks(services).zone(host);

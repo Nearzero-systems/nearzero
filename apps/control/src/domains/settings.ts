@@ -34,6 +34,11 @@ export interface DnsLookup {
   resolveNs(name: string): Promise<string[]>;
   /** The SOA serial a server answers for a zone, asked at one address ("ip:port"). */
   soaSerialAt(server: string, zone: string): Promise<number>;
+  /**
+   * The A records one nameserver (an address) answers for a name, asked directly, so nothing a
+   * resolver remembered from before stands in the way (spec 32.35).
+   */
+  resolve4At?(server: string, name: string): Promise<string[]>;
 }
 
 export interface DomainSettings {
@@ -83,18 +88,29 @@ function withTimeout<T>(promise: Promise<T>, name: string): Promise<T> {
 
 /** Lookups through public resolvers (NEARZERO_DNS_RESOLVERS, Cloudflare's and Google's by default). */
 export function publicDnsLookup(servers: readonly string[] = DEFAULT_DNS_RESOLVERS): DnsLookup {
-  const resolver = new Resolver({ timeout: 4_000, tries: 2 });
-  resolver.setServers([...servers]);
+  // A resolver per question (spec 32.35): one resolver keeps the answers it got, a "doesn't
+  // exist" for as long as the zone says (half an hour for many), so a record added after the
+  // first check went unseen that long. CachedChecks keeps answers for 20 seconds instead.
+  const resolver = () => {
+    const fresh = new Resolver({ timeout: 4_000, tries: 2 });
+    fresh.setServers([...servers]);
+    return fresh;
+  };
   return {
-    resolve4: (name) => withTimeout(resolver.resolve4(name), name),
-    resolve6: (name) => withTimeout(resolver.resolve6(name), name),
-    resolveCname: (name) => withTimeout(resolver.resolveCname(name), name),
-    resolveNs: (name) => withTimeout(resolver.resolveNs(name), name),
+    resolve4: (name) => withTimeout(resolver().resolve4(name), name),
+    resolve6: (name) => withTimeout(resolver().resolve6(name), name),
+    resolveCname: (name) => withTimeout(resolver().resolveCname(name), name),
+    resolveNs: (name) => withTimeout(resolver().resolveNs(name), name),
     async soaSerialAt(server, zone) {
       const direct = new Resolver({ timeout: 3_000, tries: 1 });
       direct.setServers([server]);
       const soa = await withTimeout(direct.resolveSoa(zone), zone);
       return soa.serial;
+    },
+    resolve4At(server, name) {
+      const direct = new Resolver({ timeout: 3_000, tries: 1 });
+      direct.setServers([server]);
+      return withTimeout(direct.resolve4(name), name);
     },
   };
 }

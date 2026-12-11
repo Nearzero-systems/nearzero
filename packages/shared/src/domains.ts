@@ -833,6 +833,8 @@ export const previewHostnameSchema = z.object({
   hostname: z.string().max(300),
   serviceId: z.string().min(1).optional(),
   serverId: z.string().min(1).optional(),
+  /** Check now: look DNS up again instead of reusing an answer from the last 20 seconds. */
+  fresh: z.boolean().optional(),
 });
 
 export const generateHostnameSchema = z.object({

@@ -1,6 +1,7 @@
+import { DOMAIN_RECHECK_MS, domainCheckedText, ownDomainCheck } from "../lib/domains.ts";
 import { asApiError, callApi, clearErrors, refreshPage, showErrors } from "./api.ts";
 import { rememberLiveAt } from "./deploys.ts";
-import { recordRow } from "./records.ts";
+import { recordFields, recordRow } from "./records.ts";
 import { showToast } from "./toasts.ts";
 
 /**
@@ -21,8 +22,52 @@ interface Suggestion {
   servicePort?: number | null;
 }
 
+interface Preview {
+  valid: boolean;
+  message: string;
+  record: {
+    type: string;
+    name: string;
+    fullName?: string;
+    zone?: string;
+    value: string | null;
+  } | null;
+  canAdd: boolean;
+  hint?: string | null;
+  proxyWarning?: string | null;
+  addressHelp?: string | null;
+  dns?: { status: string; proxiedBy: string | null; warnings: string[]; checkedAt: string | null };
+}
+
 let ticket = 0;
 let previewTimer: number | undefined;
+/** The next check by itself, while a record isn't there yet (spec 32.35). */
+let recheckTimer: number | undefined;
+
+/** A click on Check now shows "Checking…" at least this long, so it is seen to run. */
+const CHECKING_AT_LEAST_MS = 400;
+
+function setChecking(button: HTMLElement | null, checking: boolean): void {
+  if (!button) return;
+  if (checking) {
+    button.dataset.label ??= button.textContent ?? "";
+    button.textContent = "Checking…";
+    button.setAttribute("aria-disabled", "true");
+    button.setAttribute("aria-busy", "true");
+  } else {
+    if (button.dataset.label !== undefined) button.textContent = button.dataset.label;
+    button.removeAttribute("aria-disabled");
+    button.removeAttribute("aria-busy");
+  }
+}
+
+/** Checks again by itself in a while, as long as the dialog still shows the same thing. */
+function checkAgainLater(box: HTMLFormElement, still: () => boolean, check: () => void): void {
+  window.clearTimeout(recheckTimer);
+  recheckTimer = window.setTimeout(() => {
+    if (box.closest("dialog")?.open && still()) check();
+  }, DOMAIN_RECHECK_MS);
+}
 
 function form(): HTMLFormElement | null {
   return document.querySelector<HTMLFormElement>("[data-add-domain]");
@@ -60,9 +105,13 @@ function fillCompose(
   else if (services.length === 1) select.value = services[0]?.name ?? "";
 }
 
-async function loadSuggestion(box: HTMLFormElement): Promise<void> {
+async function loadSuggestion(box: HTMLFormElement, clicked = false): Promise<void> {
   const service = serviceOf(box);
   const mine = ++ticket;
+  window.clearTimeout(recheckTimer);
+  const button = box.querySelector<HTMLElement>("[data-domain-check]");
+  const started = Date.now();
+  if (clicked) setChecking(button, true);
   const text = box.querySelector<HTMLElement>("[data-domain-suggestion]");
   const recordCard = box.querySelector<HTMLElement>("[data-domain-record]");
   const openDomains = box.querySelector<HTMLElement>("[data-domain-open]");
@@ -85,6 +134,13 @@ async function loadSuggestion(box: HTMLFormElement): Promise<void> {
         box
           .querySelector("[data-domain-record-row]")
           ?.replaceChildren(recordRow(suggestion.record));
+        // The server's record is missing: look again by itself until it is there (32.35).
+        if (suggestion.record.status !== "points_here")
+          checkAgainLater(
+            box,
+            () => modeOf(box) === "generate" && serviceOf(box).id === service.id,
+            () => void loadSuggestion(box),
+          );
       }
     }
     fillCompose(box, suggestion.composeServices ?? []);
@@ -95,31 +151,48 @@ async function loadSuggestion(box: HTMLFormElement): Promise<void> {
     if (mine !== ticket) return;
     if (text) text.textContent = asApiError(error).message;
     if (submit && modeOf(box) === "generate") submit.disabled = true;
+  } finally {
+    if (clicked) {
+      await waitUntil(started + CHECKING_AT_LEAST_MS);
+      setChecking(button, false);
+    }
   }
 }
 
-async function preview(box: HTMLFormElement): Promise<void> {
+function waitUntil(at: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, Math.max(0, at - Date.now())));
+}
+
+/**
+ * Use my own domain: the record to add and whether DNS has it yet (spec 10.6, 32.35). Checks by
+ * itself every 15 seconds until the name points here; Check now looks DNS up again at once.
+ */
+async function preview(
+  box: HTMLFormElement,
+  how: "typed" | "again" | "clicked" = "typed",
+): Promise<void> {
+  const clicked = how === "clicked";
   const host = box.querySelector<HTMLInputElement>("[data-domain-host]");
   const card = box.querySelector<HTMLElement>("[data-domain-own-record]");
-  const status = box.querySelector<HTMLElement>("[data-domain-own-status]");
   const submit = box.querySelector<HTMLButtonElement>("[data-domain-submit]");
+  const button = box.querySelector<HTMLElement>("[data-domain-own-check]");
   const hostname = host?.value.trim() ?? "";
+  window.clearTimeout(recheckTimer);
   if (!host || !card) return;
   if (!hostname) {
     card.hidden = true;
     return;
   }
   const mine = ++ticket;
+  const started = Date.now();
+  setChecking(button, true);
   try {
-    const answer = await callApi<{
-      valid: boolean;
-      message: string;
-      record: { type: string; name: string; fullName?: string; value: string | null } | null;
-      canAdd: boolean;
-      hint?: string | null;
-      proxyWarning?: string | null;
-      addressHelp?: string | null;
-    }>("POST", "/domains/hostnames/preview", { hostname, serviceId: serviceOf(box).id });
+    const answer = await callApi<Preview>("POST", "/domains/hostnames/preview", {
+      hostname,
+      serviceId: serviceOf(box).id,
+      // Checking again, by itself or with Check now, looks DNS up again (spec 32.35).
+      ...(how === "typed" ? {} : { fresh: true }),
+    });
     if (mine !== ticket) return;
     const slot = host.closest("[data-field]")?.querySelector<HTMLElement>("[data-field-error]");
     if (!answer.valid) {
@@ -133,22 +206,72 @@ async function preview(box: HTMLFormElement): Promise<void> {
     }
     if (slot) slot.hidden = true;
     card.hidden = !answer.record;
-    if (answer.record) {
-      box
-        .querySelector("[data-domain-own-record-row]")
-        ?.replaceChildren(
-          recordRow({ ...answer.record, name: answer.record.fullName ?? answer.record.name }),
-        );
-    }
-    if (status)
-      status.textContent = [answer.message, answer.proxyWarning, answer.addressHelp]
-        .filter(Boolean)
-        .join(" ");
+    if (answer.record) drawOwnRecord(box, answer);
     if (submit) submit.disabled = !answer.canAdd;
+    const pointsHere = answer.dns?.status === "points_here";
+    if (answer.record && !pointsHere) {
+      checkAgainLater(
+        box,
+        () => modeOf(box) === "own" && host.value.trim() === hostname,
+        () => void preview(box, "again"),
+      );
+    }
   } catch (error) {
     if (mine !== ticket) return;
+    const status = box.querySelector<HTMLElement>("[data-domain-own-status]");
     if (status) status.textContent = asApiError(error).message;
+  } finally {
+    if (clicked) await waitUntil(started + CHECKING_AT_LEAST_MS);
+    if (mine === ticket) setChecking(button, false);
   }
+}
+
+/** The card: where to add it, Type, Name and Value to copy, the status, and when it was checked. */
+function drawOwnRecord(box: HTMLFormElement, answer: Preview): void {
+  const record = answer.record;
+  if (!record) return;
+  const full = record.fullName ?? record.name;
+  const where = box.querySelector<HTMLElement>("[data-domain-own-where]");
+  if (where)
+    where.textContent = `Add it at your DNS provider${record.zone ? `, in the records of ${record.zone}` : ""}. Keep the proxy off (DNS only): Let's Encrypt has to reach this server directly.`;
+  box
+    .querySelector("[data-domain-own-fields]")
+    ?.replaceChildren(recordFields({ type: record.type, name: record.name, value: record.value }));
+  const fullLine = box.querySelector<HTMLElement>("[data-domain-own-full]");
+  if (fullLine) {
+    fullLine.hidden = record.name === full;
+    fullLine.textContent = `Some providers want the full name: ${full}`;
+  }
+  const status = answer.dns?.status ?? "unknown";
+  const view = ownDomainCheck({
+    status,
+    name: full,
+    message: answer.message,
+    proxiedBy: answer.dns?.proxiedBy ?? null,
+    canAdd: answer.canAdd,
+    addressKnown: !answer.addressHelp,
+  });
+  const pill = box.querySelector<HTMLElement>("[data-domain-own-pill]");
+  if (pill) {
+    pill.dataset.status = view.tone;
+    pill.textContent = view.label;
+  }
+  const text = box.querySelector<HTMLElement>("[data-domain-own-status]");
+  if (text) {
+    const warnings = status === "points_here" ? (answer.dns?.warnings ?? []) : [];
+    text.textContent = [view.text, ...warnings].join(" ");
+  }
+  const help = box.querySelector<HTMLElement>("[data-domain-own-help]");
+  if (help) {
+    help.hidden = !answer.addressHelp;
+    help.textContent = answer.addressHelp ?? "";
+  }
+  const checked = box.querySelector<HTMLElement>("[data-domain-own-checked]");
+  if (checked)
+    checked.textContent = domainCheckedText(
+      answer.dns?.checkedAt ?? null,
+      status !== "points_here",
+    );
 }
 
 function sync(box: HTMLFormElement, serviceChanged: boolean): void {
@@ -257,13 +380,12 @@ export function initAddDomain(): void {
     }
     const box = target?.closest<HTMLFormElement>("[data-add-domain]");
     if (!box) return;
-    if (target?.closest("[data-domain-check]")) {
-      event.preventDefault();
-      void loadSuggestion(box);
-    } else if (target?.closest("[data-domain-own-check]")) {
-      event.preventDefault();
-      void preview(box);
-    }
+    const check = target?.closest<HTMLElement>("[data-domain-check], [data-domain-own-check]");
+    if (!check) return;
+    event.preventDefault();
+    if (check.getAttribute("aria-busy") === "true") return;
+    if (check.matches("[data-domain-check]")) void loadSuggestion(box, true);
+    else void preview(box, "clicked");
   });
   document.addEventListener("submit", (event) => {
     const box = event.target;

@@ -191,7 +191,21 @@ export async function findZone(
   return { zone: labels.slice(-2).join("."), nameservers: [] };
 }
 
-/** Keeps answers for a while, per process, so repeated checks of one name are cheap. */
+/** Statuses a second look at the name's own nameservers may turn into "points here". */
+const SECOND_LOOK = new Set<DnsStatus>(["no_record", "points_elsewhere", "ipv6_only"]);
+
+/** Said after "points at this server" when only the name's own nameservers have it yet. */
+export const RESOLVERS_CATCHING_UP =
+  "Its DNS provider has the record; resolvers that looked it up before may take a few more minutes to see it.";
+
+/**
+ * Keeps answers for a while, per process, so repeated checks of one name are cheap.
+ *
+ * Public resolvers remember that a name doesn't exist for as long as its zone says (half an
+ * hour for many zones), and a name is usually first checked while it is typed, before its
+ * record exists. So when they don't see the name pointing here, its zone's own nameservers are
+ * asked directly; their answer is the record as it is now (spec 32.35).
+ */
 export class CachedChecks {
   readonly #lookup: () => DnsLookup;
   readonly #checks = new Map<string, { at: number; value: DnsCheck }>();
@@ -199,6 +213,7 @@ export class CachedChecks {
     string,
     { at: number; value: { zone: string; nameservers: string[] } }
   >();
+  readonly #nameserverAddresses = new Map<string, { at: number; value: string[] }>();
   readonly ttlMs: number;
 
   constructor(lookup: () => DnsLookup, ttlMs = 20_000) {
@@ -222,12 +237,60 @@ export class CachedChecks {
     if (!fresh && hit && Date.now() - hit.at < this.ttlMs) value = hit.value;
     else {
       value = await checkName(this.#lookup(), name, expected);
+      if (expected && SECOND_LOOK.has(value.status)) {
+        value = (await this.#atNameservers(name, expected).catch(() => null)) ?? value;
+      }
       this.#checks.set(key, { at: Date.now(), value });
       if (this.#checks.size > 5_000) this.#checks.clear();
     }
     return value.status === "address_unknown" && unknownAddress
       ? { ...value, message: unknownAddress }
       : value;
+  }
+
+  /**
+   * "Points here" as the zone's own nameservers answer, or null when they don't say so (or
+   * can't be asked): only an answer public resolvers haven't caught up with changes the check.
+   */
+  async #atNameservers(name: string, expected: string): Promise<DnsCheck | null> {
+    const lookup = this.#lookup();
+    const ask = lookup.resolve4At?.bind(lookup);
+    if (!ask) return null;
+    const { nameservers } = await this.zone(name);
+    for (const nameserver of nameservers.slice(0, 2)) {
+      const address = (await this.#addressesOf(lookup, nameserver))[0];
+      if (!address) continue;
+      let addresses: string[];
+      try {
+        addresses = await ask(address, name);
+      } catch (error) {
+        // The nameserver says it isn't there: it isn't. A timeout: ask the next one.
+        if (error instanceof LookupError && error.kind !== "failed") return null;
+        continue;
+      }
+      if (!addresses.includes(expected)) return null;
+      const direct: DnsLookup = {
+        resolve4: async () => addresses,
+        resolve6: (other) => lookup.resolve6(other),
+        resolveCname: (other) => lookup.resolveCname(other),
+        resolveNs: (other) => lookup.resolveNs(other),
+        soaSerialAt: (server, zone) => lookup.soaSerialAt(server, zone),
+      };
+      const check = await checkName(direct, name, expected);
+      return check.status === "points_here"
+        ? { ...check, message: `${check.message} ${RESOLVERS_CATCHING_UP}` }
+        : null;
+    }
+    return null;
+  }
+
+  async #addressesOf(lookup: DnsLookup, nameserver: string): Promise<string[]> {
+    const hit = this.#nameserverAddresses.get(nameserver);
+    if (hit && Date.now() - hit.at < 10 * 60_000) return hit.value;
+    const value = await lookup.resolve4(nameserver).catch(() => [] as string[]);
+    this.#nameserverAddresses.set(nameserver, { at: Date.now(), value });
+    if (this.#nameserverAddresses.size > 1_000) this.#nameserverAddresses.clear();
+    return value;
   }
 
   async zone(name: string): Promise<{ zone: string; nameservers: string[] }> {

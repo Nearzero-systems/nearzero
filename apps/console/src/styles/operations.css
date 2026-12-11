@@ -1171,6 +1171,62 @@
     display: none;
   }
 
+  /*
+   * Add domain's record for a domain of one's own (spec 32.35): the title with a status pill,
+   * where to add it, Type / Name / Value with copy buttons, one plain sentence on what DNS says,
+   * then Check now with the time of the last check. Sentences stay in the interface font in
+   * every theme; only the name and the address are in the code font.
+   */
+  .nz-dns-card {
+    gap: 8px;
+    padding: 12px;
+  }
+
+  .nz-dns-card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 10px;
+  }
+
+  .nz-dns-card .nz-hint {
+    margin-top: 0;
+  }
+
+  .nz-dns-card .nz-record-fields {
+    margin: 0;
+    background: var(--nz-surface);
+  }
+
+  /* The address is never cut: its column takes the width it needs (phones stack the fields). */
+  @media (min-width: 640px) {
+    .nz-dns-card .nz-record-fields {
+      grid-template-columns: auto minmax(0, 1fr) max-content;
+    }
+  }
+
+  .nz-dns-card-status {
+    font-family: var(--nz-font-ui);
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--nz-text);
+  }
+
+  .nz-dns-card-check {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+  }
+
+  .nz-dns-card-checked {
+    font-family: var(--nz-font-ui);
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--nz-text-dim);
+  }
+
   .nz-record-line {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
