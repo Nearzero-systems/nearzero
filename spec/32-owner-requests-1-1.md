@@ -764,3 +764,31 @@ The owner asked for the real GitHub icon. The console's GitHub mark (Settings �
 **Acceptance (32.31)**
 
 - The GitHub card on New application and the GitHub row on Settings → Git providers show GitHub's mark in both tones and at phone width.
+
+## 32.32 Readable logs (2026-12-11)
+
+The owner asked for logs that are readable everywhere: apps' colour codes showed as `[32m200[0m`, every runtime line started with a nanosecond timestamp, and runtime logs were green on black.
+
+- **Every log box** draws lines the same way: deploy and build logs, runtime logs (apps and Compose), server setup logs and backup run logs.
+  - The colour codes an app writes show as colour, from a 16-colour palette per tone that reads on the box's background. 256-colour and true-colour codes take the nearest of the 16.
+  - Bold, dim, italic and underline show.
+  - Other escape codes (cursor moves, titles) and control characters go.
+  - A line a progress bar redrew shows its last state.
+- **Times.**
+  - A line that starts with a timestamp shows a short local time in its own dim column: "08:12:27", or "Dec 11 08:12:27" when it isn't from today.
+  - The full timestamp is in the time's tooltip.
+  - Wrapped text stays beside the time.
+- **Levels.** A line that plainly says it's an error or a warning gets a thin red or amber marker and a faint tint. "Plainly" means one of:
+  - it starts with a level word ("error", "fatal", "warn"…);
+  - it has one in brackets ("[auth][error]");
+  - it has one as a `level=` or JSON `"level"` field;
+  - it starts with an `…Error:` or `…Exception`, or with Python's traceback line.
+  - A path such as `/api/error-reports` doesn't count.
+- **Runtime logs** use the same box as every other log (the tone's code background and text colour), not green on black. They keep at most 5,000 lines on screen; Copy and Download keep up to 2 MB.
+- **Copy and Download** give plain text: no codes, timestamps in full.
+- **The Agent** quotes and reads logs without terminal codes: a failed deploy's last lines, `read_deployment_log` and `read_service_logs`.
+
+**Acceptance (32.32)**
+
+- A request log line with colour codes shows its status in colour, with no `[0m` and no raw timestamp. Its error line is marked. Light, dark and 375px are all checked in a browser.
+- The parser has unit tests for colours, escapes, progress redraws, levels and plain text.

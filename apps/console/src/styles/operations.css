@@ -148,6 +148,187 @@
     background: color-mix(in srgb, var(--nz-warn-dot) 22%, transparent);
   }
 
+  /* Readable log lines (spec 32.32): a short local time in its own column (the full timestamp
+     in its tooltip), wrapped text that stays beside it, and a quiet marker on error and warning
+     lines. Colours come from the --nz-ansi palette of the tone. */
+  .nz-log-line--timed {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    column-gap: 12px;
+  }
+
+  .nz-log-time {
+    color: var(--nz-text-dim);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    user-select: none;
+  }
+
+  .nz-log-msg {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-log-line[data-level] {
+    margin-left: -6px;
+    padding-left: 4px;
+    border-left: 2px solid transparent;
+  }
+
+  .nz-log-line[data-level="error"] {
+    border-left-color: var(--nz-fail-dot);
+    background: color-mix(in srgb, var(--nz-fail-dot) 7%, transparent);
+  }
+
+  .nz-log-line[data-level="warn"] {
+    border-left-color: var(--nz-warn-dot);
+    background: color-mix(in srgb, var(--nz-warn-dot) 7%, transparent);
+  }
+
+  .nz-ansi-bold {
+    font-weight: 700;
+  }
+
+  .nz-ansi-dim {
+    opacity: 0.7;
+  }
+
+  .nz-ansi-italic {
+    font-style: italic;
+  }
+
+  .nz-ansi-underline {
+    text-decoration: underline;
+  }
+
+  .nz-ansi-fg-0 {
+    color: var(--nz-ansi-0);
+  }
+
+  .nz-ansi-bg-0 {
+    background: color-mix(in srgb, var(--nz-ansi-0) 24%, transparent);
+  }
+
+  .nz-ansi-fg-1 {
+    color: var(--nz-ansi-1);
+  }
+
+  .nz-ansi-bg-1 {
+    background: color-mix(in srgb, var(--nz-ansi-1) 24%, transparent);
+  }
+
+  .nz-ansi-fg-2 {
+    color: var(--nz-ansi-2);
+  }
+
+  .nz-ansi-bg-2 {
+    background: color-mix(in srgb, var(--nz-ansi-2) 24%, transparent);
+  }
+
+  .nz-ansi-fg-3 {
+    color: var(--nz-ansi-3);
+  }
+
+  .nz-ansi-bg-3 {
+    background: color-mix(in srgb, var(--nz-ansi-3) 24%, transparent);
+  }
+
+  .nz-ansi-fg-4 {
+    color: var(--nz-ansi-4);
+  }
+
+  .nz-ansi-bg-4 {
+    background: color-mix(in srgb, var(--nz-ansi-4) 24%, transparent);
+  }
+
+  .nz-ansi-fg-5 {
+    color: var(--nz-ansi-5);
+  }
+
+  .nz-ansi-bg-5 {
+    background: color-mix(in srgb, var(--nz-ansi-5) 24%, transparent);
+  }
+
+  .nz-ansi-fg-6 {
+    color: var(--nz-ansi-6);
+  }
+
+  .nz-ansi-bg-6 {
+    background: color-mix(in srgb, var(--nz-ansi-6) 24%, transparent);
+  }
+
+  .nz-ansi-fg-7 {
+    color: var(--nz-ansi-7);
+  }
+
+  .nz-ansi-bg-7 {
+    background: color-mix(in srgb, var(--nz-ansi-7) 24%, transparent);
+  }
+
+  .nz-ansi-fg-8 {
+    color: var(--nz-ansi-8);
+  }
+
+  .nz-ansi-bg-8 {
+    background: color-mix(in srgb, var(--nz-ansi-8) 24%, transparent);
+  }
+
+  .nz-ansi-fg-9 {
+    color: var(--nz-ansi-9);
+  }
+
+  .nz-ansi-bg-9 {
+    background: color-mix(in srgb, var(--nz-ansi-9) 24%, transparent);
+  }
+
+  .nz-ansi-fg-10 {
+    color: var(--nz-ansi-10);
+  }
+
+  .nz-ansi-bg-10 {
+    background: color-mix(in srgb, var(--nz-ansi-10) 24%, transparent);
+  }
+
+  .nz-ansi-fg-11 {
+    color: var(--nz-ansi-11);
+  }
+
+  .nz-ansi-bg-11 {
+    background: color-mix(in srgb, var(--nz-ansi-11) 24%, transparent);
+  }
+
+  .nz-ansi-fg-12 {
+    color: var(--nz-ansi-12);
+  }
+
+  .nz-ansi-bg-12 {
+    background: color-mix(in srgb, var(--nz-ansi-12) 24%, transparent);
+  }
+
+  .nz-ansi-fg-13 {
+    color: var(--nz-ansi-13);
+  }
+
+  .nz-ansi-bg-13 {
+    background: color-mix(in srgb, var(--nz-ansi-13) 24%, transparent);
+  }
+
+  .nz-ansi-fg-14 {
+    color: var(--nz-ansi-14);
+  }
+
+  .nz-ansi-bg-14 {
+    background: color-mix(in srgb, var(--nz-ansi-14) 24%, transparent);
+  }
+
+  .nz-ansi-fg-15 {
+    color: var(--nz-ansi-15);
+  }
+
+  .nz-ansi-bg-15 {
+    background: color-mix(in srgb, var(--nz-ansi-15) 24%, transparent);
+  }
+
   .nz-log-failure {
     display: flex;
     align-items: flex-start;

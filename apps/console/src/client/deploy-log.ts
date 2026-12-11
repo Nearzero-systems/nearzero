@@ -1,7 +1,9 @@
 import { firstFailureLine } from "@nearzero/shared/browser";
 import { browserCopyEnvironment, COPY_REFUSED_MESSAGE, copyText } from "../lib/copy-text.ts";
 import type { DeploymentLog } from "../lib/data/operations-types.ts";
+import { plainLog } from "../lib/log-text.ts";
 import { asApiError, callApi } from "./api.ts";
+import { logLineElement } from "./log-lines.ts";
 import { showToast } from "./toasts.ts";
 
 /**
@@ -37,12 +39,11 @@ function linesBox(viewer: Viewer): HTMLElement | null {
   return viewer.root.querySelector<HTMLElement>("[data-log-lines]");
 }
 
+/** A row of the log, drawn readable (spec 32.32): the app's colours, no raw codes. */
 function lineElement(number: number, text: string, failure: boolean): HTMLElement {
-  const row = document.createElement("div");
-  row.className = "nz-log-line";
+  const row = logLineElement(text);
   row.dataset.line = String(number);
   if (failure) row.dataset.failure = "true";
-  row.textContent = text || " ";
   return row;
 }
 
@@ -53,7 +54,7 @@ function markFailure(viewer: Viewer, line: number, text: string, message?: strin
   const note = viewer.root.querySelector<HTMLElement>("[data-log-failure]");
   if (note) {
     const words = note.querySelector<HTMLElement>("[data-log-failure-text]") ?? note;
-    words.textContent = message ?? `Failure detected on line ${line}: ${text.trim()}`;
+    words.textContent = plainLog(message ?? `Failure detected on line ${line}: ${text.trim()}`);
     note.hidden = false;
     note.dataset.line = String(line);
   }
@@ -253,7 +254,7 @@ async function copyAll(viewer: Viewer): Promise<void> {
       // Copy what is shown.
     }
   }
-  const ok = await copyText(text, browserCopyEnvironment());
+  const ok = await copyText(plainLog(text), browserCopyEnvironment());
   showToast(ok ? "Logs copied" : COPY_REFUSED_MESSAGE, { tone: ok ? "success" : "error" });
 }
 

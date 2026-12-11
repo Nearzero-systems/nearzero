@@ -402,6 +402,71 @@ describe("deploys, domains, servers and deployments, end to end", () => {
     await terminal.waitFor({ state: "hidden", timeout: 2_000 });
   }, 60_000);
 
+  test("runtime logs are readable: the app's colours, a short time, error lines marked, no codes (spec 32.32)", async () => {
+    const ESC = "\u001b";
+    const stamp = "2026-12-11T08:12:27.731682563Z";
+    const lines = [
+      `${stamp} ${ESC}[0mGET /api/admin_will/tracks ${ESC}[32m200${ESC}[0m 3.035 ms - 8441${ESC}[0m`,
+      `${stamp} ${ESC}[0mGET /api/our-work-subtopics ${ESC}[33m404${ESC}[0m 0.159 ms - 161${ESC}[0m`,
+      `${stamp} ${ESC}[31m[auth][error]${ESC}[0m MissingSecret: Please define a \`secret\`.`,
+      `${stamp} Downloading 10%\rDownloading 100%`,
+    ];
+    const runner = server?.runner;
+    if (!runner) throw new Error("The deploy test adds the server first.");
+    runner.extraHandlers.set("container.logs", async (_params, write) => {
+      write(`${lines.join("\n")}\n`);
+      return {};
+    });
+    const shots = resolve(CONSOLE_ROOT, "test-artifacts", "32-32");
+    await mkdir(shots, { recursive: true });
+    try {
+      for (const theme of ["light", "dark"] as const) {
+        for (const width of [375, 1280]) {
+          const themed = await browser.newContext({ viewport: { width, height: 900 } });
+          await themed.addInitScript(INSECURE_CONTEXT);
+          await themed.addCookies([
+            { name: "nz_session", value: api.sessionToken(), url: stack.consoleUrl },
+            { name: "nz_theme", value: theme, url: stack.consoleUrl },
+          ]);
+          const view = await themed.newPage();
+          watch(view);
+          await view.goto(`${serviceUrl}/logs`);
+          const box = view.locator("[data-runtime-logs] [data-logs-lines]");
+          await box
+            .locator(".nz-log-line", { hasText: "Downloading" })
+            .waitFor({ timeout: 20_000 });
+          const text = (await box.textContent()) ?? "";
+          expect(text).not.toContain("[0m");
+          expect(text).not.toContain("[32m");
+          expect(text).not.toContain(ESC);
+          expect(text).not.toContain(stamp);
+          expect(text).not.toContain("Downloading 10%");
+          expect(await box.locator(".nz-ansi-fg-2").first().textContent()).toBe("200");
+          expect(await box.locator(".nz-ansi-fg-3").first().textContent()).toBe("404");
+          const time = box.locator(".nz-log-time").first();
+          expect(await time.getAttribute("title")).toBe(stamp);
+          expect(await time.textContent()).toMatch(
+            /^(?:[A-Z][a-z]{2} \d{1,2} )?\d{2}:\d{2}:\d{2}$/,
+          );
+          expect(await box.locator('.nz-log-line[data-level="error"]').textContent()).toContain(
+            "MissingSecret",
+          );
+          // The app's colours read on the box: the 200 isn't the box's own text colour.
+          const [green, plain] = await box.evaluate((node) => [
+            getComputedStyle(node.querySelector(".nz-ansi-fg-2") as Element).color,
+            getComputedStyle(node).color,
+          ]);
+          expect(green).not.toBe(plain);
+          await box.scrollIntoViewIfNeeded();
+          await view.screenshot({ path: resolve(shots, `runtime-logs-${theme}-${width}.png`) });
+          await themed.close();
+        }
+      }
+    } finally {
+      runner.extraHandlers.delete("container.logs");
+    }
+  }, 120_000);
+
   test("Domains → Hostnames switches between custom domains and automatic hostnames in place (spec 32.26)", async () => {
     // web.e2e-zone.test is in the workspace's own zone; no app has an automatic hostname, since
     // the zone was every environment's default before web was deployed.

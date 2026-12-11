@@ -1,11 +1,16 @@
+import { stripTerminalCodes } from "@nearzero/shared";
+
 /**
  * Reading a failed deployment's log for the "keep going" loop (spec 19.7): a tool missing on
  * the build machine, variables the app says it needs, and the end of the log. Pure functions.
  */
 
-/** The last `count` lines (a trailing newline doesn't count as a line). */
+/**
+ * The last `count` lines (a trailing newline doesn't count as a line), without terminal codes
+ * (spec 32.32).
+ */
 export function lastLines(text: string, count: number): string {
-  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  const lines = stripTerminalCodes(text).split("\n");
   if (lines.at(-1) === "") lines.pop();
   return lines.slice(-count).join("\n");
 }

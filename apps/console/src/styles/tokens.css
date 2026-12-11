@@ -27,6 +27,25 @@
   --nz-primary-hover: #1f2937;
   --nz-composer: #ffffff;
   --nz-code: #f3f4f6;
+
+  /* Terminal colours in logs (spec 32.32): the 16 an app can ask for, picked to read on this
+     tone's log background (--nz-code). "White" reads as a strong grey on light. */
+  --nz-ansi-0: #111827;
+  --nz-ansi-1: #b91c1c;
+  --nz-ansi-2: #15803d;
+  --nz-ansi-3: #a16207;
+  --nz-ansi-4: #1d4ed8;
+  --nz-ansi-5: #a21caf;
+  --nz-ansi-6: #0e7490;
+  --nz-ansi-7: #4b5563;
+  --nz-ansi-8: #6b7280;
+  --nz-ansi-9: #dc2626;
+  --nz-ansi-10: #16a34a;
+  --nz-ansi-11: #b45309;
+  --nz-ansi-12: #2563eb;
+  --nz-ansi-13: #c026d3;
+  --nz-ansi-14: #0891b2;
+  --nz-ansi-15: #1f2937;
   --nz-danger: hsl(0 84% 50%);
 
   /* derived (spec 21.10: the panels are opaque and the shell is drawn with hairlines) */
@@ -121,6 +140,24 @@
   --nz-primary-hover: #e4e4e7;
   --nz-composer: #18181b;
   --nz-code: #27272a;
+
+  /* Terminal colours in logs (spec 32.32), for the dark log background. "Black" reads as grey. */
+  --nz-ansi-0: #a1a1aa;
+  --nz-ansi-1: #f87171;
+  --nz-ansi-2: #4ade80;
+  --nz-ansi-3: #facc15;
+  --nz-ansi-4: #60a5fa;
+  --nz-ansi-5: #e879f9;
+  --nz-ansi-6: #22d3ee;
+  --nz-ansi-7: #e4e4e7;
+  --nz-ansi-8: #a1a1aa;
+  --nz-ansi-9: #fca5a5;
+  --nz-ansi-10: #86efac;
+  --nz-ansi-11: #fde047;
+  --nz-ansi-12: #93c5fd;
+  --nz-ansi-13: #f0abfc;
+  --nz-ansi-14: #67e8f9;
+  --nz-ansi-15: #fafafa;
 
   --nz-strip: var(--nz-muted);
   --nz-field-line: var(--nz-line);

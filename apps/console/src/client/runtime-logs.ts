@@ -1,13 +1,16 @@
 import { browserCopyEnvironment, COPY_REFUSED_MESSAGE, copyText } from "../lib/copy-text.ts";
+import { plainLog } from "../lib/log-text.ts";
 import { logsUrl } from "../lib/runtime-rules.ts";
 import { asApiError, callApi } from "./api.ts";
+import { logLineElement } from "./log-lines.ts";
 import { showToast } from "./toasts.ts";
 
 /**
  * The Logs tab in the browser (spec 6.7, 7.2, 8.2): one server-sent stream per choice of
  * container, line count, since, search and follow (GET /services/:id/logs). A dropped stream
  * resumes from its last event id (the browser sends Last-Event-ID itself); "gap" events say what
- * was lost. Copy and Download take what is shown (Download works on plain HTTP: a Blob link).
+ * was lost. Each line is drawn readable (spec 32.32: colours, a short time, a level marker); Copy
+ * and Download take what is shown as plain text (Download works on plain HTTP: a Blob link).
  * The Compose page's section (`data-logs-pick`) waits for a container to be picked: until then
  * the box says so and its tools stay hidden.
  */
@@ -15,11 +18,15 @@ import { showToast } from "./toasts.ts";
 interface Stream {
   source: EventSource | null;
   text: string;
+  /** The line still being written (no newline yet). */
+  partial: string;
   timer: number | undefined;
 }
 
 const streams = new WeakMap<HTMLElement, Stream>();
 const MAX_SHOWN = 2_000_000;
+/** Lines kept in the box; older ones stay in Copy and Download up to MAX_SHOWN. */
+const MAX_ROWS = 5_000;
 
 function el<T extends HTMLElement>(panel: HTMLElement, selector: string): T | null {
   return panel.querySelector<T>(selector);
@@ -36,7 +43,17 @@ function write(panel: HTMLElement, stream: Stream, text: string): void {
   stream.text += text;
   if (stream.text.length > MAX_SHOWN) stream.text = stream.text.slice(-MAX_SHOWN);
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 24;
-  box.textContent = stream.text;
+  box.querySelector('[data-partial="true"]')?.remove();
+  const parts = (stream.partial + text).replace(/\r\n/g, "\n").split("\n");
+  stream.partial = parts.pop() ?? "";
+  const rows = parts.map((line) => logLineElement(line));
+  if (stream.partial) {
+    const open = logLineElement(stream.partial);
+    open.dataset.partial = "true";
+    rows.push(open);
+  }
+  box.append(...rows);
+  while (box.childElementCount > MAX_ROWS) box.firstElementChild?.remove();
   if (atBottom) box.scrollTop = box.scrollHeight;
 }
 
@@ -54,7 +71,7 @@ function waitingForPick(panel: HTMLElement): boolean {
   if (picked !== "") return false;
   const previous = streams.get(panel);
   stop(previous);
-  streams.set(panel, { source: null, text: "", timer: previous?.timer });
+  streams.set(panel, { source: null, text: "", partial: "", timer: previous?.timer });
   const box = el(panel, "[data-logs-lines]");
   if (box) box.textContent = box.dataset.logsPlaceholder ?? "";
   setStatus(panel, "");
@@ -67,7 +84,7 @@ function open(panel: HTMLElement): void {
   if (waitingForPick(panel)) return;
   const previous = streams.get(panel);
   stop(previous);
-  const stream: Stream = { source: null, text: "", timer: previous?.timer };
+  const stream: Stream = { source: null, text: "", partial: "", timer: previous?.timer };
   streams.set(panel, stream);
   const box = el(panel, "[data-logs-lines]");
   if (box) box.textContent = "";
@@ -175,7 +192,7 @@ async function fillContainers(panel: HTMLElement): Promise<void> {
 }
 
 function download(panel: HTMLElement): void {
-  const text = streams.get(panel)?.text ?? "";
+  const text = plainLog(streams.get(panel)?.text ?? "");
   const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
@@ -220,7 +237,7 @@ export function initRuntimeLogs(): void {
     const panel = target?.closest<HTMLElement>("[data-runtime-logs]");
     if (!panel) return;
     if (target?.closest("[data-logs-copy]") && event.isTrusted) {
-      const ok = await copyText(streams.get(panel)?.text ?? "", browserCopyEnvironment());
+      const ok = await copyText(plainLog(streams.get(panel)?.text ?? ""), browserCopyEnvironment());
       showToast(ok ? "Logs copied" : COPY_REFUSED_MESSAGE, { tone: ok ? "success" : "error" });
     } else if (target?.closest("[data-logs-download]")) {
       download(panel);

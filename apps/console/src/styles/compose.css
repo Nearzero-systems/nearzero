@@ -334,18 +334,15 @@
     overflow: auto;
     border: 1px solid var(--nz-line);
     border-radius: 6px;
-    background: #000000;
-    color: #34c26b;
+    /* The same look as every other log box (spec 32.32): the tone's code background and text,
+       so the app's own colours read on it; no green on black. */
+    background: var(--nz-code);
+    color: var(--nz-text);
     font-family: var(--nz-font-code);
     font-size: 12px;
     line-height: 18px;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-  }
-
-  :root[data-tone="dark"] .nz-terminal {
-    background: var(--nz-muted);
-    color: var(--nz-text);
   }
 
   /* The Compose page's box: one 358px frame; once a container is picked, its tools run along
@@ -358,11 +355,7 @@
     overflow: hidden;
     border: 1px solid var(--nz-line);
     border-radius: 6px;
-    background: #000000;
-  }
-
-  :root[data-tone="dark"] .nz-cs-term {
-    background: var(--nz-muted);
+    background: var(--nz-code);
   }
 
   .nz-cs-term > .nz-terminal {

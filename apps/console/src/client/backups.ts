@@ -2,6 +2,7 @@ import { restoreIntoWarning } from "@nearzero/shared/browser";
 import { apiErrorFrom, unreachableError } from "../lib/api-error.ts";
 import { pillOfRun, sizeText } from "../lib/backups.ts";
 import type { BackupRunView } from "../lib/data/backups.ts";
+import { plainLog } from "../lib/log-text.ts";
 import { randomId } from "../lib/random-id.ts";
 import { asApiError, callApi, clearErrors, refreshPage, showErrors } from "./api.ts";
 import { openDialog } from "./dialogs.ts";
@@ -382,7 +383,8 @@ function followLog(runId: string, target: LogTarget): void {
   logEvents = events;
   const append = (text: string) => {
     const atEnd = target.text.scrollTop + target.text.clientHeight >= target.text.scrollHeight - 8;
-    target.text.append(document.createTextNode(text));
+    // Plain text: terminal codes and progress redraws out (spec 32.32).
+    target.text.append(document.createTextNode(plainLog(text)));
     if (atEnd) target.text.scrollTop = target.text.scrollHeight;
   };
   events.addEventListener("log", (event) => {

@@ -21,6 +21,7 @@ import {
   type ValidationView,
 } from "@nearzero/shared/browser";
 import { browserCopyEnvironment, COPY_REFUSED_MESSAGE, copyText } from "../lib/copy-text.ts";
+import { plainLog } from "../lib/log-text.ts";
 import {
   dnsCardError,
   noticeForRun,
@@ -34,6 +35,7 @@ import {
 import { asApiError, callApi } from "./api.ts";
 import { loadServerAddresses } from "./app-address.ts";
 import { openDialog } from "./dialogs.ts";
+import { logLineElement } from "./log-lines.ts";
 import {
   followServer,
   latestServer,
@@ -420,11 +422,10 @@ function appendLines(root: HTMLElement, lines: { seq: number; text: string }[]):
     if (line.seq <= current.lastSeq) continue;
     current.lastSeq = line.seq;
     current.lines.push(line.text);
-    const row = document.createElement("div");
-    row.className = "nz-log-line";
-    const kind = lineKind(line.text, current.failureMessage);
+    // Drawn readable (spec 32.32): colours kept, codes and progress redraws out.
+    const row = logLineElement(line.text);
+    const kind = lineKind(plainLog(line.text), current.failureMessage);
     if (kind) row.dataset.kind = kind;
-    row.textContent = line.text || " ";
     box.append(row);
   }
   if (atBottom) box.scrollTop = box.scrollHeight;
@@ -956,7 +957,7 @@ function onClick(event: MouseEvent): void {
     return;
   }
   if (target.closest("[data-setup-log-copy]") && event.isTrusted) {
-    void copy(session.lines.join("\n"), "Logs copied");
+    void copy(plainLog(session.lines.join("\n")), "Logs copied");
     return;
   }
   const validate = target.closest<HTMLButtonElement>("[data-validation-run]");

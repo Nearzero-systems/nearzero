@@ -443,6 +443,27 @@ const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g;
 const URL_LOGIN = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@'"`<>]+@/gi;
 
 /**
+ * Log text without terminal codes (spec 32.32): escape codes and control characters other than
+ * newline and tab go, and a line a progress bar redrew keeps its last state. For text the Agent
+ * quotes or reads, so neither the person nor the model sees `[32m200[0m`.
+ */
+export function stripTerminalCodes(text: string): string {
+  return text
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map((line) => {
+      const pieces = line.split("\r");
+      const drawn =
+        pieces.length === 1
+          ? line
+          : ([...pieces].reverse().find((piece) => piece.replace(ESCAPES, "").trim() !== "") ?? "");
+      // CONTROL also takes a lone escape character left by a cut-off code.
+      return drawn.replace(ESCAPES, "").replace(CONTROL, "");
+    })
+    .join("\n");
+}
+
+/**
  * A container's last output, made fit for a deploy log that people without access to the
  * variables can read (spec 23.4, 11.4; 31b G2-01): every value of the service's variables of 4
  * characters or more becomes "[redacted]", logins inside connection strings become
