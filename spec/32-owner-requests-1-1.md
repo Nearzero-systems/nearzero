@@ -737,3 +737,22 @@ The owner asked for every bug to be found and fixed before the first stable rele
 - Every bullet above has a unit or browser test that fails on the code before its fix.
 - A worker that never listens deploys and redeploys on a real runner on Docker, and a web app whose new version never listens still fails its redeploy with the old version answering.
 - The whole suite passes: lint, typecheck, every package's unit tests, the 22 browser suites and the 11 Docker suites.
+
+## 32.30 The Agent asks which branch to deploy (2026-12-11)
+
+The owner asked that the Agent ask which branch to deploy instead of taking the default branch on its own. Version: 1.1.5.
+
+- **Import from Git (19.7, step 3).** A branch the person named ("deploy acme/web from dev", "branch dev", a /tree/dev link) is used when the repository has it. Otherwise a repository with one branch uses it, and one with several gets a branch picker:
+  - "Which branch of acme/web should I deploy?" ("…should I import?" for "just import");
+  - the default branch first, with the description "Default branch", then the others in the host's order (up to 200, searchable like every branch list);
+  - a named branch the repository doesn't have gets the same picker titled "acme/web has no branch called "dev". Which branch should I deploy?".
+- **A pasted link (19.7).** The same rule, for a repository a connected account can see and for a public one: a /tree/ branch the repository has is used, otherwise one branch is used and several are asked.
+- **"deploy <name>"** for a repository is the same import, so it asks too. Deploying an existing service asks nothing: its branch is already saved.
+- **The model's actions.** `create_app_from_provider` and `create_app_from_git_url` take only a branch the person named or chose. Without one, a repository with several branches creates nothing and answers "Ask the person which branch of acme/web to deploy. Its default branch is main." with the branch list (default first, up to 50). The model asks and acts again with the answer. A repository with one branch uses it.
+
+**Acceptance (32.30)**
+
+- "deploy acme/web" on a repository with main and dev shows the branch picker with main first, marked "Default branch"; picking dev creates the service on dev.
+- A repository with only main asks no branch question. "deploy github.com/acme/web/tree/dev" asks none either, for a connected and a public repository.
+- A public repository with main and dev pasted as a bare link asks the branch.
+- The model's create action on a two-branch repository without a branch creates nothing and returns the branch list; with `branch: "dev"` it creates the service on dev.

@@ -493,14 +493,25 @@ describe("pasted repository links are checked before anything is promised (30d R
     expect(intentOf("fork github.com/acme/web and rewrite it in rust")).toBeNull();
   });
 
-  test("a public repository no account can see: deployed from its URL on its real default branch, the server picked", async () => {
+  test("a public repository no account can see: deployed from its URL on the branch picked, the server picked", async () => {
     usePublicHost();
-    publicHost.refs = { kind: "public", defaultBranch: "master", branches: ["master", "dev"] };
+    publicHost.refs = { kind: "public", defaultBranch: "master", branches: ["dev", "master"] };
     const browser = await owner();
     const serverId = await readyServer(browser, "prod-1");
     const other = await readyServer(browser, "prod-2");
     const sent = await send(browser, "deploy https://github.com/acme/web");
-    const server = await nextForm(sent.turn.id);
+    // Two branches and none named: asked, the default first (32.30).
+    const branch = await nextForm(sent.turn.id);
+    expect(branch.form).toMatchObject({
+      purpose: "branch",
+      title: "Which branch of acme/web should I deploy?",
+    });
+    expect(branch.form.options).toEqual([
+      { value: "master", label: "master", description: "Default branch" },
+      { value: "dev", label: "dev" },
+    ]);
+    await answer(browser, sent.turn.id, branch.formId, { outcome: "chosen", option: "master" });
+    const server = await nextForm(sent.turn.id, branch.formId);
     expect(server.form).toMatchObject({ kind: "picker", purpose: "server" });
     // The person's ready servers, never the Nearzero host (spec 32.21).
     expect(server.form.options.map((option: { value: string }) => option.value)).toEqual([
@@ -533,15 +544,22 @@ describe("pasted repository links are checked before anything is promised (30d R
     const browser = await owner();
     await readyServer(browser, "prod-1");
     const sent = await send(browser, "deploy github.com/acme/web/tree/dev");
-    await nextForm(sent.turn.id);
+    const first = await nextForm(sent.turn.id);
+    expect(first.form.purpose).not.toBe("branch");
     expect(publicHost.calls).toContain("inspect https://github.com/acme/web.git dev");
     await browser.post(`/agent/turns/${sent.turn.id}/stop`);
     await waitClosed(a.db, sent.turn.id);
 
     publicHost.calls = [];
     const missing = await send(browser, "deploy github.com/acme/web/tree/nope", sent.session.id);
-    // The first import made a project, so this one asks where it goes first.
-    const project = await nextForm(missing.turn.id);
+    // A branch the repository doesn't have is asked, never swapped for the default (32.30).
+    const branch = await nextForm(missing.turn.id);
+    expect(branch.form.title).toBe(
+      'acme/web has no branch called "nope". Which branch should I deploy?',
+    );
+    await answer(browser, missing.turn.id, branch.formId, { outcome: "chosen", option: "main" });
+    // The first import made a project, so this one asks where it goes next.
+    const project = await nextForm(missing.turn.id, branch.formId);
     expect(project.form.purpose).toBe("project");
     await answer(browser, missing.turn.id, project.formId, { outcome: "chosen", option: "new" });
     await nextForm(missing.turn.id, project.formId);

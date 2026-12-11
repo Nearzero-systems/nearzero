@@ -1,11 +1,13 @@
 import type { AgentFormAnswer, FormRequest, GitProviderKind } from "@nearzero/shared";
-import { getRepository, listBranches, usableProviders } from "../../git-providers/area.ts";
+import { getRepository, usableProviders } from "../../git-providers/area.ts";
 import { managedProvider } from "../../git-providers/records.ts";
 import type { AgentContext } from "../context.ts";
 import { agentSettings } from "../settings.ts";
 import { advance, type ImportState, newImportState, resumeImport } from "./git-import.ts";
 import {
   bold,
+  branchPicker,
+  chosenBranch,
   expected,
   type FlowModule,
   type FlowResult,
@@ -24,8 +26,8 @@ import { HOST_LABELS, type PublicGitHost, publicCloneUrl } from "./public-repo.t
  * 1. A connected account that can see it is used, so pushes redeploy it; the public URL isn't
  *    asked then.
  * 2. Otherwise the host is asked over Git, with no login, whether anyone may read it. A public
- *    repository is deployed from its URL, on the /tree/ branch when it has it, else its default
- *    branch, else main or master, else its only branch, else a branch picker.
+ *    repository is deployed from its URL, on the branch the link or message names when it has
+ *    it, else its only branch, else the branch the person picks (32.30).
  * 3. Private or missing: a card to give Nearzero access (Give access on GitHub, Connect <Host>,
  *    Check again), and nothing is created until it can be read.
  * After that it is the usual import: project, server, how it runs, variables, deploy and wait.
@@ -95,21 +97,6 @@ export async function candidateAccounts(ctx: AgentContext, host: PublicGitHost) 
   return ready.filter((item) => onHost.has(item.id));
 }
 
-/** The branch to deploy: the /tree/ branch when the repository has it, else its default. */
-export function chosenBranch(
-  wanted: string | null,
-  defaultBranch: string | null,
-  branches: string[],
-): string | null {
-  if (wanted && branches.includes(wanted)) return wanted;
-  if (defaultBranch && branches.includes(defaultBranch)) return defaultBranch;
-  return (
-    branches.find((name) => name === "main") ??
-    branches.find((name) => name === "master") ??
-    (branches.length === 1 ? (branches[0] as string) : null)
-  );
-}
-
 async function check(run: FlowRun, want: LinkIntent): Promise<FlowResult> {
   const { ctx } = run;
   const { link } = want;
@@ -123,12 +110,7 @@ async function check(run: FlowRun, want: LinkIntent): Promise<FlowResult> {
       const state = newImportState(importIntent(want));
       state.provider = { id: account.id, name: account.name, kind: account.kind };
       state.repository = { fullName: repo.fullName, defaultBranch: repo.defaultBranch };
-      if (link.branch) {
-        const listed = await listBranches(ctx.services, ctx.actor, account.id, repo.fullName);
-        const names = listed.branches.map((branch) => branch.name);
-        // The /tree/ branch only when the repository has it; otherwise its default branch.
-        state.want.branch = names.includes(link.branch) ? link.branch : null;
-      }
+      // The import's branch step uses the named branch when the repository has it, else asks.
       return advance(run, state);
     } catch (error) {
       if (!expected(error)) throw error;
@@ -168,7 +150,7 @@ async function check(run: FlowRun, want: LinkIntent): Promise<FlowResult> {
       );
       return { kind: "done", summary: `${link.fullName} has no branches; nothing was created.` };
     }
-    const branch = chosenBranch(link.branch, refs.defaultBranch, refs.branches);
+    const branch = chosenBranch(link.branch, refs.branches);
     if (!branch) {
       const state: LinkState = {
         stage: "link",
@@ -179,10 +161,12 @@ async function check(run: FlowRun, want: LinkIntent): Promise<FlowResult> {
       };
       return {
         kind: "ask",
-        form: picker(
-          "branch",
-          `Choose the branch of ${link.fullName} to deploy`,
-          refs.branches.map((name) => ({ value: name, label: name })),
+        form: branchPicker(
+          link.fullName,
+          refs.branches,
+          refs.defaultBranch,
+          link.branch,
+          want.deploy ? "deploy" : "import",
         ),
         waitLabel: "Waiting for a branch",
         state,

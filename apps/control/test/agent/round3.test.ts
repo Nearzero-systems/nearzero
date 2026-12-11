@@ -464,8 +464,21 @@ describe("a pasted link with other words runs the checked import (31d R4-01, G4-
     await connectGithub(browser);
     await readyServer(browser, "prod-1");
     const sent = await send(browser, "just import acme/web with railpack from the apps/api folder");
+    // acme/web has main and develop, and none was named: the branch is asked (32.30).
+    const branch = await nextForm(sent.turn.id);
+    expect(branch.form).toMatchObject({
+      kind: "picker",
+      purpose: "branch",
+      title: "Which branch of acme/web should I import?",
+    });
+    expect(branch.form.options).toEqual([
+      { value: "main", label: "main", description: "Default branch" },
+      { value: "develop", label: "develop" },
+    ]);
+    await answer(browser, sent.turn.id, branch.formId, { outcome: "chosen", option: "develop" });
     await waitClosed(a.db, sent.turn.id);
     const api = await serviceSettings("api");
+    expect(api?.text).toContain('"branch":"develop"');
     expect(api?.text).toContain('"type":"railpack"');
     expect(api?.text).toContain('"buildPath":"apps/api"');
     expect(api?.text).toContain('"type":"provider"');
@@ -485,21 +498,64 @@ describe("the model's Git URL action is checked like a pasted link (31d R4-01)",
         name: "web",
         url: "https://github.com/acme/web",
         server: "prod-1",
+        branch: "develop",
       }),
       say("Created."),
     );
     const sent = await send(
       browser,
-      "create web in shop from https://github.com/acme/web on port 3000",
+      "create web in shop from https://github.com/acme/web on the develop branch on port 3000",
     );
     await waitClosed(a.db, sent.turn.id);
     const web = await serviceSettings("web");
     expect(web?.text).toContain('"type":"provider"');
     expect(web?.text).toContain(providerId);
+    expect(web?.text).toContain('"branch":"develop"');
     expect(publicHost.calls).toEqual([]);
   });
 
-  test("a public repository no account can see is created on its real default branch", async () => {
+  test("without a branch, a repository with several creates nothing and the model is told to ask (32.30)", async () => {
+    usePublicHost();
+    const browser = await owner();
+    await connectGithub(browser);
+    await makeProject(browser, "shop");
+    await readyServer(browser, "prod-1");
+    publicHost.refs = { kind: "public", defaultBranch: "master", branches: ["dev", "master"] };
+    a.model.queue.push(
+      call("create_app_from_git_url", {
+        project: "shop",
+        name: "web",
+        url: "https://github.com/acme/web",
+        server: "prod-1",
+      }),
+      call("create_app_from_git_url", {
+        project: "shop",
+        name: "site",
+        url: "https://github.com/acme/site",
+        server: "prod-1",
+      }),
+      call("create_app_from_provider", {
+        project: "shop",
+        name: "api",
+        provider: "GitHub",
+        repository: "acme/web",
+        server: "prod-1",
+      }),
+      say("Which branch?"),
+    );
+    const sent = await send(browser, "create web, site and api in shop on port 3000");
+    await waitClosed(a.db, sent.turn.id);
+    expect(await a.db.selectFrom("service").select("id").execute()).toEqual([]);
+    const told = JSON.stringify(a.model.turns.at(-1)?.body.messages);
+    expect(told).toContain(
+      "Ask the person which branch of acme/web to deploy. Its default branch is main. Nothing was created.",
+    );
+    expect(told).toContain(
+      "Ask the person which branch of acme/site to deploy. Its default branch is master. Nothing was created.",
+    );
+  });
+
+  test("a public repository no account can see is created on the branch the person chose", async () => {
     usePublicHost();
     publicHost.refs = { kind: "public", defaultBranch: "master", branches: ["master", "dev"] };
     const browser = await owner();
@@ -511,14 +567,18 @@ describe("the model's Git URL action is checked like a pasted link (31d R4-01)",
         name: "web",
         url: "https://github.com/acme/site",
         server: "prod-1",
+        branch: "dev",
       }),
       say("Created."),
     );
-    const sent = await send(browser, "create web from github.com/acme/site in shop on port 3000");
+    const sent = await send(
+      browser,
+      "create web from github.com/acme/site in shop from the dev branch on port 3000",
+    );
     await waitClosed(a.db, sent.turn.id);
     const web = await serviceSettings("web");
     expect(web?.text).toContain('"url":"https://github.com/acme/site.git"');
-    expect(web?.text).toContain('"branch":"master"');
+    expect(web?.text).toContain('"branch":"dev"');
     const row = ((await savedEvents(a.db, sent.turn.id)) as Saved[]).find(
       (event) => event.type === "step.finished",
     );

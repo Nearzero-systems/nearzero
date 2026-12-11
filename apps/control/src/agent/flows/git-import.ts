@@ -62,6 +62,8 @@ import {
 import {
   audit,
   bold,
+  branchPicker,
+  chosenBranch,
   count,
   doneRow,
   expected,
@@ -300,39 +302,28 @@ async function branchStep(run: FlowRun, state: ImportState): Promise<FlowResult 
   const { ctx } = run;
   const repository = state.repository as NonNullable<ImportState["repository"]>;
   const provider = state.provider as NonNullable<ImportState["provider"]>;
-  if (!state.want.branch && repository.defaultBranch) {
-    state.branch = repository.defaultBranch;
-    return null;
-  }
   const listed = await listBranches(ctx.services, ctx.actor, provider.id, repository.fullName);
   const names = listed.branches.map((branch) => branch.name);
-  const wanted = state.want.branch;
-  if (wanted && names.includes(wanted)) {
-    state.branch = wanted;
-    return null;
-  }
-  const pick =
-    (!wanted && listed.defaultBranch) ||
-    (!wanted && names.find((name) => name === "main")) ||
-    (!wanted && names.find((name) => name === "master")) ||
-    (!wanted && names.length === 1 ? names[0] : undefined);
-  if (pick) {
-    state.branch = pick;
-    return null;
-  }
   if (names.length === 0) {
     run.say(`${bold(repository.fullName)} has no branches yet, so there is nothing to import.`);
     return { kind: "done", summary: `${repository.fullName} has no branches.` };
   }
+  // The branch the person named, else the only one; several are asked, never guessed (32.30).
+  const wanted = state.want.branch;
+  const pick = chosenBranch(wanted, names);
+  if (pick) {
+    state.branch = pick;
+    return null;
+  }
   return ask(
     state,
     "branch",
-    picker(
-      "branch",
-      wanted
-        ? `${repository.fullName} has no branch called "${wanted}". Which branch should I use?`
-        : `Which branch of ${repository.fullName} should I use?`,
-      names.map((name) => ({ value: name, label: name })),
+    branchPicker(
+      repository.fullName,
+      names,
+      listed.defaultBranch ?? repository.defaultBranch,
+      wanted,
+      state.want.deploy ? "deploy" : "import",
     ),
     "Waiting for a branch",
   );

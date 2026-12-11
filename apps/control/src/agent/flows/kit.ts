@@ -193,6 +193,45 @@ export async function audit(
  * A picker (spec 19.8): more than 8 options, and every repository or branch list, show as a
  * searchable dropdown.
  */
+/** Branch names with the default branch first, then the others in the host's order (32.30). */
+export function defaultFirst(names: string[], defaultBranch: string | null): string[] {
+  if (!defaultBranch || !names.includes(defaultBranch)) return names;
+  return [defaultBranch, ...names.filter((name) => name !== defaultBranch)];
+}
+
+/**
+ * The branch to use without asking (spec 32.30): the one the person named when the repository
+ * has it, else its only branch. Several branches and none named: null, and the person is asked.
+ */
+export function chosenBranch(wanted: string | null, branches: string[]): string | null {
+  if (wanted && branches.includes(wanted)) return wanted;
+  if (wanted) return null;
+  return branches.length === 1 ? (branches[0] as string) : null;
+}
+
+/** "Which branch of acme/web should I deploy?", the default branch first and marked (32.30). */
+export function branchPicker(
+  fullName: string,
+  names: string[],
+  defaultBranch: string | null,
+  wanted: string | null,
+  verb: "deploy" | "import",
+): Extract<FormRequest, { kind: "picker" }> {
+  return picker(
+    "branch",
+    wanted
+      ? `${fullName} has no branch called "${wanted}". Which branch should I ${verb}?`
+      : `Which branch of ${fullName} should I ${verb}?`,
+    defaultFirst(names, defaultBranch)
+      .slice(0, 200)
+      .map((name) => ({
+        value: name,
+        label: name,
+        ...(name === defaultBranch ? { description: "Default branch" } : {}),
+      })),
+  );
+}
+
 export function picker(
   purpose: Extract<FormRequest, { kind: "picker" }>["purpose"],
   title: string,

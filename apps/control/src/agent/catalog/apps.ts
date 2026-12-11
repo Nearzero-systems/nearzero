@@ -13,7 +13,7 @@ import {
 } from "@nearzero/shared";
 import { z } from "zod";
 import { generateForService } from "../../domains/hostnames.ts";
-import { getRepository, usableProviders } from "../../git-providers/reads.ts";
+import { getRepository, listBranches, usableProviders } from "../../git-providers/reads.ts";
 import { gitSourceView, saveProviderSource } from "../../git-providers/sources.ts";
 import { readAppSettings } from "../../service-runtime/app-settings.ts";
 import {
@@ -38,12 +38,8 @@ import {
 } from "../context.ts";
 import { PUSHES_DONT_REDEPLOY } from "../flows/deploy-loop.ts";
 import { CONNECT_RETURN_MS } from "../flows/git-import.ts";
-import {
-  ACCESS_WAIT_LABEL,
-  accessCard,
-  candidateAccounts,
-  chosenBranch,
-} from "../flows/git-link.ts";
+import { ACCESS_WAIT_LABEL, accessCard, candidateAccounts } from "../flows/git-link.ts";
+import { chosenBranch, defaultFirst } from "../flows/kit.ts";
 import { type RepositoryLink, repositoryLink } from "../flows/parse.ts";
 import { HOST_LABELS, publicCloneUrl } from "../flows/public-repo.ts";
 import { matchByName, ResolveFailure } from "../resolve.ts";
@@ -308,7 +304,7 @@ async function createFromPublicHost(
       if (error instanceof AppError) continue;
       throw error;
     }
-    const wanted = input.branch ?? link.branch;
+    const wanted = input.branch ?? link.branch ?? (await askedBranch(ctx, account.id, repo));
     const request = asRequest(providerSourceRequestSchema, {
       providerId: account.id,
       repository: repo.fullName,
@@ -351,13 +347,8 @@ async function createFromPublicHost(
         refs.branches.slice(0, 50),
       );
     }
-    const branch = chosenBranch(input.branch ?? link.branch, refs.defaultBranch, refs.branches);
-    if (!branch) {
-      throw new ResolveFailure(
-        `${link.fullName} has no default branch. Ask the person which branch to deploy.`,
-        refs.branches.slice(0, 50),
-      );
-    }
+    const branch = chosenBranch(input.branch ?? link.branch, refs.branches);
+    if (!branch) throw whichBranch(link.fullName, refs.branches, refs.defaultBranch);
     const source = asRequest(appSourceRequestSchema, {
       type: "git",
       url,
@@ -399,6 +390,31 @@ async function createFromPublicHost(
   };
 }
 
+/**
+ * The model passes only a branch the person named or chose (spec 32.30). Without one, a
+ * repository with a single branch uses it; one with several creates nothing, and the model is
+ * told to ask, with the branches (the default first).
+ */
+function whichBranch(fullName: string, branches: string[], defaultBranch: string | null) {
+  return new ResolveFailure(
+    `Ask the person which branch of ${fullName} to deploy.${
+      defaultBranch ? ` Its default branch is ${defaultBranch}.` : ""
+    } Nothing was created.`,
+    defaultFirst(branches, defaultBranch).slice(0, 50),
+  );
+}
+
+async function askedBranch(
+  ctx: AgentContext,
+  providerId: string,
+  repo: { fullName: string; defaultBranch: string | null },
+): Promise<string | undefined> {
+  const listed = await listBranches(ctx.services, ctx.actor, providerId, repo.fullName);
+  const names = listed.branches.map((branch) => branch.name);
+  if (names.length <= 1) return names[0];
+  throw whichBranch(repo.fullName, names, listed.defaultBranch ?? repo.defaultBranch);
+}
+
 const gitUrlInput = z.object({
   ...newServiceFields,
   url: z.string().trim().min(1).max(1000),
@@ -417,7 +433,7 @@ export const createAppFromGitUrl = defineCapability({
   name: "create_app_from_git_url",
   area: "applications",
   description:
-    "Create an app from a Git URL: https://host/owner/repo, a bare host/owner/repo, or SSH (git@host:owner/repo or ssh://…) with a saved deploy key. URLs with a user name or token, query strings or fragments are refused. A link to github.com, gitlab.com, bitbucket.org or codeberg.org is checked first: a connected account that can see it is used (pushes then redeploy it), otherwise a public repository is created on its real default branch, otherwise nothing is created and the person is shown how to give Nearzero access.",
+    "Create an app from a Git URL: https://host/owner/repo, a bare host/owner/repo, or SSH (git@host:owner/repo or ssh://…) with a saved deploy key. URLs with a user name or token, query strings or fragments are refused. A link to github.com, gitlab.com, bitbucket.org or codeberg.org is checked first: a connected account that can see it is used (pushes then redeploy it), otherwise a public repository is created, otherwise nothing is created and the person is shown how to give Nearzero access. Pass branch only when the person named or chose one: without it, a repository with several branches creates nothing and you get its branches to ask the person.",
   input: gitUrlInput,
   policies: ["services.configure", "services.import-git"],
   changes: true,
@@ -480,7 +496,7 @@ export const createAppFromProvider = defineCapability({
   name: "create_app_from_provider",
   area: "applications",
   description:
-    "Create an app from a repository of a connected Git provider (GitHub, GitLab, Bitbucket, Gitea). Use list_git_providers and list_repositories first.",
+    "Create an app from a repository of a connected Git provider (GitHub, GitLab, Bitbucket, Gitea). Use list_git_providers and list_repositories first. Pass branch only when the person named or chose one: without it, a repository with several branches creates nothing and you get its branches to ask the person.",
   input: z.object({
     ...newServiceFields,
     provider: z.string().trim().min(1).max(200).describe("The connected provider's name or id."),
@@ -511,7 +527,9 @@ export const createAppFromProvider = defineCapability({
     });
     const build = checkedBuild(input);
     // The repository is read before anything is created, so a typo leaves nothing behind (C1-19).
-    await getRepository(ctx.services, ctx.actor, match.item.id, input.repository);
+    const repo = await getRepository(ctx.services, ctx.actor, match.item.id, input.repository);
+    // A branch the person named or chose; several branches and none given are asked (32.30).
+    if (!input.branch) await askedBranch(ctx, match.item.id, repo);
     const created = await createRecord(ctx, input, "application", {});
     const saved = await saveProviderSource(ctx.services, ctx.actor, created.serviceId, request);
     if (build) await saveBuild(ctx.services, ctx.actor, created.serviceId, build);
