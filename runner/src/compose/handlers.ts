@@ -13,7 +13,7 @@ import {
 import { BUILD_CACHE_FILE, withBuildCacheRecorded } from "../builds/build-cache.ts";
 import { PULLED_IMAGES_FILE, recordPulledImages } from "../builds/pulled-images.ts";
 import type { CommandContext } from "../commands.ts";
-import { DockerError } from "../docker/client.ts";
+import { DockerError, repoDigestFor } from "../docker/client.ts";
 import { runCommand } from "../exec/command.ts";
 import type { RunnerStream } from "../streams/stream.ts";
 import {
@@ -174,6 +174,38 @@ export async function connectAll(
     );
   }
   return notConnected;
+}
+
+/**
+ * The repository digest of each inner service's image (spec 33.2a), read from the containers
+ * `up` started, so it is the image that runs and not whatever its tag points to by then: a
+ * rollback pins the stack's pulled services to them. The digest is the image's RepoDigest for
+ * the repository the service names (Docker's reading of names); an image built on the server has
+ * none and is left out. Nothing here fails the deploy: a container or image Docker can't say
+ * anything about is left out too.
+ */
+export async function serviceDigests(
+  context: CommandContext,
+  containers: readonly ComposeContainer[],
+): Promise<Record<string, string>> {
+  const digests: Record<string, string> = {};
+  const byImage = new Map<string, string[]>();
+  for (const container of containers) {
+    if (!container.service || digests[container.service] !== undefined) continue;
+    try {
+      const details = await context.docker.inspectContainer(container.id);
+      let repoDigests = byImage.get(details.Image);
+      if (!repoDigests) {
+        repoDigests = await context.docker.imageRepoDigests(details.Image);
+        byImage.set(details.Image, repoDigests);
+      }
+      const digest = repoDigestFor(details.Config.Image, repoDigests);
+      if (digest) digests[container.service] = digest;
+    } catch {
+      // Left out: the rollback runs this service's tag as written.
+    }
+  }
+  return digests;
 }
 
 /**
@@ -390,7 +422,15 @@ export const composeHandlers: { [K in ComposeCommandKind]: Handler<K> } = {
         };
       }
     }
-    return { ok: true, stage: null, message: null, touched: true, containers, notConnected };
+    return {
+      ok: true,
+      stage: null,
+      message: null,
+      touched: true,
+      containers,
+      notConnected,
+      digests: await serviceDigests(context, containers),
+    };
   },
 
   "container.restart": async (params, context) => {

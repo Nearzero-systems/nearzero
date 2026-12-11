@@ -176,4 +176,11 @@ export interface ComposeDeployed {
   containers: ComposeContainer[];
   /** Containers that couldn't join the private network (network_mode set, for example). */
   notConnected: string[];
+  /**
+   * After a successful `up`: the repository digest of each inner service's image, read from the
+   * containers that run (`nginx@sha256:…`, spec 33.2a), so a rollback can pin pulled services
+   * to them. A service whose image has none (built on the server) is left out. Runners before
+   * 1.2 send no `digests`; the control plane then records none.
+   */
+  digests?: Record<string, string>;
 }

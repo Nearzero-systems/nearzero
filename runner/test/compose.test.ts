@@ -21,7 +21,7 @@ import {
   syncRepository,
   writeInside,
 } from "../src/compose/folder.ts";
-import { connectAll } from "../src/compose/handlers.ts";
+import { connectAll, serviceDigests } from "../src/compose/handlers.ts";
 import type { DockerClient } from "../src/docker/client.ts";
 import type { RunnerStream } from "../src/streams/stream.ts";
 
@@ -249,6 +249,43 @@ describe("the private network (30b R2-11)", () => {
       stream,
     );
     expect(joined.map((item) => item.container)).toEqual(["c-web", "c-redis"]);
+  });
+});
+
+describe("the digests of the images a stack runs (33.2a)", () => {
+  test("each service's RepoDigest for the repository it names; built images and failures left out", async () => {
+    const nginx = `nginx@sha256:${"1a2b3c4d".repeat(8)}`;
+    const postgres = `postgres@sha256:${"5".repeat(64)}`;
+    const inspected: string[] = [];
+    const images: Record<string, { reference: string; digests: string[] }> = {
+      "c-web": {
+        reference: "nginx:alpine",
+        digests: [`ghcr.io/acme/nginx@sha256:${"9".repeat(64)}`, nginx],
+      },
+      "c-web-2": { reference: "nginx:alpine", digests: [nginx] },
+      "c-db": { reference: "docker.io/library/postgres:17", digests: [postgres] },
+      "c-worker": { reference: "nearzero/shop-worker:abcd1234", digests: [] },
+    };
+    const docker = {
+      inspectContainer: async (id: string) => {
+        inspected.push(id);
+        if (id === "c-gone") throw new Error("No such container");
+        const image = images[id] as { reference: string };
+        return { Id: id, Image: `sha256:${id}`, Config: { Image: image.reference } };
+      },
+      imageRepoDigests: async (id: string) =>
+        (images[id.replace("sha256:", "")] as { digests: string[] }).digests,
+    } as unknown as DockerClient;
+    const digests = await serviceDigests({ docker } as unknown as CommandContext, [
+      { id: "c-web", name: "shop-web-1", service: "web", state: "running" },
+      { id: "c-web-2", name: "shop-web-2", service: "web", state: "running" },
+      { id: "c-db", name: "shop-db-1", service: "db", state: "running" },
+      { id: "c-worker", name: "shop-worker-1", service: "worker", state: "running" },
+      { id: "c-gone", name: "shop-cache-1", service: "cache", state: "exited" },
+    ]);
+    expect(digests).toEqual({ web: nginx, db: postgres });
+    // A service's second replica isn't asked about again.
+    expect(inspected).toEqual(["c-web", "c-db", "c-worker", "c-gone"]);
   });
 });
 
