@@ -183,6 +183,38 @@ export function imageWithTag(reference: string): string {
   return lastColon > lastSlash ? reference : `${reference}:latest`;
 }
 
+/**
+ * The repository an image reference names, as Docker reads it: no tag or digest, Docker Hub's
+ * short names in full ("nginx" is docker.io/library/nginx), lower case.
+ */
+export function imageRepository(reference: string): string {
+  let name = reference.split("@")[0] ?? "";
+  const lastSlash = name.lastIndexOf("/");
+  const lastColon = name.lastIndexOf(":");
+  if (lastColon > lastSlash) name = name.slice(0, lastColon);
+  const parts = name.split("/");
+  const first = parts[0] ?? "";
+  const hasRegistry =
+    parts.length > 1 && (first.includes(".") || first.includes(":") || first === "localhost");
+  let registry = hasRegistry ? first : "docker.io";
+  if (registry === "index.docker.io") registry = "docker.io";
+  const path = hasRegistry ? parts.slice(1) : parts;
+  if (registry === "docker.io" && path.length === 1) path.unshift("library");
+  return `${registry}/${path.join("/")}`.toLowerCase();
+}
+
+/**
+ * The repository digest of a pulled image for the repository it was pulled from (spec 33.2a):
+ * the first of the image's RepoDigests in that repository, as Docker wrote it
+ * ("nginx@sha256:…"), or null when it has none (an image built here, or loaded from a file).
+ */
+export function repoDigestFor(reference: string, repoDigests: readonly string[]): string | null {
+  const wanted = imageRepository(reference);
+  return (
+    repoDigests.find((digest) => digest.includes("@") && imageRepository(digest) === wanted) ?? null
+  );
+}
+
 export class DockerClient {
   readonly socketPath: string;
   #apiVersion: string | null = null;
@@ -343,6 +375,14 @@ export class DockerClient {
       Config?: { ExposedPorts?: Record<string, unknown> | null } | null;
     };
     return Object.keys(details.Config?.ExposedPorts ?? {});
+  }
+
+  /** The image's repository digests ("nginx@sha256:…"), one per repository it was pulled from. */
+  async imageRepoDigests(reference: string): Promise<string[]> {
+    const details = (await this.json("GET", `/images/${encodeURIComponent(reference)}/json`)) as {
+      RepoDigests?: string[] | null;
+    };
+    return details.RepoDigests ?? [];
   }
 
   /** Pulls an image, reporting overall progress; fails with the registry's own message. */

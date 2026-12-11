@@ -281,6 +281,17 @@ const appKey = z.string().regex(/^[a-z][a-z0-9-]{0,62}$/);
 const labels = z.record(z.string().min(1).max(255), z.string().max(4096));
 const imageRef = z.string().min(1).max(512);
 
+/**
+ * What `image.pull` answers: the image to run (Nearzero's own tag when `ownTag` was given), the
+ * ports it declares, and the pulled image's repository digest for the repository it came from
+ * (`nginx@sha256:…`, spec 33.2a), null when it has none. Runners before 1.2 answer no `digest`.
+ */
+export interface ImagePullResult {
+  image: string;
+  exposedPorts?: string[];
+  digest?: string | null;
+}
+
 export const commandParamsSchemas = {
   "system.info": z.object({}),
   "image.pull": z.object({

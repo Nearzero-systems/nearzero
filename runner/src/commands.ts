@@ -24,7 +24,12 @@ import {
 } from "./builds/transient.ts";
 import { removeTree } from "./compose/folder.ts";
 import { composeHandlers } from "./compose/handlers.ts";
-import { type DockerClient, DockerError, DockerUnavailableError } from "./docker/client.ts";
+import {
+  type DockerClient,
+  DockerError,
+  DockerUnavailableError,
+  repoDigestFor,
+} from "./docker/client.ts";
 import { demuxDockerStream } from "./docker/demux.ts";
 import { containerListening } from "./docker/listening.ts";
 import { createTar, type TarEntry } from "./docker/tar.ts";
@@ -234,7 +239,13 @@ const handlers: { [K in CommandKind]: Handler<K> } = {
     stream.text(`Pulled ${params.image}\n`);
     // The ports the image declares, for the service port when nobody set one (R2-01).
     const exposedPorts = await context.docker.imageExposedPorts(params.image).catch(() => []);
-    if (!params.ownTag) return { image: params.image, exposedPorts };
+    // The exact image pulled, so a rollback brings back this one and not whatever the tag points
+    // to later (33.2a). Read before the pulled tag is dropped: Nearzero's labelled copy has none.
+    const digest = await context.docker
+      .imageRepoDigests(params.image)
+      .then((digests) => repoDigestFor(params.image, digests))
+      .catch(() => null);
+    if (!params.ownTag) return { image: params.image, exposedPorts, digest };
     await labelledCopy(
       {
         env: builderEnv(context),
@@ -249,7 +260,7 @@ const handlers: { [K in CommandKind]: Handler<K> } = {
       throw new CommandError("failed", (error as Error).message);
     });
     if (!existedBefore) await context.docker.removeImage(params.image).catch(() => {});
-    return { image: params.ownTag, exposedPorts };
+    return { image: params.ownTag, exposedPorts, digest };
   },
 
   "image.build": async (params, context) => {
