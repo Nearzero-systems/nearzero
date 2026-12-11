@@ -138,6 +138,9 @@ These choices fill in 33.2. Where they and 33.2 disagree, 33.2 wins.
   - Databases keep their last three images, as before: they have no rollback.
   - The daily Docker cleanup (9.4) never removes an image labelled `dev.nearzero.service`. The runner's `system.prune` gains `keepLabel`, which control sends, and Docker's prune skips images with that label (`label!=`). Nearzero's own images are pruned only by the per-deploy rule and by deleting their service.
   - An older runner that rejects `keepLabel` gets the plain prune, and the cleanup notification says "Update the runner so cleanup keeps versions for rollback."
+  - A runner from before 33.2a doesn't reject the field: it drops it and prunes every unused image. A newer runner echoes `keepLabel` in its answer, so an answer without it gets the same sentence.
+  - Untagged images go whatever their labels: a kept version is only ever run by its tag, and a rebuilt Compose image with its own name leaves its old one untagged.
+  - The cleanup switch says "Removes unused images and build cache every day at 23:50 server time. Versions kept for rollback stay."
 
 **Console**
 - On a "previous" deployment, with `can.rollback`, show **Redeploy this version** in three places:

@@ -9,6 +9,8 @@ import {
   test,
 } from "bun:test";
 import {
+  DOCKER_CLEANUP_OLD_RUNNER,
+  formatBytes,
   KEEP_VERSIONS_REFUSED,
   NEARZERO_LABELS,
   NO_KEPT_VERSIONS_DATABASE,
@@ -21,7 +23,9 @@ import { createJobCatalog } from "../src/jobs/catalog.ts";
 import { JobQueue } from "../src/jobs/queue.ts";
 import { JobWorker } from "../src/jobs/worker.ts";
 import { silentLogger } from "../src/log.ts";
+import { buildMessage } from "../src/notifications/messages.ts";
 import { registerProjectObjects } from "../src/projects/objects.ts";
+import { runCleanup } from "../src/server-setup/cleanup.ts";
 import { registerServerObjects } from "../src/servers/servers.ts";
 import { readAppSettings } from "../src/service-runtime/app-settings.ts";
 import { type FakeCompose, installFakeCompose } from "./support/fake-compose.ts";
@@ -38,7 +42,8 @@ import { addMember, makeProject, makeService } from "./support/projects.ts";
 /**
  * Versions kept for rollback (spec 33.2, 33.2a), against the fake runner: the deploy setting and
  * its bounds, pruning after a deploy for apps and Compose (the current image plus the last N
- * versions', never an image a kept deployment shares), and `GET /services/:id/kept-versions`.
+ * versions', never an image a kept deployment shares), the daily cleanup keeping Nearzero's
+ * images (and what an older runner does), and `GET /services/:id/kept-versions`.
  */
 
 setDefaultTimeout(60_000);
@@ -91,6 +96,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  runner.extraHandlers.delete("system.prune");
   runner.extraHandlers.delete("image.list");
 });
 
@@ -349,6 +355,85 @@ describe("pruning after a deploy keeps the current image and the last N versions
       "nearzero/a-api:1",
     ]);
     expect(deploymentImages(null)).toEqual([]);
+  });
+});
+
+describe("the daily cleanup keeps Nearzero's images (33.2a)", () => {
+  test("it sends keepLabel, so kept versions stay while other unused images go", async () => {
+    const service = await app(1);
+    const first = await deploy(service.id);
+    runner.images.set("redis:7", {});
+    const result = await runCleanup(h.services, silentLogger, "host", "2026-12-11");
+    const sent = runner.commands.find((command) => command.kind === "system.prune");
+    expect(sent?.params).toEqual({
+      images: "unused",
+      buildCache: true,
+      keepLabel: NEARZERO_LABELS.service,
+    });
+    expect(result.keptVersions).toBe(true);
+    expect(runner.images.has(first.image)).toBe(true);
+    expect(runner.images.has("redis:7")).toBe(false);
+    const event = await h.test.db
+      .selectFrom("notification_outbox")
+      .select("payload")
+      .executeTakeFirstOrThrow();
+    expect((event.payload as Record<string, unknown>).note).toBeUndefined();
+  });
+
+  test("an older runner that drops keepLabel gets the plain prune, and the notification says to update it", async () => {
+    // A runner from before 33.2a: the field is dropped, every unused image goes.
+    runner.extraHandlers.set("system.prune", async () => ({ reclaimedBytes: 2048 }));
+    const result = await runCleanup(h.services, silentLogger, "host", "2026-12-11");
+    expect(result).toEqual({ freedBytes: 2048, keptVersions: false });
+    const event = await h.test.db
+      .selectFrom("notification_outbox")
+      .select("payload")
+      .executeTakeFirstOrThrow();
+    expect((event.payload as Record<string, unknown>).note).toBe(DOCKER_CLEANUP_OLD_RUNNER);
+    const message = buildMessage(
+      "server.docker-cleanup",
+      event.payload as Record<string, unknown>,
+      { consoleUrl: null, workspaceSlug: null },
+    );
+    expect(message.summary).toBe(
+      `The daily cleanup on Nearzero host freed ${formatBytes(2048)}. ${DOCKER_CLEANUP_OLD_RUNNER}`,
+    );
+  });
+
+  test("a runner that refuses keepLabel gets the plain prune again", async () => {
+    const seen: Record<string, unknown>[] = [];
+    runner.extraHandlers.set("system.prune", async (params) => {
+      seen.push(params);
+      if (params.keepLabel !== undefined) {
+        throw Object.assign(new Error("Unrecognized key: keepLabel"), { code: "invalid" });
+      }
+      return { reclaimedBytes: 10 };
+    });
+    const result = await runCleanup(h.services, silentLogger, "host", "2026-12-11");
+    expect(seen).toEqual([
+      { images: "unused", buildCache: true, keepLabel: NEARZERO_LABELS.service },
+      { images: "unused", buildCache: true },
+    ]);
+    expect(result).toEqual({ freedBytes: 10, keptVersions: false });
+    const event = await h.test.db
+      .selectFrom("notification_outbox")
+      .select("payload")
+      .executeTakeFirstOrThrow();
+    expect((event.payload as Record<string, unknown>).note).toBe(DOCKER_CLEANUP_OLD_RUNNER);
+  });
+
+  test("any other failure fails the cleanup, without a second prune", async () => {
+    let calls = 0;
+    runner.extraHandlers.set("system.prune", async () => {
+      calls++;
+      throw Object.assign(new Error("Cannot connect to the Docker daemon"), {
+        code: "docker_unavailable",
+      });
+    });
+    await expect(runCleanup(h.services, silentLogger, "host", "2026-12-11")).rejects.toThrow(
+      "Cannot connect to the Docker daemon",
+    );
+    expect(calls).toBe(1);
   });
 });
 

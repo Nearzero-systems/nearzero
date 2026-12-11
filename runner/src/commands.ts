@@ -629,7 +629,19 @@ const handlers: { [K in CommandKind]: Handler<K> } = {
   "volume.list": async (params, context) => context.docker.listVolumes(params.labels),
 
   "system.prune": async (params, context) => {
-    const images = await context.docker.pruneImages(params.images === "unused");
+    const unused = params.images === "unused";
+    const keepLabel = params.keepLabel;
+    let images: { SpaceReclaimed: number };
+    if (unused && keepLabel) {
+      // Unused images go unless they carry the label; untagged ones go whatever their labels,
+      // since a version kept for rollback is only ever run by its tag, and a rebuilt Compose
+      // image with its own name leaves its old one untagged (spec 33.2a).
+      const tagged = await context.docker.pruneImages(true, keepLabel);
+      const untagged = await context.docker.pruneImages(false);
+      images = { SpaceReclaimed: (tagged.SpaceReclaimed ?? 0) + (untagged.SpaceReclaimed ?? 0) };
+    } else {
+      images = await context.docker.pruneImages(unused);
+    }
     const cache = params.buildCache
       ? await context.docker.pruneBuildCache()
       : { SpaceReclaimed: 0 };
@@ -639,6 +651,8 @@ const handlers: { [K in CommandKind]: Handler<K> } = {
       : 0;
     return {
       reclaimedBytes: (images.SpaceReclaimed ?? 0) + (cache.SpaceReclaimed ?? 0) + railpack,
+      // Says the label was honoured: a runner from before 33.2a answers without it.
+      ...(keepLabel ? { keepLabel } : {}),
     };
   },
 

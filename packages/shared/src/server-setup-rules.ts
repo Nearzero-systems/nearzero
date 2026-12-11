@@ -338,7 +338,10 @@ export const AUDIT_STATE_LABELS: Record<AuditState, string> = {
 export const DOCKER_CLEANUP_LOCAL_TIME = "23:50";
 export const DOCKER_CLEANUP_EVENT = "server.docker-cleanup";
 export const DOCKER_CLEANUP_TEXT =
-  "Removes unused images and build cache every day at 23:50 server time.";
+  "Removes unused images and build cache every day at 23:50 server time. Versions kept for rollback stay.";
+/** The cleanup notification's note when the runner pruned versions kept for rollback (33.2a). */
+export const DOCKER_CLEANUP_OLD_RUNNER =
+  "Update the runner so cleanup keeps versions for rollback.";
 
 export interface DockerCleanupView {
   enabled: boolean;

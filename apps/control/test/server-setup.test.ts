@@ -1763,7 +1763,7 @@ describe("daily Docker cleanup switch (spec 9.4)", () => {
     expect(view.enabled).toBe(false);
     expect(view.defaultEnabled).toBe(false);
     expect(view.description).toBe(
-      "Removes unused images and build cache every day at 23:50 server time.",
+      "Removes unused images and build cache every day at 23:50 server time. Versions kept for rollback stay.",
     );
     const on = await owner.put(`/servers/${id}/docker-cleanup`, { enabled: true });
     expect(on.body.cleanup.enabled).toBe(true);

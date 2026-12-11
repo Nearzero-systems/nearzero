@@ -474,6 +474,19 @@ export class FakeRunner {
       case "image.remove":
         this.images.delete(String(params.image));
         return {};
+      case "system.prune": {
+        // As the runner does: unused images go, except those labelled `keepLabel` (spec 33.2a),
+        // and the answer says the label was honoured.
+        const used = new Set([...this.containers.values()].map((container) => container.image));
+        const keepLabel = typeof params.keepLabel === "string" ? params.keepLabel : null;
+        let reclaimedBytes = 0;
+        for (const [tag, labels] of [...this.images]) {
+          if (used.has(tag) || (keepLabel && labels[keepLabel] !== undefined)) continue;
+          this.images.delete(tag);
+          reclaimedBytes += this.imageSizes.get(tag) ?? 1;
+        }
+        return { reclaimedBytes, ...(keepLabel ? { keepLabel } : {}) };
+      }
       case "workdir.remove":
         this.folders.delete(String(params.appKey));
         return {};

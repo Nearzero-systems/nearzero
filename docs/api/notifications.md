@@ -73,7 +73,7 @@ Field problems come back as `fields["fields.<key>"]` (and `fields.name`), in the
 | `deploy.succeeded` | Deploys | `deploys/queue.ts` → `notifications/emit.ts` | `{ deploymentId, service, project, environment, commit, address, finishedAt }` |
 | `deploy.failed` | Failed deploys | same | `{ deploymentId, service, project, environment, error (the engine's failure line), finishedAt }`; the message links to `<console>/<workspace>/dashboard/deployments/<id>` |
 | `backup.database`, `backup.volume` | Database backups, Volume backups | `backups/events.ts` ([backups.md](backups.md)) | |
-| `server.docker-cleanup` | Docker cleanup | `server-setup/cleanup.ts` | `{ server, freedBytes, freedText, localDate, ranAt }` |
+| `server.docker-cleanup` | Docker cleanup | `server-setup/cleanup.ts` | `{ server, freedBytes, freedText, localDate, ranAt, note? }` (`note`: "Update the runner so cleanup keeps versions for rollback." when an older runner pruned them, spec 33.2a; the summary ends with it) |
 | `server.alert` | Server alerts | `monitoring/alerts.ts` ([monitoring.md](monitoring.md)) | `{ server, metric, value, threshold, at, test }` |
 | `nearzero.restart` | Nearzero restarts | `main.ts` at start (`recordStart`), first workspace only | `{ version, startedAt, after: "stop" \| "crash" }` (a clean stop is recorded by `recordStop`) |
 

@@ -219,7 +219,10 @@ function untimedMessage(
       return {
         event,
         title: `Docker cleanup on ${server}`,
-        summary: `The daily cleanup on ${server} freed ${freed}.`,
+        // An older runner's cleanup removed versions kept for rollback, and says so (33.2a).
+        summary: `The daily cleanup on ${server} freed ${freed}.${
+          text(payload.note) ? ` ${oneLine(text(payload.note))}` : ""
+        }`,
         facts: [
           { label: "Server", value: server },
           { label: "Space freed", value: freed },

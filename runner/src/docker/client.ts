@@ -667,8 +667,15 @@ export class DockerClient {
 
   // ---- Cleanup
 
-  async pruneImages(unused: boolean): Promise<{ SpaceReclaimed: number }> {
-    const filters = JSON.stringify({ dangling: [unused ? "false" : "true"] });
+  /**
+   * Removes unused images (`unused`), or only untagged ones. Images labelled `keepLabel` stay:
+   * Docker's `label!=<key>` filter (spec 33.2a).
+   */
+  async pruneImages(unused: boolean, keepLabel?: string): Promise<{ SpaceReclaimed: number }> {
+    const filters = JSON.stringify({
+      dangling: [unused ? "false" : "true"],
+      ...(keepLabel ? { "label!": [keepLabel] } : {}),
+    });
     return this.json("POST", "/images/prune", { query: { filters } });
   }
 

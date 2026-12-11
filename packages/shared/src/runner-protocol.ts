@@ -424,10 +424,19 @@ export const commandParamsSchemas = {
     force: z.boolean().default(false),
   }),
   "volume.list": z.object({ labels: z.array(z.string().max(512)).max(16).default([]) }),
-  /** Removes unused images and build cache (the nightly cleanup, spec 9.4). */
+  /**
+   * Removes unused images and build cache (the nightly cleanup, spec 9.4). With `keepLabel`,
+   * unused images carrying that label stay unless they are untagged (spec 33.2a: versions kept
+   * for rollback are reused by their tags), and the answer echoes `keepLabel`. Older runners
+   * drop the field and prune every unused image, answering without it.
+   */
   "system.prune": z.object({
     images: z.enum(["dangling", "unused"]).default("unused"),
     buildCache: z.boolean().default(true),
+    keepLabel: z
+      .string()
+      .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/)
+      .optional(),
   }),
   /** A Compose stack: files are written to the runner's work folder, then `docker compose up`. */
   "compose.up": z.object({

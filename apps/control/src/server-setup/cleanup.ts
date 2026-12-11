@@ -1,10 +1,12 @@
 import {
   AppError,
   DOCKER_CLEANUP_EVENT,
+  DOCKER_CLEANUP_OLD_RUNNER,
   DOCKER_CLEANUP_TEXT,
   type DockerCleanupView,
   formatBytes,
   localTime,
+  NEARZERO_LABELS,
   usableTimeZone,
   zonedInstant,
 } from "@nearzero/shared";
@@ -15,7 +17,7 @@ import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { DeferJob, defineJob } from "../jobs/definition.ts";
 import { JobQueue } from "../jobs/queue.ts";
 import type { Logger } from "../log.ts";
-import { HOST_TARGET } from "../runners/hub.ts";
+import { HOST_TARGET, RunnerCommandError } from "../runners/hub.ts";
 import { HOST_NAME, resolveTarget } from "../servers/targets.ts";
 import type { ControlServices } from "../services.ts";
 import { firstWorkspaceId } from "../workspaces/workspaces.ts";
@@ -176,20 +178,52 @@ async function eventWorkspace(
   return row ? { id: row.workspace_id, name: row.name } : null;
 }
 
+/** Nearzero's own images, which the daily cleanup leaves to the per-deploy rule (33.2a). */
+const KEEP_LABEL = NEARZERO_LABELS.service;
+
+/**
+ * The runner's prune, keeping Nearzero's images (spec 33.2a). A runner from before 33.2a reads
+ * past `keepLabel` and prunes every unused image, versions kept for rollback included; only a
+ * newer one echoes the label back, so `keptVersions` is false otherwise. One that refuses the
+ * field gets the plain prune.
+ */
+async function prune(
+  services: Pick<ControlServices, "runners">,
+  target: string,
+): Promise<{ reclaimedBytes: number; keptVersions: boolean }> {
+  const send = (params: { keepLabel?: string }) =>
+    services.runners.command(
+      target,
+      "system.prune",
+      { images: "unused", buildCache: true, ...params },
+      { timeoutMs: 30 * 60_000 },
+    ) as Promise<{ reclaimedBytes?: number; keepLabel?: unknown } | null>;
+  let result: Awaited<ReturnType<typeof send>>;
+  try {
+    result = await send({ keepLabel: KEEP_LABEL });
+  } catch (error) {
+    const refused =
+      error instanceof RunnerCommandError &&
+      (error.runnerCode === "invalid" || error.runnerCode === "unsupported");
+    if (!refused) throw error;
+    result = await send({});
+    return { reclaimedBytes: result?.reclaimedBytes ?? 0, keptVersions: false };
+  }
+  return {
+    reclaimedBytes: result?.reclaimedBytes ?? 0,
+    keptVersions: result?.keepLabel === KEEP_LABEL,
+  };
+}
+
 /** Runs one target's cleanup through its runner and records it. */
 export async function runCleanup(
   services: Pick<ControlServices, "db" | "runners">,
   log: Logger,
   target: string,
   localDate: string,
-): Promise<{ freedBytes: number }> {
+): Promise<{ freedBytes: number; keptVersions: boolean }> {
   const { db } = services;
-  const result = (await services.runners.command(
-    target,
-    "system.prune",
-    { images: "unused", buildCache: true },
-    { timeoutMs: 30 * 60_000 },
-  )) as { reclaimedBytes?: number };
+  const result = await prune(services, target);
   const freedBytes = Math.max(0, Math.round(result.reclaimedBytes ?? 0));
   const now = new Date();
   await db
@@ -225,6 +259,7 @@ export async function runCleanup(
             freedText: formatBytes(freedBytes),
             localDate,
             ranAt: now.toISOString(),
+            ...(result.keptVersions ? {} : { note: DOCKER_CLEANUP_OLD_RUNNER }),
           }),
         })
         .onConflict((conflict) => conflict.column("dedupe_key").doNothing())
@@ -234,8 +269,8 @@ export async function runCleanup(
       log.warn("couldn't record the Docker cleanup notification", { target, error });
     }
   }
-  log.info("docker cleanup finished", { target, freedBytes });
-  return { freedBytes };
+  log.info("docker cleanup finished", { target, freedBytes, keptVersions: result.keptVersions });
+  return { freedBytes, keptVersions: result.keptVersions };
 }
 
 export function cleanupRunJob(services: ControlServices) {
