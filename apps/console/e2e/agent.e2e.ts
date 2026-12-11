@@ -258,7 +258,7 @@ afterAll(async () => {
 }, 300_000);
 
 describe("the Agent chat", () => {
-  test("a three-step turn shows three rows in order with targets, and the same after a reload", async () => {
+  test("a three-step turn folds into one row that opens to three in order with targets, and the same after a reload", async () => {
     await open(page);
     await page.locator(".nz-greeting").waitFor();
     // The thinking line shows within 200ms of sending (spec 23.5), measured inside the page.
@@ -282,6 +282,14 @@ describe("the Agent chat", () => {
     expect(shownAfter).toBeLessThan(200);
     expect(await page.locator(".nz-mark").count()).toBe(1);
     await lastTurnDone(page);
+    // Three finished steps in a row fold into one row; opened, it lists each (spec 35.2).
+    expect(await page.locator(".nz-action-row").count()).toBe(0);
+    const folded = page.locator(".nz-stepfold-row");
+    expect(await folded.textContent()).toBe(
+      "3 stepsListed projects · Listed servers · Read project",
+    );
+    await folded.click();
+    expect(await folded.getAttribute("aria-expanded")).toBe("true");
     const rows = await page.locator(".nz-action-row").allTextContents();
     expect(rows).toEqual([
       "Listed projects1 project",
@@ -291,8 +299,8 @@ describe("the Agent chat", () => {
     const order = await page
       .locator(".nz-answer > *")
       .evaluateAll((nodes) => nodes.map((node) => node.className.split(" ")[0]));
-    expect(order.indexOf("nz-answer-text")).toBeLessThan(order.indexOf("nz-action"));
-    expect(order.lastIndexOf("nz-answer-text")).toBeGreaterThan(order.lastIndexOf("nz-action"));
+    expect(order.indexOf("nz-answer-text")).toBeLessThan(order.indexOf("nz-stepfold"));
+    expect(order.lastIndexOf("nz-answer-text")).toBeGreaterThan(order.lastIndexOf("nz-stepfold"));
     const footer = await page.locator(".nz-turn-footer").last().textContent();
     expect(footer).toMatch(/^Worked for \d+s · 3 steps$/);
     expect(await page.locator(".nz-turn-actions button", { hasText: "Retry" }).count()).toBe(0);
@@ -304,6 +312,7 @@ describe("the Agent chat", () => {
     await page.screenshot({ path: resolve(SHOTS, "e2e-three-steps.png") });
 
     await open(page, `${agentPath}?session=${sessionIdOf(page)}`);
+    await page.locator(".nz-stepfold-row").click();
     await page.locator(".nz-action-row").first().waitFor();
     expect(await page.locator(".nz-action-row").allTextContents()).toEqual(rows);
     expect(await page.locator(".nz-turn-footer").last().textContent()).toBe(footer);
@@ -641,7 +650,10 @@ describe("the Agent chat", () => {
     // The chat bar, the steps, Copy and Edit, the follow-ups and the message box.
     expect(before.length).toBeGreaterThanOrEqual(10);
     expect(before.map((control) => control.name)).toContain("Chat history");
-    expect(before.map((control) => control.name)).toContain("Listed projects1 project");
+    // The turn's three finished steps are one folded row (spec 35.2).
+    expect(before.map((control) => control.name)).toContain(
+      "3 stepsListed projects · Listed servers · Read project",
+    );
     expect(before.filter((c) => !(c.pointer && c.keyboard && c.screenReader))).toEqual([]);
 
     await history.click();

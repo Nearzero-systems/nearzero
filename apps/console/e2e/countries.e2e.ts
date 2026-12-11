@@ -879,7 +879,7 @@ describe("Analytics by service (spec 32.33)", () => {
           width >= 640 && width < 1280 ? "—" : "No service",
         );
         expect(await none.locator("[title]").getAttribute("title"), where).toContain(
-          "No app has this address",
+          "No app has this domain",
         );
         expect(await pageOverflow(page), where).toBeLessThanOrEqual(0);
         const table = await measureTable(page);

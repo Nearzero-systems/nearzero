@@ -43,6 +43,7 @@ import {
   showsSearch,
 } from "../src/lib/agent/picker.ts";
 import { reconnectDelay, SseParser } from "../src/lib/agent/sse.ts";
+import { foldSteps, stepGroupSummary } from "../src/lib/agent/step-groups.ts";
 import {
   applyEvent,
   copyTextOf,
@@ -55,7 +56,14 @@ import {
   suggestionsVisible,
   turnFromView,
 } from "../src/lib/agent/turn-model.ts";
-import type { PersonMessage, TurnModel, TurnView, WireEvent } from "../src/lib/agent/types.ts";
+import type {
+  PersonMessage,
+  StepPart,
+  TurnModel,
+  TurnPart,
+  TurnView,
+  WireEvent,
+} from "../src/lib/agent/types.ts";
 import {
   counterText,
   initialRows,
@@ -300,6 +308,78 @@ describe("a turn built from its events (spec 19.4)", () => {
     const step = turn.parts[0];
     expect(step?.kind === "step" && step.state).toBe("stopped");
     expect(turn.footer).toBe("Stopped after 12s");
+  });
+});
+
+describe("finished steps fold into one row (spec 35.2)", () => {
+  const step = (key: string, label: string, state: StepPart["state"] = "succeeded"): StepPart => ({
+    kind: "step",
+    key,
+    stepId: key,
+    capability: "x",
+    label,
+    target: "",
+    state,
+    reason: null,
+    result: null,
+    resultTruncated: false,
+    durationMs: 1,
+  });
+  const text = (key: string): TurnPart => ({ kind: "text", key, text: key });
+  const shape = (parts: TurnPart[]) =>
+    foldSteps(parts).map((piece) =>
+      piece.kind === "steps" ? `fold(${piece.steps.map((item) => item.key).join(",")})` : piece.key,
+    );
+
+  test("two or more finished steps in a row fold; one alone keeps its row", () => {
+    const turn = play(threeStepEvents());
+    const keys = turn.parts.map((part) => part.key);
+    expect(shape(turn.parts)).toEqual([
+      keys[0] as string,
+      `fold(${keys[1]},${keys[2]})`,
+      keys[3] as string,
+      keys[4] as string,
+      keys[5] as string,
+    ]);
+    expect(shape([step("a", "A")])).toEqual(["a"]);
+    expect(shape([step("a", "A"), step("b", "B"), step("c", "C")])).toEqual(["fold(a,b,c)"]);
+  });
+
+  test("a running, failed, stopped or held step keeps its own row and splits the run", () => {
+    for (const state of ["running", "failed", "stopped", "needs_permission"] as const) {
+      expect(
+        shape([step("a", "A"), step("b", "B"), step("c", "C", state), step("d", "D")]),
+      ).toEqual(["fold(a,b)", "c", "d"]);
+    }
+    // Words between steps end a run.
+    expect(shape([step("a", "A"), text("t"), step("b", "B")])).toEqual(["a", "t", "b"]);
+  });
+
+  test("a run that grows keeps its first step's key, so the row stays put", () => {
+    const before = foldSteps([step("a", "A"), step("b", "B"), step("c", "C", "running")]);
+    const after = foldSteps([step("a", "A"), step("b", "B"), step("c", "C")]);
+    expect(before[0]?.key).toBe("steps:a");
+    expect(after[0]?.key).toBe("steps:a");
+    expect(after).toHaveLength(1);
+  });
+
+  test("List deployments keeps its own row for the deployments under it", () => {
+    const deploys = { ...step("b", "Listed deployments"), capability: "list_deployments" };
+    expect(shape([step("a", "A"), deploys, step("c", "C"), step("d", "D")])).toEqual([
+      "a",
+      "b",
+      "fold(c,d)",
+    ]);
+  });
+
+  test("the row says how many steps and what they did, each once", () => {
+    expect(
+      stepGroupSummary([
+        step("a", "Listed projects"),
+        step("b", "Ran a command"),
+        step("c", "Ran a command"),
+      ]),
+    ).toEqual({ title: "3 steps", detail: "Listed projects · Ran a command" });
   });
 });
 

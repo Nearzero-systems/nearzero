@@ -10,14 +10,26 @@ import { type HoldReason, type RouteSpec, routerFileNameProblem } from "@nearzer
  * temporary file in the same folder, flushed, then renamed over the old one), so the router never
  * reads half a file.
  *
- * Only files named route-*.yml and the shared middlewares file are the runner's. Anything else in
- * the folder (the installer's console route, a person's own file) is left alone.
+ * Only files named route-*.yml, the shared middlewares file and the IP block are the runner's.
+ * Anything else in the folder (the installer's console route, a person's own file) is left alone.
  */
 
 export const ROUTE_FILE_PREFIX = "route-";
 export const MIDDLEWARES_FILE = "nearzero-middlewares.yml";
 export const REDIRECT_MIDDLEWARE = "nearzero-redirect-https";
+/** The file that refuses requests made to the server's IP address (spec 35.1). */
+export const IP_BLOCK_FILE = "nearzero-ip-block.yml";
+/** The middleware that refuses every request it sees: an allow list no client is ever on. */
+export const REFUSE_MIDDLEWARE = "nearzero-refuse";
 const HEADER = "# Written by the Nearzero runner. Changes here are replaced on the next sync.\n";
+
+/**
+ * A Host that is an IP address rather than a name (spec 35.1), as the router compares it: with
+ * the port already taken off. IPv4 is four numbers; IPv6 always has a colon, which a hostname
+ * never has, with or without its brackets and a zone. Raw text inside the rule's backticks.
+ */
+export const IP_HOST_PATTERN =
+  "^(?:[0-9]{1,3}(?:\\.[0-9]{1,3}){3}|\\[?[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*(?:%[0-9A-Za-z._~-]+)?\\]?)$";
 
 /**
  * How each hostname of a route gets HTTPS, after the hold check (spec 10.7). "custom": an
@@ -108,6 +120,44 @@ export function routeFileContents(
   return `${lines.join("\n")}\n`;
 }
 
+/**
+ * Requests made to the server's IP address instead of one of its domains (spec 35.1): bots
+ * scanning addresses send these, and no app is ever behind them. Two routers, plain HTTP and
+ * HTTPS, at the lowest priority there is, so any route that names the address itself still
+ * wins; they refuse with a bare 403 and stay out of the request log, so Analytics counts only
+ * traffic to your domains. Requests to a domain no app has keep the router's own 404, logged.
+ *
+ * HTTPS needs no certificate of its own: such a request already gets the router's placeholder.
+ * Let's Encrypt's checks and the console's routes name hostnames, so nothing here touches them.
+ */
+export function ipBlockFileContents(): string {
+  const rule = q(`HostRegexp(\`${IP_HOST_PATTERN}\`)`);
+  const router = (name: string, entryPoint: string, tls: string[]) => [
+    `    ${q(name)}:`,
+    `      rule: ${rule}`,
+    `      entryPoints: [${q(entryPoint)}]`,
+    "      priority: 1",
+    `      middlewares: [${q(REFUSE_MIDDLEWARE)}]`,
+    `      service: ${q("noop@internal")}`,
+    ...tls,
+    "      observability:",
+    "        accessLogs: false",
+  ];
+  return `${[
+    HEADER.trimEnd(),
+    "# Requests to the server's IP address, not a domain, get 403 and aren't logged.",
+    "http:",
+    "  routers:",
+    ...router("nearzero-ip-block-http", "web", []),
+    ...router("nearzero-ip-block-https", "websecure", ["      tls: {}"]),
+    "  middlewares:",
+    `    ${q(REFUSE_MIDDLEWARE)}:`,
+    "      ipAllowList:",
+    "        # No client ever connects from 0.0.0.0, so everyone is refused.",
+    `        sourceRange: [${q("0.0.0.0/32")}]`,
+  ].join("\n")}\n`;
+}
+
 export function middlewaresFileContents(): string {
   return `${HEADER}http:
   middlewares:
@@ -155,10 +205,14 @@ export class RouteFiles {
 
   async prepare(): Promise<void> {
     await mkdir(this.directory, { recursive: true });
-    const middlewares = join(this.directory, MIDDLEWARES_FILE);
-    const current = await readFile(middlewares, "utf8").catch(() => null);
-    const wanted = middlewaresFileContents();
-    if (current !== wanted) await writeFileAtomically(middlewares, wanted);
+    for (const [name, wanted] of [
+      [MIDDLEWARES_FILE, middlewaresFileContents()],
+      [IP_BLOCK_FILE, ipBlockFileContents()],
+    ] as const) {
+      const path = join(this.directory, name);
+      const current = await readFile(path, "utf8").catch(() => null);
+      if (current !== wanted) await writeFileAtomically(path, wanted);
+    }
   }
 
   /** Writes a route's file unless it already says exactly that. Returns whether it changed. */

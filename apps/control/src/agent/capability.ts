@@ -319,6 +319,9 @@ export async function runCall(
  * server"), never that the action is done: nothing exists yet (spec 19.4, C1-17).
  */
 export function askedLabel(waitLabel: string): string {
+  // "Waiting for you to run the command or not" asked you to, not for you (spec 35.2).
+  if (/^Waiting for you to /.test(waitLabel))
+    return waitLabel.replace(/^Waiting for you to /, "Asked you to ");
   return /^Waiting for /.test(waitLabel)
     ? waitLabel.replace(/^Waiting for /, "Asked for ")
     : "Asked you";

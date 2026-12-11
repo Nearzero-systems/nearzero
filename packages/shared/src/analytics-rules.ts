@@ -61,7 +61,9 @@ export const ANALYTICS_MESSAGES = {
   allServices: "All services",
   noService: "No service",
   noServiceTitle:
-    "No app has this address and path, so the router answered the request itself (usually a 404).",
+    "No app has this domain and path, so the router answered the request itself (usually a 404).",
+  /** Under the filters (spec 35.1): what the router keeps out of the log. */
+  ipBlocked: "Requests to a server's IP address instead of a domain are refused and not recorded.",
   removedService: "Removed service",
   otherService: "Another service",
   unknownService: "That isn't a service the filter knows. Pick one from the list.",

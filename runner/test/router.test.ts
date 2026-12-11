@@ -6,8 +6,12 @@ import { type RouteSpec, routeSpecSchema } from "@nearzero/shared";
 import type { DockerClient } from "../src/docker/client.ts";
 import { silentLog } from "../src/log.ts";
 import {
+  IP_BLOCK_FILE,
+  IP_HOST_PATTERN,
+  ipBlockFileContents,
   MIDDLEWARES_FILE,
   REDIRECT_MIDDLEWARE,
+  REFUSE_MIDDLEWARE,
   RouteFiles,
   routeFileContents,
   routeRule,
@@ -106,7 +110,7 @@ describe("route rules and files", () => {
     expect((await files.keys()).sort()).toEqual(["api", "web"]);
     expect(await files.remove("api")).toBe(true);
     const names = (await readdir(dir)).sort();
-    expect(names).toEqual(["console.yml", MIDDLEWARES_FILE, "route-web.yml"]);
+    expect(names).toEqual(["console.yml", IP_BLOCK_FILE, MIDDLEWARES_FILE, "route-web.yml"]);
     expect(names.some((name) => name.endsWith(".tmp"))).toBe(false);
     expect(await readFile(join(dir, "console.yml"), "utf8")).toBe("# the installer's\n");
   });
@@ -121,10 +125,73 @@ describe("route rules and files", () => {
     expect(await readFile(join(dir, "my-rules.yml"), "utf8")).toBe("http: {}\n");
     await expect(files.writeOwn("route-web.yml", "x: 1\n")).rejects.toThrow("Managed by Nearzero");
     await expect(files.writeOwn(MIDDLEWARES_FILE, "x: 1\n")).rejects.toThrow("Managed by Nearzero");
+    await expect(files.writeOwn(IP_BLOCK_FILE, "x: 1\n")).rejects.toThrow("Managed by Nearzero");
     await expect(files.writeOwn("../outside.yml", "x: 1\n")).rejects.toThrow(
       "Paths outside it are refused",
     );
     expect((await files.list()).map((file) => file.name)).toContain("my-rules.yml");
+  });
+});
+
+describe("requests to the server's IP address (spec 35.1)", () => {
+  test("the rule catches IPv4 and IPv6 addresses, never a hostname", () => {
+    // Traefik compares the Host with its port taken off, so these are what it sees.
+    const ip = new RegExp(IP_HOST_PATTERN);
+    for (const host of [
+      "198.51.100.23",
+      "127.0.0.1",
+      "0.0.0.0",
+      "2001:db8::1",
+      "[2001:db8::1]",
+      "::1",
+      "[::ffff:192.0.2.1]",
+      "fe80::1%eth0",
+    ]) {
+      expect(ip.test(host)).toBe(true);
+    }
+    for (const host of [
+      "app.example.com",
+      "cafe",
+      "deadbeef",
+      "1.2.3.4.example.com",
+      "app.1.2.3.4",
+      "1.2.3",
+      "198.51.100.23.sslip.io",
+      "",
+    ]) {
+      expect(ip.test(host)).toBe(false);
+    }
+  });
+
+  test("both routers refuse at the lowest priority and stay out of the request log", () => {
+    const file = ipBlockFileContents();
+    expect(file.match(/priority: 1\n/g)).toHaveLength(2);
+    expect(file.match(/observability:\n {8}accessLogs: false/g)).toHaveLength(2);
+    expect(file.match(new RegExp(`middlewares: \\["${REFUSE_MIDDLEWARE}"\\]`, "g"))).toHaveLength(
+      2,
+    );
+    expect(file).toContain('entryPoints: ["web"]');
+    expect(file).toContain('entryPoints: ["websecure"]');
+    // HTTPS uses the placeholder every unknown name gets; it never asks Let's Encrypt.
+    expect(file).toContain("tls: {}");
+    expect(file).not.toContain("certResolver");
+    expect(file).toContain('sourceRange: ["0.0.0.0/32"]');
+    // The rule reaches Traefik with single backslashes once YAML has read the string.
+    const rule = /rule: (".*")/.exec(file)?.[1] as string;
+    expect(JSON.parse(rule)).toBe(`HostRegexp(\`${IP_HOST_PATTERN}\`)`);
+    expect(IP_HOST_PATTERN).toContain("\\.");
+    expect(IP_HOST_PATTERN).not.toContain("\\\\");
+  });
+
+  test("preparing the folder writes the block, and puts it back if someone changes it", async () => {
+    const files = new RouteFiles(dir);
+    await files.prepare();
+    const path = join(dir, IP_BLOCK_FILE);
+    expect(await readFile(path, "utf8")).toBe(ipBlockFileContents());
+    await writeFile(path, "http: {}\n");
+    await files.prepare();
+    expect(await readFile(path, "utf8")).toBe(ipBlockFileContents());
+    expect((await files.keys()).length).toBe(0);
   });
 });
 

@@ -104,6 +104,22 @@ const href = (changes: Record<string, string | null>) => {
 };
 const filtered =
   Boolean(search) || statuses.length > 0 || range !== "24h" || Boolean(country) || Boolean(service);
+// The filters in use, each a chip whose link drops just that one (spec 35.3).
+const withoutStatus = (value: string) => {
+  const next = new URLSearchParams(Astro.url.searchParams);
+  next.delete("status");
+  const rest = statuses.filter((item) => item !== value);
+  if (rest.length > 0) next.set("status", rest.join(","));
+  next.delete("page");
+  const text = next.toString();
+  return text ? `${base}?${text}` : base;
+};
+const STATUS_CLASS_TITLES: Record<string, string> = {
+  "2xx": "Answered: 200 to 299",
+  "3xx": "Redirected: 300 to 399",
+  "4xx": "Client errors: 400 to 499",
+  "5xx": "Server errors: 500 to 599",
+};
 const stats = page?.stats;
 const percent = stats && stats.requests > 0 ? `${Math.round(stats.errorRate * 1000) / 10}%` : "0%";
 const chart = page
@@ -169,6 +185,35 @@ const serviceHref = (view: AnalyticsServiceView) =>
     : null;
 // The two date fields always show the window's days (redrawn in the browser's own zone).
 const dayOf = (iso: string | undefined) => (iso ? iso.slice(0, 10) : "");
+const pickedService = serviceOptions.find((item) => item.value === service);
+const chips: { kind: string; label: string; href: string }[] = [
+  ...(search ? [{ kind: "Host or path", label: search, href: href({ q: null }) }] : []),
+  ...(range !== "24h"
+    ? [
+        {
+          kind: "Range",
+          label:
+            range === "custom"
+              ? "Custom days"
+              : ANALYTICS_RANGE_LABELS[range as keyof typeof ANALYTICS_RANGE_LABELS],
+          href: href({ range: null, from: null, to: null, tz: null }),
+        },
+      ]
+    : []),
+  ...(country
+    ? [{ kind: "Country", label: optionText(country), href: href({ country: null }) }]
+    : []),
+  ...(service
+    ? [
+        {
+          kind: "Service",
+          label: pickedService ? serviceText(pickedService.service) : ANALYTICS_MESSAGES.noService,
+          href: href({ service: null }),
+        },
+      ]
+    : []),
+  ...statuses.map((value) => ({ kind: "Status", label: value, href: withoutStatus(value) })),
+];
 ---
 
 <AppShell ctx={ctx} title="Analytics" active="analytics">
@@ -222,61 +267,79 @@ const dayOf = (iso: string | undefined) => (iso ? iso.slice(0, 10) : "");
           </div>
         </div>
         <form class="nz-analytics-filters" method="get" action={base} data-analytics-filters>
-          <div class="nz-segmented nz-range-group" role="group" aria-label="Range">
-            {ANALYTICS_RANGES.map((value) => (
-              <label class="nz-segment" data-active={value === range ? "true" : undefined} hidden={value === "custom" ? true : undefined}>
-                <input type="radio" name="range" value={value} checked={value === range} class="nz-visually-hidden" data-analytics-auto />
-                {ANALYTICS_RANGE_LABELS[value]}
-              </label>
-            ))}
-          </div>
-          <div class="nz-analytics-dates" data-analytics-custom>
-            <label class="nz-visually-hidden" for="nz-analytics-from-day">From</label>
-            <input id="nz-analytics-from-day" type="date" class="nz-input nz-input--filled nz-analytics-date" value={dayOf(page.window.from)} data-analytics-day="from" data-day-utc={page.window.from} />
-            <span class="nz-dim" aria-hidden="true">–</span>
-            <label class="nz-visually-hidden" for="nz-analytics-to-day">To</label>
-            <input id="nz-analytics-to-day" type="date" class="nz-input nz-input--filled nz-analytics-date" value={dayOf(page.window.to)} data-analytics-day="to" data-day-utc={page.window.to} />
-            <input type="hidden" name="from" value="" data-utc={page.window.range === "custom" ? page.window.from : ""} data-local-time />
-            <input type="hidden" name="to" value="" data-utc={page.window.range === "custom" ? page.window.to : ""} data-local-time />
-            <input type="hidden" name="tz" value="0" data-analytics-tz />
-          </div>
-          <label class="nz-analytics-search">
-            <span class="nz-visually-hidden">Filter by host or path</span>
-            <input type="search" name="q" class="nz-input nz-input--filled" placeholder={ANALYTICS_MESSAGES.searchPlaceholder} value={search} autocomplete="off" />
-          </label>
-          <label class="nz-analytics-country">
-            <span class="nz-visually-hidden">Country</span>
-            <span class="nz-select-wrap">
-              <select name="country" class="nz-select nz-select--toolbar" data-analytics-auto data-analytics-country>
-                <option value="" selected={!country}>{COUNTRY_MESSAGES.all}</option>
-                {countryOptions.map((item) => (
-                  <option value={item.country} selected={item.country === country}>{optionText(item.country)}</option>
+          <div class="nz-filter-row">
+            <label class="nz-analytics-search">
+              <span class="nz-visually-hidden">Filter by host or path</span>
+              <input type="search" name="q" class="nz-input nz-input--filled" placeholder={ANALYTICS_MESSAGES.searchPlaceholder} value={search} autocomplete="off" />
+            </label>
+            <div class="nz-filter-time">
+              <div class="nz-segmented nz-range-group" role="group" aria-label="Range">
+                {ANALYTICS_RANGES.map((value) => (
+                  <label class="nz-segment" data-active={value === range ? "true" : undefined}>
+                    <input type="radio" name="range" value={value} checked={value === range} class="nz-visually-hidden" data-analytics-auto />
+                    {ANALYTICS_RANGE_LABELS[value]}
+                  </label>
                 ))}
-              </select>
-              <Icon name="chevron-down" />
-            </span>
-          </label>
-          <label class="nz-analytics-service">
-            <span class="nz-visually-hidden">Service</span>
-            <span class="nz-select-wrap">
-              <select name="service" class="nz-select nz-select--toolbar" data-analytics-auto data-analytics-service>
-                <option value="" selected={!service}>{ANALYTICS_MESSAGES.allServices}</option>
-                {serviceOptions.map((item) => (
-                  <option value={item.value} selected={item.value === service}>{serviceText(item.service)}</option>
-                ))}
-              </select>
-              <Icon name="chevron-down" />
-            </span>
-          </label>
-          <div class="nz-status-toggles" role="group" aria-label="Status">
-            {STATUS_CLASSES.map((value) => (
-              <label class="nz-status-chip" data-active={statuses.includes(value) ? "true" : undefined}>
-                <input type="checkbox" name="status" value={value} checked={statuses.includes(value)} class="nz-visually-hidden" data-analytics-auto />
-                {value}
-              </label>
-            ))}
+              </div>
+              <div class="nz-analytics-dates" data-analytics-custom hidden={range === "custom" ? undefined : true}>
+                <label class="nz-visually-hidden" for="nz-analytics-from-day">From</label>
+                <input id="nz-analytics-from-day" type="date" class="nz-input nz-input--filled nz-analytics-date" value={dayOf(page.window.from)} data-analytics-day="from" data-day-utc={page.window.from} />
+                <span class="nz-dim" aria-hidden="true">–</span>
+                <label class="nz-visually-hidden" for="nz-analytics-to-day">To</label>
+                <input id="nz-analytics-to-day" type="date" class="nz-input nz-input--filled nz-analytics-date" value={dayOf(page.window.to)} data-analytics-day="to" data-day-utc={page.window.to} />
+                <input type="hidden" name="from" value="" data-utc={page.window.range === "custom" ? page.window.from : ""} data-local-time />
+                <input type="hidden" name="to" value="" data-utc={page.window.range === "custom" ? page.window.to : ""} data-local-time />
+                <input type="hidden" name="tz" value="0" data-analytics-tz />
+              </div>
+            </div>
           </div>
-          {filtered && <a class="nz-text-link nz-small" href={base}>Clear filters</a>}
+          <div class="nz-filter-row">
+            <label class="nz-analytics-country" data-filter-on={country ? "true" : undefined}>
+              <span class="nz-visually-hidden">Country</span>
+              <span class="nz-select-wrap">
+                <select name="country" class="nz-select nz-select--toolbar" data-analytics-auto data-analytics-country>
+                  <option value="" selected={!country}>{COUNTRY_MESSAGES.all}</option>
+                  {countryOptions.map((item) => (
+                    <option value={item.country} selected={item.country === country}>{optionText(item.country)}</option>
+                  ))}
+                </select>
+                <Icon name="chevron-down" />
+              </span>
+            </label>
+            <label class="nz-analytics-service" data-filter-on={service ? "true" : undefined}>
+              <span class="nz-visually-hidden">Service</span>
+              <span class="nz-select-wrap">
+                <select name="service" class="nz-select nz-select--toolbar" data-analytics-auto data-analytics-service>
+                  <option value="" selected={!service}>{ANALYTICS_MESSAGES.allServices}</option>
+                  {serviceOptions.map((item) => (
+                    <option value={item.value} selected={item.value === service}>{serviceText(item.service)}</option>
+                  ))}
+                </select>
+                <Icon name="chevron-down" />
+              </span>
+            </label>
+            <div class="nz-status-toggles" role="group" aria-label="Status">
+              {STATUS_CLASSES.map((value) => (
+                <label class="nz-status-chip" data-active={statuses.includes(value) ? "true" : undefined} title={STATUS_CLASS_TITLES[value]}>
+                  <input type="checkbox" name="status" value={value} checked={statuses.includes(value)} class="nz-visually-hidden" data-analytics-auto />
+                  <span class="nz-status-dot" data-status-class={value} aria-hidden="true"></span>
+                  {value}
+                </label>
+              ))}
+            </div>
+          </div>
+          {filtered && (
+            <div class="nz-filter-active" role="group" aria-label="Filters in use">
+              {chips.map((chip) => (
+                <a class="nz-filter-chip" href={chip.href} aria-label={`Remove the filter ${chip.label}`} title="Remove this filter">
+                  <span class="nz-filter-chip-kind">{chip.kind}</span>
+                  <span class="nz-filter-chip-value">{chip.label}</span>
+                  <Icon name="close" />
+                </a>
+              ))}
+              <a class="nz-text-link nz-small nz-filter-clear" href={base}>Clear filters</a>
+            </div>
+          )}
         </form>
         {!page.recording.enabled && (
           <div class="nz-analytics-notice">
@@ -409,6 +472,7 @@ const dayOf = (iso: string | undefined) => (iso ? iso.slice(0, 10) : "");
           </div>
         </div>
         <p class="nz-analytics-note">{page.note}</p>
+        <p class="nz-analytics-ipnote" data-ip-note>{ANALYTICS_MESSAGES.ipBlocked}</p>
         </div>
       </div>
     )

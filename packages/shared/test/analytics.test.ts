@@ -307,9 +307,9 @@ describe("which service each request went to (spec 32.33)", () => {
       entry(T0 + 1, 200, 1, "web.example.com", "/", WEB),
       entry(T0 + 2, 500, 1, "web.example.com", "/", WEB),
       entry(T0 + 3, 200, 1, "api.example.com", "/", API),
-      entry(T0 + 4, 404, 1, "13.61.19.252", "/", null),
-      entry(T0 + 5, 404, 1, "13.61.19.252", "/wp-login.php", null),
-      entry(T0 + 6, 404, 1, "13.61.19.252", "/.env", null),
+      entry(T0 + 4, 404, 1, "198.51.100.23", "/", null),
+      entry(T0 + 5, 404, 1, "198.51.100.23", "/wp-login.php", null),
+      entry(T0 + 6, 404, 1, "198.51.100.23", "/.env", null),
     ];
     const window = { from: T0, to: T0 + HOUR };
     const all = summarize(entries, window);
@@ -325,7 +325,7 @@ describe("which service each request went to (spec 32.33)", () => {
     expect(web.serviceChoices.length).toBe(3);
     const none = summarize(entries, { ...window, service: NO_SERVICE });
     expect(none.stats).toMatchObject({ requests: 3, clientErrors: 3 });
-    expect(none.hosts).toEqual([{ host: "13.61.19.252", requests: 3, errors: 3 }]);
+    expect(none.hosts).toEqual([{ host: "198.51.100.23", requests: 3, errors: 3 }]);
     // Other filters narrow the choices: 5xx only leaves the web service.
     const failed = summarize(entries, { ...window, statuses: ["5xx"] });
     expect(failed.serviceChoices).toEqual([{ serviceId: WEB, requests: 1, errors: 1 }]);

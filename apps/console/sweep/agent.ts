@@ -360,8 +360,9 @@ async function main(): Promise<void> {
         shot: "finished-turn",
         ready: ".nz-turn-foot",
         // Spec 21.7: a step opening and closing shows no shadow midway; it ends closed again.
+        // The turn's finished steps are folded into one row first (spec 35.2).
         act: async (page) => {
-          const row = page.locator("button.nz-action-row").first();
+          const row = page.locator("button.nz-stepfold-row, button.nz-action-row").first();
           const found = [
             ...(await shadowsMidway(page, () => row.click())),
             ...(await shadowsMidway(page, () => row.click())),

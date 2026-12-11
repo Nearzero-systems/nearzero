@@ -8,6 +8,7 @@ import {
   questionFolds,
   shortReason,
 } from "../../lib/agent/folding.ts";
+import { foldSteps, type StepGroup, stepGroupSummary } from "../../lib/agent/step-groups.ts";
 import {
   copyTextOf,
   editVisible,
@@ -25,12 +26,13 @@ import { Markdown } from "./Markdown.tsx";
 import { Expand, useHeightChange } from "./motion.tsx";
 
 /**
- * The conversation (spec 19.4, 19.6): questions on the right, answers in Markdown with their
- * steps in line, the live status line, the turn footer with Copy, Retry and Edit, the permission
- * card, suggested follow-ups, "Ask Agent" on selected answer text, and following new text until
- * the person scrolls up. Any scroll up stops following at once, by wheel, touch, keys or the
- * scroll bar, so text streaming in can't pull the view back down before the person gets
- * anywhere (spec 32.23c).
+ * The conversation (spec 19.4, 19.6, 35.2): questions on the right in rounded bubbles with their
+ * time and Copy, answers in Markdown with their steps in line (two or more finished steps fold
+ * into one quiet row), the live status line with the Agent's mark, the turn footer with Copy,
+ * Retry and Edit, the permission card, suggested follow-ups, "Ask Agent" on selected answer
+ * text, and following new text until the person scrolls up. Any scroll up stops following at
+ * once, by wheel, touch, keys or the scroll bar, so text streaming in can't pull the view back
+ * down before the person gets anywhere (spec 32.23c).
  */
 
 /** Keys that scroll the chat up when focus is in it. */
@@ -79,6 +81,33 @@ function Attachments({ files }: { files: PersonMessage["files"] }) {
   );
 }
 
+/** Under a question, shown on hover or focus: when it was sent, and Copy (spec 35.2). */
+function QuestionMeta({ message }: { message: PersonMessage }) {
+  const now = useNow();
+  const at = Date.parse(message.createdAt);
+  const when = Number.isFinite(at) ? new Date(at) : null;
+  return (
+    <div className="nz-q-meta">
+      {when && (
+        <time className="nz-q-time" dateTime={message.createdAt} title={fullDate(when)}>
+          {pastTime(when, now)}
+        </time>
+      )}
+      {message.text && (
+        <button
+          type="button"
+          className="nz-btn nz-btn--ghost nz-btn--icon nz-q-copy"
+          data-copy={message.text}
+          aria-label="Copy the message"
+          title="Copy"
+        >
+          <Icon name="copy" size={14} />
+        </button>
+      )}
+    </div>
+  );
+}
+
 function Question({ message }: { message: PersonMessage }) {
   const long = questionFolds(message.text);
   const [open, setOpen] = useState(false);
@@ -109,6 +138,7 @@ function Question({ message }: { message: PersonMessage }) {
             <p className="nz-q-text">{message.text}</p>
           ))}
       </div>
+      <QuestionMeta message={message} />
     </div>
   );
 }
@@ -267,32 +297,45 @@ const StepRow = memo(function StepRow({ step }: { step: StepPart }) {
   );
 });
 
-// ---- Live status and the Agent's mark
-
-function AgentMark({ active }: { active: boolean }) {
-  const [shown, setShown] = useState(active);
-  const [folding, setFolding] = useState(false);
-  useEffect(() => {
-    if (active) {
-      setShown(true);
-      setFolding(false);
-      return;
-    }
-    if (!shown) return;
-    setFolding(true);
-    const timer = window.setTimeout(() => setShown(false), 280);
-    return () => window.clearTimeout(timer);
-  }, [active, shown]);
-  if (!shown) return null;
+/**
+ * Two or more finished steps as one quiet row (spec 35.2): "3 steps", what they did, and a
+ * chevron; opened, each step's own row with its result. It keeps its open state as the run grows.
+ */
+const StepGroupRow = memo(function StepGroupRow({ group }: { group: StepGroup }) {
+  const [open, setOpen] = useState(false);
+  const { title, detail } = stepGroupSummary(group.steps);
   return (
-    <div className="nz-mark" data-folding={folding ? "true" : "false"} aria-hidden="true">
-      <span className="nz-mark-inner">
-        <Icon name="agent" size={18} />
-      </span>
+    <div className="nz-stepfold" data-open={open ? "true" : "false"}>
+      <button
+        type="button"
+        className="nz-stepfold-row"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <span className="nz-action-icon nz-action-icon--succeeded">
+          <StepIcon state="succeeded" />
+        </span>
+        <span className="nz-stepfold-title">{title}</span>
+        <span className="nz-stepfold-detail">{detail}</span>
+        <Icon name={open ? "chevron-down" : "chevron-right"} size={14} />
+      </button>
+      <Expand open={open}>
+        <div className="nz-stepfold-list">
+          {group.steps.map((step) => (
+            <StepRow key={step.key} step={step} />
+          ))}
+        </div>
+      </Expand>
     </div>
   );
-}
+});
 
+// ---- Live status and the Agent's mark
+
+/**
+ * While the Agent works: its mark turning, what it is doing (the words shimmer), the time it has
+ * taken and how to stop it. Waiting for an answer, the mark rests and the timer stops.
+ */
 function StatusLine({ turn }: { turn: TurnModel }) {
   const renderedAt = useAgent((state) => state.renderedAt);
   const [now, setNow] = useState(renderedAt);
@@ -306,11 +349,14 @@ function StatusLine({ turn }: { turn: TurnModel }) {
   const waiting = turn.status?.kind === "waiting";
   const elapsed = waiting ? null : elapsedLabel(turn.workingSince, now);
   return (
-    <div className="nz-status" role="status" aria-live="polite">
-      <span className="nz-dots" aria-hidden="true">
-        <span />
-        <span />
-        <span />
+    <div
+      className="nz-status"
+      role="status"
+      aria-live="polite"
+      data-waiting={waiting ? "true" : "false"}
+    >
+      <span className="nz-mark" aria-hidden="true">
+        <Icon name="agent" size={16} />
       </span>
       <span className="nz-status-label">{label}</span>
       {elapsed && <span className="nz-status-time">{elapsed}</span>}
@@ -416,13 +462,20 @@ const Turn = memo(function Turn({ turn, isLast, mine, authorName }: TurnProps) {
       : undefined;
   const showRetry = retryVisible(turn, isLast, mine);
   const showEdit = editVisible(turn, isLast, mine);
+  const pieces = useMemo(() => foldSteps(turn.parts), [turn.parts]);
   return (
-    <article className="nz-turn" data-live={working ? "true" : "false"} data-turn={turn.id}>
+    <article
+      className="nz-turn"
+      data-live={working ? "true" : "false"}
+      data-last={isLast ? "true" : "false"}
+      data-turn={turn.id}
+    >
       <Question message={turn.message} />
       <div className="nz-answer">
-        <AgentMark active={working} />
-        {turn.parts.map((part) => {
+        {pieces.map((part) => {
           switch (part.kind) {
+            case "steps":
+              return <StepGroupRow key={part.key} group={part} />;
             case "text":
               return (
                 <div key={part.key} className="nz-answer-text" data-answer-text>
@@ -474,26 +527,36 @@ const Turn = memo(function Turn({ turn, isLast, mine, authorName }: TurnProps) {
             {turn.footer && <span className="nz-turn-footer">{turn.footer}</span>}
             <span className="nz-turn-actions">
               {copy && (
-                <button type="button" className="nz-btn nz-btn--ghost" data-copy={copy}>
-                  Copy
+                <button
+                  type="button"
+                  className="nz-btn nz-btn--ghost nz-turn-action"
+                  data-copy={copy}
+                  title="Copy the answer"
+                >
+                  <Icon name="copy" size={14} />
+                  <span>Copy</span>
                 </button>
               )}
               {showRetry && (
                 <button
                   type="button"
-                  className="nz-btn nz-btn--ghost"
+                  className="nz-btn nz-btn--ghost nz-turn-action"
+                  title="Ask again"
                   onClick={() => void store.retry(turn)}
                 >
-                  Retry
+                  <Icon name="refresh" size={14} />
+                  <span>Retry</span>
                 </button>
               )}
               {showEdit && (
                 <button
                   type="button"
-                  className="nz-btn nz-btn--ghost"
+                  className="nz-btn nz-btn--ghost nz-turn-action"
+                  title="Change your question and ask again"
                   onClick={() => store.edit(turn)}
                 >
-                  Edit
+                  <Icon name="edit" size={14} />
+                  <span>Edit</span>
                 </button>
               )}
             </span>
@@ -510,7 +573,8 @@ const Turn = memo(function Turn({ turn, isLast, mine, authorName }: TurnProps) {
                   className="nz-btn nz-btn--outline nz-suggestion"
                   onClick={() => void store.send(item)}
                 >
-                  {item}
+                  <span>{item}</span>
+                  <Icon name="arrow-right" size={14} />
                 </button>
               ))}
             </div>

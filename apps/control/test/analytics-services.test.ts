@@ -130,8 +130,8 @@ beforeEach(async () => {
     line("web.example.org", "/", 0, web),
     line("web.example.org", "/cart", 1, web, 500),
     line("api.example.org", "/v1", 2, api),
-    line("13.61.19.252", "/", 3, null, 404),
-    line("13.61.19.252", "/Bin/ScreenConnect.ClientSetup.msi", 4, null, 404),
+    line("198.51.100.23", "/", 3, null, 404),
+    line("198.51.100.23", "/Bin/ScreenConnect.ClientSetup.msi", 4, null, 404),
     line("old.example.org", "/", 5, GONE),
   ].join("\n")}\n`;
 });
@@ -220,6 +220,6 @@ describe("which service each request went to (spec 32.33)", () => {
     const text = JSON.stringify(reply.body);
     expect(text).not.toContain("api-internal");
     expect(text).not.toContain(api);
-    expect(text).not.toContain("13.61.19.252");
+    expect(text).not.toContain("198.51.100.23");
   });
 });

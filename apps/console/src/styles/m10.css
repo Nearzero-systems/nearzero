@@ -346,11 +346,33 @@
     color: var(--nz-danger-text);
   }
 
+  /* The filters (spec 35.3): what to look for and when on top, which requests under it, then
+     the filters in use as chips that each drop one. Every control is 28px tall. */
   .nz-analytics-filters {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .nz-filter-row {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
+    min-width: 0;
+  }
+
+  .nz-analytics-filters .nz-input,
+  .nz-analytics-filters .nz-select {
+    height: 28px;
+  }
+
+  .nz-filter-time {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
   }
 
   /* The range: one bordered group of segments split by hairlines, the current one filled. */
@@ -363,9 +385,9 @@
   }
 
   .nz-range-group .nz-segment {
-    height: 24px;
+    height: 26px;
     align-items: center;
-    padding: 0 8px;
+    padding: 0 10px;
     border-radius: 0;
     font-weight: 400;
     white-space: nowrap;
@@ -383,12 +405,23 @@
   .nz-range-group .nz-segment:has(input:checked) {
     background: var(--nz-muted);
     color: var(--nz-text);
+    font-weight: 500;
   }
 
+  .nz-range-group .nz-segment:has(input:focus-visible:not([data-quiet-focus])) {
+    outline: 2px solid var(--nz-focus-ring);
+    outline-offset: -2px;
+  }
+
+  /* The custom days, shown once "Custom" is picked. */
   .nz-analytics-dates {
     display: flex;
     align-items: center;
     gap: 6px;
+  }
+
+  .nz-analytics-dates[hidden] {
+    display: none;
   }
 
   .nz-analytics-dates .nz-analytics-date {
@@ -396,55 +429,165 @@
   }
 
   .nz-analytics-search {
-    flex: 1 1 14rem;
+    flex: 1 1 16rem;
     min-width: 0;
   }
 
-  /* The country filter (spec 32.20); a whole line on phones. */
+  /* The country filter (spec 32.20) and the service filter (spec 32.33): sized to what they
+     say, outlined in the text colour while they filter. */
   .nz-analytics-country {
-    flex: 0 1 11rem;
+    flex: 0 1 12rem;
     min-width: 0;
   }
 
-  /* The service filter (spec 32.33), beside it. */
   .nz-analytics-service {
-    flex: 0 1 13rem;
+    flex: 0 1 15rem;
     min-width: 0;
   }
 
+  .nz-analytics-country[data-filter-on="true"] .nz-select,
+  .nz-analytics-service[data-filter-on="true"] .nz-select {
+    border-color: var(--nz-line-strong);
+    background: var(--nz-active-fill);
+    color: var(--nz-active-text);
+  }
+
+  /* Status: one group of four toggles, each with its colour's dot. */
   .nz-status-toggles {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin-left: auto;
+    display: inline-flex;
+    flex-wrap: nowrap;
+    gap: 0;
+    overflow: hidden;
+    border: 1px solid var(--nz-line);
+    border-radius: 6px;
   }
 
   .nz-status-chip {
     position: relative;
     display: inline-flex;
     align-items: center;
+    gap: 6px;
     height: 26px;
-    padding: 0 8px;
-    border: 1px solid var(--nz-line);
-    border-radius: 6px;
+    padding: 0 10px;
     color: var(--nz-text-dim);
     font-size: 12px;
+    font-variant-numeric: tabular-nums;
     cursor: pointer;
+    user-select: none;
+  }
+
+  .nz-status-chip + .nz-status-chip {
+    border-left: 1px solid var(--nz-line);
   }
 
   .nz-status-chip:hover {
     background: var(--nz-hover);
+    color: var(--nz-text);
   }
 
   .nz-status-chip[data-active="true"],
   .nz-status-chip:has(input:checked) {
-    border-color: var(--nz-line-strong);
     background: var(--nz-active-fill);
     color: var(--nz-active-text);
+    font-weight: 500;
   }
 
   .nz-status-chip:has(input:focus-visible:not([data-quiet-focus])) {
     outline: 2px solid var(--nz-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .nz-status-dot {
+    width: 7px;
+    height: 7px;
+    flex: none;
+    border-radius: 9999px;
+    background: var(--nz-text-faint);
+  }
+
+  .nz-status-dot[data-status-class="2xx"] {
+    background: var(--nz-ok-dot);
+  }
+
+  .nz-status-dot[data-status-class="3xx"] {
+    background: var(--nz-run-dot);
+  }
+
+  .nz-status-dot[data-status-class="4xx"] {
+    background: var(--nz-warn-dot);
+  }
+
+  .nz-status-dot[data-status-class="5xx"] {
+    background: var(--nz-fail);
+  }
+
+  /* The filters in use: one chip each, its link drops it. */
+  .nz-filter-active {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .nz-filter-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    min-width: 0;
+    height: 24px;
+    padding: 0 6px 0 8px;
+    border: 1px solid var(--nz-line);
+    border-radius: 9999px;
+    background: var(--nz-muted);
+    color: var(--nz-text);
+    font-size: 12px;
+    text-decoration: none;
+  }
+
+  .nz-filter-chip:hover {
+    border-color: var(--nz-line-strong);
+    background: var(--nz-hover);
+  }
+
+  .nz-filter-chip:focus-visible {
+    outline: 2px solid var(--nz-focus-ring);
+    outline-offset: 1px;
+  }
+
+  .nz-filter-chip-kind {
+    flex: none;
+    color: var(--nz-text-dim);
+  }
+
+  .nz-filter-chip-value {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 500;
+  }
+
+  .nz-filter-chip > svg {
+    width: 12px;
+    height: 12px;
+    flex: none;
+    color: var(--nz-text-dim);
+  }
+
+  .nz-filter-chip:hover > svg {
+    color: var(--nz-text);
+  }
+
+  .nz-filter-clear {
+    margin-left: 2px;
+  }
+
+  .nz-analytics-ipnote {
+    margin: 0;
+    color: var(--nz-text-dim);
+    font-size: 12px;
   }
 
   .nz-analytics-notice {
@@ -775,8 +918,19 @@
       padding: 12px;
     }
 
+    .nz-filter-time,
     .nz-analytics-dates {
       flex: 1 1 100%;
+    }
+
+    .nz-range-group {
+      flex: 1 1 100%;
+    }
+
+    .nz-range-group .nz-segment {
+      flex: 1 1 0;
+      justify-content: center;
+      padding: 0 4px;
     }
 
     .nz-analytics-dates .nz-analytics-date {
@@ -790,7 +944,12 @@
     }
 
     .nz-status-toggles {
-      margin-left: 0;
+      flex: 1 1 100%;
+    }
+
+    .nz-status-chip {
+      flex: 1 1 0;
+      justify-content: center;
     }
 
     .nz-analytics-notice {
@@ -1002,7 +1161,7 @@
 
     .nz-analytics-country,
     .nz-analytics-service {
-      flex: 1 1 100%;
+      flex: 1 1 10rem;
     }
   }
 
