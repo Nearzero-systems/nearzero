@@ -344,7 +344,7 @@ export const DOCKER_CLEANUP_OLD_RUNNER =
   "Update the runner so cleanup keeps versions for rollback.";
 
 export interface DockerCleanupView {
-  /** A cleanup is waiting or running: the day's, or one from "Clean up now" (32.41). */
+  /** A cleanup is waiting or running: the day's, or one started with "Clean up now" (32.41). */
   running: boolean;
   enabled: boolean;
   /** The default for this server: on for the Nearzero host, off for the others. */
