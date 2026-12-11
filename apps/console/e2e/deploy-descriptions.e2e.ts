@@ -657,6 +657,83 @@ describe("the same rule everywhere (spec 32.18)", () => {
     }
   }, 300_000);
 
+  test("the table stays still while durations tick (spec 32.40)", async () => {
+    const url = new URL(ADMIN_URL);
+    url.pathname = `/${agent.stack.databaseName}`;
+    const db = new SQL(url.toString());
+    const ids: string[] = [];
+    try {
+      const [service] = (await db`
+        select s.id, s.workspace_id, s.name, s.app_name, e.id as environment_id, p.id as project_id
+        from service s join environment e on e.id = s.environment_id join project p on p.id = e.project_id
+        where s.id = ${agent.serviceId}`) as Record<string, string>[];
+      if (!service) throw new Error("The seeded service is missing.");
+      // One building deployment (a service has one at a time), started just before ten seconds
+      // and then just before a minute.
+      const startedAgo = async (seconds: number) => {
+        const at = new Date(Date.now() - seconds * 1000);
+        await db`update deployment set created_at = ${at}, started_at = ${at} where id = ${ids[0] ?? ""}`;
+      };
+      const at = new Date();
+      const [row] = (await db`
+        insert into deployment (workspace_id, service_id, project_id, environment_id, service_kind,
+          service_name, app_name, project_name, environment_name, server_id, server_name, status,
+          trigger, title, commit_hash, created_at, started_at)
+        values (${service.workspace_id}, ${service.id}, ${service.project_id}, ${service.environment_id},
+          'application', ${service.name}, ${service.app_name}, ${PROJECT}, ${ENVIRONMENT}, null,
+          ${SERVER}, 'building', 'push', 'Building now', 'b0b0b0b0b0', ${at}, ${at})
+        returning id`) as { id: string }[];
+      if (row) ids.push(row.id);
+      for (const width of [1100, 1280, 1440]) {
+        const { context, page } = await newPage(width, "dark");
+        const where = `${width}px`;
+        const measure = () =>
+          page.evaluate(() => {
+            const heads = [...document.querySelectorAll(".nz-deployments-table thead th")];
+            const ticking = document.querySelector(
+              '.nz-deployments-table td[data-duration="running"]',
+            );
+            return {
+              columns: heads.map((th) => {
+                const box = th.getBoundingClientRect();
+                return `${box.left.toFixed(1)}+${box.width.toFixed(1)}`;
+              }),
+              text: ticking?.textContent?.trim() ?? null,
+            };
+          });
+        for (const [ago, crossing] of [
+          [6, /^1\ds so far$/],
+          [55, /^1m \d+s so far$/],
+        ] as const) {
+          await startedAgo(ago);
+          await open(page, `/${agent.workspace}/dashboard/deployments`);
+          const first = await measure();
+          expect(first.text, where).toMatch(/so far$/);
+          const seen = new Set<string>([first.text ?? ""]);
+          for (let step = 0; step < 14; step++) {
+            await page.waitForTimeout(500);
+            const now = await measure();
+            expect(now.columns, `${where} from ${ago}s, after ${(step + 1) * 0.5}s`).toEqual(
+              first.columns,
+            );
+            seen.add(now.text ?? "");
+          }
+          // It did tick, past ten seconds or past a minute.
+          const texts = [...seen];
+          expect(
+            texts.some((text) => crossing.test(text)),
+            `${where}: ${texts}`,
+          ).toBe(true);
+        }
+        await page.screenshot({ path: resolve(SHOTS, `ticking-${width}-dark.png`) });
+        await context.close();
+      }
+    } finally {
+      if (ids.length > 0) await db`delete from deployment where id in ${db(ids)}`;
+      await db.close();
+    }
+  }, 180_000);
+
   test("no script or console errors", () => {
     expect(problems).toEqual([]);
   });

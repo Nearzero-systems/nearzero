@@ -949,3 +949,13 @@ The owner asked to see where every service is deployed, at the top with the othe
 
 **Acceptance (32.39)**
 - Browser: an app and a database on a server show its name and address before deploying and while running. While running, the container name has no background (Dark, Dusk, Light). Screenshots of both summary cards at 1280 in the three themes, and at 375 in Dusk.
+
+## 32.40 The Deployments table stays still while durations tick (2026-12-11)
+
+The owner reported that the whole Deployments table shook while a build's duration counted up. The Duration column took its width from its text, so it changed width every second: digits differ in width, and the label lengthens at 10s and at a minute. Service took up the difference, so every column moved.
+
+- Durations use equal-width digits.
+- On desktops a ticking duration ("24s so far") holds the room of the widest it reaches within the hour ("00m 00s so far"), so its column, and every other, stays where it is as it counts. The room goes when the deployment finishes, along with its status change.
+
+**Acceptance (32.40)**
+- Browser, built console, at 1100, 1280 and 1440px: with two building deployments, one crossing ten seconds and one crossing a minute, no column header moves or changes width over 7 seconds while both tick. A screenshot at each width in Dark.

@@ -506,6 +506,12 @@
     display: block;
   }
 
+  /* Durations in equal-width digits, so a ticking one doesn't change width with each digit
+     (spec 32.40). */
+  .nz-deployments-table .nz-deploy-col-duration {
+    font-variant-numeric: tabular-nums;
+  }
+
   /* The row menu's cell (spec 33.2): as wide as its button, after Status's own padding. Rows
      without a menu leave it empty. */
   .nz-deployments-table .nz-table :is(th, td).nz-deploy-col-actions {
@@ -555,6 +561,17 @@
 
     .nz-deployments-table .nz-deploy-cell > .nz-truncate {
       contain: inline-size;
+    }
+
+    /* A ticking duration holds the room of the widest it gets within the hour, so its column,
+       and with it the whole table, stays still as it counts (spec 32.40). The tick rewrites the
+       cell's text, never this. */
+    .nz-deployments-table td.nz-deploy-col-duration[data-duration="running"]::after {
+      content: "00m 00s so far";
+      display: block;
+      height: 0;
+      overflow: hidden;
+      visibility: hidden;
     }
 
     .nz-deployments-table .nz-deploy-desc {
