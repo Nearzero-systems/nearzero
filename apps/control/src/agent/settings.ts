@@ -4,6 +4,7 @@ import { AGENT_LIMITS } from "@nearzero/shared";
 import type { ControlServices, HttpFetch } from "../services.ts";
 import { defaultPublicReader, type PublicRepositoryReader } from "./flows/public-repo.ts";
 import type { ModelInputs, ModelProvider } from "./provider/provider.ts";
+import { defaultNetworkSettings, type NetworkSettings } from "./servers/net-checks.ts";
 
 /**
  * How the provider reads a PDF sent with a message (31d G4-10): OpenRouter's free text parser,
@@ -75,6 +76,8 @@ export interface AgentSettings {
    * over smart HTTP and their files from a clone without contents. Tests pass their own.
    */
   publicRepositories: PublicRepositoryReader;
+  /** The outside checks (spec 34.1): resolvers, lookups, and what they may reach. */
+  network: NetworkSettings;
   now: () => number;
 }
 
@@ -225,6 +228,7 @@ function defaults(services: ControlServices): AgentSettings {
     textFlushMs: 80,
     followDeployIntervalMs: 3_000,
     publicRepositories: defaultPublicReader(services.http),
+    network: defaultNetworkSettings(services.domains.resolvers),
     now: () => Date.now(),
   };
 }

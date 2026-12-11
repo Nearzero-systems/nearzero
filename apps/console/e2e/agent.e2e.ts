@@ -3,6 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { $, SQL } from "bun";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
+import { generateKeyPair } from "../../control/src/ssh-keys/format.ts";
 import { phoneProblems } from "../sweep/phone.ts";
 import { type AgentStack, startAgentStack } from "../test-support/agent-stack.ts";
 
@@ -787,6 +788,93 @@ describe("the Agent chat", () => {
       }
     }
   }, 600_000);
+
+  test("a command that changes a server waits for Run command; a dangerous one says why (spec 34.4)", async () => {
+    // A server that refuses SSH, added for this test only: the suites on this stack count on
+    // there being no SSH key and no server but the host, so both go again at the end.
+    const keys = await generateKeyPair("ed25519", "edge-1");
+    const key = await agent.owner.call<{ key: { id: string } }>("POST", "/ssh-keys", {
+      name: "edge-1 key",
+      ...keys,
+    });
+    const server = await agent.owner.call<{ server: { id: string } }>("POST", "/servers", {
+      name: "edge-1",
+      sshKeyId: key.key.id,
+      address: "127.0.0.1",
+      port: 9,
+      sshUser: "deploy",
+    });
+    try {
+      await open(page);
+      await send(page, "Restart nginx on edge-1");
+      const card = page.locator(".nz-command-card").last();
+      await card.waitFor({ timeout: 90_000 });
+      expect(await card.locator(".nz-chatform-title").textContent()).toBe(
+        "Run on edge-1 as deploy?",
+      );
+      expect(await card.locator(".nz-command-text").textContent()).toBe(
+        "sudo systemctl restart nginx && systemctl is-active nginx",
+      );
+      expect(await card.textContent()).toContain(
+        "Restart nginx so it loads the new configuration.",
+      );
+      expect(await card.locator(".nz-command-warning").count()).toBe(0);
+      expect(await card.getAttribute("class")).not.toContain("nz-chatform-card--danger");
+      expect(await page.locator(".nz-status-label").textContent()).toBe(
+        "Waiting for you to run the command or not",
+      );
+      await page.screenshot({ path: resolve(SHOTS, "e2e-server-command-card.png") });
+      await card.locator("button", { hasText: "Don't run" }).click();
+      await page.locator(".nz-bubble", { hasText: "Don't run it" }).last().waitFor();
+      await lastTurnDone(page);
+      expect(await page.locator(".nz-turn").last().textContent()).toContain(
+        "OK, I left nginx as it is.",
+      );
+
+      await send(page, "Delete the old site on edge-1");
+      const danger = page.locator(".nz-command-card").last();
+      await danger.locator(".nz-command-warning").waitFor({ timeout: 90_000 });
+      expect(await danger.getAttribute("class")).toContain("nz-chatform-card--danger");
+      expect(await danger.locator(".nz-command-warning").textContent()).toContain(
+        "can't be undone",
+      );
+      expect(await danger.locator("button.nz-btn--danger").textContent()).toBe("Run command");
+      await page.screenshot({ path: resolve(SHOTS, "e2e-server-command-dangerous.png") });
+      const phone = await newPage(390);
+      try {
+        await open(phone.page, `${agentPath}?session=${sessionIdOf(page)}`);
+        const small = phone.page.locator(".nz-command-card").last();
+        await small.waitFor({ timeout: 90_000 });
+        const box = await small.boundingBox();
+        expect(box?.width ?? 999).toBeLessThanOrEqual(390);
+        await phone.page.screenshot({ path: resolve(SHOTS, "e2e-server-command-phone.png") });
+      } finally {
+        await phone.context.close();
+      }
+      await danger.locator("button", { hasText: "Run command" }).click();
+      await page.locator(".nz-bubble", { hasText: "Run it" }).last().waitFor();
+      await lastTurnDone(page);
+      expect(await page.locator(".nz-turn").last().textContent()).toContain(
+        "I couldn't sign in to edge-1, so nothing ran.",
+      );
+      // The command's row failed, saying why.
+      expect(await page.locator(".nz-action-chip--failed").count()).toBe(1);
+      expect(await page.locator(".nz-agent").textContent()).toContain(
+        "Couldn't connect to your server at 127.0.0.1:9 (connection refused).",
+      );
+      await page.screenshot({ path: resolve(SHOTS, "e2e-server-command-ran.png") });
+    } finally {
+      const url = new URL(ADMIN_URL);
+      url.pathname = `/${agent.stack.databaseName}`;
+      const db = new SQL(url.toString());
+      try {
+        await db`delete from server where id = ${server.server.id}`;
+        await db`delete from ssh_key where id = ${key.key.id}`;
+      } finally {
+        await db.close();
+      }
+    }
+  }, 400_000);
 
   test("no script or console errors along the way", () => {
     if (serverFailures.length > 0) {

@@ -1,6 +1,7 @@
 import type { Db } from "../db/database.ts";
 import { type FileRow, newBudget, renderMessage, sessionFiles } from "./files.ts";
 import type { ModelInputs, ModelMessage, ToolCall } from "./provider/provider.ts";
+import { clipMiddle } from "./servers/output.ts";
 import "./tables.ts";
 
 /**
@@ -71,6 +72,39 @@ function window(items: StoredItem[], currentTurnId: string): StoredItem[] {
  * The chat as model messages after the system prompt. Every action call gets a result (a turn
  * stopped mid-action left none), and images are budgeted newest message first.
  */
+/** Actions whose results are server output: commands and outside checks (spec 34.3). */
+const SERVER_OUTPUT = new Set([
+  "run_server_command",
+  "check_dns",
+  "check_http",
+  "check_tls",
+  "check_ports",
+]);
+/** How many of the current request's newest server outputs the model gets again whole. */
+const WHOLE_OUTPUTS = 6;
+const OLD_OUTPUT_CHARS = 1_500;
+const SHORTENED_NOTE = "\n[Older output, shortened. Run it again if you need all of it.]";
+
+/**
+ * An older server output as the model gets it again: at most about 1,500 characters, cut in the
+ * middle of the server's own text so the untrusted-data marks around it stay whole.
+ */
+export function shortenOldOutput(content: string): string {
+  if (content.length <= OLD_OUTPUT_CHARS) return content;
+  const open = content.indexOf("<untrusted_data");
+  const openEnd = open === -1 ? -1 : content.indexOf(">\n", open);
+  const close = content.lastIndexOf("</untrusted_data>");
+  if (openEnd !== -1 && close > openEnd) {
+    const before = content.slice(0, openEnd + 2);
+    const inner = content.slice(openEnd + 2, close);
+    const after = content.slice(close);
+    const room = Math.max(400, OLD_OUTPUT_CHARS - before.length - Math.min(after.length, 400));
+    const head = Math.floor(room * 0.35);
+    return `${before}${clipMiddle(inner, { head, tail: room - head })}${after}${SHORTENED_NOTE}`;
+  }
+  return `${clipMiddle(content, { head: 500, tail: 1_000 })}${SHORTENED_NOTE}`;
+}
+
 export async function buildMessages(
   db: Db,
   sessionId: string,
@@ -84,6 +118,7 @@ export async function buildMessages(
   );
   const budget = newBudget();
   const rendered: (ModelMessage | null)[] = new Array(kept.length).fill(null);
+  let wholeOutputs = WHOLE_OUTPUTS;
   // Newest first, so the newest images win the request's budget.
   for (let index = kept.length - 1; index >= 0; index--) {
     const { item, turnId } = kept[index] as StoredItem;
@@ -132,7 +167,12 @@ export async function buildMessages(
         ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
       };
     } else {
-      rendered[index] = { role: "tool", tool_call_id: item.toolCallId, content: item.content };
+      let content = item.content;
+      if (SERVER_OUTPUT.has(item.name)) {
+        if (turnId === currentTurnId && wholeOutputs > 0) wholeOutputs -= 1;
+        else content = shortenOldOutput(content);
+      }
+      rendered[index] = { role: "tool", tool_call_id: item.toolCallId, content };
     }
   }
   // Pair every call with a result, in order.

@@ -21,13 +21,19 @@ const TOKEN_PATTERNS: RegExp[] = [
   /\bgithub_pat_[A-Za-z0-9_]{20,}/g,
   /\bglpat-[A-Za-z0-9_-]{16,}/g,
   /\bxox[abprs]-[A-Za-z0-9-]{10,}/g,
-  /\bAKIA[0-9A-Z]{16}\b/g,
+  /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
   /\bnzw1\.[A-Za-z0-9._-]{10,}/g,
   /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g,
+  /\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{10,}/g,
+  /\bwhsec_[A-Za-z0-9]{16,}/g,
+  /\bAIza[0-9A-Za-z_-]{35}\b/g,
+  /\bnpm_[A-Za-z0-9]{36}\b/g,
+  /\bdckr_pat_[A-Za-z0-9_-]{20,}/g,
+  /\bya29\.[A-Za-z0-9_-]{20,}/g,
 ];
 
-/** Credentials inside URLs: scheme://user:pass@host → scheme://host. */
-const URL_CREDENTIALS = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+(?::[^\s/@]*)?@/gi;
+/** Credentials inside URLs: scheme://user:pass@host and redis://:pass@host → scheme://host. */
+const URL_CREDENTIALS = /\b([a-z][a-z0-9+.-]*:\/\/)(?:[^\s/@:]+(?::[^\s/@]*)?|:[^\s/@]+)@/gi;
 
 export function redactText(text: string): string {
   let out = text.replace(URL_CREDENTIALS, "$1");
@@ -73,4 +79,51 @@ export function secretLookingInput(text: string): string | null {
     return "This looks like it sets a password, token or key, so it was refused. Put secrets in the service's variables through the variables form and refer to them by name.";
   }
   return null;
+}
+
+/**
+ * `NAME=value` and `name: value` where the name says it holds a secret, as .env files, `env`,
+ * `docker inspect` and YAML print them (spec 34.2): the name stays, the value is hidden.
+ */
+const OUTPUT_SECRET_ASSIGNMENT =
+  /\b([A-Za-z0-9_.-]*(?:PASSWORD|PASSWD|SECRET|TOKEN|API[_-]?KEY|APIKEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY|ACCOUNT[_-]?KEY|PRESHARED[_-]?KEY|AUTH[_-]?KEY|CREDENTIALS?|SALT|ENCRYPTION[_-]?KEY|SIGNING[_-]?KEY|SESSION[_-]?KEY|SIGNATURE|DSN|_KEY(?![A-Za-z0-9_.-])|_PASS(?![A-Za-z0-9_.-])|_PWD(?![A-Za-z0-9_.-]))[A-Za-z0-9_.-]*)("?\s*[=:]\s*"?)([^\s"',;}\]]+)/gi;
+
+/** Headers whose whole value is a credential: `Authorization: Bearer …` (curl -v prints them). */
+const SECRET_HEADER =
+  /\b((?:proxy-)?authorization|x-api-key|x-auth-token|x-amz-security-token)(\s*:\s*)([^\r\n]+)/gi;
+
+/** Cookie values (the names and attributes stay). */
+const COOKIE_HEADER = /\b(set-cookie|cookie)(\s*:\s*)([^\r\n]+)/gi;
+const COOKIE_ATTRIBUTES = new Set([
+  "path",
+  "domain",
+  "expires",
+  "max-age",
+  "samesite",
+  "priority",
+  "version",
+  "comment",
+]);
+
+/** Redis' requirepass and masterauth lines, and a URL's `sig=` (Azure SAS). */
+const SECRET_DIRECTIVE = /^(\s*(?:requirepass|masterauth)\s+)(\S+)/gim;
+const URL_SIGNATURE = /([?&]sig=)[^&\s"']+/gi;
+
+/** Command output and pages read from servers, with secrets hidden (spec 34.2). */
+export function redactOutput(text: string): string {
+  return redactText(text)
+    .replace(SECRET_HEADER, (_whole, name: string, between: string) => `${name}${between}[hidden]`)
+    .replace(COOKIE_HEADER, (_whole, name: string, between: string, value: string) => {
+      const shown = value.replace(
+        /(^|;\s*)([^=;\s]+)=([^;]*)/g,
+        (pair, before: string, cookie: string) =>
+          COOKIE_ATTRIBUTES.has(cookie.toLowerCase()) ? pair : `${before}${cookie}=[hidden]`,
+      );
+      return `${name}${between}${shown}`;
+    })
+    .replace(SECRET_DIRECTIVE, "$1[hidden]")
+    .replace(URL_SIGNATURE, "$1[hidden]")
+    .replace(OUTPUT_SECRET_ASSIGNMENT, (whole, name: string, between: string, value: string) =>
+      value === "[redacted]" || value === "[hidden]" ? whole : `${name}${between}[hidden]`,
+    );
 }

@@ -291,6 +291,8 @@ function answerLabel(
         : { label: "Cancelled", asMessage: false };
     case "project_delete":
       return { label: answer.outcome === "delete" ? "Delete it" : "Keep it", asMessage: true };
+    case "server_command":
+      return { label: answer.outcome === "run" ? "Run it" : "Don't run it", asMessage: true };
     default:
       return { label: answer.outcome, asMessage: false };
   }

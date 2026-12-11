@@ -560,9 +560,15 @@ async function runLoop(
         };
       }
     }
-    // The server picked for an action, or the access card's Check again, run the action itself
-    // now: it gets its own row (C1-17). Other answers make their own rows, or none.
-    if (capability && (isServerChoice(start.wait.context) || "gitAccess" in start.wait.context)) {
+    // The server picked for an action, the access card's Check again, or a confirmed command
+    // run the action itself now: it gets its own row (C1-17, 34.4). Other answers make their own
+    // rows, or none.
+    if (
+      capability &&
+      (capability.rowForAnswer ||
+        isServerChoice(start.wait.context) ||
+        "gitAccess" in start.wait.context)
+    ) {
       await answeredRow(ctx, capability, outcome);
     }
     await remember({

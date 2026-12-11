@@ -1906,6 +1906,61 @@
     list-style: disc;
   }
 
+  .nz-command-box {
+    position: relative;
+    min-width: 0;
+  }
+
+  .nz-command-text {
+    margin: 0;
+    padding: 8px 36px 8px 10px;
+    max-height: 220px;
+    overflow: auto;
+    border: 1px solid var(--nz-card-line);
+    border-radius: 6px;
+    background: var(--nz-code);
+    font-family: var(--nz-font-code);
+    font-size: 12px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-command-copy {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--nz-text-dim);
+    cursor: pointer;
+  }
+
+  .nz-command-copy:hover,
+  .nz-command-copy:focus-visible {
+    background: var(--nz-hover);
+    color: var(--nz-text);
+  }
+
+  .nz-command-warning {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 0;
+    color: var(--nz-danger);
+  }
+
+  .nz-command-warning svg {
+    flex: none;
+    margin-top: 2px;
+  }
+
   .nz-delete-lines {
     margin: 0;
     padding-left: 18px;

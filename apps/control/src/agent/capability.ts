@@ -41,6 +41,11 @@ export interface Capability<Input = unknown> {
   /** Whether the model is offered it in this chat at all (research needs a key, files need files). */
   available?: (ctx: AgentContext) => boolean;
   run(ctx: AgentContext, input: Input): Promise<CapabilityOutcome>;
+  /**
+   * What the person's answer runs gets a row of its own, with its result (a confirmed command,
+   * spec 34.4). Without it, an answer makes its own rows or none.
+   */
+  rowForAnswer?: boolean;
   /** Continues after the form this capability asked for was answered. */
   answer?(
     ctx: AgentContext,

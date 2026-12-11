@@ -50,6 +50,8 @@ export interface DomainSettings {
   acmeEmail: string | null;
   sharedEdge: boolean;
   dns: DnsLookup;
+  /** The public resolvers checks ask (NEARZERO_DNS_RESOLVERS); the Agent's DNS check too (34.1). */
+  resolvers: readonly string[];
   /** Random bytes for generated labels. */
   random(size: number): Uint8Array;
   /** Waits between steps that need the router to notice a change. Tests make it instant. */
@@ -126,6 +128,7 @@ export function domainSettings(
     acmeEmail: options.acmeEmail ?? null,
     sharedEdge: options.sharedEdge ?? false,
     dns: options.dns ?? publicDnsLookup(options.resolvers),
+    resolvers: options.resolvers ?? DEFAULT_DNS_RESOLVERS,
     random: options.random ?? ((size) => new Uint8Array(randomBytes(size))),
     sleep: options.sleep ?? ((ms) => Bun.sleep(ms)),
   };

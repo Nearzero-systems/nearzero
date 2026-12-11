@@ -148,6 +148,31 @@ export function scripted(ask: string, round: number, lastTool = ""): Reply {
     }
     return { deltas: ["Saved. Deploy **web** when you're ready and I'll follow it."] };
   }
+  if (ask.includes("on edge-1")) {
+    if (round === 0) {
+      const dangerous = ask.includes("old site");
+      return {
+        toolCalls: [
+          {
+            name: "run_server_command",
+            arguments: dangerous
+              ? {
+                  server: "edge-1",
+                  command: "sudo rm -rf /var/www/old-site",
+                  reason: "Free the space the old site takes.",
+                }
+              : {
+                  server: "edge-1",
+                  command: "sudo systemctl restart nginx && systemctl is-active nginx",
+                  reason: "Restart nginx so it loads the new configuration.",
+                },
+          },
+        ],
+      };
+    }
+    if (lastTool.includes("chose not to run")) return { deltas: ["OK, I left nginx as it is."] };
+    return { deltas: ["I couldn't sign in to **edge-1**, so nothing ran."] };
+  }
   if (ask.includes("ssh key")) {
     if (round === 0) {
       return {

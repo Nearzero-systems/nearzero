@@ -368,6 +368,16 @@ export const AGENT_POLICIES = {
     default: true,
   },
   "servers.remove": { group: "Servers and access", label: "Remove servers", default: false },
+  "servers.commands-read": {
+    group: "Servers and access",
+    label: "Run read-only commands on servers",
+    default: true,
+  },
+  "servers.commands": {
+    group: "Servers and access",
+    label: "Run commands that change servers (each one confirmed)",
+    default: true,
+  },
   "keys.ask-model-key": {
     group: "Servers and access",
     label: "Ask for the OpenRouter key in chat",
@@ -411,6 +421,10 @@ export const AGENT_POLICY_DESCRIPTIONS: Record<AgentPolicy, string> = {
     "Add a server you name and run server setup on it (Docker, Traefik, monitoring).",
   "servers.remove":
     "Remove a server from Nearzero when you ask. Servers that still run services are refused.",
+  "servers.commands-read":
+    "Sign in to a server over SSH and run commands that only look: logs, disk, processes, ports, Docker and network checks. Needs your right to manage that server.",
+  "servers.commands":
+    "Run commands that change a server, such as restarting a service or editing a file. You see each exact command and run it or not; dangerous ones carry a warning.",
   "keys.ask-model-key":
     "When no key is added, an owner or admin can paste it right in the chat. When off, keys are added only in API keys.",
   production:

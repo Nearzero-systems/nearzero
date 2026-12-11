@@ -157,7 +157,9 @@ type FormRequest =
       searchable: boolean }                                                         // > 8 options or any repository/branch list: dropdown with search from 7
   | { kind: "project_delete"; project: { id; name }; summary: string;
       services: { line: string }[];                                                 // "name — type on server (environment)"
-      confirmLabel: string; confirmHint: "Wipes their data from the servers"; keepLabel: "Keep it" };
+      confirmLabel: string; confirmHint: "Wipes their data from the servers"; keepLabel: "Keep it" }
+  | { kind: "server_command"; server: string; user: string; command: string;           // the exact command that runs
+      reason: string; risk: "change" | "dangerous"; warning: string | null };       // warning: what a dangerous one can do
 ```
 
 | Form | Answer body | What the model learns |
@@ -170,6 +172,7 @@ type FormRequest =
 | project_name | `{ outcome: "named", name }` | The name |
 | picker | `{ outcome: "chosen", option, label }` (`option` is the option's `value`) | The chosen label (for purpose `confirm`, what the action then did) |
 | project_delete | `{ outcome: "delete" }` or `{ outcome: "keep" }` | The choice |
+| server_command | `{ outcome: "run" }` or `{ outcome: "skip" }` | Run: the command's exit code and output, as for a read (it gets its own row; the chat shows "Run it"). Don't run: that nothing ran (no row; the chat shows "Don't run it") |
 
 ## Guided flows (spec 19.7, M11c)
 
@@ -212,6 +215,18 @@ Round 2 (30d R4-04 to R4-07): `read_service` reads one service's source, builder
 
 Rollbacks (spec 33.2, 33.2a): `rollback_service` (policy "Deploy and run services") takes a service and an optional `version`, a commit (at least 4 characters) or a deployment id; with none it picks the newest "previous" deployment. It changes nothing until the person confirms in a picker form of purpose `confirm`, titled "Roll web back to 4f2a91c "Fix checkout totals", deployed 2 days ago? Your current variables and settings are kept." with the options `rollback` ("Roll back") and `cancel` ("Cancel"), waiting as "Waiting for your confirmation". Roll back calls `POST /deployments/:id/rollback`'s function and tells the model to follow the deployment with `follow_deployment`; Cancel changes nothing. A database, or a service with no earlier successful version, fails with the API's words. `resume_push_deploys` (policy "Create and configure services") resumes push deploys a rollback paused, and `read_push_deploys` reports the pause (`paused: { since, rolledBackTo, note } | null`). "roll back web", "rollback web" and "redeploy previous web" go to the model, not the "deploy <name>" shortcut.
 
+Servers (spec 34): `run_server_command` runs one shell command on a server over SSH as its SSH user, with the right to manage that server (`server.manage`, as for its Terminal); the Nearzero host has no SSH from here and is refused. Nearzero classifies the command itself (`agent/servers/classify.ts`, on the quote-aware lexer in `shell-words.ts`):
+- **read** (every part only looks; no writing redirection, substitution, subshell, here-document or background job; no secret file's contents) runs at once, under "Run read-only commands on servers";
+- **change** asks first with the `server_command` form, waiting as "Waiting for you to run the command or not"; Run command runs the stored command once, after checking "Run commands that change servers (each one confirmed)", the right to manage the server and, on a server running a service of an environment named "production", "Change production environments" again;
+- **dangerous** is a change with a `warning` (recursive removal, formatting or overwriting a disk, reboots, firewall flushes, Docker data removal, stopping SSH, Docker or the network, piping a download into a shell, dropping a database…);
+- **refused** never runs: erasing the root file system, a fork bomb, stopping, removing or editing Nearzero's runner and its files (restarting it is dangerous), changing the SSH user's `authorized_keys`.
+
+A command that looks like it holds a secret is refused before anything runs. The command runs in a session of its own (`setsid`) under bash (sh without it), with input closed, `TERM=dumb`, pagers off and a watchdog that stops it and everything it started at its limit (60 s by default, `timeoutSeconds` up to 600; TERM, then KILL 5 s later; exit 124), falling back to `timeout` where `setsid` is missing (`agent/servers/run-command.ts`). Output and errors come as one stream; the model gets the exit code, the time taken and the output with secrets hidden (token shapes and `NAME=value`, `name: value` and JSON fields whose names say secret), cut to its first 3,000 and last 7,000 characters at line breaks and wrapped in `<untrusted_data source="output of the command on NAME">`, with hints for timeouts, sudo password prompts and missing terminals. The row shows `$ command`, the output (1,500 + 4,000) and `[exit N · time]`. Every command that ran or failed to connect is audited as `agent.server-command` with the server, user, command (secrets hidden, 500 characters), kind, `exit`, `ran`, the session and the turn.
+
+Outside checks (spec 34.1), from the control plane, no policy, not audited: `check_dns` (A, AAAA, CNAME, MX, NS, TXT and CAA by default; SOA, SRV, PTR; a reverse name for an address; `resolver` one public resolver; `authoritative` compares the zone's own nameservers with the public answer), `check_http` (GET or HEAD, redirects up to 10, status and time per hop, the main and security headers, cookies by name, the page title and the start of the body; `address` connects to that IP keeping the name, `ignoreCertificate`), `check_tls` (trust, name match, issuer, names, dates and days left, TLS version, cipher, HTTP/2; `servername`, `address`) and `check_ports` (up to 20 ports: open with the service's greeting, closed, no answer, unreachable). They reach public addresses and the workspace's servers only (by name or address), connect to the address that was checked, and refuse anything else with a pointer to running curl or dig on a server (`agent/servers/net-checks.ts`; `AgentSettings.network` holds the resolvers and lets tests reach this machine).
+
+In what the model is sent again, an older command or check output is cut to about 1,500 characters inside its marks; the newest 6 of the current request stay whole (`history.ts`).
+
 `GET /agent/capabilities` (owners and admins) lists the catalog for the settings page: `{ capabilities: { name, area, policy, policyLabel, changes, available, pending }[] }`. `pending` names a module that isn't finished yet (the capability answers that it isn't available yet).
 
 ## Install settings
@@ -233,7 +248,7 @@ Model keys come only from the workspace's own saved key (Settings → API keys),
 
 ## Audit events
 
-`agent.<capability>` (each change, with the person, their role, the session and the target), `agent.refused` (policy refusals, with the policy), `agent.policy-allowed` (Allow and continue), `agent-session.shared`, `agent-session.unshared`, `agent-session.deleted`. Changes made through area functions are also recorded by those areas with `actor_kind = "agent"`.
+`agent.<capability>` (each change, with the person, their role, the session and the target), `agent.server-command` (each command on a server, spec 34.2), `agent.refused` (policy refusals, with the policy), `agent.policy-allowed` (Allow and continue), `agent-session.shared`, `agent-session.unshared`, `agent-session.deleted`. Changes made through area functions are also recorded by those areas with `actor_kind = "agent"`.
 
 ## Code map
 

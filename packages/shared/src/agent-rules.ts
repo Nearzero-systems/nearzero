@@ -244,6 +244,17 @@ export type FormRequest =
       confirmLabel: string;
       confirmHint: string;
       keepLabel: string;
+    }
+  | {
+      /** A command that changes a server, shown exactly as it will run (spec 34.2). */
+      kind: "server_command";
+      server: string;
+      user: string;
+      command: string;
+      reason: string;
+      /** "dangerous" can lose data or access, and the card says so. */
+      risk: "change" | "dangerous";
+      warning: string | null;
     };
 
 export type FormKind = FormRequest["kind"];

@@ -33,6 +33,7 @@ import {
   type VariableRow,
 } from "../../lib/agent/variables-form.ts";
 import { ApiError } from "../../lib/api-error.ts";
+import { browserCopyEnvironment, copyText } from "../../lib/copy-text.ts";
 import { Icon, useAgent, useStore, workspacePath } from "./context.tsx";
 import { usePresence } from "./motion.tsx";
 
@@ -821,6 +822,82 @@ function ProjectDeleteForm({ turn, part, form }: FormProps<"project_delete">) {
   );
 }
 
+/**
+ * A command the Agent wants to run on a server that changes it (spec 34.4): the exact command,
+ * which server and user, why, and for a dangerous one what can go wrong. Only this command runs,
+ * once, and only after "Run command".
+ */
+function ServerCommandForm({ turn, part, form }: FormProps<"server_command">) {
+  const answer = useAnswer(turn, part);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<"run" | "skip" | null>(null);
+  const [copied, setCopied] = useState(false);
+  const dangerous = form.risk === "dangerous";
+  const choose = async (outcome: "run" | "skip") => {
+    setBusy(outcome);
+    const problem = await answer({ outcome });
+    setBusy(null);
+    if (problem) setError(problem);
+  };
+  const copy = async () => {
+    setCopied(await copyText(form.command, browserCopyEnvironment()));
+    window.setTimeout(() => setCopied(false), 2_000);
+  };
+  return (
+    <section
+      className={`nz-chatform-card nz-command-card${dangerous ? " nz-chatform-card--danger" : ""}`}
+      aria-label={`Run a command on ${form.server}`}
+    >
+      <div className="nz-chatform-head">
+        <Icon name={dangerous ? "alert" : "terminal"} />
+        <p className="nz-chatform-title">
+          Run on {form.server} as {form.user}?
+        </p>
+      </div>
+      <p className="nz-chatform-text">{form.reason}</p>
+      <div className="nz-command-box">
+        <pre className="nz-command-text">
+          <code>{form.command}</code>
+        </pre>
+        <button
+          type="button"
+          className="nz-command-copy"
+          onClick={copy}
+          aria-label={copied ? "Copied" : "Copy command"}
+          title={copied ? "Copied" : "Copy command"}
+        >
+          <Icon name={copied ? "check" : "copy"} size={14} />
+        </button>
+      </div>
+      {dangerous && form.warning && (
+        <p className="nz-command-warning" role="note">
+          <Icon name="alert" size={14} />
+          <span>{form.warning}</span>
+        </p>
+      )}
+      <FormError message={error} />
+      <div className="nz-chatform-actions">
+        <button
+          type="button"
+          className={`nz-btn ${dangerous ? "nz-btn--danger" : "nz-btn--primary"}`}
+          disabled={busy !== null}
+          onClick={() => choose("run")}
+        >
+          Run command
+        </button>
+        <button
+          type="button"
+          className="nz-btn nz-btn--outline"
+          disabled={busy !== null}
+          onClick={() => choose("skip")}
+        >
+          Don't run
+        </button>
+      </div>
+    </section>
+  );
+}
+
 // ---- Pickers
 
 function PickerForm({ turn, part, form }: FormProps<"picker">) {
@@ -1073,6 +1150,8 @@ export function FormSlot({
       return <ProjectNameForm turn={turn} part={part} form={form} />;
     case "project_delete":
       return <ProjectDeleteForm turn={turn} part={part} form={form} />;
+    case "server_command":
+      return <ServerCommandForm turn={turn} part={part} form={form} />;
     case "picker":
       return <PickerForm turn={turn} part={part} form={form} />;
     default:
