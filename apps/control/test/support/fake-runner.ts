@@ -61,6 +61,8 @@ export class FakeRunner {
     string,
     (params: Record<string, unknown>, write: (text: string) => void) => Promise<unknown>
   >();
+  /** Image sizes in bytes by tag, for `image.list` (1 when unset). */
+  readonly imageSizes = new Map<string, number>();
   /** The ports images declare (EXPOSE), by the image pulled; and what built images declare. */
   readonly exposedPorts = new Map<string, string[]>();
   /**
@@ -462,7 +464,12 @@ export class FakeRunner {
               (reference) => tag === reference || tag.startsWith(`${reference}:`),
             );
           })
-          .map(([tag, imageLabels]) => ({ id: tag, tags: [tag], labels: imageLabels, size: 1 }));
+          .map(([tag, imageLabels]) => ({
+            id: tag,
+            tags: [tag],
+            labels: imageLabels,
+            size: this.imageSizes.get(tag) ?? 1,
+          }));
       }
       case "image.remove":
         this.images.delete(String(params.image));

@@ -132,6 +132,11 @@ export function installFakeCompose(runner: FakeRunner): FakeCompose {
       const slow = state.slowHealth.get(service);
       if (slow) container.health = { startingUntil: Date.now() + slow.ms, after: slow.after };
       runner.containers.set(id, container);
+      // A built service's image, under the tag and labels Nearzero's additions give it.
+      const build = extra.build as { labels?: unknown } | undefined;
+      if (params.build !== false && definition.build !== undefined && extra.image) {
+        runner.images.set(String(extra.image), labelsOf(build?.labels));
+      }
       containers.push({ id, name: container.name, service, state: container.state });
       write(` Container ${container.name}  Started\n`);
     }

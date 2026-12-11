@@ -99,7 +99,10 @@ These choices fill in 33.2. Where they and 33.2 disagree, 33.2 wins.
     versions: [{ deploymentId, commit, title, image, present, bytes }],
     totalBytes }
   ```
-  It lists the last `keep` successful deployments, newest first, with whether each one's image is still on the server and its size. When the server can't be reached it answers `{ keep, versions: [], totalBytes: null, unavailable: "<why>" }`.
+  It lists what pruning keeps, newest first: the current version and the last `keep` successful deployments before it, with whether each one's image is still on the server and its size. When the server can't be reached it answers `{ keep, versions: [], totalBytes: null, unavailable: "<why>" }`.
+  - It needs access to the service's deployments. A database answers 409 "Databases keep no versions for rollback."
+  - `image` is the deployment's recorded image; `present` is true when every image it names is on the server; `bytes` is what of it is there, or null. `totalBytes` counts each image once, however many versions share it.
+  - With nothing deployed yet it answers `{ keep, versions: [], totalBytes: 0 }` without asking the server.
 
 **The pipeline**
 - A rollback deployment copies the source and build settings saved on its target (`source`, `requested_commit` from the target's `commit_hash`, `requested_tag`), and keeps today's variables, domains, ports, mounts and other settings.
@@ -129,7 +132,10 @@ These choices fill in 33.2. Where they and 33.2 disagree, 33.2 wins.
   - A deploy webhook's ping answers with the same reason.
 - **Image digests.** The runner's `image.pull` result gains `digest` (the pulled image's first RepoDigest for that repository), and the pipeline saves it as `image_digest`. An older runner returns none, so none is saved.
   - Repositories are compared as Docker reads them (`nginx` is `docker.io/library/nginx`). A digest the runner can't read answers `digest: null` and never fails the pull.
-- **Kept images.** Pruning after a deploy keeps the current deployment's image plus the images of the last `keepVersions` deployments that became active (status active or previous), for apps and Compose alike. An image used by any kept deployment is never removed, since a rollback reuses its target's tag.
+- **Kept images.** Pruning after a deploy keeps the current deployment's image plus the images of the last `keepVersions` deployments that became active (status active, not_running for a stopped service, or previous), for apps and Compose alike. An image used by any kept deployment is never removed, since a rollback reuses its target's tag.
+  - A deployment uses the tags its `image` names and the tags made for it (`…:<first 8 characters of its id>`). A Reload or health-watch replacement shares its image this way, and so must a rollback: it records the tags it runs in `image`.
+  - A successful Compose deployment's `image` is its built tags, ", "-joined.
+  - Databases keep their last three images, as before: they have no rollback.
   - The daily Docker cleanup (9.4) never removes an image labelled `dev.nearzero.service`. The runner's `system.prune` gains `keepLabel`, which control sends, and Docker's prune skips images with that label (`label!=`). Nearzero's own images are pruned only by the per-deploy rule and by deleting their service.
   - An older runner that rejects `keepLabel` gets the plain prune, and the cleanup notification says "Update the runner so cleanup keeps versions for rollback."
 

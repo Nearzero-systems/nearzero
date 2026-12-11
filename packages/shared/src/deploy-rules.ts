@@ -247,6 +247,32 @@ export const MIN_KEEP_VERSIONS = 1;
 export const MAX_KEEP_VERSIONS = 20;
 export const KEEP_VERSIONS_LABEL = "Versions kept for rollback";
 export const KEEP_VERSIONS_REFUSED = "Keep from 1 to 20 versions.";
+export const NO_KEPT_VERSIONS_DATABASE = "Databases keep no versions for rollback.";
+
+/** One version `GET /services/:id/kept-versions` lists (33.2a). */
+export interface KeptVersion {
+  deploymentId: string;
+  commit: string | null;
+  title: string | null;
+  /** The image tag the deployment ran; a Compose deployment's built tags, ", "-joined. */
+  image: string | null;
+  /** Whether every image it names is still on the server. */
+  present: boolean;
+  /** What of it is still on the server, in bytes; null when nothing is. */
+  bytes: number | null;
+}
+
+/**
+ * The images a service keeps for rollback (33.2a), newest first: the current version and the
+ * last `keep` before it. `unavailable` says why the server couldn't be asked; then `versions` is
+ * empty and `totalBytes` null.
+ */
+export interface KeptVersionsView {
+  keep: number;
+  versions: KeptVersion[];
+  totalBytes: number | null;
+  unavailable?: string;
+}
 
 // ---- Ports and mounts (spec 6.8)
 

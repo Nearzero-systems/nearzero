@@ -9,6 +9,7 @@ import {
 import { sql } from "kysely";
 import { fetchGitSource } from "../deploys/git-fetch.ts";
 import type { HostnameRoute } from "../deploys/hostnames.ts";
+import { deploymentImages, pruneServiceImages } from "../deploys/kept-versions.ts";
 import type { DeployLog } from "../deploys/log.ts";
 import {
   DeployFailure,
@@ -448,31 +449,19 @@ async function writeRoutes(
   return urls;
 }
 
-/** Built images of the stack beyond the last three successful deployments are removed. */
-async function pruneImages(ctx: PipelineContext, service: ServiceRow): Promise<void> {
-  const kept = await ctx.services.db
-    .selectFrom("deployment")
-    .select("id")
-    .where("service_id", "=", service.id)
-    .where("status", "in", ["active", "previous", "not_running"])
-    .orderBy("finished_at", "desc")
-    .limit(2)
-    .execute();
-  const keepShort = new Set(
-    [ctx.deployment.id, ...kept.map((row) => row.id)].map((id) => id.slice(0, 8)),
-  );
-  const images = (await ctx.ops.command("image.list", {
-    labels: [`${NEARZERO_LABELS.service}=${service.id}`],
-    reference: [],
-  })) as { id: string; tags: string[] }[];
-  for (const image of images) {
-    const ours = image.tags.filter((tag) => tag.startsWith(`nearzero/${service.app_name}-`));
-    if (ours.length === 0 || ours.some((tag) => keepShort.has(tag.split(":").at(-1) ?? "")))
-      continue;
-    for (const tag of ours) {
-      await ctx.ops.command("image.remove", { image: tag, force: false }).catch(() => {});
-    }
-  }
+/**
+ * Built images of the stack that neither this deploy nor its versions kept for rollback use are
+ * removed (spec 33.2a, deploys/kept-versions.ts).
+ */
+async function pruneImages(
+  ctx: PipelineContext,
+  service: ServiceRow,
+  built: string | null,
+): Promise<void> {
+  await pruneServiceImages(ctx.services.db, ctx.ops, service, {
+    deploymentId: ctx.deployment.id,
+    images: deploymentImages(built),
+  });
 }
 
 function hostnameRouteLabels(routes: HostnameRoute[], fallback: string | null): RouteForLabels[] {
@@ -814,13 +803,16 @@ export async function deployCompose(
       },
     );
   }
+  // The built images this version runs: shown on the deployment, and kept by pruning while it
+  // is a kept version (33.2a). The outcome records them too, so finishing keeps them.
+  let built: string | null = null;
   if (builds) {
     const tags = final.inventory.services
       .filter((item) => item.build && item.image === null)
       .map((item) => builtImage(service.app_name, item.name, deployment.id));
     if (tags.length > 0) {
-      // Only what the deployments list shows; nothing on the server depends on it.
-      await setFields(ctx, { image: tags.join(", ").slice(0, 1000) }).catch((error: unknown) => {
+      built = tags.join(", ").slice(0, 1000);
+      await setFields(ctx, { image: built }).catch((error: unknown) => {
         log.line(
           liveButLine(
             "its built images couldn't be shown on this deployment",
@@ -831,7 +823,7 @@ export async function deployCompose(
       });
     }
   }
-  await pruneImages(ctx, service).catch(() => {});
+  await pruneImages(ctx, service, built).catch(() => {});
 
   if (urls.length > 0) {
     log.line(`Deployment complete. It's live at: ${urls.join(", ")}`);
@@ -840,5 +832,5 @@ export async function deployCompose(
       "Deployment complete. This stack has no domain yet, so it isn't reachable from the internet. Add one under Domains to give its web service a public URL with HTTPS.",
     );
   }
-  return { status: "active", containerName: null, image: null };
+  return { status: "active", containerName: null, image: built };
 }

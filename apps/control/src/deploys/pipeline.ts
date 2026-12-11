@@ -74,6 +74,7 @@ import { applicationApplied, databaseApplied, readApplied, reloadApplied } from 
 import { fetchGitSource } from "./git-fetch.ts";
 import { HEALTH_RELOAD_TITLE, healthReloadLine } from "./health-watch.ts";
 import type { HostnameAnswer } from "./hostnames.ts";
+import { pruneServiceImages } from "./kept-versions.ts";
 import {
   checkListening,
   type PreviousVersion,
@@ -852,28 +853,15 @@ async function writeRoutes(
   return urls;
 }
 
-/** Built images of this service beyond the last three successful deployments are removed. */
+/**
+ * Built images of this service that neither this deploy nor its versions kept for rollback use
+ * are removed (spec 33.2a, deploys/kept-versions.ts; databases keep their last three).
+ */
 async function pruneImages(ctx: PipelineContext, service: FullService, current: string) {
-  const kept = await ctx.services.db
-    .selectFrom("deployment")
-    .select("image")
-    .where("service_id", "=", service.id)
-    .where("status", "in", ["active", "previous", "not_running"])
-    .where("image", "is not", null)
-    .orderBy("finished_at", "desc")
-    .limit(3)
-    .execute();
-  const keep = new Set([current, ...kept.map((row) => row.image as string)]);
-  const images = (await ctx.ops.command("image.list", {
-    labels: [],
-    reference: [`nearzero/${service.app_name}`],
-  })) as { id: string; tags: string[] }[];
-  for (const image of images) {
-    if (image.tags.some((tag) => keep.has(tag))) continue;
-    for (const tag of image.tags) {
-      await ctx.ops.command("image.remove", { image: tag, force: false }).catch(() => {});
-    }
-  }
+  await pruneServiceImages(ctx.services.db, ctx.ops, service, {
+    deploymentId: ctx.deployment.id,
+    images: [current],
+  });
 }
 
 /** The deployment a service's traffic goes to now (or went to before it was stopped). */

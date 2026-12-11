@@ -11,6 +11,7 @@ import {
   makePublicRequestSchema,
   maskedConnectionUrl,
   mountsRequestSchema,
+  NO_KEPT_VERSIONS_DATABASE,
   normalizeBuildPath,
   PRIVATE_DATABASE_HINT,
   portsRequestSchema,
@@ -29,6 +30,7 @@ import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { recordAudit } from "../audit/audit.ts";
 import { replacementNote } from "../deploys/health-watch.ts";
+import { keptVersions } from "../deploys/kept-versions.ts";
 import { startServiceDeploy } from "../deploys/routes.ts";
 import { lastEventId, pipeHubStream, sseResponse } from "../deploys/streaming.ts";
 import { auditActor, type WorkspaceActor, workspaceActorFor } from "../http/actor.ts";
@@ -55,6 +57,7 @@ import {
   serviceForAction,
   serviceRuntime,
 } from "./runtime.ts";
+import type { ServerOps } from "./server-ops.ts";
 import {
   recordUpload,
   saveBuild,
@@ -367,6 +370,26 @@ export function serviceRuntimeRoutes(services: ControlServices): Hono<AppEnv> {
     return c.json({
       service: await saveDeploySettings(services, actor, c.req.param("serviceId"), input),
     });
+  });
+
+  // The images kept for rollback and the space they take (33.2a), under the deploy settings.
+  app.get("/services/:serviceId/kept-versions", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    const row = await serviceForAction(
+      services,
+      actor,
+      c.req.param("serviceId"),
+      "service.deployments",
+    );
+    if (row.kind !== "application" && row.kind !== "compose") {
+      throw new AppError("conflict", NO_KEPT_VERSIONS_DATABASE);
+    }
+    // Asked briefly: the settings card waits for it, and an unreachable server says so.
+    const ops = {
+      command: ((kind, params) =>
+        hub.command(serverOf(row), kind, params, { timeoutMs: 15_000 })) as ServerOps["command"],
+    };
+    return c.json(await keptVersions(db, ops, row));
   });
 
   // ---- The deploy webhook (spec 6.6, G4)
