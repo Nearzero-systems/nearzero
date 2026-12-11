@@ -79,12 +79,18 @@ These choices fill in 33.2. Where they and 33.2 disagree, 33.2 wins.
   - Only a deployment whose status is "previous", of an app or a Compose service that still exists, can be rolled back to. Any other answers 409 "Only an earlier version that deployed successfully can be redeployed."
   - A database's deployment answers 409 "Databases can't be rolled back, because their data isn't versioned. Restore a backup on the database's Backups tab instead."
   - The deploy queue rules apply: a rollback waits behind a building deploy and replaces a waiting one, like a manual deploy.
+  - The answer is `{ deployment, replaced, waiting, message }`, with "Rollback started", "Rollback queued. It starts when the running deploy ends." or "A deploy was already waiting; this rollback replaces it." The audit log records `service.rollback-requested`.
 - A deployment's view gains:
   - `can.rollback`: true for a "previous" deployment of an app or Compose service, for someone with deploy rights;
   - `rollbackOf`: `{ id, commit, title }` or null.
 - Trigger label "Rollback". The description (title) is "Rolled back to 4f2a91c" (7-character commit), or "Rolled back to nginx@sha256:1a2b3c4" for an image app (the digest's first 7 hex characters), or "Rolled back to the version of <date>" when neither is known.
+  - The date is when the target went live, as "2026-12-09 14:05 UTC".
 - A service's view gains `pushDeploysPaused`: `{ deploymentId, commit, at }` or null.
+  - `commit` is null for a version without one; `at` is when the rollback went live.
+  - The rollback deployment's detail gains `pushDeploysPaused: { serviceId, canResume }` while it is the one that paused them, else null. `canResume` is true with configure rights.
 - `POST /services/:id/push-deploys/resume` needs configure rights and answers 200. It clears the pause and is recorded in the audit log.
+  - It answers `{ resumed: true, message: "Push deploys resumed. The next push deploys." }`, or `{ resumed: false, message: "Push deploys aren't paused." }` when there was nothing to clear. The audit action is `service.push-deploys-resumed`.
+- Retention (50 deployments per service) never prunes the rollback that paused push deploys.
 - `GET /services/:id/kept-versions` answers:
   ```
   { keep: 5,
@@ -101,12 +107,26 @@ These choices fill in 33.2. Where they and 33.2 disagree, 33.2 wins.
     - **Image source:** pulls `image_digest`. With no digest recorded (a deploy from before 1.2), the rollback fails before anything changes: "The image for this version was cleaned up and its exact digest wasn't recorded, so it can't be brought back. Deploy the tag you want instead."
     - **Upload:** rebuilds from the upload when it's still kept. Otherwise it fails: "The image for this version was cleaned up and its upload was replaced, so it can't be rebuilt. Upload that version again."
   - The rollout rule of 6 applies unchanged: listen check, switch, old version stops.
+  - What happens goes by the target's own record, not by today's source type. An upload version of an app that now runs an image is built from its upload, not pulled.
+  - Whether the image is still there is known only on the server. So an app's rollback starts as no build, and counts as one once it has to build.
+  - A reused image keeps its target's build record (32.27c), with today's variables, ports and mounts. So "changes waiting" shows a build change when today's source differs.
+  - A Git rebuild uses today's connection (URL or provider, SSH key) and build settings, at the target's commit. When it can't:
+    - the app no longer deploys from Git: "The image for 4f2a91c was cleaned up, and this app no longer deploys from a Git repository, so it can't be rebuilt. Deploy the version you want instead."
+    - the target has no commit recorded: "The image for this version was cleaned up and its commit wasn't recorded, so it can't be rebuilt. Deploy the commit you want instead."
+    - the target was pruned while the rollback waited: "The version to go back to is no longer recorded, so it can't be brought back. Deploy the version you want instead."
+  - An image pull by digest logs "The image for nginx@sha256:1a2b3c4 was cleaned up, so it is pulled again by its digest." It signs in with the saved registry login only when the digest is on the same registry as today's image.
+  - An upload rebuild uses today's build folder while the app still deploys from uploads, else the target's.
+- **Compose for now.** Until 0993 lands, a Compose rollback fails before anything changes: "Compose rollbacks aren't available yet." (`apps/control/src/compose-runtime/deploy.ts`).
 - **Compose.** Runs the target's `compose_files`. Built services use the target's per-deployment tags when present, otherwise they are rebuilt from the target's commit. Pulled services use the recorded digests. A target with no `compose_files` (from before 1.2) fails: "This version was deployed before Nearzero kept Compose files, so it can't be brought back."
 - **Pushes paused.** A rollback that becomes active sets `push_paused_by` to itself.
   - While it's set, pushes, tags and deploy webhooks for that service record nothing and answer as they do for autodeploy off, with the reason "Push deploys are paused because you rolled back. Resume them on the service."
   - These clear the pause: a manual Deploy (trigger manual or agent), Resume, and a later rollback.
   - These leave it on: Redeploy, Reload and health-watch replacements.
+  - The pause is set, and cleared by a manual deploy, when that deployment becomes active. A failed or cancelled deploy changes nothing.
+  - While a rollback waits or builds, pushes, tags and deploy webhooks record nothing either and give the same reason, so they can't replace it in the queue.
+  - A deploy webhook's ping answers with the same reason.
 - **Image digests.** The runner's `image.pull` result gains `digest` (the pulled image's first RepoDigest for that repository), and the pipeline saves it as `image_digest`. An older runner returns none, so none is saved.
+  - Repositories are compared as Docker reads them (`nginx` is `docker.io/library/nginx`). A digest the runner can't read answers `digest: null` and never fails the pull.
 - **Kept images.** Pruning after a deploy keeps the current deployment's image plus the images of the last `keepVersions` deployments that became active (status active or previous), for apps and Compose alike. An image used by any kept deployment is never removed, since a rollback reuses its target's tag.
   - The daily Docker cleanup (9.4) never removes an image labelled `dev.nearzero.service`. The runner's `system.prune` gains `keepLabel`, which control sends, and Docker's prune skips images with that label (`label!=`). Nearzero's own images are pruned only by the per-deploy rule and by deleting their service.
   - An older runner that rejects `keepLabel` gets the plain prune, and the cleanup notification says "Update the runner so cleanup keeps versions for rollback."
@@ -124,10 +144,12 @@ These choices fill in 33.2. Where they and 33.2 disagree, 33.2 wins.
 **The Agent**
 - `rollback_service` takes a service name and an optional version (a commit prefix or a deployment id). With no version it picks the newest "previous" deployment.
 - It confirms first with a form like delete_project's: "Roll web back to 4f2a91c "Fix checkout totals", deployed 2 days ago? Your current variables and settings are kept." with the buttons "Roll back" and "Cancel".
+  - The form is a picker of purpose `confirm` with those two options, not a typed name: a rollback can be undone.
+  - A version is a commit of at least 4 characters or a deployment id. Anything else asks for one of those.
 - It then uses the same action as the button and follows the deployment like `deploy_service`.
 - A database, or a service with no earlier successful version, gets the API's words.
-- `resume_push_deploys` resumes paused push deploys.
-- "roll back web" and "rollback web" go to the model with these tools.
+- `resume_push_deploys` resumes paused push deploys. Its policy is "Create and configure services", like Resume's rights. `read_push_deploys` reports the pause.
+- "roll back web" and "rollback web" go to the model with these tools. So does "redeploy previous web".
 
 **Tests**
 - Unit tests with the fake runner cover every rule above.
