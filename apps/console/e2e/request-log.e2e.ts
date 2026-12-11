@@ -324,7 +324,7 @@ describe("the request log (spec 32.19)", () => {
             "Method",
             "Request",
             "Status",
-            "Duration",
+            "Service",
             "Client",
             "Country",
           ]);
