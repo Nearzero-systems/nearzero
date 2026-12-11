@@ -1,6 +1,6 @@
 # 33. Owner's requests after 1.1.0-dev (2026-12-04)
 
-The owner asked to bring back three things 1.0 left out: preview deployments for pull requests, rollbacks, and servers working together. On 2026-12-05 they added Analytics for every server (33.4). Each bullet is an acceptance line. Version: **1.2.0-dev**. It starts after 1.1.0-dev (32) is released, so 32 ships as planned.
+The owner asked to bring back three things 1.0 left out: preview deployments for pull requests, rollbacks, and servers working together. On 2026-12-05 they added Analytics for every server (33.4). Each bullet is an acceptance line. Version: **1.2.0-dev**. It starts after 1.1.0-dev (32) is released, so 32 ships as planned. On 2026-12-11 the owner released rollbacks (33.2) as **1.2.0**, before the rest; the others follow in later 1.2 releases, and until each is released the website must not claim it.
 
 This changes these earlier decisions:
 - [27-dropped.md](27-dropped.md) no longer drops "Preview deployments for pull requests", "Rollbacks" or "Multi-server clusters". 33 replaces those lines.

@@ -740,7 +740,7 @@ The owner asked for every bug to be found and fixed before the first stable rele
 
 ## 32.30 The Agent asks which branch to deploy (2026-12-11)
 
-The owner asked that the Agent ask which branch to deploy instead of taking the default branch on its own. Version: 1.1.5.
+The owner asked that the Agent ask which branch to deploy instead of taking the default branch on its own. Shipped in 1.2.0.
 
 - **Import from Git (19.7, step 3).** A branch the person named ("deploy acme/web from dev", "branch dev", a /tree/dev link) is used when the repository has it. Otherwise a repository with one branch uses it, and one with several gets a branch picker:
   - "Which branch of acme/web should I deploy?" ("…should I import?" for "just import");
