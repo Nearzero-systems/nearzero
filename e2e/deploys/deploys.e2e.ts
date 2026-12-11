@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { VERSION } from "@nearzero/shared";
+import { PUSH_DEPLOYS_PAUSED, VERSION } from "@nearzero/shared";
 import { $ } from "bun";
 import { ObjectRegistry } from "../../apps/control/src/access/objects.ts";
 import { HostnameProviders } from "../../apps/control/src/deploys/hostnames.ts";
@@ -46,7 +46,10 @@ import { CONTROL_LISTEN, DindHost, eventually, PLATFORM } from "../runner/dind.t
  * 127.0.0.1, never listens, or listens elsewhere than a typed port; a worker that never listens
  * still deploys and redeploys (32.29a). A deploy that would replace
  * an automatic hostname and fails its port check, or is cancelled during it, leaves the old
- * hostname, route and record serving the old version (spec 32.28b).
+ * hostname, route and record serving the old version (spec 32.28b). "Redeploy this version"
+ * (spec 33.2): back to an earlier version whose image is kept builds nothing and fails no
+ * request in a loop through the switch, a push then waits for Resume, and the same rollback
+ * after its image was removed builds it again from its commit.
  */
 
 const ROOT = resolve(import.meta.dir, "..", "..");
@@ -1089,6 +1092,127 @@ describe("deploying to a server through its runner", () => {
     expect(await deployLog(done.id)).toContain("Redeploy: rebuilding commit");
     await serves("web.test.localhost", "hello from v5");
   }, 900_000);
+
+  test("Redeploy this version: back to A with its image kept builds nothing and fails no request, and a push waits for Resume (spec 33.2)", async () => {
+    // A is the v5 that runs now; B is a newer version.
+    const before = (await owner.get(`/services/${ids.web}/deployments`)).body.deployments as {
+      id: string;
+      status: string;
+    }[];
+    const a = before.find((item) => item.status === "active");
+    if (!a) throw new Error("No active deployment of web.");
+    expect((await deployment(a.id)).commit).toBe(ids.v5);
+    const v7 = await commit("v7: a newer page", {
+      Dockerfile: DOCKERFILE(),
+      "server.js": SERVER_JS("v7"),
+    });
+    const b = await deployAndWait("web");
+    expect(b.status).toBe("active");
+    expect((await deployment(b.id)).commit).toBe(v7);
+    await serves("web.test.localhost", "hello from v7");
+    expect((await deployment(a.id)).can.rollback).toBe(true);
+    const kept = (await owner.get(`/services/${ids.web}/kept-versions`)).body as {
+      versions: { deploymentId: string; present: boolean }[];
+    };
+    expect(kept.versions.find((item) => item.deploymentId === a.id)?.present).toBe(true);
+
+    // A request loop runs through the switch: every answer is one version or the other.
+    let looping = true;
+    const answers: string[] = [];
+    const loop = (async () => {
+      while (looping) answers.push(await curlHost("web.test.localhost"));
+    })();
+    const started = await owner.post(`/deployments/${a.id}/rollback`, {});
+    expect(started.status).toBe(202);
+    const rollbackId = started.body.deployment.id as string;
+    let done: Awaited<ReturnType<typeof waitDeployment>>;
+    try {
+      done = await waitDeployment(rollbackId);
+      await serves("web.test.localhost", "hello from v5");
+      await Bun.sleep(2_000);
+    } finally {
+      looping = false;
+      await loop;
+    }
+    const text = await deployLog(rollbackId);
+    await log(`deploy-web-rollback-${rollbackId.slice(0, 8)}`, text);
+    await log("rollback-answers", answers.join("\n---\n"));
+    expect(done.status).toBe("active");
+    expect(answers.length).toBeGreaterThan(10);
+    expect(answers.filter((body) => !/hello from v[57]/.test(body))).toEqual([]);
+    const view = await deployment(rollbackId);
+    expect(view.trigger).toBe("rollback");
+    expect(view.commit).toBe(ids.v5);
+    expect(view.rollbackOf?.id).toBe(a.id);
+    expect(text).toContain(
+      `Using the image built for ${(ids.v5 as string).slice(0, 7)}; nothing is rebuilt.`,
+    );
+    expect(text).not.toContain("Automatic build:");
+    expect((await deployment(b.id)).status).toBe("previous");
+    ids.rollbackTarget = a.id;
+
+    // A push after the rollback deploys nothing until Resume.
+    const v8 = await commit("v8: pushed after the rollback", {
+      Dockerfile: DOCKERFILE(),
+      "server.js": SERVER_JS("v8"),
+    });
+    const hook = (await owner.get(`/services/${ids.web}/webhook`)).body as { url: string };
+    const push = () =>
+      fetch(`http://127.0.0.1:${PORT}${new URL(hook.url).pathname}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ref: "refs/heads/main", after: v8 }),
+      }).then(async (response) => ({
+        status: response.status,
+        body: (await response.json()) as Record<string, unknown>,
+      }));
+    const count = async () =>
+      (await owner.get(`/services/${ids.web}/deployments`)).body.deployments.length as number;
+    const deploymentsBefore = await count();
+    const paused = await push();
+    expect(paused.status).toBe(200);
+    expect(paused.body).toEqual({ deployed: false, message: PUSH_DEPLOYS_PAUSED });
+    expect(await count()).toBe(deploymentsBefore);
+    expect(
+      (await owner.get(`/services/${ids.web}`)).body.service.pushDeploysPaused?.deploymentId,
+    ).toBe(rollbackId);
+    await serves("web.test.localhost", "hello from v5");
+    const resumed = await owner.post(`/services/${ids.web}/push-deploys/resume`, {});
+    expect(resumed.status).toBe(200);
+    expect((await owner.get(`/services/${ids.web}`)).body.service.pushDeploysPaused).toBeNull();
+    const pushed = await push();
+    expect(pushed.status).toBe(202);
+    const last = await waitDeployment(pushed.body.deploymentId as string);
+    expect(last.status).toBe("active");
+    expect((await deployment(last.id)).commit).toBe(v8);
+    await serves("web.test.localhost", "hello from v8");
+  }, 1_800_000);
+
+  test("Redeploy this version after its image was cleaned up builds it again from its commit (spec 33.2)", async () => {
+    const target = ids.rollbackTarget as string;
+    const image = (await deployment(target)).image as string;
+    expect(image).toBeTruthy();
+    await HOST.must(`docker image rm -f ${image}`);
+    const kept = (await owner.get(`/services/${ids.web}/kept-versions`)).body as {
+      versions: { deploymentId: string; present: boolean }[];
+    };
+    expect(kept.versions.find((item) => item.deploymentId === target)?.present).toBe(false);
+    expect((await deployment(target)).can.rollback).toBe(true);
+    const started = await owner.post(`/deployments/${target}/rollback`, {});
+    expect(started.status).toBe(202);
+    const done = await waitDeployment(started.body.deployment.id);
+    const text = await deployLog(done.id);
+    await log(`deploy-web-rebuild-${done.id.slice(0, 8)}`, text);
+    expect(done.status).toBe("active");
+    expect(text).toContain(
+      `The image for ${(ids.v5 as string).slice(0, 7)} was cleaned up, so it is built again.`,
+    );
+    expect(text).toContain("Automatic build: using the Dockerfile");
+    expect((await deployment(done.id)).commit).toBe(ids.v5);
+    await serves("web.test.localhost", "hello from v5");
+    // The tests after this one push nothing, but leave the service as it was.
+    expect((await owner.post(`/services/${ids.web}/push-deploys/resume`, {})).status).toBe(200);
+  }, 1_200_000);
 
   test("everything the runner made carries Nearzero's labels, so uninstall finds it (spec 3.3)", async () => {
     const label = '{{index .Config.Labels "dev.nearzero.managed"}}';
