@@ -959,3 +959,21 @@ The owner reported that the whole Deployments table shook while a build's durati
 
 **Acceptance (32.40)**
 - Browser, built console, at 1100, 1280 and 1440px: with two building deployments, one crossing ten seconds and one crossing a minute, no column header moves or changes width over 7 seconds while both tick. A screenshot at each width in Dark.
+
+## 32.41 Clean up the Nearzero host now (2026-12-11)
+
+The owner asked for a button in Settings that wipes old unused images, caches and other leftovers from the machine Nearzero runs on, without touching anything active or any data.
+
+- About Nearzero's "The Nearzero host" card has **Clean up now** under the daily Docker cleanup switch, for instance administrators (owners and admins of the first workspace).
+- It asks first, in a dialog that says what goes and what stays:
+  - **Removed:** images no container uses (old builds, earlier Nearzero versions, images pulled for builds, and unused images other software pulled), Docker's build cache and the app builder's cache. The next build of each app takes longer.
+  - **Kept:** every container, running or stopped, and the images it uses; versions kept for rollback; every volume and database with its data; Nearzero's own settings and logs.
+  - It waits for deploys on the machine to finish, and deploys wait for it.
+- Confirmed, it runs the daily cleanup's job at once: the same `system.prune` (unused images except Nearzero's labelled ones, build cache, Railpack's cache), never volumes, containers or networks. The button says "Cleaning up…" until it ends, then a toast says what it freed, or why it failed, and the "Last run" line follows. A page opened meanwhile follows it too. A second click while one waits or runs starts nothing.
+- It doesn't count as the day's run: the 23:50 cleanup still comes, and only that sends the "Docker cleanup" notification. Starting one is audited (`server.docker-cleanup-started`). A deploy queued behind any cleanup now says "a Docker cleanup is running", not "the daily…".
+- `POST /servers/:id/docker-cleanup/run` works for servers too (with the right to add and remove servers); only the host has the button for now.
+
+**Acceptance (32.41)**
+- Control: a member is refused; with a deploy going on, the cleanup waits, then runs once; a second start adds no job; the prune asks for unused images, build cache and the rollback label; a leftover image goes, the running service's image and a labelled version stay; the day's record and the notifications are as before; it is audited.
+- Runner, real Docker (Docker-in-Docker): with nginx and the router running, a stopped container, a volume holding a file, a labelled rollback version, a leftover build and an unused image, the prune removes the leftover build and the unused image and leaves no reclaimable build cache. The running containers still run, the stopped one and its image are still there, the rollback version stays, and the volume's file reads the same.
+- Browser: the dialog lists what goes and what stays; Cancel starts nothing; confirmed, the button says "Cleaning up…" and is disabled, then a toast says what it freed, the button comes back and the "Last run" line says what it freed. Screenshots of the dialog and the card while running and done.

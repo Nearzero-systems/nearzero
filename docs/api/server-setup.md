@@ -158,10 +158,13 @@ Validation and the audit read the server over SSH (the break-glass path of D1) a
 
 | Endpoint | Needs | Request | Response |
 | --- | --- | --- | --- |
-| `GET /servers/:id/docker-cleanup` | Server access (host: instance administrator) | | `{ cleanup: { enabled, defaultEnabled, description, timeZone, nextRunAt, last: { at, freedBytes, freedText, error } \| null } }` |
+| `GET /servers/:id/docker-cleanup` | Server access (host: instance administrator) | | `{ cleanup: { running, enabled, defaultEnabled, description, timeZone, nextRunAt, last: { at, freedBytes, freedText, error } \| null } }` |
 | `PUT /servers/:id/docker-cleanup` | Add and remove servers on that server (host: instance administrator) | `{ enabled }` | the same; audited `server.docker-cleanup-changed` |
+| `POST /servers/:id/docker-cleanup/run` | Add and remove servers on that server (host: instance administrator) | | 202, the same with `running: true`; audited `server.docker-cleanup-started` when it started one |
 
 On by default for the host, off for other servers (`server.docker_cleanup`, also settable through `PATCH /servers/:id`). One scheduler job (`servers.docker-cleanup-tick`) ticks every 5 minutes on the grid, each tick booking the next with an idempotency key; a target whose 23:50 (in the time zone its runner reports) passed less than an hour ago gets one `servers.docker-cleanup` job per local day (key `docker-cleanup:<target>:<date>`), which sends the runner `system.prune { images: "unused", buildCache: true, keepLabel: "dev.nearzero.service" }`: Nearzero's own images stay, since the per-deploy rule and deleting their service prune them (versions kept for rollback, spec 33.2a, deploys.md). A runner that answers without echoing `keepLabel` (one from before 33.2a, which prunes them anyway), or refuses it (`invalid` or `unsupported`, then sent the plain prune), gives the notification a `note`: "Update the runner so cleanup keeps versions for rollback." A cleanup that ran writes the notification event `server.docker-cleanup` to `notification_outbox` with `{ server: { id, name }, freedBytes, freedText, localDate, ranAt, note? }` (dedupe key as above; the host's goes to the first workspace); the message's summary ends with the note. Failures are kept on `last.error` after three attempts.
+
+`running` is true while a `servers.docker-cleanup` job for the target is queued or running. **Clean up now** (spec 32.41, the host's on Settings → About Nearzero) enqueues the same job with `{ target, manual: true }` in place of the date: the same prune, waiting while a deploy is going on the server and making deploys wait while it runs ("Queued: a Docker cleanup is running on <server>…"). One already queued or running is the one; a second call starts nothing (an advisory lock per target backs it). It records `last` (at, freed, error) but not the local date, so the day's 23:50 run stays due, and it writes no notification event.
 
 ## Deleting a server (spec 9.6)
 
@@ -212,7 +215,7 @@ Setup writes the runner's settings from the install: the encrypted address serve
 
 ## Audit events
 
-`server.setup-started` (`removeLegacy: true` for Remove 0.1.x), `server.setup-finished` (`result: ready | failed`, `kind`), `server.updated` (the wrong-user button), `server.host-key-trusted`, `server.host-key-forgotten`, `server.docker-cleanup-changed`, `server.delete-started`, `server.deleted`, `server.runner-update-requested` (Update runner, by the person: `from`, `to`), `server.runner-update-finished` (by the system actor "Nearzero": `server`, `from`, `to`, `result: updated | failed`, `kind` and `reason` when it failed, `trigger: connected | daily | manual`).
+`server.setup-started` (`removeLegacy: true` for Remove 0.1.x), `server.setup-finished` (`result: ready | failed`, `kind`), `server.updated` (the wrong-user button), `server.host-key-trusted`, `server.host-key-forgotten`, `server.docker-cleanup-changed`, `server.docker-cleanup-started` (Clean up now), `server.delete-started`, `server.deleted`, `server.runner-update-requested` (Update runner, by the person: `from`, `to`), `server.runner-update-finished` (by the system actor "Nearzero": `server`, `from`, `to`, `result: updated | failed`, `kind` and `reason` when it failed, `trigger: connected | daily | manual`).
 
 ## Console
 

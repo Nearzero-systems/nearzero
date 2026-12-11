@@ -9,6 +9,7 @@ import {
 } from "bun:test";
 import {
   DEPLOYMENTS_KEPT_PER_SERVICE,
+  DOCKER_CLEANUP_EVENT,
   NEARZERO_LABELS,
   TERMINAL_NEEDS_WEBSOCKET,
   VERSION,
@@ -464,7 +465,7 @@ describe("deploying an image (spec 6.5)", () => {
     await runJobs();
     expect((await deployment(later.id)).status).toBe("queued");
     expect(await logOf(later.id)).toContain(
-      "Queued: the daily Docker cleanup is running on Nearzero host. This deploy starts when it ends, so the cleanup can't remove its image.",
+      "Queued: a Docker cleanup is running on Nearzero host. This deploy starts when it ends, so the cleanup can't remove its image.",
     );
     await h.test.db
       .updateTable("job")
@@ -478,6 +479,107 @@ describe("deploying an image (spec 6.5)", () => {
       .execute();
     await runJobs();
     expect((await deployment(later.id)).status).toBe("active");
+  });
+
+  test("Clean up now: the same prune at once, never twice, waiting for deploys; the day's run stays due and nothing is sent (spec 32.41)", async () => {
+    const service = await app();
+    const first = await deploy(service.id);
+    await runJobs();
+    expect((await deployment(first.id)).status).toBe("active");
+    const running = [...runner.containers.values()].map((container) => container.image);
+    expect(running.length).toBeGreaterThan(0);
+    // A leftover image, and a version kept for rollback.
+    runner.images.set("leftover:1", {});
+    runner.images.set("kept:1", { [NEARZERO_LABELS.service]: service.id });
+    await h.test.db.updateTable("job").set({ state: "succeeded" }).execute();
+    runner.commands.length = 0;
+    // What the day's run left (an earlier test's), and what was sent so far.
+    const dayBefore = async () =>
+      (
+        await h.test.db
+          .selectFrom("docker_cleanup")
+          .select("last_local_date")
+          .where("target", "=", "host")
+          .executeTakeFirst()
+      )?.last_local_date ?? null;
+    const sentSoFar = async () =>
+      (
+        await h.test.db
+          .selectFrom("notification_outbox")
+          .select("id")
+          .where("event", "=", DOCKER_CLEANUP_EVENT)
+          .execute()
+      ).length;
+    const day = await dayBefore();
+    const sent = await sentSoFar();
+
+    // Only an instance administrator (an owner or admin of the first workspace) may clean the
+    // Nearzero host.
+    const member = await addMember(h, owner, "lee@example.com", { role: "member" });
+    expect((await member.post("/servers/host/docker-cleanup/run", {})).status).toBe(403);
+
+    // A deploy is going on: the cleanup waits for it.
+    const building = await deploy(service.id);
+    await h.test.db
+      .updateTable("deployment")
+      .set({ status: "building" })
+      .where("id", "=", building.id)
+      .execute();
+    await h.test.db
+      .updateTable("job")
+      .set({ state: "succeeded" })
+      .where("kind", "!=", "servers.docker-cleanup")
+      .execute();
+    const started = await owner.post("/servers/host/docker-cleanup/run", {});
+    expect(started.status).toBe(202);
+    expect(started.body.cleanup.running).toBe(true);
+    // A second click starts nothing.
+    expect((await owner.post("/servers/host/docker-cleanup/run", {})).body.cleanup.running).toBe(
+      true,
+    );
+    const jobs = await h.test.db
+      .selectFrom("job")
+      .select(["payload", "state"])
+      .where("kind", "=", "servers.docker-cleanup")
+      .execute();
+    expect(jobs).toEqual([{ payload: { target: "host", manual: true }, state: "queued" }]);
+    await runJobs();
+    expect(runner.commands.some((command) => command.kind === "system.prune")).toBe(false);
+    expect((await owner.get("/servers/host/docker-cleanup")).body.cleanup.running).toBe(true);
+
+    // The deploy ends: the cleanup runs, once, and keeps what is in use and kept for rollback.
+    await h.test.db
+      .updateTable("deployment")
+      .set({ status: "failed" })
+      .where("id", "=", building.id)
+      .execute();
+    await h.test.db
+      .updateTable("job")
+      .set({ run_at: new Date(0) })
+      .where("state", "=", "queued")
+      .execute();
+    await runJobs();
+    const prunes = runner.commands.filter((command) => command.kind === "system.prune");
+    expect(prunes.map((command) => command.params)).toEqual([
+      { images: "unused", buildCache: true, keepLabel: NEARZERO_LABELS.service },
+    ]);
+    expect(runner.images.has("leftover:1")).toBe(false);
+    expect(runner.images.has("kept:1")).toBe(true);
+    for (const image of running) expect(runner.images.has(image)).toBe(true);
+    const view = (await owner.get("/servers/host/docker-cleanup")).body.cleanup;
+    expect(view.running).toBe(false);
+    expect(view.last).toMatchObject({ error: null });
+    expect(view.last.freedBytes).toBeGreaterThan(0);
+
+    // The day's 23:50 run is as it was (still due today), and nothing was sent.
+    expect(await dayBefore()).toBe(day);
+    expect(await sentSoFar()).toBe(sent);
+    const audit = await h.test.db
+      .selectFrom("audit_event")
+      .select("action")
+      .where("action", "=", "server.docker-cleanup-started")
+      .execute();
+    expect(audit.length).toBe(1);
   });
 
   test("a Compose stack builds only when one of its services has a build step (G2-05)", () => {

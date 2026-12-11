@@ -521,6 +521,8 @@ export interface AllowedWorkspace {
 
 /** A server's (or the host's) daily Docker cleanup (spec 9.4; docs/api/server-setup.md). */
 export interface DockerCleanup {
+  /** A cleanup is waiting or running (spec 32.41); absent from older answers. */
+  running?: boolean;
   enabled: boolean;
   defaultEnabled: boolean;
   description: string;

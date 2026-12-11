@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { VERSION } from "@nearzero/shared";
+import { NEARZERO_LABELS, VERSION } from "@nearzero/shared";
 import { $ } from "bun";
 import { ObjectRegistry } from "../../apps/control/src/access/objects.ts";
 import { registerProjectObjects } from "../../apps/control/src/projects/objects.ts";
@@ -475,4 +475,63 @@ describe("a runner on a server", () => {
     );
     expect((await HOST.exec("ls /etc/nearzero/router/route-test.yml")).code).not.toBe(0);
   }, 30_000);
+
+  test("the Docker cleanup removes leftovers and keeps everything in use (spec 32.41)", async () => {
+    // In use: nz1-web and the router run. A stopped container keeps its image too.
+    await HOST.must("docker pull -q busybox:1.36");
+    await HOST.must("docker create --name nz1-stopped busybox:1.36 true");
+    // Data in a volume no container uses at the moment.
+    await HOST.must("docker volume create nz1-data");
+    await HOST.must("docker run --rm -v nz1-data:/d busybox:1.36 sh -c 'echo kept > /d/file'");
+    // A version kept for rollback (Nearzero's label), a leftover build and an image nothing uses;
+    // the builds leave build cache.
+    await HOST.must(
+      `printf 'FROM busybox:1.36\\nRUN echo kept > /kept\\n' | docker build -q -t nz1-kept:v1 --label ${NEARZERO_LABELS.service}=nz1-test-service -`,
+    );
+    await HOST.must(
+      "printf 'FROM busybox:1.36\\nRUN echo old > /old\\n' | docker build -q -t nz1-leftover:v1 -",
+    );
+    await HOST.must("docker pull -q alpine:3.20");
+    const df = () => HOST.must("docker system df --format '{{.Type}}={{.Size}}={{.Reclaimable}}'");
+    const before = await df();
+
+    // What the cleanup job sends (the daily run and Clean up now alike).
+    const result = (await harness.services.runners.command(
+      serverId,
+      "system.prune",
+      { images: "unused", buildCache: true, keepLabel: NEARZERO_LABELS.service },
+      { timeoutMs: 600_000 },
+    )) as { reclaimedBytes: number; keepLabel?: string };
+    expect(result.keepLabel).toBe(NEARZERO_LABELS.service);
+    expect(result.reclaimedBytes).toBeGreaterThan(0);
+
+    const image = async (name: string) =>
+      (await HOST.exec(`docker image inspect ${name}`)).code === 0;
+    for (const kept of ["nginx:alpine", ROUTER_IMAGE, "busybox:1.36", "nz1-kept:v1"]) {
+      expect(await image(kept), `${kept} stays`).toBe(true);
+    }
+    for (const gone of ["nz1-leftover:v1", "alpine:3.20"]) {
+      expect(await image(gone), `${gone} goes`).toBe(false);
+    }
+    // The containers as they were: running ones running, the stopped one still there.
+    expect(JSON.parse(await HOST.must("docker inspect nz1-web"))[0].State.Running).toBe(true);
+    const router = await HOST.must(
+      `docker ps --filter ancestor=${ROUTER_IMAGE} --format '{{.State}}'`,
+    );
+    expect(router.trim()).toBe("running");
+    expect(JSON.parse(await HOST.must("docker inspect nz1-stopped"))[0].State.Status).toBe(
+      "created",
+    );
+    // The volume and its data.
+    expect((await HOST.must("docker volume ls -q")).split("\n")).toContain("nz1-data");
+    expect(
+      (await HOST.must("docker run --rm -v nz1-data:/d busybox:1.36 cat /d/file")).trim(),
+    ).toBe("kept");
+    // No build cache left to reclaim.
+    const after = await df();
+    const cache = (text: string) =>
+      text.split("\n").find((line) => line.startsWith("Build Cache="));
+    expect(cache(after), `before: ${cache(before)}`).toMatch(/^Build Cache=[^=]+=0B/);
+    await HOST.exec("docker rm nz1-stopped; docker volume rm nz1-data");
+  }, 600_000);
 });

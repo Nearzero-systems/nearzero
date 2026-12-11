@@ -25,6 +25,8 @@ import {
 
 export class M10Runner {
   readonly commands: string[] = [];
+  /** What each Docker cleanup asked for (spec 32.41). */
+  readonly prunes: Record<string, unknown>[] = [];
   /** Services whose container "runs" here. */
   readonly services = new Set<string>();
   /** The request log, as the router would write it. */
@@ -311,6 +313,14 @@ export class M10Runner {
         return { cleared: true };
       case "access-log.trim":
         return { kept: 0, removedBytes: 0 };
+      case "system.prune":
+        // A cleanup that takes a moment, keeps Nearzero's images and frees 4.2 GB.
+        this.prunes.push(params);
+        await Bun.sleep(3_000);
+        return {
+          reclaimedBytes: 4_200_000_000,
+          ...(typeof params.keepLabel === "string" ? { keepLabel: params.keepLabel } : {}),
+        };
       default:
         return {};
     }

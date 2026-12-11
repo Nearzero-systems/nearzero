@@ -10,13 +10,14 @@ import Switch from "../../../../components/ui/Switch.astro";
 import UrlRow from "../../../../components/ui/UrlRow.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
 import type { AboutAddress } from "../../../../lib/data/index.ts";
+import { cleanupLastLine } from "../../../../lib/docker-cleanup.ts";
 import { dashboardContext } from "../../../../lib/page.ts";
 import { settingsPath, settingsVisibility } from "../../../../lib/routes.ts";
 
 // About Nearzero (spec 18.2, 32.5): the version, the server IP (instance administrators can
 // correct it), the console's public URL (its domain is set up under Settings → Domain), which
 // workspaces may keep deploying their services already on the Nearzero host (spec 32.21), the
-// host's daily Docker cleanup (spec 9.4), and a
+// host's daily Docker cleanup (spec 9.4) with "Clean up now" (32.41), and a
 // place for the host's monitoring ([data-host-monitoring-mount]). The first-time setup
 // checklist is gone (spec 32.5).
 const ctx = await dashboardContext(Astro);
@@ -28,11 +29,8 @@ const [about, health, workspaces, cleanup] = await Promise.all([
   admin ? ctx.data.allowedWorkspaces() : Promise.resolve(null),
   admin ? ctx.data.dockerCleanup("host").catch(() => null) : Promise.resolve(null),
 ]);
-const lastCleanup = cleanup?.last
-  ? cleanup.last.error
-    ? `Last run ${new Date(cleanup.last.at).toISOString().slice(0, 16).replace("T", " ")} UTC failed: ${cleanup.last.error}`
-    : `Last run ${new Date(cleanup.last.at).toISOString().slice(0, 16).replace("T", " ")} UTC${cleanup.last.freedText ? `, freed ${cleanup.last.freedText}` : ""}.`
-  : null;
+const lastCleanup = cleanupLastLine(cleanup?.last ?? null);
+const cleaning = cleanup?.running === true;
 const serverIp = about?.serverIp.address ?? null;
 // The console's domain is set up under Settings → Domain, by the people who see that entry.
 const domainPage = settingsVisibility(ctx.access).domain
@@ -133,7 +131,19 @@ const domainPage = settingsVisibility(ctx.access).domain
             checked={cleanup.enabled}
             data-docker-cleanup="host"
           />
-          {lastCleanup && <p class="nz-small nz-dim">{lastCleanup}</p>}
+          <p class="nz-small nz-dim" data-host-cleanup-last hidden={!lastCleanup}>{lastCleanup}</p>
+          <div class="nz-host-cleanup" data-host-cleanup data-running={cleaning ? "true" : "false"}>
+            <Button
+              variant="outline"
+              data-dialog-open="nz-host-cleanup-now"
+              data-host-cleanup-open
+              disabled={cleaning}
+              aria-busy={cleaning ? "true" : undefined}
+            >
+              {cleaning ? "Cleaning up…" : "Clean up now"}
+            </Button>
+            <span class="nz-small nz-dim">Old images and build cache, now. Nothing in use.</span>
+          </div>
         </div>
       </section>
     )
@@ -151,6 +161,34 @@ const domainPage = settingsVisibility(ctx.access).domain
   }
 
   <Fragment slot="dialogs">
+    {
+      admin && cleanup && (
+        <Dialog
+          id="nz-host-cleanup-now"
+          title="Clean up the Nearzero host now?"
+          description="Frees disk space on the machine Nearzero runs on. Nothing in use is touched."
+        >
+          <div class="nz-stack-sm">
+            <p class="nz-small font-medium">Removed</p>
+            <ul class="nz-small nz-cleanup-list">
+              <li>Images no container uses: old builds, earlier Nearzero versions and images pulled for builds. Unused images other software pulled on this machine go too.</li>
+              <li>Docker's build cache and the app builder's cache. The next build of each app takes longer.</li>
+            </ul>
+            <p class="nz-small font-medium">Kept</p>
+            <ul class="nz-small nz-cleanup-list">
+              <li>Every container, running or stopped, and the images it uses.</li>
+              <li>Versions kept for rollback.</li>
+              <li>Every volume and database with its data, and Nearzero's own settings and logs.</li>
+            </ul>
+            <p class="nz-small nz-dim">It waits for deploys on this machine to finish, and deploys wait for it.</p>
+          </div>
+          <div class="nz-dialog-foot">
+            <Button variant="outline" data-dialog-close>Cancel</Button>
+            <Button variant="primary" data-host-cleanup-go>Clean up now</Button>
+          </div>
+        </Dialog>
+      )
+    }
     {
       about?.serverIp.canCorrect && (
         <Dialog id="nz-server-ip" title="Correct the server IP" description="Use it when detection was wrong. Managed DNS records follow the new address.">

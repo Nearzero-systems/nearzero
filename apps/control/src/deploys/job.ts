@@ -69,7 +69,7 @@ export function runDeployJob(services: ControlServices) {
                     started.serverBusy.runnerUpdate,
                   )
                 : started.serverBusy.cleanup
-                  ? `Queued: the daily Docker cleanup is running on ${started.serverBusy.serverName}. This deploy starts when it ends, so the cleanup can't remove its image.`
+                  ? `Queued: a Docker cleanup is running on ${started.serverBusy.serverName}. This deploy starts when it ends, so the cleanup can't remove its image.`
                   : services.buildsPerServer === 1
                     ? `Queued: this deploy builds, and ${started.serverBusy.serverName} builds one app at a time. It starts when the build running there ends.`
                     : `Queued: this deploy builds, and ${started.serverBusy.serverName} builds ${services.buildsPerServer} apps at a time. It starts when one of the builds running there ends.`,

@@ -11,7 +11,7 @@ import { HOST_TARGET } from "../runners/hub.ts";
 import { loadView } from "../servers/servers.ts";
 import type { ControlServices } from "../services.ts";
 import { storedAudit } from "./audit.ts";
-import { cleanupView, setCleanup } from "./cleanup.ts";
+import { cleanupView, setCleanup, startCleanup } from "./cleanup.ts";
 import { auditServer, checkServer, shownValidation, validationOnOpen } from "./inspect.ts";
 import { readSetupLog, type SetupEvent, setupBus } from "./log.ts";
 import { latestRemoval } from "./removal.ts";
@@ -340,6 +340,12 @@ export function serverSetupRoutes(services: ControlServices): Hono<AppEnv> {
     const actor = await workspaceActorFor(c, services);
     const { enabled } = await readBody(c, cleanupSchema);
     return c.json({ cleanup: await setCleanup(services, actor, c.req.param("id"), enabled) });
+  });
+
+  // Clean up now (spec 32.41): the same cleanup at once; answers while it runs.
+  app.post("/servers/:id/docker-cleanup/run", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    return c.json({ cleanup: await startCleanup(services, actor, c.req.param("id")) }, 202);
   });
 
   // ---- Deleting a server with its services (spec 9.6)

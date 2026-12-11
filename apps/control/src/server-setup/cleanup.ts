@@ -10,6 +10,7 @@ import {
   usableTimeZone,
   zonedInstant,
 } from "@nearzero/shared";
+import { sql } from "kysely";
 import { z } from "zod";
 import { recordAudit } from "../audit/audit.ts";
 import type { Db } from "../db/database.ts";
@@ -31,6 +32,11 @@ import { firstWorkspaceId } from "../workspaces/workspaces.ts";
  * several processes never double it, spec 23.2). A target whose 23:50 passed less than an hour
  * ago gets one cleanup job per local day, keyed by target and date. Each cleanup that ran writes
  * the "Docker cleanup" notification event (server, space freed) to the notification outbox.
+ *
+ * "Clean up now" (spec 32.41) runs the same job at once, with `manual` in place of the date: the
+ * same prune, keeping what any container uses and the versions kept for rollback, waiting for
+ * deploys on the machine and making them wait. It leaves the day's 23:50 run and its
+ * notification as they were; the person who started it sees what it freed.
  */
 
 export const CLEANUP_TICK_JOB = "servers.docker-cleanup-tick";
@@ -215,17 +221,37 @@ async function prune(
   };
 }
 
-/** Runs one target's cleanup through its runner and records it. */
+/**
+ * Runs one target's cleanup through its runner and records it: the day's run with its local
+ * date, "Clean up now" (32.41) with null, which leaves the day's run due and sends nothing.
+ */
 export async function runCleanup(
   services: Pick<ControlServices, "db" | "runners">,
   log: Logger,
   target: string,
-  localDate: string,
+  localDate: string | null,
 ): Promise<{ freedBytes: number; keptVersions: boolean }> {
   const { db } = services;
   const result = await prune(services, target);
   const freedBytes = Math.max(0, Math.round(result.reclaimedBytes ?? 0));
   const now = new Date();
+  if (localDate === null) {
+    await db
+      .insertInto("docker_cleanup")
+      .values({ target, last_at: now, last_freed_bytes: freedBytes, last_error: null })
+      .onConflict((conflict) =>
+        conflict
+          .column("target")
+          .doUpdateSet({ last_at: now, last_freed_bytes: freedBytes, last_error: null }),
+      )
+      .execute();
+    log.info("docker cleanup (now) finished", {
+      target,
+      freedBytes,
+      keptVersions: result.keptVersions,
+    });
+    return { freedBytes, keptVersions: result.keptVersions };
+  }
   await db
     .insertInto("docker_cleanup")
     .values({
@@ -276,14 +302,20 @@ export async function runCleanup(
 export function cleanupRunJob(services: ControlServices) {
   return defineJob({
     kind: CLEANUP_RUN_JOB,
-    payload: z.object({
-      target: z.string().min(1).max(64),
-      localDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-    }),
+    // The day's run has its local date; "Clean up now" (32.41) says manual instead.
+    payload: z.union([
+      z.object({
+        target: z.string().min(1).max(64),
+        localDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      }),
+      z.object({ target: z.string().min(1).max(64), manual: z.literal(true) }),
+    ]),
     maxAttempts: 3,
     lane: "cleanup",
     retryDelayMs: () => 2 * 60_000,
-    async run({ target, localDate }, { db, log, job }) {
+    async run(payload, { db, log, job }) {
+      const target = payload.target;
+      const localDate = "localDate" in payload ? payload.localDate : null;
       // A deploy pulls or builds its image before its container exists: the cleanup waits until
       // no deploy is going on this server, and deploys wait while it runs (31c G3-03).
       const { deployGoingOn } = await import("../deploys/queue.ts");
@@ -335,6 +367,7 @@ export async function cleanupView(
     .where("target", "=", target.key)
     .executeTakeFirst();
   return {
+    running: await cleanupPending(services.db, target.key),
     enabled,
     defaultEnabled: target.serverId === null,
     description: DOCKER_CLEANUP_TEXT,
@@ -384,5 +417,53 @@ export async function setCleanup(
     target: { kind: target.serverId ? "server" : "host", id: target.key },
     details: { enabled },
   });
+  return cleanupView(services, actor, id);
+}
+
+// ---- Clean up now (spec 32.41)
+
+/** A cleanup of the target is waiting or running: the day's or one started by hand. */
+async function cleanupPending(db: Db, target: string): Promise<boolean> {
+  const row = await db
+    .selectFrom("job")
+    .select("id")
+    .where("kind", "=", CLEANUP_RUN_JOB)
+    .where("state", "in", ["queued", "running"])
+    .where(sql<boolean>`payload->>'target' = ${target}`)
+    .executeTakeFirst();
+  return row !== undefined;
+}
+
+/**
+ * Starts the target's cleanup now, through the cleanup job (so it waits for deploys and they wait
+ * for it). One already waiting or running is the one: a second click starts nothing.
+ */
+export async function startCleanup(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  id: string,
+): Promise<DockerCleanupView> {
+  const target = await resolveTarget(services, actor, id, "server.manage");
+  const started = await services.db.transaction().execute(async (trx) => {
+    await sql`select pg_advisory_xact_lock(hashtext(${`docker-cleanup-now:${target.key}`}))`.execute(
+      trx,
+    );
+    if (await cleanupPending(trx, target.key)) return false;
+    await new JobQueue(trx, { workerId: "api" }).enqueue({
+      kind: CLEANUP_RUN_JOB,
+      payload: { target: target.key, manual: true },
+      maxAttempts: 3,
+      idempotencyKey: `docker-cleanup-now:${target.key}:${crypto.randomUUID()}`,
+    });
+    return true;
+  });
+  if (started) {
+    await recordAudit(services.db, services.log, auditActor(actor), {
+      action: "server.docker-cleanup-started",
+      workspaceId: target.serverId ? actor.workspace.id : null,
+      target: { kind: target.serverId ? "server" : "host", id: target.key },
+      details: {},
+    });
+  }
   return cleanupView(services, actor, id);
 }

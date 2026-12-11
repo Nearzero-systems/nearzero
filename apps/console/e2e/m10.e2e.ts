@@ -491,6 +491,57 @@ describe("M10 through the console", () => {
     expect(Number((await page.locator(".nz-stat-value").first().textContent())?.trim())).toBe(12);
   }, 120_000);
 
+  test("Clean up now on About Nearzero asks first, says what goes and what stays, and says what it freed (spec 32.41)", async () => {
+    await page.goto(`${stack.consoleUrl}/acme/dashboard/settings`);
+    await settle();
+    const card = page.getByRole("region", { name: "The Nearzero host", exact: true });
+    const open = card.getByRole("button", { name: "Clean up now" });
+    const dialog = page.locator("#nz-host-cleanup-now");
+    const pruned = host.prunes.length;
+
+    // It asks first, and Cancel starts nothing.
+    await open.click();
+    await dialog.waitFor({ state: "visible" });
+    const text = (await dialog.textContent()) ?? "";
+    for (const line of [
+      "Clean up the Nearzero host now?",
+      "Images no container uses",
+      "Docker's build cache and the app builder's cache",
+      "Every container, running or stopped, and the images it uses.",
+      "Versions kept for rollback.",
+      "Every volume and database with its data, and Nearzero's own settings and logs.",
+      "It waits for deploys on this machine to finish, and deploys wait for it.",
+    ]) {
+      expect(text).toContain(line);
+    }
+    await dialog.screenshot({ path: resolve(SHOTS, "e2e-host-cleanup-dialog.png") });
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await dialog.waitFor({ state: "hidden" });
+    await page.waitForTimeout(500);
+    expect(host.prunes.length).toBe(pruned);
+
+    // Confirmed: it runs, the button says so, and the end says what it freed.
+    await open.click();
+    await dialog.waitFor({ state: "visible" });
+    await dialog.locator("[data-host-cleanup-go]").click();
+    await dialog.waitFor({ state: "hidden" });
+    expect(await toast("Cleaning up the Nearzero host")).toContain("few minutes");
+    const busy = card.locator("[data-host-cleanup-open]");
+    expect((await busy.textContent())?.trim()).toBe("Cleaning up…");
+    expect(await busy.isDisabled()).toBe(true);
+    await card.screenshot({ path: resolve(SHOTS, "e2e-host-cleanup-running.png") });
+    expect(await toast(/Cleanup finished: freed/)).toMatch(/freed \d+(\.\d+)? GB\./);
+    expect(host.prunes.slice(pruned)).toEqual([
+      { images: "unused", buildCache: true, keepLabel: "dev.nearzero.service" },
+    ]);
+    expect((await busy.textContent())?.trim()).toBe("Clean up now");
+    expect(await busy.isDisabled()).toBe(false);
+    expect(await card.locator("[data-host-cleanup-last]").textContent()).toMatch(
+      /^Last run .* UTC, freed \d+(\.\d+)? GB\.$/,
+    );
+    await card.screenshot({ path: resolve(SHOTS, "e2e-host-cleanup-done.png") });
+  }, 120_000);
+
   test("monitoring on About Nearzero and in a server's details; alert thresholds save", async () => {
     await page.goto(`${stack.consoleUrl}/acme/dashboard/settings`);
     await settle();

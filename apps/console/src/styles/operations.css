@@ -1570,6 +1570,24 @@
   }
 
   /* ---------- About Nearzero (spec 18.2, 21.10) ---------- */
+  /* Clean up now's dialog: what goes and what stays, one bullet each (spec 32.41). */
+  .nz-cleanup-list {
+    display: grid;
+    gap: 6px;
+    margin: 0;
+    padding-left: 1.1rem;
+    list-style: disc;
+    color: var(--nz-text-dim);
+  }
+
+  /* "Clean up now" under the host's daily cleanup switch (spec 32.41). */
+  .nz-host-cleanup {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+  }
+
   .nz-about-card {
     padding: 20px;
   }
