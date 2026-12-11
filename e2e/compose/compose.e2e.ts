@@ -35,8 +35,10 @@ import { CONTROL_LISTEN, DindHost, eventually, PLATFORM } from "../runner/dind.t
  * as YAML (refused until its ${POSTGRES_PASSWORD} is set) and a stack from the repository (with
  * a build and a bind mount from the repository); the web services get hostnames and serve
  * through the router; per-container logs stream; a redeploy with a file Docker Compose refuses
- * and one whose container crashes leave the old stack serving; a privileged stack is refused on
- * the Nearzero host for a member; and deleting the project removes every container and volume.
+ * and one whose container crashes leave the old stack serving; rolling the repository's stack
+ * back to its first version serves that version's files on its own built image, building nothing,
+ * with its pulled image pinned by digest (spec 33.2a); a privileged stack is refused on the
+ * Nearzero host for a member; and deleting the project removes every container and volume.
  */
 
 const ROOT = resolve(import.meta.dir, "..", "..");
@@ -158,6 +160,23 @@ async function deployAndWait(name: string, browser = owner) {
   );
   await log(`deploy-${name}-${id.slice(0, 8)}`, await deployLog(id));
   return done as { id: string; status: string; error: string | null; urls: string[] };
+}
+
+async function rollbackAndWait(deploymentId: string) {
+  const reply = await owner.post(`/deployments/${deploymentId}/rollback`, {});
+  if (reply.status !== 202) throw new Error(JSON.stringify(reply.body));
+  const id = reply.body.deployment.id as string;
+  const done = await eventually(
+    `rollback ${id} to finish`,
+    async () => {
+      const view = await deployment(id);
+      return ["queued", "building"].includes(view.status) ? null : view;
+    },
+    900_000,
+    2000,
+  );
+  await log(`rollback-${id.slice(0, 8)}`, await deployLog(id));
+  return done as { id: string; status: string; error: string | null; image: string | null };
 }
 
 async function createStack(name: string, file: string, target = serverId): Promise<string> {
@@ -497,6 +516,49 @@ describe("Compose stacks on a server through its runner", () => {
       `docker inspect --format '{{.Config.Image}}' ${apps.repo}-worker-1`,
     );
     expect(image.trim()).toBe(`nearzero/${apps.repo}-worker:${done.id.slice(0, 8)}`);
+    ids.repoFirst = done.id;
+  }, 1_200_000);
+
+  test("rolling the repository's stack back serves its first version, building nothing (33.2a)", async () => {
+    const first = ids.repoFirst as string;
+    const workerImage = `nearzero/${apps.repo}-worker:${first.slice(0, 8)}`;
+    ids.v2 = await commit("v2: a new page and worker", {
+      "site/index.html": "hello from the second version\n",
+      "worker/Dockerfile":
+        'FROM busybox:1.37\nCMD ["sh", "-c", "echo worker two $MODE; while true; do sleep 5; done"]\n',
+    });
+    const second = await deployAndWait("repo");
+    expect(second.status).toBe("active");
+    expect(await serves("repo.test.localhost", "hello from the second version")).toBeTruthy();
+    expect((await deployment(first)).status).toBe("previous");
+
+    const back = await rollbackAndWait(first);
+    expect(back.status).toBe("active");
+    // The first version's page (the repository fetched at its commit), on its own built image.
+    expect(await serves("repo.test.localhost", "hello from the repository")).toBeTruthy();
+    const text = await deployLog(back.id);
+    expect(text).toContain(`Using the images built for ${(ids.v1 as string).slice(0, 7)}`);
+    expect(text).not.toContain("Building images");
+    expect(back.image).toBe(workerImage);
+    const running = await HOST.must(
+      `docker inspect --format '{{.Config.Image}}' ${apps.repo}-worker-1`,
+    );
+    expect(running.trim()).toBe(workerImage);
+    expect(await HOST.must(`docker logs ${apps.repo}-worker-1 2>&1`)).toContain(
+      "worker mode from-the-repository",
+    );
+    // nginx runs the exact image the first version pulled, by its digest.
+    const kept = await harness.test.db
+      .selectFrom("deployment")
+      .select("compose_files")
+      .where("id", "=", first)
+      .executeTakeFirstOrThrow();
+    const digest = (kept.compose_files as { images: Record<string, string> }).images.frontend;
+    expect(digest).toMatch(/^nginx@sha256:[0-9a-f]{64}$/);
+    const frontend = await HOST.must(
+      `docker inspect --format '{{.Config.Image}}' ${apps.repo}-frontend-1`,
+    );
+    expect(frontend.trim()).toBe(digest as string);
   }, 1_200_000);
 
   test("a privileged stack is refused on the Nearzero host for a member", async () => {
