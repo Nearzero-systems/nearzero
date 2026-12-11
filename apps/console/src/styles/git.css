@@ -39,7 +39,6 @@
   }
 
   :root[data-tone="dark"] .nz-provider-logo--github {
-    --nz-provider-logo-cut: #111827;
     color: #fafafa;
   }
 

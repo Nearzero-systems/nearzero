@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
+import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { $ } from "bun";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
@@ -25,6 +26,8 @@ import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
  */
 
 const CONSOLE_ROOT = resolve(import.meta.dir, "..");
+/** The start of GitHub's own mark's path (spec 32.31). */
+const GITHUB_MARK = "M12 .297c-6.63 0-12 5.373-12 12";
 const OWNER = { email: "owner@example.com", password: "owner-password-1" };
 const INSECURE_CONTEXT = `(() => {
   for (const [owner, name] of [[Crypto.prototype, "randomUUID"], [Crypto.prototype, "subtle"], [Navigator.prototype, "clipboard"]]) {
@@ -121,6 +124,48 @@ describe("connecting Gitea and importing a repository", () => {
     expect(returnTo).toBe(
       `/acme/dashboard/projects/${projectId}/${environmentId}/new-application?provider=gitea`,
     );
+  });
+
+  test("GitHub is drawn with GitHub's own mark, legible in light and dark, on a phone too (spec 32.31)", async () => {
+    const shots = resolve(CONSOLE_ROOT, "test-artifacts", "git-providers");
+    await mkdir(shots, { recursive: true });
+    for (const theme of ["light", "dark"] as const) {
+      for (const width of [375, 1280]) {
+        const themed = await browser.newContext({ viewport: { width, height: 900 } });
+        await themed.addInitScript(INSECURE_CONTEXT);
+        await themed.addCookies([
+          { name: "nz_session", value: api.sessionToken(), url: stack.consoleUrl },
+          { name: "nz_theme", value: theme, url: stack.consoleUrl },
+        ]);
+        const view = await themed.newPage();
+        for (const [where, url, mark] of [
+          ["new-application", newApp(), '[data-logo="github"] path'],
+          [
+            "git-providers",
+            `${stack.consoleUrl}/acme/dashboard/settings/git-providers`,
+            ".nz-provider-logo--github path",
+          ],
+        ] as const) {
+          await view.goto(url);
+          const path = view.locator(mark).first();
+          await path.waitFor();
+          expect(await path.getAttribute("d"), `${where} ${theme} ${width}`).toStartWith(
+            GITHUB_MARK,
+          );
+          // The mark takes the text colour: dark on light, light on dark.
+          const fill = await path.evaluate((node) => getComputedStyle(node).fill);
+          const [red = 0] = (fill.match(/\d+/g) ?? []).map(Number);
+          expect(
+            theme === "dark" ? red > 200 : red < 60,
+            `${where} ${theme} ${width} ${fill}`,
+          ).toBe(true);
+          await view.screenshot({
+            path: resolve(shots, `github-mark-${where}-${theme}-${width}.png`),
+          });
+        }
+        await themed.close();
+      }
+    }
   });
 
   test("Save and connect goes through Gitea's authorization and comes back to the import", async () => {

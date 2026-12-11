@@ -756,3 +756,11 @@ The owner asked that the Agent ask which branch to deploy instead of taking the 
 - A repository with only main asks no branch question. "deploy github.com/acme/web/tree/dev" asks none either, for a connected and a public repository.
 - A public repository with main and dev pasted as a bare link asks the branch.
 - The model's create action on a two-branch repository without a branch creates nothing and returns the branch list; with `branch: "dev"` it creates the service on dev.
+
+## 32.31 GitHub's own mark (2026-12-11)
+
+The owner asked for the real GitHub icon. The console's GitHub mark (Settings → Git providers, the new-application provider cards and anywhere else a provider is drawn) is GitHub's own mark, in the text colour (dark on light, light on dark), not a drawn cat. GitLab, Bitbucket and Gitea keep their marks.
+
+**Acceptance (32.31)**
+
+- The GitHub card on New application and the GitHub row on Settings → Git providers show GitHub's mark in both tones and at phone width.
