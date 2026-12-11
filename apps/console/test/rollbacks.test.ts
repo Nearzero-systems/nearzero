@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
+  DOCKER_CLEANUP_TEXT,
   KEEP_VERSIONS_REFUSED,
   MAX_KEEP_VERSIONS,
   MIN_KEEP_VERSIONS,
@@ -21,7 +22,8 @@ import { deploySettings, keepVersionsOf } from "../src/lib/runtime-rules.ts";
 /**
  * Rollbacks in the console (spec 33.2, 33.2a): the confirmation's words, the link to the
  * version a rollback went back to, the database note's link, "Versions kept for rollback" and
- * the disk space line under it.
+ * the disk space line under it, and the daily cleanup's words. rollbacks.e2e.ts checks them in
+ * a browser.
  */
 
 const SRC = resolve(import.meta.dir, "../src");
@@ -159,5 +161,16 @@ describe("Versions kept for rollback (spec 33.2a)", () => {
     expect(keptImagesLine({ keep: 5, versions: [], totalBytes: 0 }, "prod-1")).toBe(
       "No versions are kept yet.",
     );
+  });
+});
+
+describe("the daily Docker cleanup (spec 33.2a)", () => {
+  test("the server dialog's switch says versions kept for rollback stay", () => {
+    expect(DOCKER_CLEANUP_TEXT).toBe(
+      "Removes unused images and build cache every day at 23:50 server time. Versions kept for rollback stay.",
+    );
+    const dialog = read("components/servers/ServerDialog.astro");
+    expect(dialog).toContain("description={DOCKER_CLEANUP_TEXT}");
+    expect(dialog).not.toContain('every day at 23:50 server time."');
   });
 });

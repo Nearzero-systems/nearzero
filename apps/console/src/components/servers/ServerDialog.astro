@@ -1,5 +1,6 @@
 ---
 import {
+  DOCKER_CLEANUP_TEXT,
   LEGACY_REMOVAL,
   MONITORING_MESSAGES,
   RUNNER_UPDATE_MESSAGES,
@@ -101,7 +102,7 @@ const { domainsHref } = Astro.props;
         </section>
         <section class="nz-sd-group" aria-labelledby="nz-sd-cleanup-title">
           <h3 class="nz-sd-group-title" id="nz-sd-cleanup-title">Maintenance</h3>
-          <Switch id="nz-details-cleanup" label="Daily Docker cleanup" description="Removes unused images and build cache every day at 23:50 server time." data-cleanup-switch disabled />
+          <Switch id="nz-details-cleanup" label="Daily Docker cleanup" description={DOCKER_CLEANUP_TEXT} data-cleanup-switch disabled />
           <p class="nz-small nz-dim" data-cleanup-last></p>
         </section>
         <section class="nz-sd-group" aria-labelledby="nz-sd-monitoring-title">
