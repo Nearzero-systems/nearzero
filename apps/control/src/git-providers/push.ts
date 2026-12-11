@@ -1,7 +1,12 @@
-import { AppError, GIT_PROVIDER_LABELS, WEBHOOK_AUTODEPLOY_OFF } from "@nearzero/shared";
+import {
+  AppError,
+  GIT_PROVIDER_LABELS,
+  PUSH_DEPLOYS_PAUSED,
+  WEBHOOK_AUTODEPLOY_OFF,
+} from "@nearzero/shared";
 import { sql } from "kysely";
 import { recordAudit } from "../audit/audit.ts";
-import { requestDeploy } from "../deploys/queue.ts";
+import { pushDeploysPaused, requestDeploy } from "../deploys/queue.ts";
 import { isOurId } from "../projects/objects.ts";
 import { readAppSettings } from "../service-runtime/app-settings.ts";
 import type { ControlServices } from "../services.ts";
@@ -216,6 +221,12 @@ async function deployMatchingServices(
     if (service.deleting_run_id) continue;
     if (!readAppSettings(service.settings).deploy.autodeploy) {
       results.push({ serviceId: service.id, deployed: false, message: WEBHOOK_AUTODEPLOY_OFF });
+      continue;
+    }
+    // After a rollback, pushes deploy nothing until they are resumed (33.2a). One that lands
+    // meanwhile is refused by the queue, and answered the same way below.
+    if (await pushDeploysPaused(services.db, service.id)) {
+      results.push({ serviceId: service.id, deployed: false, message: PUSH_DEPLOYS_PAUSED });
       continue;
     }
     const decision = await decideForSource(services, provider, source, parsed.pushes);

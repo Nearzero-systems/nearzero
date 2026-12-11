@@ -24,7 +24,12 @@ import { recordAudit } from "../audit/audit.ts";
 import type { Db } from "../db/database.ts";
 import type { ServiceTable } from "../db/schema.ts";
 import { pendingChanges } from "../deploys/pending.ts";
-import { deploySummaries, type ServiceDeploySummary } from "../deploys/records.ts";
+import {
+  deploySummaries,
+  type PushDeploysPausedView,
+  pushDeploysPausedView,
+  type ServiceDeploySummary,
+} from "../deploys/records.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { environmentTarget, serviceTarget } from "../projects/objects.ts";
 import { grantToCreator, refreshAccess } from "../projects/scope.ts";
@@ -102,7 +107,11 @@ const SERVICE_RETURNING = [
   "updated_at",
 ] as const;
 
-export type ServiceRow = Omit<Selectable<ServiceTable>, "secrets_sealed" | "created_by">;
+/** The push pause (33.2a) is read on its own, by the service's detail and the push checks. */
+export type ServiceRow = Omit<
+  Selectable<ServiceTable>,
+  "secrets_sealed" | "created_by" | "push_paused_by"
+>;
 
 export interface ServiceView {
   id: string;
@@ -644,6 +653,11 @@ export interface ServiceDetail extends ServiceView {
    * database's; null when never deployed, while deploying, or when its variables can't be read.
    */
   pendingChanges: PendingChanges | null;
+  /**
+   * Push deploys paused by a rollback (spec 33.2a): the rollback, the commit it went back to and
+   * when; null when pushes deploy as usual.
+   */
+  pushDeploysPaused: PushDeploysPausedView | null;
 }
 
 export async function getService(
@@ -669,14 +683,16 @@ export async function getService(
       .executeTakeFirstOrThrow(),
     copiesOf(db, row),
   ]);
-  const [deploys, pending] = await Promise.all([
+  const [deploys, pending, paused] = await Promise.all([
     deploySummaries(db, [row.id]),
     pendingChanges(services, row),
+    pushDeploysPausedView(db, row.id),
   ]);
   return {
     ...serviceView(row, actor.access),
     deploy: deploys.get(row.id) ?? { last: null, inProgress: null },
     pendingChanges: pending,
+    pushDeploysPaused: paused,
     environment: { ...environment, isProduction: isProductionEnvironment(environment.name) },
     project,
     copies: copies

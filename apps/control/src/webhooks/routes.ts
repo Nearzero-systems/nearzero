@@ -1,8 +1,8 @@
-import { AppError, WEBHOOK_AUTODEPLOY_OFF } from "@nearzero/shared";
+import { AppError, PUSH_DEPLOYS_PAUSED, WEBHOOK_AUTODEPLOY_OFF } from "@nearzero/shared";
 import { Hono } from "hono";
 import { sql } from "kysely";
 import { recordAudit } from "../audit/audit.ts";
-import { requestDeploy } from "../deploys/queue.ts";
+import { PushDeploysPaused, pushDeploysPaused, requestDeploy } from "../deploys/queue.ts";
 import { providerCallVerdict } from "../git-providers/push.ts";
 import type { AppEnv } from "../http/context.ts";
 import { type AttemptLimit, isLimited, recordAttempt } from "../identity/attempts.ts";
@@ -21,7 +21,8 @@ import { serviceOfToken, WEBHOOK_REFUSED } from "./tokens.ts";
  * can verify the exact bytes that arrived. Then calls.ts reads what the call is: a Git host's
  * ping is answered and deploys nothing, other events of a Git host never deploy, pushes deploy
  * by the source's branch, trigger, watch paths and skip keywords, a registry's push redeploys an
- * image app only for its own image and tag, and a plain call deploys.
+ * image app only for its own image and tag, and a plain call deploys. After a rollback every call
+ * deploys nothing until push deploys are resumed, answered as for autodeploy off (33.2a).
  */
 
 /** 30 calls a minute per webhook; past that, 429 until the minute passes. */
@@ -107,16 +108,16 @@ export function webhookRoutes(services: ControlServices): Hono<AppEnv> {
     const provider = await providerCallVerdict(services, service, c.req.raw.headers, raw, body);
     const settings = readAppSettings(service.settings);
     const call = provider.kind === "generic" ? classifyCall(c.req.raw.headers, body) : null;
+    const off = !settings.deploy.autodeploy
+      ? WEBHOOK_AUTODEPLOY_OFF
+      : (await pushDeploysPaused(db, service.id))
+        ? PUSH_DEPLOYS_PAUSED
+        : null;
     // A Git host checking the webhook (GitHub's ping when it is added) deploys nothing.
     if (call?.kind === "ping") {
-      return c.json({
-        deployed: false,
-        message: settings.deploy.autodeploy ? pingAnswer() : WEBHOOK_AUTODEPLOY_OFF,
-      });
+      return c.json({ deployed: false, message: off ?? pingAnswer() });
     }
-    if (!settings.deploy.autodeploy) {
-      return c.json({ deployed: false, message: WEBHOOK_AUTODEPLOY_OFF });
-    }
+    if (off) return c.json({ deployed: false, message: off });
     if (provider.kind === "ignored") return c.json({ deployed: false, message: provider.message });
     let commit: string | null = null;
     let tag: string | null = null;
@@ -132,16 +133,25 @@ export function webhookRoutes(services: ControlServices): Hono<AppEnv> {
       tag = decision.tag;
       if (decision.title) title = decision.title.slice(0, 300);
     }
-    const result = await requestDeploy(db, {
-      serviceId: service.id,
-      workspaceId: service.workspace_id,
-      // A recognised Git push names the branch or the tag it deployed (spec 6.3).
-      trigger: provider.kind === "deploy" ? (tag ? "tag" : "push") : "webhook",
-      requestedBy: null,
-      ...(title ? { title } : {}),
-      commit,
-      tag,
-    });
+    let result: Awaited<ReturnType<typeof requestDeploy>>;
+    try {
+      result = await requestDeploy(db, {
+        serviceId: service.id,
+        workspaceId: service.workspace_id,
+        // A recognised Git push names the branch or the tag it deployed (spec 6.3).
+        trigger: provider.kind === "deploy" ? (tag ? "tag" : "push") : "webhook",
+        requestedBy: null,
+        ...(title ? { title } : {}),
+        commit,
+        tag,
+      });
+    } catch (error) {
+      // A rollback was asked for meanwhile (33.2a).
+      if (error instanceof PushDeploysPaused) {
+        return c.json({ deployed: false, message: PUSH_DEPLOYS_PAUSED });
+      }
+      throw error;
+    }
     await recordAudit(
       db,
       services.log,

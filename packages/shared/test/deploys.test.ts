@@ -15,6 +15,9 @@ import {
   normalizeBuildPath,
   parseGitUrl,
   portsRequestSchema,
+  rollbackConfirmText,
+  rollbackTitle,
+  shortDigest,
   splitWatchPaths,
 } from "../src/deploys.ts";
 
@@ -243,5 +246,36 @@ describe("watch paths typed in one box (31b G2-03)", () => {
       "!docs/**",
     ]);
     expect(splitWatchPaths("")).toEqual([]);
+  });
+});
+
+describe("rollback descriptions (spec 33.2a)", () => {
+  const at = new Date("2026-12-09T14:05:30Z");
+  const digest = `nginx@sha256:${"1a2b3c4d".repeat(8)}`;
+
+  test("the commit, else the image's digest, else the time", () => {
+    expect(rollbackTitle({ commit: "4f2a91c0d1e2f3", imageDigest: digest, at })).toBe(
+      "Rolled back to 4f2a91c",
+    );
+    expect(rollbackTitle({ commit: null, imageDigest: digest, at })).toBe(
+      "Rolled back to nginx@sha256:1a2b3c4",
+    );
+    expect(rollbackTitle({ commit: null, imageDigest: null, at })).toBe(
+      "Rolled back to the version of 2026-12-09 14:05 UTC",
+    );
+  });
+
+  test("a digest is shortened only when it is one", () => {
+    expect(shortDigest(`ghcr.io/acme/web@sha256:${"ABCDEF0".repeat(9)}0`)).toBe(
+      "ghcr.io/acme/web@sha256:abcdef0",
+    );
+    expect(shortDigest("nginx:alpine")).toBeNull();
+    expect(shortDigest(null)).toBeNull();
+  });
+
+  test("the console's confirmation", () => {
+    expect(rollbackConfirmText("4f2a91c", "Fix checkout totals")).toBe(
+      'Go back to 4f2a91c "Fix checkout totals"? Your current variables and settings are kept.',
+    );
   });
 });

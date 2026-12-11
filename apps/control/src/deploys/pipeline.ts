@@ -9,12 +9,22 @@ import {
   formatBytes,
   GIT_PROVIDER_LABELS,
   HOST_RESERVED_PORTS,
+  type ImagePullResult,
   isDatabaseKind,
   NEARZERO_LABELS,
   type PortMapping,
   PRIVATE_NETWORK,
+  ROLLBACK_NO_COMMIT,
+  ROLLBACK_NO_DIGEST,
+  ROLLBACK_TARGET_GONE,
+  ROLLBACK_UPLOAD_GONE,
   type RouteSpec,
   reservedPortMessage,
+  rollbackNotGitMessage,
+  rollbackPullLine,
+  rollbackRebuildLine,
+  rollbackReuseLine,
+  rollbackVersionName,
   SERVER_RESERVED_PORTS,
   SERVICE_KIND_LABELS,
   type ServiceKind,
@@ -60,7 +70,7 @@ import type { ControlServices } from "../services.ts";
 import { cloneUpload, uploadOwner } from "../sources/uploads.ts";
 import { variablesForDeploy } from "../variables/deploy.ts";
 import { isInstanceAdmin } from "../workspaces/workspaces.ts";
-import { applicationApplied, databaseApplied } from "./applied.ts";
+import { applicationApplied, databaseApplied, readApplied, reloadApplied } from "./applied.ts";
 import { fetchGitSource } from "./git-fetch.ts";
 import { HEALTH_RELOAD_TITLE, healthReloadLine } from "./health-watch.ts";
 import type { HostnameAnswer } from "./hostnames.ts";
@@ -72,8 +82,9 @@ import {
 } from "./listen-check.ts";
 import type { DeployLog } from "./log.ts";
 import { recordApplied } from "./pending.ts";
-import type { DeployOutcome } from "./queue.ts";
+import { type DeployOutcome, markBuilding } from "./queue.ts";
 import type { DeploymentRow } from "./records.ts";
+import { rollbackTargetOf } from "./rollback.ts";
 import { chooseServicePort, type ServicePortSource } from "./service-port.ts";
 
 /**
@@ -149,6 +160,7 @@ async function setFields(
     framework: string | null;
     image: string;
     source: string;
+    image_digest: string | null;
   }>,
 ): Promise<void> {
   await db
@@ -875,6 +887,91 @@ async function runningVersion(db: Db, serviceId: string) {
     .executeTakeFirst();
 }
 
+/** How a rollback brings its target's version back (33.2a); see rollbackPlan. */
+type RollbackPlan = { target: RollbackTarget; version: string } & (
+  | { kind: "reuse"; image: string }
+  | { kind: "pull"; digest: string }
+  | { kind: "build"; source: AppSource }
+);
+
+type RollbackTarget = NonNullable<Awaited<ReturnType<typeof rollbackTargetOf>>>;
+
+/**
+ * What a rollback does (33.2a): reuse its target's image when it is still on the server (asked
+ * with image.list by reference, as Reload does); otherwise build the target's commit again with
+ * the app's Git source of today, pull an image app's recorded digest, or build an upload that is
+ * still kept. One that can't fails here, before anything is fetched, built or stopped.
+ */
+async function rollbackPlan(
+  ctx: PipelineContext,
+  service: FullService,
+  source: AppSource,
+): Promise<RollbackPlan> {
+  const { services, log, ops } = ctx;
+  const target = await rollbackTargetOf(services.db, ctx.deployment);
+  if (!target) throw new DeployFailure(ROLLBACK_TARGET_GONE);
+  const version = rollbackVersionName({
+    commit: target.commit_hash,
+    imageDigest: target.image_digest,
+    at: target.finished_at ?? target.created_at,
+  });
+  const image = target.image;
+  if (image) {
+    const present = (await ops.command("image.list", {
+      labels: [],
+      reference: [image],
+    })) as { tags: string[] }[];
+    if (present.some((item) => item.tags.includes(image))) {
+      return { kind: "reuse", target, version, image };
+    }
+  }
+  const recorded = (target.source ?? {}) as { type?: unknown; uploadId?: unknown; path?: unknown };
+  if (recorded.type === "image") {
+    if (!target.image_digest) throw new DeployFailure(ROLLBACK_NO_DIGEST);
+    log.line(rollbackPullLine(version));
+    return { kind: "pull", target, version, digest: target.image_digest };
+  }
+  if (recorded.type === "upload") {
+    const kept =
+      typeof recorded.uploadId === "string" && /^[0-9a-f-]{36}$/.test(recorded.uploadId)
+        ? await services.db
+            .selectFrom("source_upload")
+            .select(["id", "file_name", "size_bytes", "sha256", "created_at"])
+            .where("id", "=", recorded.uploadId)
+            .where("workspace_id", "=", service.workspace_id)
+            .where("complete", "=", true)
+            .executeTakeFirst()
+        : undefined;
+    if (!kept) throw new DeployFailure(ROLLBACK_UPLOAD_GONE);
+    log.line(rollbackRebuildLine(version));
+    const path = typeof recorded.path === "string" && recorded.path !== "/" ? recorded.path : "";
+    return {
+      kind: "build",
+      target,
+      version,
+      source: {
+        type: "upload",
+        // Today's build folder when the app still deploys from uploads, else the target's.
+        buildPath: source.type === "upload" ? source.buildPath : path,
+        upload: {
+          id: kept.id,
+          fileName: kept.file_name,
+          sizeBytes: kept.size_bytes,
+          sha256: kept.sha256,
+          uploadedAt: kept.created_at.toISOString(),
+        },
+      },
+    };
+  }
+  if (source.type !== "git" && source.type !== "provider") {
+    throw new DeployFailure(rollbackNotGitMessage(version));
+  }
+  // Without its commit, a rebuild would take the branch's newest: not the version asked for.
+  if (!ctx.deployment.requested_commit) throw new DeployFailure(ROLLBACK_NO_COMMIT);
+  log.line(rollbackRebuildLine(version));
+  return { kind: "build", target, version, source };
+}
+
 export const NOTHING_TO_RELOAD =
   "There's no built version to reload yet. Deploy the app first; Reload starts that version again with the saved settings.";
 
@@ -890,12 +987,23 @@ async function deployApplication(
   if (!source) source = await adoptGroupSource(ctx, service);
   if (!source) throw new DeployFailure(NO_SOURCE);
   if (source.type === "upload") source = await ownArchive(ctx, service, source);
-  await setFields(db, deployment.id, { source: JSON.stringify(describeSource(source)) });
+  // A rollback keeps the source its target recorded, saved when it was asked for (33.2a): an
+  // upload it builds from is handed to the runner by that record.
+  if (deployment.trigger !== "rollback") {
+    await setFields(db, deployment.id, { source: JSON.stringify(describeSource(source)) });
+  }
 
   const runtime = await resolveVariables(ctx, service.id, "runtime");
   const reload = deployment.trigger === "reload";
+  // Decided before anything is fetched, built or stopped (33.2a): a rollback that can't bring
+  // its version back fails with the old version still serving.
+  const rollback =
+    deployment.trigger === "rollback" ? await rollbackPlan(ctx, service, source) : null;
+  const reuse = rollback?.kind === "reuse";
+  // A rollback goes by its target's record, not by today's source type (33.2a).
+  const pullsImage = rollback ? rollback.kind === "pull" : source.type === "image";
   const buildVariables =
-    source.type === "image" || reload ? {} : await resolveVariables(ctx, service.id, "build");
+    pullsImage || reload || reuse ? {} : await resolveVariables(ctx, service.id, "build");
   // A moved app's file can be larger than 1.0 takes (31d G4-16): said plainly, before anything
   // is fetched, built or stopped.
   for (const mount of settings.mounts) {
@@ -912,7 +1020,7 @@ async function deployApplication(
     files: secrets?.files ?? {},
     runtime,
     // A Reload builds nothing, but the approval covers the build variables too.
-    build: source.type === "image" || !reload ? buildVariables : null,
+    build: pullsImage || !(reload || reuse) ? buildVariables : null,
   });
   const out = (text: string) => log.output(text);
   const short = deployment.id.slice(0, 8);
@@ -950,17 +1058,40 @@ async function deployApplication(
       ...(running.commit_hash ? { commit_hash: running.commit_hash } : {}),
       ...(running.source ? { source: JSON.stringify(running.source) } : {}),
     });
-  } else if (source.type === "image") {
-    log.line(`Pulling ${source.image}`);
-    const auth = registryAuth(source, secrets);
-    if (source.registry?.username && !auth) {
+  } else if (rollback?.kind === "reuse") {
+    // The target's image is still on the server (33.2a): nothing is fetched or built, and the
+    // rollout below starts it as any deploy does.
+    const { target } = rollback;
+    log.line(rollbackReuseLine(rollback.version));
+    image = rollback.image;
+    builder = target.builder ?? "image";
+    await setFields(db, deployment.id, {
+      image,
+      builder,
+      framework: target.framework,
+      image_digest: target.image_digest,
+      ...(target.commit_hash ? { commit_hash: target.commit_hash } : {}),
+    });
+  } else if (pullsImage) {
+    // A rollback pulls the exact image its target ran, by digest (33.2a), signing in with the
+    // login saved today only when that is for the same registry: a password never goes to
+    // another one (30b R2-03).
+    const wanted =
+      rollback?.kind === "pull" ? rollback.digest : source.type === "image" ? source.image : "";
+    log.line(`Pulling ${wanted}`);
+    const login =
+      source.type === "image" && registryHost(wanted, "") === registryHost(source.image, "")
+        ? source
+        : null;
+    const auth = login ? registryAuth(login, secrets) : undefined;
+    if (login?.registry?.username && !auth) {
       log.line("The registry password isn't saved, so the image is pulled without signing in.");
     }
     // Pulled under Nearzero's own name and labels, so teardown and uninstall find it.
     const pulled = (await ops.stream(
       "image.pull",
       {
-        image: source.image,
+        image: wanted,
         ...(auth ? { registryAuth: auth } : {}),
         ownTag: `nearzero/${service.app_name}:${short}`,
         labels: {
@@ -970,34 +1101,47 @@ async function deployApplication(
       },
       out,
       30 * 60_000,
-    )) as { image: string; exposedPorts?: string[] };
+    )) as ImagePullResult;
     image = pulled.image;
     exposedPorts = pulled.exposedPorts ?? [];
+    // What the tag pointed to, so this version can be brought back exactly. A runner from
+    // before 1.2 reports none; a pull by digest is that digest anyway.
+    const digest =
+      typeof pulled.digest === "string"
+        ? pulled.digest
+        : rollback?.kind === "pull"
+          ? rollback.digest
+          : null;
+    await setFields(db, deployment.id, { image, builder, image_digest: digest });
   } else {
-    if (source.type === "git" || source.type === "provider") {
+    // A rollback whose image is gone builds its target's commit or upload (33.2a).
+    const from = rollback?.kind === "build" ? rollback.source : source;
+    if (rollback?.kind === "build") await markBuilding(db, deployment.id);
+    if (from.type === "git" || from.type === "provider") {
       // Which access, a refused token renewed and tried again, a hint for a private URL (32.27a).
       const fetched = await fetchGitSource(ctx, {
         workspaceId: service.workspace_id,
         appKey: service.app_name,
-        source,
+        source: from,
         keyGone:
           "The SSH key this source uses is gone. Pick another key in the Git URL source, then deploy.",
       });
       await setFields(db, deployment.id, {
         commit_hash: fetched.commit,
-        title: fetched.subject.slice(0, 300) || deployment.title,
+        // A rollback keeps its "Rolled back to …" description.
+        ...(rollback ? {} : { title: fetched.subject.slice(0, 300) || deployment.title }),
       });
-    } else {
-      if (!source.upload) {
+    } else if (from.type === "upload") {
+      if (!from.upload) {
         throw new DeployFailure("Upload a .zip archive of the app first, then deploy.");
       }
       await ops.stream(
         "source.archive",
         {
           appKey: service.app_name,
-          uploadId: source.upload.id,
-          sha256: source.upload.sha256,
-          sizeBytes: source.upload.sizeBytes,
+          uploadId: from.upload.id,
+          sha256: from.upload.sha256,
+          sizeBytes: from.upload.sizeBytes,
         },
         out,
         20 * 60_000,
@@ -1013,7 +1157,7 @@ async function deployApplication(
       "app.build",
       {
         appKey: service.app_name,
-        buildPath: source.buildPath,
+        buildPath: "buildPath" in from ? from.buildPath : "",
         builder: settings.builder,
         commands: settings.commands,
         buildEnv: buildVariables,
@@ -1046,7 +1190,6 @@ async function deployApplication(
     });
     log.line(`Built ${image}`);
   }
-  if (source.type === "image" && !reload) await setFields(db, deployment.id, { image, builder });
   ops.checkCancelled();
 
   // Where traffic goes in the container (R2-01, 32.27b): a typed port, else the PORT variable,
@@ -1098,7 +1241,8 @@ async function deployApplication(
   });
   const env = { PORT: String(servicePort), ...runtime };
   const startOverride =
-    settings.commands.start && (source.type === "image" || builder === "dockerfile")
+    settings.commands.start &&
+    ((rollback ? builder === "image" : source.type === "image") || builder === "dockerfile")
       ? { entrypoint: ["/bin/sh", "-c"], command: [settings.commands.start] }
       : {};
   const stopFirst = settings.ports.length > 0;
@@ -1307,16 +1451,20 @@ async function deployApplication(
   await pruneImages({ ...ctx, ops: finish }, service, image).catch(() => {});
   // What this version applied, as fingerprints (spec 32.27c), from what this deploy read. A
   // record that can't be saved only leaves the older "variables saved since" comparison.
+  const applied = applicationApplied({
+    serviceId: service.id,
+    // A rollback that built did so from its target's source (33.2a).
+    settings: { ...settings, source: rollback?.kind === "build" ? rollback.source : source },
+    runtime,
+    build: pullsImage ? null : buildVariables,
+    files: secrets?.files ?? {},
+  });
+  // A reused image was built with its target's build settings and variables: those groups are
+  // carried over from the target, as a Reload carries them from the version it restarts.
   await recordApplied(
     db,
     deployment,
-    applicationApplied({
-      serviceId: service.id,
-      settings: { ...settings, source },
-      runtime,
-      build: source.type === "image" ? null : buildVariables,
-      files: secrets?.files ?? {},
-    }),
+    reuse ? reloadApplied(applied, readApplied(rollback.target.applied)) : applied,
   ).catch(() => {});
 
   if (urls.length > 0) {
@@ -1517,7 +1665,8 @@ function db(ctx: PipelineContext): Db {
 /**
  * Redeploy rebuilds what runs (30b R2-09): with no commit of its own, it fetches the commit the
  * running version was built from, not the branch's newest (Deploy takes that). Apps and Compose
- * stacks from a repository; images and uploads have no commit and fetch as they always do.
+ * stacks from a repository; images and uploads have no commit and fetch as they always do. Only a
+ * Redeploy: a rollback's commit is its target's (33.2a), never the running one's.
  */
 async function rebuildRunningCommit(ctx: PipelineContext, service: FullService): Promise<void> {
   const { deployment } = ctx;

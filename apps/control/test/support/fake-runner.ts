@@ -63,6 +63,13 @@ export class FakeRunner {
   >();
   /** The ports images declare (EXPOSE), by the image pulled; and what built images declare. */
   readonly exposedPorts = new Map<string, string[]>();
+  /**
+   * The repository digest each pulled image has (spec 33.2a), by the image pulled. Unset, an
+   * image pulled by digest answers that digest and any other one a digest made from its name.
+   * `reportsDigests = false` answers none at all, as a runner from before 1.2.
+   */
+  readonly digests = new Map<string, string>();
+  reportsDigests = true;
   builtExposedPorts: string[] = [];
   /** The commit source.git checks out when it isn't asked for one: the branch's newest. */
   headCommit = "0123456789abcdef0123456789abcdef01234567";
@@ -113,6 +120,16 @@ export class FakeRunner {
     if (options.version) runner.runnerVersion = options.version;
     await runner.reconnect();
     return runner;
+  }
+
+  /** The digest a pull of this image reports: "nginx@sha256:<64 hex from the name>". */
+  digestOf(image: string): string {
+    const known = this.digests.get(image);
+    if (known) return known;
+    if (image.includes("@sha256:")) return image;
+    const repository = image.replace(/:[^:/]*$/, "");
+    const hex = Bun.hash(image).toString(16).padStart(16, "0").repeat(4).slice(0, 64);
+    return `${repository}@sha256:${hex}`;
   }
 
   async reconnect(): Promise<void> {
@@ -364,6 +381,7 @@ export class FakeRunner {
         return {
           image: own ?? params.image,
           exposedPorts: this.exposedPorts.get(String(params.image)) ?? [],
+          ...(this.reportsDigests ? { digest: this.digestOf(String(params.image)) } : {}),
         };
       }
       case "source.git":

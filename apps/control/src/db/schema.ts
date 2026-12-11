@@ -398,6 +398,11 @@ export interface ServiceTable {
   public_port: number | null;
   public_port_note: string | null;
   deleting_run_id: string | null;
+  /**
+   * The rollback deployment that paused push deploys (0994, spec 33.2a); null when pushes
+   * deploy as usual.
+   */
+  push_paused_by: ColumnType<string | null, string | null | undefined, string | null>;
   created_by: string | null;
   created_at: DbTime;
   updated_at: DbTime;
@@ -583,7 +588,8 @@ export type DeployTriggerColumn =
   | "manual"
   | "agent"
   | "redeploy"
-  | "reload";
+  | "reload"
+  | "rollback";
 
 export interface DeploymentTable {
   id: GeneratedId;
@@ -634,6 +640,13 @@ export interface DeploymentTable {
    * values (deploys/applied.ts). Null before that, and for Compose.
    */
   applied: ColumnType<Record<string, unknown> | null, string | null | undefined, string | null>;
+  /** The earlier deployment a rollback goes back to (0992, spec 33.2a); null for other deploys. */
+  rollback_of: ColumnType<string | null, string | null | undefined, string | null>;
+  /**
+   * The repository digest an image app's deploy pulled (0992), `registry/name@sha256:…`; null
+   * when the runner didn't report one (an older runner) and for other sources.
+   */
+  image_digest: ColumnType<string | null, string | null | undefined, string | null>;
   created_at: DbTime;
   started_at: Date | null;
   finished_at: Date | null;

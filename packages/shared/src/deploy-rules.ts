@@ -50,6 +50,7 @@ export const DEPLOY_TRIGGERS = [
   "agent",
   "redeploy",
   "reload",
+  "rollback",
 ] as const;
 export type DeployTrigger = (typeof DEPLOY_TRIGGERS)[number];
 
@@ -62,6 +63,7 @@ export const DEPLOY_TRIGGER_LABELS: Record<DeployTrigger, string> = {
   agent: "Agent",
   redeploy: "Redeploy",
   reload: "Reload",
+  rollback: "Rollback",
 };
 
 /** Each service keeps its newest deployments with their logs; a deleted service's for 30 days. */
@@ -424,6 +426,91 @@ export const WEBHOOK_NONE_YET =
 export const WEBHOOK_NONE_YET_IMAGE =
   "This service has no webhook URL yet. Create one for your registry to call when a new image is pushed.";
 export const WEBHOOK_NEEDS_DEPLOY = "You need permission to deploy this service to see its webhook";
+
+// ---- Rollbacks (spec 33.2, 33.2a)
+
+/** The 409 for anything but an earlier successful version of an app or a Compose service. */
+export const ROLLBACK_ONLY_PREVIOUS =
+  "Only an earlier version that deployed successfully can be redeployed.";
+export const ROLLBACK_NO_DATABASES =
+  "Databases can't be rolled back, because their data isn't versioned. Restore a backup on the database's Backups tab instead.";
+/** What a database's deployment page says instead of a rollback. */
+export const ROLLBACK_DATABASE_NOTE =
+  "Databases can't be rolled back. Restore a backup on the Backups tab.";
+export const ROLLBACK_NO_DIGEST =
+  "The image for this version was cleaned up and its exact digest wasn't recorded, so it can't be brought back. Deploy the tag you want instead.";
+export const ROLLBACK_UPLOAD_GONE =
+  "The image for this version was cleaned up and its upload was replaced, so it can't be rebuilt. Upload that version again.";
+/** A Git version whose image is gone and whose commit was never recorded. */
+export const ROLLBACK_NO_COMMIT =
+  "The image for this version was cleaned up and its commit wasn't recorded, so it can't be rebuilt. Deploy the commit you want instead.";
+/** The earlier deployment was deleted (deployment retention) before the rollback ran. */
+export const ROLLBACK_TARGET_GONE =
+  "The version to go back to is no longer recorded, so it can't be brought back. Deploy the version you want instead.";
+
+/**
+ * After a rollback, pushes, tags and deploy webhooks record nothing and answer with this, as they
+ * do for autodeploy off.
+ */
+export const PUSH_DEPLOYS_PAUSED =
+  "Push deploys are paused because you rolled back. Resume them on the service.";
+/** The service's and the rollback deployment's line, beside Resume push deploys. */
+export const PUSH_DEPLOYS_PAUSED_NOTE = "Push deploys are paused because you rolled back.";
+
+/**
+ * A pulled image's digest as titles show it: the repository and the first 7 hex characters,
+ * "nginx@sha256:1a2b3c4". Null for anything that isn't `repository@sha256:<hex>`.
+ */
+export function shortDigest(digest: string | null | undefined): string | null {
+  const match = /^(.+)@sha256:([0-9a-f]{7})[0-9a-f]*$/i.exec(digest ?? "");
+  return match ? `${match[1]}@sha256:${(match[2] as string).toLowerCase()}` : null;
+}
+
+/**
+ * The version a rollback goes back to, in words: its short commit, else its image's short
+ * digest, else "the version of 2026-12-09 14:05 UTC" (when it finished, or was created).
+ */
+export function rollbackVersionName(target: {
+  commit: string | null | undefined;
+  imageDigest: string | null | undefined;
+  at: Date;
+}): string {
+  return (
+    shortCommit(target.commit) ??
+    shortDigest(target.imageDigest) ??
+    `the version of ${target.at.toISOString().replace("T", " ").slice(0, 16)} UTC`
+  );
+}
+
+/** A rollback deployment's description (title): "Rolled back to 4f2a91c". */
+export function rollbackTitle(target: Parameters<typeof rollbackVersionName>[0]): string {
+  return `Rolled back to ${rollbackVersionName(target)}`;
+}
+
+/** The deploy log's line when the target's image is still on the server. */
+export function rollbackReuseLine(version: string): string {
+  return `Using the image built for ${version}; nothing is rebuilt.`;
+}
+
+/** The deploy log's line when a Git app's target image was pruned and is built again. */
+export function rollbackRebuildLine(version: string): string {
+  return `The image for ${version} was cleaned up, so it is built again.`;
+}
+
+/** An image app's target image is gone: the exact image is pulled again by its digest. */
+export function rollbackPullLine(version: string): string {
+  return `The image for ${version} was cleaned up, so it is pulled again by its digest.`;
+}
+
+/** A Git version whose image is gone, on an app that no longer deploys from Git. */
+export function rollbackNotGitMessage(version: string): string {
+  return `The image for ${version} was cleaned up, and this app no longer deploys from a Git repository, so it can't be rebuilt. Deploy the version you want instead.`;
+}
+
+/** The console's confirmation: 'Go back to 4f2a91c "Fix checkout totals"? …' */
+export function rollbackConfirmText(version: string, title: string): string {
+  return `Go back to ${version} "${title}"? Your current variables and settings are kept.`;
+}
 
 // ---- A container's last output in a deploy log (31b G2-01)
 

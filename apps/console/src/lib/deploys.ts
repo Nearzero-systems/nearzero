@@ -248,6 +248,7 @@ export const TRIGGER_LABELS: Record<string, string> = {
   agent: "Agent",
   redeploy: "redeploy",
   reload: "reload",
+  rollback: "rollback",
 };
 
 /**

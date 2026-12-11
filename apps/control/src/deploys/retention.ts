@@ -8,8 +8,9 @@ import { recoverQueue } from "./queue.ts";
 
 /**
  * Deployment retention (spec 11.3), hourly: each service keeps its newest 50 deployments and
- * their logs; a deleted service's rows ("removed") go after 30 days; a deleted server's rows go
- * with it. The same run starts waiting deployments a stopped control plane left without a job.
+ * their logs, and the rollback that paused its push deploys (33.2a); a deleted service's rows
+ * ("removed") go after 30 days; a deleted server's rows go with it. The same run starts waiting
+ * deployments a stopped control plane left without a job.
  */
 
 export async function pruneDeployments(db: Db): Promise<{ deleted: number; recovered: number }> {
@@ -32,7 +33,18 @@ export async function pruneDeployments(db: Db): Promise<{ deleted: number; recov
         )
         .select("ranked.id")
         .where("ranked.rank", ">", DEPLOYMENTS_KEPT_PER_SERVICE)
-        .where("ranked.status", "not in", ["queued", "building", "active", "not_running"]),
+        .where("ranked.status", "not in", ["queued", "building", "active", "not_running"])
+        // The rollback that paused its service's push deploys stays, or deleting it would
+        // resume them unseen (33.2a).
+        .where(({ not, exists, selectFrom }) =>
+          not(
+            exists(
+              selectFrom("service")
+                .select("service.id")
+                .whereRef("service.push_paused_by", "=", "ranked.id"),
+            ),
+          ),
+        ),
     )
     .executeTakeFirst();
   const removed = await db

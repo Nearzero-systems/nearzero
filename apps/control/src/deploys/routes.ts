@@ -12,7 +12,7 @@ import { recordAudit } from "../audit/audit.ts";
 import { auditActor, type WorkspaceActor, workspaceActorFor } from "../http/actor.ts";
 import type { AppEnv } from "../http/context.ts";
 import { check, readBody } from "../http/validate.ts";
-import { isOurId, ourIds } from "../projects/objects.ts";
+import { isOurId, ourIds, serviceTarget } from "../projects/objects.ts";
 import { hostDeployPrecheck } from "../service-runtime/host-mounts.ts";
 import { serviceForAction } from "../service-runtime/runtime.ts";
 import type { ControlServices } from "../services.ts";
@@ -23,16 +23,19 @@ import {
   DEPLOYMENT_COLUMNS,
   type DeploymentRow,
   deploymentView,
+  deploymentViews,
+  rollbackTargets,
   visibleDeployment,
   visibleServiceIds,
 } from "./records.ts";
+import { requestRollback, resumePushDeploys } from "./rollback.ts";
 import { EventQueue, lastEventId, sseResponse } from "./streaming.ts";
 
 /**
- * Deployments (spec 6.2, 6.3, 6.5, 8.2, 11): starting a deploy, the list with search and
- * filters, the detail page, its log (stored text and a live stream that resumes), Cancel and
- * Redeploy, a service's own list, and a live feed of status changes for the list and the bell.
- * docs/api/deploys.md documents each one.
+ * Deployments (spec 6.2, 6.3, 6.5, 8.2, 11, 33.2): starting a deploy, the list with search and
+ * filters, the detail page, its log (stored text and a live stream that resumes), Cancel,
+ * Redeploy and Redeploy this version, a service's own list, Resume push deploys, and a live feed
+ * of status changes for the list and the bell. docs/api/deploys.md documents each one.
  */
 
 const TAIL_LINES = 500;
@@ -113,7 +116,7 @@ export function deployRoutes(services: ControlServices): Hono<AppEnv> {
       .limit(50)
       .execute();
     const redact = await actor.access.textRedactor();
-    return c.json({ deployments: rows.map((item) => deploymentView(item, actor, redact)) });
+    return c.json({ deployments: await deploymentViews(db, rows, actor, redact) });
   });
 
   app.get("/deployments", async (c) => {
@@ -178,7 +181,7 @@ export function deployRoutes(services: ControlServices): Hono<AppEnv> {
       .execute();
     const redact = await actor.access.textRedactor();
     return c.json({
-      deployments: rows.map((row) => deploymentView(row, actor, redact)),
+      deployments: await deploymentViews(db, rows, actor, redact),
       total: Number(total.count),
       page: query.page,
       pageSize: query.pageSize,
@@ -214,7 +217,7 @@ export function deployRoutes(services: ControlServices): Hono<AppEnv> {
       .executeTakeFirstOrThrow();
     const redact = await actor.access.textRedactor();
     return c.json({
-      deployments: rows.map((row) => deploymentView(row, actor, redact)),
+      deployments: await deploymentViews(db, rows, actor, redact),
       failedSince: Number(failed.count),
     });
   });
@@ -240,9 +243,8 @@ export function deployRoutes(services: ControlServices): Hono<AppEnv> {
             .where("d.workspace_id", "=", actor.workspace.id)
             .executeTakeFirst();
           if (!row || !canSeeDeployment(actor, row)) continue;
-          await writer.send("deployment", {
-            deployment: deploymentView(row, actor, await actor.access.textRedactor()),
-          });
+          const [view] = await deploymentViews(db, [row], actor, await actor.access.textRedactor());
+          await writer.send("deployment", { deployment: view });
         }
       } finally {
         unsubscribe();
@@ -408,6 +410,18 @@ export function deployRoutes(services: ControlServices): Hono<AppEnv> {
     return c.json({ ...started, message: "Redeployment queued" }, 202);
   });
 
+  // "Redeploy this version" (spec 33.2, 33.2a): a rollback to this earlier deployment.
+  app.post("/deployments/:deploymentId/rollback", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    return c.json(await requestRollback(services, actor, c.req.param("deploymentId")), 202);
+  });
+
+  // Push deploys paused by a rollback deploy again (33.2a).
+  app.post("/services/:serviceId/push-deploys/resume", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    return c.json(await resumePushDeploys(services, actor, c.req.param("serviceId")));
+  });
+
   return app;
 
   async function currentStatus(id: string): Promise<DeploymentStatus | null> {
@@ -429,7 +443,19 @@ export function deployRoutes(services: ControlServices): Hono<AppEnv> {
   }
 
   async function detailOf(row: DeploymentRow, actor: WorkspaceActor) {
-    const view = deploymentView(row, actor, await actor.access.textRedactor());
+    const view = deploymentView(row, actor, await actor.access.textRedactor(), {
+      targets: await rollbackTargets(db, [row]),
+    });
+    // The rollback that paused its service's push deploys shows it, with Resume (33.2a).
+    const pausing =
+      row.service_id && row.trigger === "rollback"
+        ? await db
+            .selectFrom("service")
+            .select("id")
+            .where("id", "=", row.service_id)
+            .where("push_paused_by", "=", row.id)
+            .executeTakeFirst()
+        : undefined;
     const newer =
       row.service_id && row.status === "previous"
         ? await db
@@ -457,6 +483,19 @@ export function deployRoutes(services: ControlServices): Hono<AppEnv> {
       }),
       servingNewer: newer ? "Now serving a newer deployment" : null,
       newerDeploymentId: newer?.id ?? null,
+      pushDeploysPaused: pausing
+        ? {
+            serviceId: pausing.id,
+            canResume: actor.access.can(
+              "service.configure",
+              serviceTarget({
+                id: pausing.id,
+                project_id: row.project_id as string,
+                environment_id: row.environment_id as string,
+              }),
+            ),
+          }
+        : null,
     };
   }
 }

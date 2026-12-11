@@ -3,6 +3,7 @@ import {
   type DeployTrigger,
   HOST_SERVER_ID,
   isDatabaseKind,
+  PUSH_DEPLOYS_PAUSED,
   type ServiceKind,
 } from "@nearzero/shared";
 import { sql } from "kysely";
@@ -40,6 +41,13 @@ export interface DeployRequest {
   cleanCache?: boolean;
   /** Why Nearzero asks for it by itself (the health watch), for its log and the Logs tab. */
   reason?: string;
+  /** A rollback's target (33.2a): the earlier deployment whose version it brings back. */
+  rollbackOf?: string;
+  /**
+   * Where the code comes from, saved from the start: a rollback copies its target's, so an
+   * upload it builds from is kept and handed to the runner while it waits and builds.
+   */
+  source?: Record<string, unknown>;
 }
 
 export interface DeployRequestResult {
@@ -57,6 +65,40 @@ export interface DeployRequestResult {
 
 export const DELETING_REFUSAL = "This service is being deleted, so it can't be deployed.";
 
+/** What pushes, tags and deploy webhooks ask for: these pause after a rollback (33.2a). */
+const PUSH_TRIGGERS: ReadonlySet<DeployTrigger> = new Set(["push", "tag", "webhook"]);
+
+/**
+ * A push, tag or webhook deploy asked for while push deploys are paused (33.2a). Its callers
+ * check first and answer as for autodeploy off; this covers a rollback that landed meanwhile.
+ */
+export class PushDeploysPaused extends AppError {
+  constructor() {
+    super("conflict", PUSH_DEPLOYS_PAUSED);
+  }
+}
+
+/**
+ * Whether pushes to a service deploy nothing now (33.2a): a rollback paused them, or one is
+ * waiting or building, which a push would replace or undo as soon as it is live.
+ */
+export async function pushDeploysPaused(db: Db, serviceId: string): Promise<boolean> {
+  const service = await db
+    .selectFrom("service")
+    .select("push_paused_by")
+    .where("id", "=", serviceId)
+    .executeTakeFirst();
+  if (service?.push_paused_by) return true;
+  const rollback = await db
+    .selectFrom("deployment")
+    .select("id")
+    .where("service_id", "=", serviceId)
+    .where("trigger", "=", "rollback")
+    .where("status", "in", ["queued", "building"])
+    .executeTakeFirst();
+  return rollback !== undefined;
+}
+
 function defaultTitle(trigger: DeployTrigger): string {
   switch (trigger) {
     case "manual":
@@ -73,6 +115,8 @@ function defaultTitle(trigger: DeployTrigger): string {
       return "Redeploy";
     case "reload":
       return "Reload";
+    case "rollback":
+      return "Rollback";
   }
 }
 
@@ -139,6 +183,7 @@ export async function requestDeploy(db: Db, request: DeployRequest): Promise<Dep
         "s.app_name",
         "s.server_id",
         "s.deleting_run_id",
+        "s.push_paused_by",
         "e.name as environment_name",
         "p.name as project_name",
       ])
@@ -158,6 +203,13 @@ export async function requestDeploy(db: Db, request: DeployRequest): Promise<Dep
       .execute();
     const waiting = open.find((row) => row.status === "queued");
     const running = open.find((row) => row.status === "building");
+    // Decided under the service's lock, so a push never slips in as a rollback lands (33.2a).
+    if (
+      PUSH_TRIGGERS.has(request.trigger) &&
+      (service.push_paused_by !== null || open.some((row) => row.trigger === "rollback"))
+    ) {
+      throw new PushDeploysPaused();
+    }
     // Redeploy and Reload rebuild or restart what runs: a waiting deploy (a push, say) is never
     // turned into one of them, so its newer commit isn't lost.
     if (waiting && (request.trigger === "redeploy" || request.trigger === "reload")) {
@@ -176,6 +228,8 @@ export async function requestDeploy(db: Db, request: DeployRequest): Promise<Dep
             requested_tag: request.tag ?? null,
             clean_cache: waiting.clean_cache || request.cleanCache === true,
             reason: request.reason ?? null,
+            rollback_of: request.rollbackOf ?? null,
+            source: JSON.stringify(request.source ?? {}),
             updated_at: new Date(),
           })
           .where("id", "=", waiting.id)
@@ -221,6 +275,8 @@ export async function requestDeploy(db: Db, request: DeployRequest): Promise<Dep
         requested_tag: request.tag ?? null,
         clean_cache: request.cleanCache === true,
         reason: request.reason ?? null,
+        rollback_of: request.rollbackOf ?? null,
+        ...(request.source ? { source: JSON.stringify(request.source) } : {}),
       })
       .returning(DEPLOYMENT_COLUMNS.map((column) => column.slice(2) as never))
       .executeTakeFirstOrThrow();
@@ -404,6 +460,8 @@ export async function deployGoingOn(db: Db, target: string): Promise<boolean> {
  * Whether a deployment builds anything (G2-05): an app from Git or an uploaded archive does,
  * unless it is a Reload; an image app only pulls; a Compose stack does when one of its services
  * has a build step (a stack whose file isn't known yet counts as building); databases never do.
+ * An app's rollback counts as no build (33.2a): it reuses its target's image, and only learns
+ * on the server that the image is gone; then it says so (markBuilding).
  */
 async function deploymentBuilds(
   trx: Db,
@@ -411,6 +469,7 @@ async function deploymentBuilds(
 ): Promise<boolean> {
   if (row.service_kind !== "application" && row.service_kind !== "compose") return false;
   if (row.trigger === "reload" || !row.service_id) return false;
+  if (row.trigger === "rollback" && row.service_kind === "application") return false;
   const service = await trx
     .selectFrom("service")
     .select("settings")
@@ -463,7 +522,7 @@ export async function finishDeployment(
   const next = await db.transaction().execute(async (trx) => {
     const row = await trx
       .selectFrom("deployment")
-      .select(["id", "service_id", "status"])
+      .select(["id", "service_id", "status", "trigger"])
       .where("id", "=", deploymentId)
       .executeTakeFirst();
     if (!row) return null;
@@ -497,6 +556,9 @@ export async function finishDeployment(
         })
         .where("id", "=", row.id)
         .execute();
+      if (outcome.status === "active" && row.service_id) {
+        await pausePushesOnActive(trx, row.service_id, row);
+      }
     }
     if (!row.service_id) return null;
     const status = await settledStatus(trx, row.service_id, outcome.status);
@@ -533,6 +595,38 @@ export async function finishDeployment(
   if (outcome.status !== "cancelled") {
     await emitDeployEvent(db, silentLogger, deploymentId).catch(() => {});
   }
+}
+
+/**
+ * Push deploys after a deployment went live (33.2a): a rollback pauses them, so the next push
+ * doesn't undo it; a manual Deploy (by a person or the Agent) resumes them. Redeploy, Reload and
+ * the health watch's replacements leave the pause as it is. A manual deploy that fails or is
+ * cancelled leaves it too: the rolled-back version still serves.
+ */
+async function pausePushesOnActive(
+  trx: Db,
+  serviceId: string,
+  row: { id: string; trigger: DeployTrigger },
+): Promise<void> {
+  if (row.trigger !== "rollback" && row.trigger !== "manual" && row.trigger !== "agent") return;
+  await trx
+    .updateTable("service")
+    .set({ push_paused_by: row.trigger === "rollback" ? row.id : null })
+    .where("id", "=", serviceId)
+    .execute();
+}
+
+/**
+ * A rollback that found its target's image gone builds after all (33.2a): from then on it counts
+ * toward its server's build limit, so other builds there wait for it.
+ */
+export async function markBuilding(db: Db, deploymentId: string): Promise<void> {
+  await db
+    .updateTable("deployment")
+    .set({ builds: true })
+    .where("id", "=", deploymentId)
+    .where("status", "=", "building")
+    .execute();
 }
 
 /**

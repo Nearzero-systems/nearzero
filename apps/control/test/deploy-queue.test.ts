@@ -209,7 +209,9 @@ describe("a push while the waiting deploy is cancelled (B1-37, spec 23.1)", () =
   test("cancel and a push at once: either the push is cancelled where it shows, or it gets its own deploy", async () => {
     const app = await gitApp();
     for (let round = 0; round < 5; round++) {
-      await sql`truncate job, deployment cascade`.execute(h.test.db);
+      // Deleted, not truncated: a truncate would cascade to the service through its push pause.
+      await sql`truncate job cascade`.execute(h.test.db);
+      await sql`delete from deployment`.execute(h.test.db);
       const waiting = await requestDeploy(h.test.db, {
         serviceId: app.id,
         workspaceId: app.workspaceId,

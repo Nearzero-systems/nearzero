@@ -20,7 +20,15 @@ export type DeploymentStatus =
   | "cancelled"
   | "removed";
 
-export type DeployTrigger = "push" | "tag" | "webhook" | "manual" | "agent" | "redeploy" | "reload";
+export type DeployTrigger =
+  | "push"
+  | "tag"
+  | "webhook"
+  | "manual"
+  | "agent"
+  | "redeploy"
+  | "reload"
+  | "rollback";
 
 export interface DeploymentView {
   id: string;

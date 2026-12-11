@@ -8,6 +8,7 @@ import {
   test,
 } from "bun:test";
 import { createHmac } from "node:crypto";
+import { PUSH_DEPLOYS_PAUSED } from "@nearzero/shared";
 import { sql } from "kysely";
 import { ObjectRegistry } from "../src/access/objects.ts";
 import { forgetInstallationTokens } from "../src/git-providers/github.ts";
@@ -478,6 +479,27 @@ describe("webhook calls GitHub can send (31b G2-04, 31d G4-17)", () => {
     expect(elsewhere.body.deployed).toBe(false);
   });
 
+  test("after a rollback every call deploys nothing, a ping included, until Resume (33.2a)", async () => {
+    const id = await app({ servicePort: 3000 });
+    await owner.put(`/services/${id}/source`, {
+      type: "git",
+      url: "https://github.com/acme/web.git",
+      branch: "main",
+    });
+    const path = await webhookPath(id);
+    await pauseByRollback(id);
+    const pushed = await call(path, bigPush(), { "x-github-event": "push" });
+    expect(pushed.status).toBe(200);
+    expect(pushed.body).toEqual({ deployed: false, message: PUSH_DEPLOYS_PAUSED });
+    const plain = await h.browser().request("POST", path);
+    expect(plain.body).toEqual({ deployed: false, message: PUSH_DEPLOYS_PAUSED });
+    const ping = await call(path, { zen: "Hi" }, { "x-github-event": "ping" });
+    expect(ping.body).toEqual({ deployed: false, message: PUSH_DEPLOYS_PAUSED });
+    expect(await deploymentsOf(id)).toHaveLength(1);
+    await owner.post(`/services/${id}/push-deploys/resume`, {});
+    expect((await call(path, bigPush(), { "x-github-event": "push" })).status).toBe(202);
+  });
+
   test("a GET deploys nothing and says to use POST, whatever the token", async () => {
     const id = await app({ image: "acme/web:latest", servicePort: 80 });
     const path = await webhookPath(id);
@@ -605,7 +627,60 @@ describe("GitHub App pushes (30c R3-39, B1-40)", () => {
     expect(third.body.duplicate).toBe(true);
     expect(await deploymentsOf(id)).toHaveLength(1);
   });
+
+  test("after a rollback a push deploys nothing until push deploys are resumed (33.2a)", async () => {
+    const providerId = await connectGithub();
+    const id = await linkedApp(providerId);
+    const rolledBack = await pauseByRollback(id);
+    const paused = await send(providerId, push("Ship the cart"));
+    expect(paused.status).toBe(200);
+    expect(paused.body.services[0]).toEqual({
+      serviceId: id,
+      deployed: false,
+      message: PUSH_DEPLOYS_PAUSED,
+    });
+    expect((await deploymentsOf(id)).map((row) => row.id)).toEqual([rolledBack]);
+    expect((await owner.post(`/services/${id}/push-deploys/resume`, {})).status).toBe(200);
+    const deployed = await send(providerId, push("Ship the cart"));
+    expect(deployed.status).toBe(202);
+    expect(await deploymentsOf(id)).toHaveLength(2);
+  });
 });
+
+/** Marks the service as rolled back, as an active rollback leaves it (33.2a). */
+async function pauseByRollback(serviceId: string): Promise<string> {
+  const service = await h.test.db
+    .selectFrom("service")
+    .select(["workspace_id", "project_id", "environment_id", "app_name"])
+    .where("id", "=", serviceId)
+    .executeTakeFirstOrThrow();
+  const row = await h.test.db
+    .insertInto("deployment")
+    .values({
+      workspace_id: service.workspace_id,
+      service_id: serviceId,
+      project_id: service.project_id,
+      environment_id: service.environment_id,
+      service_kind: "application",
+      service_name: "web",
+      app_name: service.app_name,
+      project_name: "Shop",
+      environment_name: "development",
+      server_name: "Nearzero host",
+      status: "active",
+      trigger: "rollback",
+      title: "Rolled back to aaaaaaa",
+      finished_at: new Date(),
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await h.test.db
+    .updateTable("service")
+    .set({ push_paused_by: row.id })
+    .where("id", "=", serviceId)
+    .execute();
+  return row.id;
+}
 
 describe("GitLab, Bitbucket and Gitea webhooks with a secret (B1-42, 30c R3-36, 24 G4)", () => {
   async function gitlabApp() {

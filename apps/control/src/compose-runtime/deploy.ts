@@ -489,12 +489,18 @@ function hostnameRouteLabels(routes: HostnameRoute[], fallback: string | null): 
   });
 }
 
+/** A Compose service's rollback until its own pipeline lands (spec 33.2a "Compose"). */
+export const COMPOSE_ROLLBACK_UNAVAILABLE = "Compose rollbacks aren't available yet.";
+
 export async function deployCompose(
   ctx: PipelineContext,
   service: ServiceRow,
 ): Promise<DeployOutcome> {
   const { services, deployment, log, ops } = ctx;
   const { db } = services;
+  // Rollbacks of Compose services (33.2a) run the target's Compose files and images. Until they
+  // do, one fails here, before anything changes: the running version keeps serving.
+  if (deployment.trigger === "rollback") throw new DeployFailure(COMPOSE_ROLLBACK_UNAVAILABLE);
   const source = composeSourceOf(service.settings);
   if (!source) throw new DeployFailure(NO_COMPOSE_FILE);
   const onHost = ops.target === HOST_TARGET;

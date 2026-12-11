@@ -9,7 +9,7 @@ Conventions (errors, cookies, `Cache-Control: no-store`) are those of [identity.
 | Action | Needs (members: on the service) |
 | --- | --- |
 | See deployments, their logs and live streams, runtime logs, containers | Access to the service (`service.deployments`); a removed service's rows: owners and admins |
-| Deploy, redeploy, cancel, start, stop, reload, terminal, see the webhook URL | Deploy rights (`service.deploy`) |
+| Deploy, redeploy, roll back (Redeploy this version), cancel, start, stop, reload, terminal, see the webhook URL | Deploy rights (`service.deploy`) |
 | Change source, builder, ports, mounts, deploy settings, create or replace the webhook, Make public / private | Configure rights (`service.configure`, "Create services"); replacing the webhook also needs deploy rights |
 | Use a saved SSH key for a Git source | "Use the workspace's SSH keys" |
 | Connection details (URLs with the password masked) | Access to the service |
@@ -22,7 +22,8 @@ Per-service logs, containers and terminals follow the service's own rights above
 ```ts
 type DeploymentStatus = "queued" | "building" | "active" | "previous" | "not_running" | "failed" | "cancelled" | "removed";
 // Labels (DEPLOYMENT_STATUS_LABELS): Queued, Building, Active, Previous version, Not running, Failed, Cancelled, Removed.
-type DeployTrigger = "push" | "webhook" | "manual" | "agent";
+type DeployTrigger = "push" | "tag" | "webhook" | "manual" | "agent" | "redeploy" | "reload" | "rollback";
+// Labels (DEPLOY_TRIGGER_LABELS): …, "Rollback" (spec 33.2).
 
 interface DeploymentView {
   id: string; status: DeploymentStatus; statusLabel: string; trigger: DeployTrigger;
@@ -40,7 +41,10 @@ interface DeploymentView {
   durationMs: number | null;           // while building: so far ("… so far")
   running: boolean;
   log: { lines: number; bytes: number; truncated: boolean };
-  can: { cancel: boolean; redeploy: boolean };
+  can: { cancel: boolean; redeploy: boolean; rollback: boolean };
+  // rollback: a "previous" deployment of an app or Compose service, for someone with deploy rights (33.2a)
+  rollbackOf: { id: string; commit: string | null; title: string } | null;
+  // a rollback's target: the deployment it went back to; null for other triggers, or once the target was pruned
 }
 ```
 
@@ -54,6 +58,8 @@ interface ServiceDeploySummary {
 }
 // ServiceView & { deploy: ServiceDeploySummary }
 ```
+
+`GET /services/:id` also answers `pushDeploysPaused: { deploymentId, commit, at } | null` (spec 33.2a): the rollback that paused push deploys, its commit (null for an image or upload version without one), and when it went live. See "Rollbacks" below.
 
 **Changes waiting** (spec 32.27c). Each successful deploy of an application or a database records in `deployment.applied` what it applied: one SHA-256 fingerprint of canonical JSON (keys sorted, salted with the group and the service id) per group, never the values (`apps/control/src/deploys/applied.ts`). The groups:
 
@@ -76,11 +82,13 @@ Rows outlive their service: deleting a service marks its rows `removed` (service
 | `GET /services/:serviceId/deployments` | | `{ deployments: DeploymentView[] }` newest first (the service's Deployments panel) |
 | `GET /deployments?search=&status=&type=&pageSize=&page=&serviceId=` | `status`: a status or `all`; `type`: `all`, `application`, `compose`, `database`; `pageSize` 10, 25, 50 (default) or 100 | `{ deployments, total, page, pageSize }` ("N total"); search covers service, project, environment, server, title and commit |
 | `GET /deployments/recent?since=<iso>` | | `{ deployments (newest 8), failedSince }`: the bell; `since` defaults to 24 hours ago |
-| `GET /deployments/:id` | | `{ deployment: DeploymentView & { urls: string[], servingNewer: "Now serving a newer deployment" \| null, newerDeploymentId } }`. Missing or not visible: 404 "Deployment not found. This deployment may have been removed or filtered out." |
+| `GET /deployments/:id` | | `{ deployment: DeploymentView & { urls: string[], servingNewer: "Now serving a newer deployment" \| null, newerDeploymentId, pushDeploysPaused: { serviceId, canResume } \| null } }` (`pushDeploysPaused` only on the rollback that paused its service's push deploys; `canResume` with configure rights). Missing or not visible: 404 "Deployment not found. This deployment may have been removed or filtered out." |
 | `GET /deployments/:id/log?lines=all` | | `{ text, totalLines, shownFrom, complete, truncated, failure, lastEventId }`: the last 500 lines unless `lines=all` ("Load all"); `failure` is `{ line, text, message: "Failure detected on line N: …" }` for failed deployments; `lastEventId` resumes the live stream right after this text; `complete` is true only when the deployment has finished and every line is shown (queued and building: false, follow the stream). Output past 5 MB keeps its first 1 MB and its last 4 MB in whole lines, with one line where the middle was left out ("… 3.2 MB of output (41,233 lines) from the middle of this log were left out here. …") and `truncated: true`; the pipeline's own lines are always kept (G2-02) |
 | `GET /deployments/:id/events` | SSE, below | |
 | `POST /deployments/:id/cancel` | | `{ cancelled, stopping, message }`: a queued one ends at once ("Deployment cancelled"); a building one stops within seconds ("Cancelling. …the running version keeps serving."); finished: 409 |
 | `POST /deployments/:id/redeploy` | | 202 as for a new deploy, `message: "Redeployment queued"`; then follow `deployment.id` ("Waiting for logs" → open it). Not for databases (deploy them from their page) or while building |
+| `POST /deployments/:id/rollback` | | 202 `{ deployment, replaced, waiting, message }`: Redeploy this version, below |
+| `POST /services/:serviceId/push-deploys/resume` | | 200 `{ resumed, message }`: below |
 | `GET /deployments/stream` | SSE | `deployment` events `{ deployment: DeploymentView }` whenever a visible deployment changes status (the live list and the bell) |
 
 **The queue** (6.5, 6.6, 23.1): exactly one deployment per service builds at a time and at most one waits. A request while one waits replaces the waiting one (it keeps its id and takes the newer trigger, commit and title); a request while one builds queues one more after it. Pushes are never dropped. Unique indexes in the database back this up. A cancel of a waiting deployment takes the same lock on the service as a request, so a push that lands at the same moment is either in the cancelled deployment (where the list shows it) or a deployment of its own, never written onto one already cancelled. Each deployment has one job: enqueueing locks the deployment's row, and a job that finds its deployment building under another job leaves it alone; only the job that started it picks it up again after a restart. When the pipeline ends, how it ended is saved on the deployment (`pipeline_outcome`, migration 0768) before its record is written; recording is tried again on a database error, and a later attempt of the job records the saved outcome instead of deploying again. A job that finds its deployment already finished starts the service's waiting deployment if nothing else did, and a notification that fails never holds up the next deploy. Nothing is deployed to a server being deleted (spec 32.29b): every deploy request (the console, Redeploy, Reload, pushes, webhooks, the health watch, the Agent) answers 409 "<server> is being deleted." while its delete runs, with the server's row locked before the service's, as the delete locks them, so a delete starting meanwhile waits for the request or the request for it.
@@ -90,6 +98,29 @@ Rows outlive their service: deleting a service marks its rows `removed` (service
 **Hostnames**: before routing, every registered hostname provider is asked (see "For other milestones"); each route is written through the routing module as `s-<service id>-<hash>`, pointing at the new container; routes the providers no longer give are removed; the providers' notes are written to the log. With none: "Deployment complete. This app has no domain yet, so it isn't reachable from the internet. …". With some: "Deployment complete. It's live at: <url>, …".
 
 **Databases**: the image is pulled, the data volume (`<app name>-data`) created, the old container stopped (two can't share the volume), the new one started with generated credentials, the public port published when public, and given up to 120 seconds to answer (pg_isready, mysqladmin / mariadb-admin ping, mongosh ping on the real server, redis-cli ping; libSQL: running). A MongoDB replica set runs with `--replSet rs0 --keyFile` (the key file derived from the password, owned by the image's mongodb user) and the first start initializes the set; the user is created by the image. If the new container doesn't come up, or the deploy is cancelled (while the old one stops, while the new one waits to be ready, or while a replica set is set up), the new container is removed and the old one starts again, with operations a cancel doesn't stop (32.29a). Once the new one is ready, the deploy finishes as an application's does: a cancel then still removes the old container, syncs published ports and ends active, with the same last line, and an old container that can't be removed is named in the same warning.
+
+## Rollbacks (spec 33.2, 33.2a)
+
+**Redeploy this version** (`POST /deployments/:id/rollback`, deploy rights) starts a new deployment with trigger `rollback` that goes back to an earlier version's code and image, with today's variables, domains, ports, mounts and other settings. It answers 202:
+
+```ts
+{
+  deployment: DeploymentView;   // trigger "rollback", title "Rolled back to 4f2a91c", rollbackOf { id, commit, title }
+  replaced: boolean;            // it took the place of a deploy that was waiting
+  waiting: boolean;             // it waits behind a building deploy
+  message: "Rollback started" | "Rollback queued. It starts when the running deploy ends." | "A deploy was already waiting; this rollback replaces it.";
+}
+```
+
+- Only a `previous` deployment of an app or Compose service that still exists: anything else answers 409 "Only an earlier version that deployed successfully can be redeployed." A database's answers 409 "Databases can't be rolled back, because their data isn't versioned. Restore a backup on the database's Backups tab instead." Not visible: 404, as `GET /deployments/:id`. The server being deleted: 409 as for any deploy.
+- The queue as for a manual deploy: it waits behind a building deploy and replaces a waiting one; a later manual deploy replaces a waiting rollback (and is a plain deploy again).
+- The title: "Rolled back to 4f2a91c" (7-character commit), "Rolled back to nginx@sha256:1a2b3c4" for an image app (the digest's first 7 hex characters), else "Rolled back to the version of 2026-12-09 14:05 UTC" (when the target went live).
+- The rollback copies its target's `source`, commit (`requested_commit`) and tag. **Apps**: when the target's image is still on the server (`image.list` by reference), nothing is built: "Using the image built for 4f2a91c; nothing is rebuilt.", and the deployment doesn't count as a build until it has to build. Otherwise a Git app builds the target's commit again with today's connection and build settings ("The image for 4f2a91c was cleaned up, so it is built again."); an image app pulls the digest it recorded (`image_digest`, "…so it is pulled again by its digest."), and fails before anything changes when there is none ("The image for this version was cleaned up and its exact digest wasn't recorded, …"); an upload app builds the upload it was built from while that is kept, else fails ("…its upload was replaced, so it can't be rebuilt. Upload that version again."). The rollout is a deploy's: listen check, switch, old version stops. **Compose** rollbacks fail for now: "Compose rollbacks aren't available yet."
+- Audit: `service.rollback-requested` (`deploymentId`, `rollbackOf`, `replaced`).
+
+**Push deploys pause.** A rollback that becomes active pauses push deploys of its service (`service.push_paused_by`, migration 0994): GitHub App pushes, provider webhooks and deploy webhook calls record nothing and answer as for Autodeploy off, with "Push deploys are paused because you rolled back. Resume them on the service." (a webhook: 200 `{ deployed: false, message }`; a GitHub App push: that service's entry `{ serviceId, deployed: false, message }`). The same holds while a rollback waits or builds, so a push can't take its place. A manual Deploy (trigger `manual` or `agent`) that goes live, Resume, and a later rollback clear it (the later rollback pauses in its own name); Redeploy, Reload and health-watch replacements leave it. A failed or cancelled deploy changes nothing.
+
+`POST /services/:serviceId/push-deploys/resume` (configure rights, 403 otherwise) answers 200 `{ resumed: true, message: "Push deploys resumed. The next push deploys." }`, or `{ resumed: false, message: "Push deploys aren't paused." }`. Audit: `service.push-deploys-resumed`. Retention never prunes the rollback that paused its service's push deploys.
 
 **Clean cache**: `cleanCache` on a deploy, or the service's Clean cache switch, builds without cached layers (`--no-cache`, `pack --clear-cache`).
 
@@ -186,12 +217,13 @@ The token is `nzw1.<id>.<secret>`; the access log shows the address as `nzw1.<id
 - **Git sources**: a push deploys by the trigger, branch and watch paths, at its commit; a push to the branch whose head commit message contains `[skip ci]`, `[ci skip]`, `[no ci]`, `[skip actions]` or `[actions skip]` (any case) doesn't ("The head commit's message contains [skip ci], so this push doesn't deploy."); new tags with the On tag trigger always deploy. A provider-linked source ignores pushes naming another repository. A plain call deploys the branch's newest commit.
 - **Image sources**: a Docker Hub webhook, or GitHub's `package` / `registry_package` event for a container (published or updated), redeploys only when the pushed image is the app's (Docker's reading: `nginx` is `docker.io/library/nginx`, registries compared by host) and its tag is the app's (`latest` when the app names none); otherwise "Not deployed: <registry> pushed <image>, and this app runs <image>." or "…pushed the tag dev, and this app runs the tag latest…", and nothing is queued. A call with no image details redeploys the configured image, pulled again.
 - **Upload sources** have nothing to redeploy from: a call answers so and deploys nothing.
+- **After a rollback** (33.2a) every call, a Git host's ping included, answers 200 `{ deployed: false, message: "Push deploys are paused because you rolled back. Resume them on the service." }` until push deploys are resumed.
 
 `shouldDeployPush`, `skipKeyword` and `readPushBody` in `apps/control/src/webhooks/push-rules.ts` are the push rules the GitHub App's webhook and the GitLab, Bitbucket and Gitea checks (git-providers.md) share.
 
 ## The runner's side
 
-New commands (`packages/shared/src/runner-protocol.ts`, `runner/src/commands.ts`; additive, protocol 1): `source.git` (streams; shallow fetch of a branch, commit or tag, SSH key in a 0600 file for the fetch only), `source.archive` (streams; downloads `GET /api/v1/runner/uploads/:id` with the runner's credential — only while a deploy using it builds on that server — checks size and SHA-256, unpacks safely), `app.build` (streams; detection, tool checks, the builders), `container.exec-capture` (a command's exit code and output, secrets cut out), `image.list` (by label or reference), `workdir.remove`; `container.create` takes `files` (written into the container before it starts) and `stopTimeoutSeconds`; `container.inspect` adds `restartCount`, `health`, `finishedAt`, `oomKilled`. Images are tagged `nearzero/<app name>:<deployment>` and labelled `dev.nearzero.service` / `dev.nearzero.deployment`; the newest three successful ones are kept.
+New commands (`packages/shared/src/runner-protocol.ts`, `runner/src/commands.ts`; additive, protocol 1): `source.git` (streams; shallow fetch of a branch, commit or tag, SSH key in a 0600 file for the fetch only), `source.archive` (streams; downloads `GET /api/v1/runner/uploads/:id` with the runner's credential — only while a deploy using it builds on that server — checks size and SHA-256, unpacks safely), `app.build` (streams; detection, tool checks, the builders), `container.exec-capture` (a command's exit code and output, secrets cut out), `image.list` (by label or reference), `workdir.remove`; `container.create` takes `files` (written into the container before it starts) and `stopTimeoutSeconds`; `container.inspect` adds `restartCount`, `health`, `finishedAt`, `oomKilled`; `image.pull` answers the pulled image's `digest` (spec 33.2a), saved as `deployment.image_digest`. Images are tagged `nearzero/<app name>:<deployment>` and labelled `dev.nearzero.service` / `dev.nearzero.deployment`; the newest three successful ones are kept.
 
 Builder tools are pinned with checksums in `runner/tools/pins.ts` (Railpack 0.43.0 and 0.42.0 with their BuildKit frontends by digest, Nixpacks 1.41.0, pack 0.40.10, the static server `nginx:1.30.6-alpine`) and installed by `runner/tools/install.ts` into `/usr/local/lib/nearzero/builders/<tool>/<version>/` (`bin/` on PATH). The production image carries them, with `git` and `openssh-client`; server setup installs the same files.
 
@@ -208,8 +240,8 @@ Builder tools are pinned with checksums in `runner/tools/pins.ts` (Railpack 0.43
 
 ## Audit events
 
-`service.deploy-requested`, `deployment.cancelled`, `service.start`, `service.stop`, `service.reload`, `service.source-changed`, `service.source-uploaded`, `service.build-changed`, `service.ports-changed`, `service.mounts-changed`, `service.deploy-settings-changed`, `service.webhook-created`, `service.webhook-replaced`, `service.made-public`, `service.made-private`, `terminal.opened`.
+`service.deploy-requested`, `service.rollback-requested`, `service.push-deploys-resumed`, `deployment.cancelled`, `service.start`, `service.stop`, `service.reload`, `service.source-changed`, `service.source-uploaded`, `service.build-changed`, `service.ports-changed`, `service.mounts-changed`, `service.deploy-settings-changed`, `service.webhook-created`, `service.webhook-replaced`, `service.made-public`, `service.made-private`, `terminal.opened`.
 
 ## Code map
 
-`apps/control/src/`: `deploys/` (queue, job, pipeline, records, log and live bus, hostname providers, retention, SSE helpers, routes), `service-runtime/` (app settings, database container rules, server operations, runtime actions, settings changes, teardown, routes), `sources/uploads.ts`, `webhooks/` (tokens, push rules, the public endpoint). `runner/src/`: `sources/` (git, archive, zip), `builds/` (detection, tools, builders), `docker/tar.ts`; `runner/tools/` (pins, installer). Migration 0200. Tests: `apps/control/test/deploys.test.ts` (a fake runner speaking the real protocol), `push-rules.test.ts`, `packages/shared/test/deploys.test.ts`, `runner/test/sources.test.ts`, and the Docker-in-Docker suite `e2e/deploys/deploys.e2e.ts` (`bun run --cwd e2e test:deploys`).
+`apps/control/src/`: `deploys/` (queue, job, pipeline, records, log and live bus, hostname providers, retention, SSE helpers, routes), `service-runtime/` (app settings, database container rules, server operations, runtime actions, settings changes, teardown, routes), `sources/uploads.ts`, `webhooks/` (tokens, push rules, the public endpoint). `runner/src/`: `sources/` (git, archive, zip), `builds/` (detection, tools, builders), `docker/tar.ts`; `runner/tools/` (pins, installer). Migrations 0200, 0992 (rollbacks) and 0994 (push pause); `deploys/rollback.ts` (Redeploy this version, Resume). Tests: `apps/control/test/deploys.test.ts` (a fake runner speaking the real protocol), `rollbacks.test.ts`, `push-rules.test.ts`, `packages/shared/test/deploys.test.ts`, `runner/test/sources.test.ts`, and the Docker-in-Docker suite `e2e/deploys/deploys.e2e.ts` (`bun run --cwd e2e test:deploys`).

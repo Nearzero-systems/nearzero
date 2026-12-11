@@ -52,7 +52,20 @@ export interface DeploymentView {
   durationMs: number | null;
   running: boolean;
   log: { lines: number; bytes: number; truncated: boolean };
-  can: { cancel: boolean; redeploy: boolean };
+  /** For a rollback (33.2a), the earlier deployment it went back to; null otherwise or once gone. */
+  rollbackOf: RollbackOfView | null;
+  can: {
+    cancel: boolean;
+    redeploy: boolean;
+    /** "Redeploy this version" (33.2): an earlier successful version of an app or Compose. */
+    rollback: boolean;
+  };
+}
+
+export interface RollbackOfView {
+  id: string;
+  commit: string | null;
+  title: string;
 }
 
 export const DEPLOYMENT_COLUMNS = [
@@ -90,6 +103,8 @@ export const DEPLOYMENT_COLUMNS = [
   "d.builds",
   "d.pipeline_outcome",
   "d.reason",
+  "d.rollback_of",
+  "d.image_digest",
   "d.created_at",
   "d.started_at",
   "d.finished_at",
@@ -111,8 +126,13 @@ export function deploymentView(
   row: DeploymentRow,
   actor: WorkspaceActor | null,
   redact: Redactor = (text) => text,
-  now = Date.now(),
+  extra: {
+    now?: number;
+    /** The rollback targets of the rows shown, by id (rollbackTargets). */
+    targets?: ReadonlyMap<string, RollbackOfView>;
+  } = {},
 ): DeploymentView {
+  const now = extra.now ?? Date.now();
   const kind = row.service_kind as ServiceKind;
   const end = row.finished_at?.getTime() ?? (row.status === "building" ? now : null);
   const target =
@@ -165,12 +185,57 @@ export function deploymentView(
     durationMs: row.started_at && end !== null ? Math.max(0, end - row.started_at.getTime()) : null,
     running: row.status === "building",
     log: { lines: row.log_lines, bytes: row.log_bytes, truncated: row.log_truncated },
+    rollbackOf: row.rollback_of ? (extra.targets?.get(row.rollback_of) ?? null) : null,
     can: {
       cancel: canDeploy && isDeploymentOpen(row.status),
       redeploy:
         canDeploy && row.status !== "building" && row.status !== "removed" && !isDatabaseKind(kind),
+      rollback: canDeploy && rollbackable(row),
     },
   };
+}
+
+/**
+ * Whether a deployment is one a rollback can go back to (33.2a): an earlier version that deployed
+ * successfully ("previous"), of an app or a Compose service that still exists.
+ */
+export function rollbackable(row: Pick<DeploymentRow, "status" | "service_id" | "service_kind">) {
+  return (
+    row.status === "previous" &&
+    row.service_id !== null &&
+    (row.service_kind === "application" || row.service_kind === "compose")
+  );
+}
+
+/** The deployments the given rollbacks went back to, as their views name them (33.2a). */
+export async function rollbackTargets(
+  db: Db,
+  rows: readonly Pick<DeploymentRow, "rollback_of">[],
+): Promise<Map<string, RollbackOfView>> {
+  const ids = [...new Set(rows.flatMap((row) => (row.rollback_of ? [row.rollback_of] : [])))];
+  if (ids.length === 0) return new Map();
+  const targets = await db
+    .selectFrom("deployment")
+    .select(["id", "commit_hash", "title"])
+    .where("id", "in", ids)
+    .execute();
+  return new Map(
+    targets.map((target) => [
+      target.id,
+      { id: target.id, commit: target.commit_hash, title: target.title },
+    ]),
+  );
+}
+
+/** Views of deployment rows, with their rollback targets read in one query. */
+export async function deploymentViews(
+  db: Db,
+  rows: readonly DeploymentRow[],
+  actor: WorkspaceActor | null,
+  redact: Redactor = (text) => text,
+): Promise<DeploymentView[]> {
+  const targets = await rollbackTargets(db, rows);
+  return rows.map((row) => deploymentView(row, actor, redact, { targets }));
 }
 
 /**
@@ -287,4 +352,32 @@ export async function deploySummaries(
     }
   }
   return out;
+}
+
+/** A service's push pause as its view shows it (33.2a), or null when pushes deploy. */
+export interface PushDeploysPausedView {
+  /** The rollback deployment that paused them. */
+  deploymentId: string;
+  /** The commit it went back to, when it has one. */
+  commit: string | null;
+  /** When it went live and paused them. */
+  at: string;
+}
+
+export async function pushDeploysPausedView(
+  db: Db,
+  serviceId: string,
+): Promise<PushDeploysPausedView | null> {
+  const row = await db
+    .selectFrom("service as s")
+    .innerJoin("deployment as d", "d.id", "s.push_paused_by")
+    .select(["d.id", "d.commit_hash", "d.finished_at", "d.updated_at"])
+    .where("s.id", "=", serviceId)
+    .executeTakeFirst();
+  if (!row) return null;
+  return {
+    deploymentId: row.id,
+    commit: row.commit_hash,
+    at: (row.finished_at ?? row.updated_at).toISOString(),
+  };
 }
