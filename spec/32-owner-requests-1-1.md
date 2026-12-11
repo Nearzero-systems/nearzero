@@ -792,3 +792,43 @@ The owner asked for logs that are readable everywhere: apps' colour codes showed
 
 - A request log line with colour codes shows its status in colour, with no `[0m` and no raw timestamp. Its error line is marked. Light, dark and 375px are all checked in a browser.
 - The parser has unit tests for colours, escapes, progress redraws, levels and plain text.
+## 32.33 Analytics by service (2026-12-11)
+
+The owner asked to see which service each request went to (in place of the Duration column), to filter requests by service, and for a Refresh button that shows when the page was last refreshed.
+
+- **Service column.** The request table's Duration column becomes Service: the name of the service the router sent the request to, linking to its page.
+  - The service comes from the names the runner gives a service's routes (`nz-s-<service id>-<hash>`), which the router logs with each request: its service name first, then its router name (an HTTP-to-HTTPS redirect has only the router).
+  - A request no service's route matched shows "No service" ("—" from 640 to 1279px, where the Service column stays about as narrow as Duration was, with names cut at 5rem). Its hover text: "No app has this address and path, so the router answered the request itself (usually a 404)." These are mostly scanners hitting the server's IP address.
+  - A service that was deleted shows "Removed service", without a link. Services of another workspace show their name to instance administrators, without a link.
+  - Someone who isn't an instance administrator only ever sees requests to their own services (32.13), so only those names.
+  - Duration stays in the request's detail and in the median and 95th percentile. The detail's Routing section starts with Service (with its project and environment); the router's own names follow as "Router" and "Router's service".
+  - Phones: the service has a third line of its own under the time, so it never narrows the request on the first line.
+- **Service filter.** A select beside Country:
+  - "All services", then every service with requests in the range under the other filters, the busiest first, each as "name (project · environment)". "No service" comes last among equals.
+  - The service picked stays in the list even with no requests in the range.
+  - Every number on the page follows it (stats, chart, busiest hosts, countries, table), and "Clear filters" clears it.
+  - The API takes `service=<id>` or `service=none`. Anything else is a 400: "That isn't a service the filter knows. Pick one from the list."
+- **Refresh and Last refreshed.**
+  - Refresh reads the log again in place, keeping the filters, page and scroll position.
+  - Beside it, "Last refreshed 13:42:27", in the browser's clock, from the time the control plane read the log. After a minute it adds "· 3 min ago" (then hours), updated every 15 seconds.
+  - On phones they wrap under the title.
+
+**Acceptance (32.33)**
+
+- Control tests:
+  - each request's service from its router names;
+  - "No service";
+  - "Removed service";
+  - the filter by a service, by "none" and in either case;
+  - the 400;
+  - what the filter offers;
+  - a member sees only their own service's name.
+- Browser tests, in light and dark at 375 and 1280px:
+  - the Service header;
+  - a request's service links to its page;
+  - "No service";
+  - no cell spills and nothing scrolls sideways;
+  - the filter narrows the table and the address keeps it;
+  - Refresh shows a request that came in since and moves "Last refreshed" on;
+  - the detail names the service;
+  - a click on the service opens its page.

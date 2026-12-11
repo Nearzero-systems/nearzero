@@ -8,6 +8,8 @@ import {
   countryFlag,
   countryName,
   durationText,
+  lastRefreshedText,
+  NO_SERVICE,
   STATUS_CLASSES,
 } from "@nearzero/shared/browser";
 import AnalyticsDialogs from "../../../../components/analytics/AnalyticsDialogs.astro";
@@ -23,12 +25,12 @@ import StatusPill from "../../../../components/ui/StatusPill.astro";
 import TableWrap from "../../../../components/ui/TableWrap.astro";
 import AppShell from "../../../../layouts/AppShell.astro";
 import { isApiError } from "../../../../lib/api-error.ts";
-import type { AnalyticsPageView } from "../../../../lib/data/index.ts";
+import type { AnalyticsPageView, AnalyticsServiceView } from "../../../../lib/data/index.ts";
 import { chartHtml } from "../../../../lib/line-chart.ts";
 import { hostText, requestText, requestUrl, valueText } from "../../../../lib/long-text.ts";
 import { localTime, statusPill, utcOfLocalInput } from "../../../../lib/m10.ts";
 import { dashboardContext } from "../../../../lib/page.ts";
-import { dashboardPath } from "../../../../lib/routes.ts";
+import { dashboardPath, servicePath } from "../../../../lib/routes.ts";
 
 // Analytics (spec 13): the requests the Nearzero host's router handled. Instance administrators
 // see every workspace's; anyone else with "See Analytics" sees only the requests to their own
@@ -52,6 +54,15 @@ const countryValue = /^[a-z]{2}$/i.test(countryParam) ? countryParam.toUpperCase
 const country = COUNTRY_VALUE_PATTERN.test(countryValue) ? countryValue : "";
 if (country) params.set("country", country);
 else params.delete("country");
+// One service (spec 32.33): its id, or "none" for requests that reached no service.
+const serviceParam = (params.get("service") ?? "").trim().toLowerCase();
+const service =
+  serviceParam === NO_SERVICE ||
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(serviceParam)
+    ? serviceParam
+    : "";
+if (service) params.set("service", service);
+else params.delete("service");
 const range = (ANALYTICS_RANGES as readonly string[]).includes(params.get("range") ?? "")
   ? (params.get("range") as string)
   : "24h";
@@ -91,7 +102,8 @@ const href = (changes: Record<string, string | null>) => {
   const text = next.toString();
   return text ? `${base}?${text}` : base;
 };
-const filtered = Boolean(search) || statuses.length > 0 || range !== "24h" || Boolean(country);
+const filtered =
+  Boolean(search) || statuses.length > 0 || range !== "24h" || Boolean(country) || Boolean(service);
 const stats = page?.stats;
 const percent = stats && stats.requests > 0 ? `${Math.round(stats.errorRate * 1000) / 10}%` : "0%";
 const chart = page
@@ -131,6 +143,30 @@ const optionText = (value: string) => {
   const flag = countryFlag(value);
   return `${flag ? `${flag} ` : ""}${countryName(value)}`;
 };
+// The service filter (spec 32.33) offers every service in the range, and keeps the one picked.
+const serviceText = (view: AnalyticsServiceView | null) =>
+  view
+    ? `${view.name}${view.project && view.environment ? ` (${view.project} · ${view.environment})` : ""}`
+    : ANALYTICS_MESSAGES.noService;
+const serviceOptions = page
+  ? [
+      ...(service && !page.serviceChoices.some((item) => item.value === service)
+        ? [
+            {
+              value: service,
+              service: service === NO_SERVICE ? null : page.selectedService,
+              requests: 0,
+              errors: 0,
+            },
+          ]
+        : []),
+      ...page.serviceChoices,
+    ]
+  : [];
+const serviceHref = (view: AnalyticsServiceView) =>
+  view.projectId && view.environmentId
+    ? servicePath(ctx.workspace.slug, view.projectId, view.environmentId, view.id)
+    : null;
 // The two date fields always show the window's days (redrawn in the browser's own zone).
 const dayOf = (iso: string | undefined) => (iso ? iso.slice(0, 10) : "");
 ---
@@ -157,6 +193,9 @@ const dayOf = (iso: string | undefined) => (iso ? iso.slice(0, 10) : "");
               {page.recording.enabled ? ANALYTICS_MESSAGES.recording : ANALYTICS_MESSAGES.off}
             </span>
           </div>
+          <div class="nz-analytics-actions">
+          <span class="nz-small nz-dim nz-analytics-refreshed" data-analytics-refreshed={page.readAt} title={page.readAt} aria-live="polite">{lastRefreshedText(new Date(page.readAt), new Date(page.readAt))}</span>
+          <Button variant="outline" icon="refresh" data-analytics-refresh>{ANALYTICS_MESSAGES.refresh}</Button>
           {page.can.manage && (
           <>
           <Button variant="outline" popovertarget="nz-analytics-settings">Settings</Button>
@@ -180,6 +219,7 @@ const dayOf = (iso: string | undefined) => (iso ? iso.slice(0, 10) : "");
           </Menu>
           </>
           )}
+          </div>
         </div>
         <form class="nz-analytics-filters" method="get" action={base} data-analytics-filters>
           <div class="nz-segmented nz-range-group" role="group" aria-label="Range">
@@ -211,6 +251,18 @@ const dayOf = (iso: string | undefined) => (iso ? iso.slice(0, 10) : "");
                 <option value="" selected={!country}>{COUNTRY_MESSAGES.all}</option>
                 {countryOptions.map((item) => (
                   <option value={item.country} selected={item.country === country}>{optionText(item.country)}</option>
+                ))}
+              </select>
+              <Icon name="chevron-down" />
+            </span>
+          </label>
+          <label class="nz-analytics-service">
+            <span class="nz-visually-hidden">Service</span>
+            <span class="nz-select-wrap">
+              <select name="service" class="nz-select nz-select--toolbar" data-analytics-auto data-analytics-service>
+                <option value="" selected={!service}>{ANALYTICS_MESSAGES.allServices}</option>
+                {serviceOptions.map((item) => (
+                  <option value={item.value} selected={item.value === service}>{serviceText(item.service)}</option>
                 ))}
               </select>
               <Icon name="chevron-down" />
@@ -315,7 +367,7 @@ const dayOf = (iso: string | undefined) => (iso ? iso.slice(0, 10) : "");
                 <th>Method</th>
                 <th class="nz-requests-wide">Request</th>
                 <th>Status</th>
-                <th>Duration</th>
+                <th>Service</th>
                 <th>Client</th>
                 <th>Country</th>
               </tr>
@@ -329,7 +381,17 @@ const dayOf = (iso: string | undefined) => (iso ? iso.slice(0, 10) : "");
                     <td class="nz-code nz-request-method">{entry.method}</td>
                     <td class="nz-request-cell"><CutText text={requestText(entry.host, entry.path, url)} /></td>
                     <td class="nz-request-status"><StatusPill status={statusPill(entry.status)} label={String(entry.status)} /></td>
-                    <td class="nz-nowrap nz-request-duration">{durationText(entry.durationMs)}</td>
+                    <td class="nz-request-service" data-request-service={entry.service?.id ?? NO_SERVICE}>
+                      {entry.service ? (
+                        serviceHref(entry.service) ? (
+                          <a class="nz-request-service-link" href={serviceHref(entry.service) as string} aria-label={`Open ${serviceText(entry.service)}`}><CutText text={valueText(entry.service.name)} /></a>
+                        ) : (
+                          <CutText text={valueText(entry.service.name)} />
+                        )
+                      ) : (
+                        <span class="nz-dim nz-no-service" title={ANALYTICS_MESSAGES.noServiceTitle}><span class="nz-no-service-long">{ANALYTICS_MESSAGES.noService}</span><span class="nz-no-service-short" aria-hidden="true">—</span></span>
+                      )}
+                    </td>
                     <td class="nz-code nz-request-client"><CutText text={valueText(entry.client)} /></td>
                     <td class="nz-request-country"><CountryName country={entry.country} /></td>
                   </tr>

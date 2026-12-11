@@ -485,7 +485,7 @@ describe("countries in the request log (spec 32.20)", () => {
             "Method",
             "Request",
             "Status",
-            "Duration",
+            "Service",
             "Client",
             "Country",
           ]);
@@ -820,6 +820,142 @@ describe("everyone who may see the log opens a request with its country (spec 32
         await drawer.getByRole("button", { name: "Copy URL" }).click();
         await page.locator(".nz-toast", { hasText: "Copied" }).last().waitFor();
         expect(await page.evaluate(() => navigator.clipboard.readText()), where).toBe(viewer.url);
+        await context.close();
+      }
+    }
+    expect(problems).toEqual([]);
+  }, 300_000);
+});
+
+describe("Analytics by service (spec 32.33)", () => {
+  test("the Service column links to the service, the filter narrows to it, and Refresh reads new requests", async () => {
+    const project = await api.call<{ project: { id: string }; environmentId: string }>(
+      "POST",
+      "/projects",
+      { name: "Checkout" },
+    );
+    const created = await serviceOnHost(stack, api, project.environmentId, {
+      kind: "application",
+      name: "checkout-api",
+    });
+    const serviceId = created.service.id;
+    const routed = (path: string, offset: number) =>
+      JSON.stringify({
+        ClientHost: "8.8.8.8",
+        DownstreamStatus: 200,
+        Duration: 4_000_000,
+        RequestHost: "pay.example.com",
+        RequestMethod: "POST",
+        RequestPath: path,
+        RouterName: `nz-s-${serviceId}-1a2b3c4d-https@file`,
+        ServiceName: `nz-s-${serviceId}-1a2b3c4d@file`,
+        StartUTC: new Date(Date.now() - offset).toISOString(),
+      });
+    host.log += `${[routed("/pay", 400), routed("/refund", 300)].join("\n")}\n`;
+    // The control plane reads the log at most every 1.5 seconds.
+    await Bun.sleep(1_600);
+    const shots = resolve(CONSOLE_ROOT, "test-artifacts", "32-33");
+    await mkdir(shots, { recursive: true });
+    for (const theme of ["light", "dark"] as const) {
+      for (const width of [375, 1280]) {
+        const where = `${theme} ${width}px`;
+        const { context, page } = await newPage(width, theme);
+        await openAnalytics(page);
+        if (width >= 640) {
+          const heads = await page.locator(".nz-requests-table thead th").allTextContents();
+          expect(
+            heads.map((head) => head.trim()),
+            where,
+          ).toEqual(["Time", "Method", "Request", "Status", "Service", "Client", "Country"]);
+        }
+        // A request to the service names it, linking to its page; one no route matched says so.
+        const link = page.locator(`[data-request-service="${serviceId}"] a`).first();
+        expect((await link.textContent())?.trim(), where).toBe("checkout-api");
+        expect(await link.getAttribute("href"), where).toContain(`/services/${serviceId}`);
+        // "No service" is "—" from 640 to 1279px, with the words on hover.
+        const none = page.locator('[data-request-service="none"]').first();
+        // biome-ignore lint/performance/useDomNodeTextContent: the text drawn, not the hidden form.
+        expect((await none.innerText()).trim(), where).toBe(
+          width >= 640 && width < 1280 ? "—" : "No service",
+        );
+        expect(await none.locator("[title]").getAttribute("title"), where).toContain(
+          "No app has this address",
+        );
+        expect(await pageOverflow(page), where).toBeLessThanOrEqual(0);
+        const table = await measureTable(page);
+        expect(table.spills, where).toEqual([]);
+
+        // The filter: only the service's requests.
+        await Promise.all([
+          page.waitForURL(new RegExp(`service=${serviceId}`)),
+          page.locator("[data-analytics-service]").selectOption(serviceId),
+        ]);
+        // The address changes before the new page is drawn: wait for the table to follow it.
+        await page.waitForFunction(
+          (id) => {
+            const rows = [...document.querySelectorAll<HTMLElement>("[data-request-service]")];
+            return rows.length > 0 && rows.every((cell) => cell.dataset.requestService === id);
+          },
+          serviceId,
+          { timeout: 20_000 },
+        );
+        const services = await page
+          .locator("[data-request]")
+          .evaluateAll((rows) =>
+            rows.map(
+              (row) =>
+                row.querySelector<HTMLElement>("[data-request-service]")?.dataset.requestService,
+            ),
+          );
+        expect(new Set(services), where).toEqual(new Set([serviceId]));
+        expect(await page.locator("[data-analytics-service]").inputValue(), where).toBe(serviceId);
+
+        // Refresh reads requests that came in since, in place; "Last refreshed" moves on.
+        const before = await page
+          .locator("[data-analytics-refreshed]")
+          .getAttribute("data-analytics-refreshed");
+        expect(await page.locator("[data-analytics-refreshed]").textContent(), where).toMatch(
+          /^Last refreshed \d{2}:\d{2}:\d{2}$/,
+        );
+        const path = `/paid-${theme}-${width}`;
+        host.log += `${routed(path, 0)}\n`;
+        await page.waitForTimeout(1_600);
+        await page.locator("[data-analytics-refresh]").click();
+        await page
+          .locator("[data-request]", { hasText: path })
+          .first()
+          .waitFor({ timeout: 20_000 });
+        expect(page.url(), where).toContain(`service=${serviceId}`);
+        const after = await page
+          .locator("[data-analytics-refreshed]")
+          .getAttribute("data-analytics-refreshed");
+        expect(Date.parse(after ?? ""), where).toBeGreaterThan(Date.parse(before ?? ""));
+        // The page fades in after an in-place refresh; let it settle before the picture.
+        await page.waitForLoadState("networkidle", { timeout: 10_000 }).catch(() => {});
+        await page.waitForTimeout(800);
+        await page.screenshot({
+          path: resolve(shots, `analytics-service-${theme}-${width}.png`),
+          fullPage: true,
+        });
+
+        // Clicking the service opens its page; the rest of the row still opens the drawer.
+        if (width >= 640) {
+          await page.locator("[data-request]").first().locator(".nz-request-time").click();
+          await page.locator("#nz-request-drawer").waitFor({ state: "visible" });
+          const service = await page.evaluate(() => {
+            const term = [...document.querySelectorAll("#nz-request-drawer dt")].find(
+              (dt) => dt.textContent === "Service",
+            );
+            return term?.nextElementSibling?.textContent ?? "";
+          });
+          expect(service, where).toBe("checkout-api (Checkout · development)");
+          await page.keyboard.press("Escape");
+          await page.locator("#nz-request-drawer").waitFor({ state: "hidden" });
+          await Promise.all([
+            page.waitForURL(new RegExp(`/services/${serviceId}`)),
+            page.locator(`[data-request-service="${serviceId}"] a`).first().click(),
+          ]);
+        }
         await context.close();
       }
     }

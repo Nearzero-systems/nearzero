@@ -85,6 +85,16 @@ export interface TaskQuery {
   pageSize?: number;
 }
 
+/** A service requests went to (spec 32.33); ids only for services in this workspace. */
+export interface AnalyticsServiceView {
+  id: string;
+  name: string;
+  project: string | null;
+  environment: string | null;
+  projectId: string | null;
+  environmentId: string | null;
+}
+
 export interface AnalyticsEntryView {
   id: string;
   at: string;
@@ -96,10 +106,14 @@ export interface AnalyticsEntryView {
   client: string;
   /** A two-letter code, "private" or "unknown"; null before countries were saved (32.20). */
   country: string | null;
+  /** Null: the request reached no service (spec 32.33). */
+  service: AnalyticsServiceView | null;
   fields: Record<string, unknown>;
 }
 
 export interface AnalyticsPageView {
+  /** When the log was read for this page: "Last refreshed" (spec 32.33). */
+  readAt: string;
   recording: { enabled: boolean; message: string; runnerOnline: boolean };
   settings: {
     enabled: boolean;
@@ -124,6 +138,14 @@ export interface AnalyticsPageView {
   /** The top countries, and every country the filter offers (spec 32.20). */
   countries: CountryCount[];
   countryChoices: CountryCount[];
+  /** What the service filter offers (spec 32.33): `value` is the id, or "none". */
+  serviceChoices: {
+    value: string;
+    service: AnalyticsServiceView | null;
+    requests: number;
+    errors: number;
+  }[];
+  selectedService: AnalyticsServiceView | null;
   countryTable: {
     available: boolean;
     builtAt: string | null;
@@ -198,7 +220,17 @@ export function m10Data(ctx: DataContext): M10Data {
     taskPlaces: async () => (await api.get<{ places: TaskPlaces }>("/tasks/places")).places,
     async analytics(query) {
       const allowed = new URLSearchParams();
-      for (const key of ["range", "from", "to", "q", "status", "country", "page", "sort"]) {
+      for (const key of [
+        "range",
+        "from",
+        "to",
+        "q",
+        "status",
+        "country",
+        "service",
+        "page",
+        "sort",
+      ]) {
         const value = query.get(key);
         if (value) allowed.set(key, value);
       }

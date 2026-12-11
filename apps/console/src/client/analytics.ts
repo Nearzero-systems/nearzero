@@ -1,4 +1,11 @@
-import { countryFlag, countryName, countryTitle, durationText } from "@nearzero/shared/browser";
+import {
+  ANALYTICS_MESSAGES,
+  countryFlag,
+  countryName,
+  countryTitle,
+  durationText,
+  lastRefreshedText,
+} from "@nearzero/shared/browser";
 import {
   browserCopyEnvironment,
   COPIED_MESSAGE,
@@ -8,6 +15,7 @@ import {
 import { type ChartSpec, chartTicks, timeText } from "../lib/line-chart.ts";
 import { type CutText, requestText, requestUrl } from "../lib/long-text.ts";
 import { customRangeOfDays, localInputValue, localTime } from "../lib/m10.ts";
+import { refreshPage } from "./api.ts";
 import { openDialog } from "./dialogs.ts";
 import { showToast } from "./toasts.ts";
 
@@ -15,7 +23,8 @@ import { showToast } from "./toasts.ts";
  * Analytics in the browser (spec 13.2): range and status chips apply at once, custom ranges in
  * the browser's own time, times shown in local time, and the request drawer with Copy URL, Copy
  * JSON and Download JSON (all work over plain HTTP, spec 21.9). The drawer's first line shows the
- * request on one line, cut as the log's Request cell is (spec 32.19).
+ * request on one line, cut as the log's Request cell is (spec 32.19). Refresh reads the log
+ * again in place, and "Last refreshed" keeps counting in the browser's clock (spec 32.33).
  */
 
 interface RequestRow {
@@ -28,6 +37,11 @@ interface RequestRow {
   durationMs: number;
   client: string;
   country?: string | null;
+  service?: {
+    name: string;
+    project: string | null;
+    environment: string | null;
+  } | null;
   fields: Record<string, unknown>;
 }
 
@@ -130,9 +144,16 @@ function openDrawer(row: HTMLElement): void {
     ["User agent", text(f["request_User-Agent"])],
     ["Referer", text(f.request_Referer)],
   ]);
+  const service = entry.service;
   facts(slot("routing"), [
+    [
+      "Service",
+      service
+        ? `${service.name}${service.project && service.environment ? ` (${service.project} · ${service.environment})` : ""}`
+        : ANALYTICS_MESSAGES.noService,
+    ],
     ["Router", text(f.RouterName)],
-    ["Service", text(f.ServiceName)],
+    ["Router's service", text(f.ServiceName)],
     ["Upstream", text(f.ServiceURL ?? f.ServiceAddr)],
     ["Entry point", text(f.entryPointName)],
     ["TLS", f.TLSVersion ? [f.TLSVersion, f.TLSCipher].filter(Boolean).map(text).join(" · ") : "—"],
@@ -159,8 +180,20 @@ function download(): void {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
+/** "Last refreshed 13:42:27", then how long ago, in the browser's clock (spec 32.33). */
+function showRefreshed(): void {
+  for (const slot of document.querySelectorAll<HTMLElement>("[data-analytics-refreshed]")) {
+    const at = new Date(slot.dataset.analyticsRefreshed ?? "");
+    if (Number.isNaN(at.getTime())) continue;
+    const text = lastRefreshedText(at, new Date());
+    if (slot.textContent !== text) slot.textContent = text;
+    slot.title = at.toLocaleString();
+  }
+}
+
 /** Times drawn on the server are in its zone; show them in the browser's. */
 function localize(): void {
+  showRefreshed();
   for (const cell of document.querySelectorAll<HTMLElement>("[data-local-iso]")) {
     cell.textContent = localTime(cell.dataset.localIso ?? "", true);
   }
@@ -258,6 +291,22 @@ export function initAnalytics(): void {
 
   document.addEventListener("click", async (event) => {
     const target = event.target as Element | null;
+    const refresh = target?.closest<HTMLElement>("[data-analytics-refresh]");
+    if (refresh) {
+      event.preventDefault();
+      if (refresh.getAttribute("aria-disabled") === "true") return;
+      refresh.setAttribute("aria-disabled", "true");
+      refresh.setAttribute("aria-busy", "true");
+      try {
+        await refreshPage();
+      } finally {
+        refresh.removeAttribute("aria-disabled");
+        refresh.removeAttribute("aria-busy");
+      }
+      return;
+    }
+    // The Service cell links to the service; the rest of the row opens the drawer.
+    if (target?.closest("a[href]")) return;
     const row = target?.closest<HTMLElement>("[data-request]");
     if (row) {
       openDrawer(row);
@@ -277,12 +326,16 @@ export function initAnalytics(): void {
   });
 
   document.addEventListener("keydown", (event) => {
+    if ((event.target as Element | null)?.closest?.("a[href]")) return;
     const row = (event.target as Element | null)?.closest?.<HTMLElement>("[data-request]");
     if (row && (event.key === "Enter" || event.key === " ")) {
       event.preventDefault();
       openDrawer(row);
     }
   });
+
+  // "Last refreshed … · 3 min ago" keeps up while the page is open.
+  setInterval(showRefreshed, 15_000);
 
   const routed = document.querySelector('meta[name="astro-view-transitions-enabled"]') !== null;
   if (routed) document.addEventListener("astro:page-load", localize);

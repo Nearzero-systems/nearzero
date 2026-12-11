@@ -57,6 +57,15 @@ export const ANALYTICS_MESSAGES = {
   noRequests: "No requests in this range",
   noRequestsText: "Requests to apps on the Nearzero host show here as they arrive.",
   adminsOnly: "Only Nearzero administrators can see Analytics.",
+  /** The Service column and filter (spec 32.33). */
+  allServices: "All services",
+  noService: "No service",
+  noServiceTitle:
+    "No app has this address and path, so the router answered the request itself (usually a 404).",
+  removedService: "Removed service",
+  otherService: "Another service",
+  unknownService: "That isn't a service the filter knows. Pick one from the list.",
+  refresh: "Refresh",
   runnerAway:
     "The Nearzero host's runner isn't connected, so the request log can't be read right now. On the host, check it with: sudo nearzero status",
 } as const;
@@ -71,6 +80,39 @@ export function loggingSwitchWarning(enabled: boolean): string {
   return enabled
     ? `${ANALYTICS_MESSAGES.restartWarning} ${ANALYTICS_MESSAGES.offKeeps}`
     : ANALYTICS_MESSAGES.restartWarning;
+}
+
+/** The service filter's value for requests that reached no service (spec 32.33). */
+export const NO_SERVICE = "none";
+
+const ROUTE_SERVICE =
+  /^nz-s-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})-[0-9a-f]{8}(?:[-@]|$)/i;
+
+/**
+ * The Nearzero service a request went to (spec 32.33), from the names the runner gives a
+ * service's routes ("nz-s-<service id>-<hash>", router names add "-https" and the like): the
+ * router's service first, then the router (an HTTP-to-HTTPS redirect has only the router). Null
+ * when no route of a service matched, so the router answered itself.
+ */
+export function serviceIdOfRequest(fields: Record<string, unknown>): string | null {
+  for (const name of [fields.ServiceName, fields.RouterName]) {
+    if (typeof name !== "string") continue;
+    const match = ROUTE_SERVICE.exec(name);
+    if (match) return (match[1] as string).toLowerCase();
+  }
+  return null;
+}
+
+/** "Last refreshed 13:42:27", and how long ago once it's a minute or more (spec 32.33). */
+export function lastRefreshedText(at: Date, now: Date): string {
+  const time = [at.getHours(), at.getMinutes(), at.getSeconds()]
+    .map((part) => String(part).padStart(2, "0"))
+    .join(":");
+  const minutes = Math.floor((now.getTime() - at.getTime()) / 60_000);
+  if (minutes < 1) return `Last refreshed ${time}`;
+  if (minutes < 60) return `Last refreshed ${time} · ${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  return `Last refreshed ${time} · ${hours} ${hours === 1 ? "hour" : "hours"} ago`;
 }
 
 /** One request as the router logged it. */
@@ -90,6 +132,8 @@ export interface RequestEntry {
    * while it hasn't been looked up.
    */
   country?: string | null;
+  /** The service the router sent it to; null when it reached none (spec 32.33). */
+  serviceId: string | null;
   /** Every field the router wrote, for the drawer. */
   fields: Record<string, unknown>;
 }
@@ -140,6 +184,7 @@ export function parseAccessLine(line: string, id: string): RequestEntry | null {
     status,
     durationMs: Math.max(0, Math.round((durationNs / 1e6) * 100) / 100),
     client: text(fields.ClientHost || fields.ClientAddr),
+    serviceId: serviceIdOfRequest(fields),
     fields,
   };
 }
@@ -220,6 +265,8 @@ export interface AnalyticsFilter {
   excludeHosts?: readonly string[];
   /** One country ("DE", "private" or "unknown"); empty means every country (spec 32.20). */
   country?: string;
+  /** One service's id, or NO_SERVICE; empty means every request (spec 32.33). */
+  service?: string;
 }
 
 export interface AnalyticsStats {
@@ -245,6 +292,13 @@ export interface CountryCount {
   errors: number;
 }
 
+export interface ServiceCount {
+  /** Null: requests that reached no service. */
+  serviceId: string | null;
+  requests: number;
+  errors: number;
+}
+
 export interface AnalyticsSummary {
   stats: AnalyticsStats;
   chart: { bucketMs: number; label: string; buckets: ChartBucket[] };
@@ -257,6 +311,11 @@ export interface AnalyticsSummary {
    * busiest first: what the country filter offers.
    */
   countryChoices: CountryCount[];
+  /**
+   * Every service in the range with the other filters applied but not the service one, the
+   * busiest first: what the service filter offers (spec 32.33).
+   */
+  serviceChoices: ServiceCount[];
   /** The filtered entries, newest first. */
   entries: RequestEntry[];
 }
@@ -303,16 +362,45 @@ function countByCountry(entries: readonly RequestEntry[]): CountryCount[] {
   );
 }
 
+/** Requests and errors per service, the busiest first (spec 32.33). */
+function countByService(entries: readonly RequestEntry[]): ServiceCount[] {
+  const counts = new Map<string | null, ServiceCount>();
+  for (const entry of entries) {
+    const id = entry.serviceId ?? null;
+    let count = counts.get(id);
+    if (!count) {
+      count = { serviceId: id, requests: 0, errors: 0 };
+      counts.set(id, count);
+    }
+    count.requests++;
+    if (entry.status >= 400 && entry.status < 600) count.errors++;
+  }
+  return [...counts.values()].sort(
+    (a, b) =>
+      b.requests - a.requests ||
+      (a.serviceId === null ? 1 : 0) - (b.serviceId === null ? 1 : 0) ||
+      (a.serviceId ?? "").localeCompare(b.serviceId ?? ""),
+  );
+}
+
+function inService(entry: RequestEntry, service: string | undefined): boolean {
+  if (!service) return true;
+  return service === NO_SERVICE ? !entry.serviceId : entry.serviceId === service;
+}
+
 /** Everything the page shows about the entries that match the filter. */
 export function summarize(
   entries: readonly RequestEntry[],
   filter: AnalyticsFilter,
 ): AnalyticsSummary {
-  const { country, ...others } = filter;
+  const { country, service, ...others } = filter;
   const unfiltered = entries.filter((entry) => matchesFilter(entry, others));
+  // Each filter offers what the others leave (the country list ignores the country picked).
+  const ofService = unfiltered.filter((entry) => inService(entry, service));
+  const ofCountry = country ? unfiltered.filter((entry) => entry.country === country) : unfiltered;
   const matching = country
-    ? unfiltered.filter((entry) => entry.country === country)
-    : [...unfiltered];
+    ? ofService.filter((entry) => entry.country === country)
+    : [...ofService];
   matching.sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1));
   let clientErrors = 0;
   let serverErrors = 0;
@@ -363,7 +451,8 @@ export function summarize(
     chart: { bucketMs: plan.bucketMs, label: plan.label, buckets },
     hosts,
     countries: countByCountry(matching).slice(0, ANALYTICS_TOP_COUNTRIES),
-    countryChoices: countByCountry(unfiltered),
+    countryChoices: countByCountry(ofService),
+    serviceChoices: countByService(ofCountry),
     entries: matching,
   };
 }

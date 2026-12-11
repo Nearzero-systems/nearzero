@@ -32,13 +32,14 @@ Scope in 1.0: the host's router. Requests to apps on other servers aren't counte
 
 | Endpoint | Request | Response |
 | --- | --- | --- |
-| `GET /analytics?range=24h\|3d\|7d\|30d\|custom&from=&to=&q=&status=2xx,4xx&country=DE\|private\|unknown&page=&sort=time-desc\|time-asc` | | below; 400 with `fields.country` "Pick a country from the list." for any other country value |
+| `GET /analytics?range=24h\|3d\|7d\|30d\|custom&from=&to=&q=&status=2xx,4xx&country=DE\|private\|unknown&service=<service id>\|none&page=&sort=time-desc\|time-asc` | | below; 400 with `fields.country` "Pick a country from the list." for any other country value, and with `fields.service` "Pick a service from the list." for a service value that isn't an id or `none` |
 | `GET /analytics/settings` | | `{ settings }` |
 | `PATCH /analytics/settings` | `{ enabled?, cleanupCron? }` | `{ settings, message }` |
 | `POST /analytics/delete-all` | | `{ message: "Deleted every recorded request" }`; 503 when the host's runner is away |
 
 ```ts
 {
+  readAt,                                           // when the log was read for this answer: "Last refreshed"
   recording: { enabled, message: "Recording requests" | "Request logging is off", runnerOnline },
   settings: { enabled, cleanupCron, cleanupText, timeZone, nextCleanupAt, lastCleanupAt, lastCleanupError, appliedAt, applyError },
   window: { range, from, to },
@@ -47,14 +48,19 @@ Scope in 1.0: the host's router. Requests to apps on other servers aren't counte
   hosts: { host, requests, errors }[],    // top 5
   countries: { country, requests, errors }[],       // "Top countries": top 5; records without a country left out
   countryChoices: { country, requests, errors }[],  // every country in the range under the other filters (what the filter offers)
+  serviceChoices: { value /* service id | "none" */, service: Service | null, requests, errors }[], // every service in the range under the other filters, busiest first
+  selectedService: Service | null,                  // the service filtered by, even with no requests in the range
   countryTable: { available, builtAt, sources: { registry, name, date /* YYYY-MM-DD */ }[] },
-  table: { entries: { id, at, method, host, path, status, durationMs, client, country /* "DE" | "private" | "unknown" | null */, fields }[], page, pages, pageSize: 25, total, rangeText /* "1–25 of N" */, sort },
+  table: { entries: { id, at, method, host, path, status, durationMs, client, country /* "DE" | "private" | "unknown" | null */, service: Service | null /* null: no route matched */, fields }[], page, pages, pageSize: 25, total, rangeText /* "1–25 of N" */, sort },
   source: { sizeBytes, limited /* the 32 MB limit cut older requests */, error },
   note: "Requests to apps on other servers are not counted yet.",
 }
 ```
 
-- **Filters**: the range (custom `from`/`to` are ISO times), `q` matches host and path together ("app.example.com/api"), `status` is any of 2xx, 3xx, 4xx, 5xx, `country` is one two-letter code (either case), `private` or `unknown`. Every figure on the page follows the filters, except `countryChoices`, which leaves out the country filter.
+`Service` is `{ id, name, project, environment, projectId, environmentId }`. Project and environment ids come only for services in the current workspace, so the console links only to pages that exist there. A service that no longer exists is named "Removed service". For someone who isn't an instance administrator, a service they can't see is "Another service", with no project or environment.
+
+- **Filters**: the range (custom `from`/`to` are ISO times), `q` matches host and path together ("app.example.com/api"), `status` is any of 2xx, 3xx, 4xx, 5xx, `country` is one two-letter code (either case), `private` or `unknown`, `service` is one service's id (either case) or `none` for requests that reached no service. Every figure on the page follows the filters, except `countryChoices`, which leaves out the country filter, and `serviceChoices`, which leaves out the service filter.
+- **Which service** (spec 32.33): the runner names a service's routes `nz-s-<service id>-<hash>` (routers add `-https`, `-http` and the like), and Traefik logs the router and service names with each request. A request's service is read from `ServiceName`, else `RouterName` (an HTTP-to-HTTPS redirect has only the router). With neither, no route of a service matched: the router answered the request itself, usually a 404 to a bare IP address or an unknown hostname. That is "No service" on the page. The table's Service column (in place of Duration, which stays in the request's detail and in the median and 95th percentile) links to the service's page. The page has a Refresh button that reads the log again in place, keeping the filters, and "Last refreshed HH:MM:SS", which adds "· N min ago" in the browser's clock once a minute has passed.
 - **Countries on the page**: a Country column (flag and name, the code on hover; "Private", "Unknown", or "—" for requests from before countries were saved), a country filter, and a "Top countries" card beside Busiest hosts with requests and errors per country and the note "Countries come from where each address block is registered, so VPNs, cloud networks and some mobile networks may show another country." Names come from the runtime's own `Intl.DisplayNames`, flags from Unicode regional indicator letters (`packages/shared/src/countries.ts`).
 - **Stats**: errors are 4xx plus 5xx; the median and the 95th percentile interpolate between the nearest ranks (the median of 1, 2, 3, 4 ms is 2.5 ms).
 - **Chart**: the smallest bucket of 1, 2, 3, 4, 6, 8, 12 hours, 1, 2, 3, 7, 14 or 30 days that gives at most 200 buckets, aligned in UTC, zero-filled.
@@ -72,4 +78,4 @@ Scope in 1.0: the host's router. Requests to apps on other servers aren't counte
 
 ## Code map
 
-`apps/control/src/analytics/`: `tables.ts`, `reader.ts` (the incremental reader), `countries.ts` (the table, saving countries, the recorder job), `area.ts` (page, settings, delete all, cleanup job, host-runner hook), `routes.ts`. Migrations 0501 and 0981. Country table: `packages/shared/src/country-table.ts` (reading the registries' files, building runs, the binary file, lookups), `scripts/country-table/build.ts`. `runner/src/access-log/`: `runtime.ts`, `file.ts`, `handlers.ts`; the router's flags in `runner/src/router/router.ts`. Console: `src/pages/[workspace]/dashboard/analytics/index.astro`, `src/components/analytics/AnalyticsDialogs.astro`, `src/client/analytics.ts`, `src/lib/line-chart.ts`, `src/client/charts.ts` (the crosshair, pointer and arrow keys). Tests: `packages/shared/test/analytics.test.ts`, `packages/shared/test/country-table.test.ts` (fixture registry files, no network), `apps/control/test/analytics-countries.test.ts`, `apps/console/e2e/countries.e2e.ts`, `runner/test/tasks.test.ts` (the file), `apps/console/e2e/m10.e2e.ts`, `e2e/m10/m10.e2e.ts` (100 real requests through Traefik).
+`apps/control/src/analytics/`: `tables.ts`, `reader.ts` (the incremental reader), `countries.ts` (the table, saving countries, the recorder job), `area.ts` (page, settings, delete all, cleanup job, host-runner hook), `routes.ts`. Migrations 0501 and 0981. Country table: `packages/shared/src/country-table.ts` (reading the registries' files, building runs, the binary file, lookups), `scripts/country-table/build.ts`. `runner/src/access-log/`: `runtime.ts`, `file.ts`, `handlers.ts`; the router's flags in `runner/src/router/router.ts`. Console: `src/pages/[workspace]/dashboard/analytics/index.astro`, `src/components/analytics/AnalyticsDialogs.astro`, `src/client/analytics.ts`, `src/lib/line-chart.ts`, `src/client/charts.ts` (the crosshair, pointer and arrow keys). Tests: `packages/shared/test/analytics.test.ts`, `packages/shared/test/country-table.test.ts` (fixture registry files, no network), `apps/control/test/analytics-countries.test.ts`, `apps/control/test/analytics-services.test.ts`, `apps/console/e2e/countries.e2e.ts`, `runner/test/tasks.test.ts` (the file), `apps/console/e2e/m10.e2e.ts`, `e2e/m10/m10.e2e.ts` (100 real requests through Traefik).

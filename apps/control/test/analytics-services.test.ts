@@ -1,0 +1,225 @@
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
+import { ANALYTICS_MESSAGES } from "@nearzero/shared";
+import { readerFor } from "../src/analytics/reader.ts";
+import { HOST_TARGET } from "../src/runners/hub.ts";
+import { defaultObjects } from "../src/services.ts";
+import { FakeRunner } from "./support/fake-runner.ts";
+import {
+  type Browser,
+  createHarness,
+  type Harness,
+  INSTANCE_RESEND,
+  setUpNamedOwner,
+} from "./support/harness.ts";
+import { addMember, makeProject, makeService } from "./support/projects.ts";
+
+/**
+ * Analytics by service (spec 32.33) against the database and a fake host runner whose request
+ * log is a string: each request names the service its route belongs to, from the router's
+ * names; requests no route matched are "No service"; the service filter and what it offers; a
+ * service that is gone; an unknown filter value; and someone who isn't an instance
+ * administrator sees only their own services, by name (32.13).
+ */
+
+setDefaultTimeout(120_000);
+
+let h: Harness;
+let runner: FakeRunner;
+let owner: Browser;
+let log = "";
+let workspaceId = "";
+let web = "";
+let api = "";
+let projectId = "";
+let environmentId = "";
+
+const START = Date.now() - 10 * 60_000;
+const GONE = "0f1d5845-68aa-4c2e-9b1a-2f3c4d5e6f70";
+
+function line(
+  host: string,
+  path: string,
+  offsetSeconds: number,
+  serviceId: string | null,
+  status = 200,
+): string {
+  return JSON.stringify({
+    ClientHost: "192.0.2.7",
+    DownstreamStatus: status,
+    Duration: 3_000_000,
+    RequestHost: host,
+    RequestMethod: "GET",
+    RequestPath: path,
+    StartUTC: new Date(START + offsetSeconds * 1000).toISOString(),
+    ...(serviceId
+      ? {
+          RouterName: `nz-s-${serviceId}-1a2b3c4d-https@file`,
+          ServiceName: `nz-s-${serviceId}-1a2b3c4d@file`,
+        }
+      : {}),
+  });
+}
+
+beforeAll(async () => {
+  h = await createHarness({ instanceEmail: INSTANCE_RESEND, extra: { objects: defaultObjects() } });
+  runner = await FakeRunner.connect(h.test.db, h.services.runners, null);
+  runner.extraHandlers.set("access-log.configure", async (params) => ({
+    enabled: params.enabled === true,
+    changed: false,
+  }));
+  runner.extraHandlers.set("access-log.read", async (params) => {
+    const bytes = new TextEncoder().encode(log);
+    const asked = params.fromOffset === null ? null : Number(params.fromOffset);
+    const from = asked === null || asked > bytes.length ? 0 : asked;
+    const slice = bytes.subarray(from, Math.min(bytes.length, from + Number(params.maxBytes)));
+    const last = slice.lastIndexOf(10);
+    const piece = last < 0 ? slice.subarray(0, 0) : slice.subarray(0, last + 1);
+    return {
+      exists: true,
+      size: bytes.length,
+      fileId: "1:1",
+      start: from,
+      end: from + piece.length,
+      data: Buffer.from(piece).toString("base64"),
+    };
+  });
+}, 300_000);
+
+afterAll(async () => {
+  h.services.runners.stop();
+  await h.drop();
+}, 300_000);
+
+beforeEach(async () => {
+  await h.reset();
+  readerFor(HOST_TARGET).reset();
+  if (!h.services.runners.isOnline(HOST_TARGET)) await runner.reconnect();
+  owner = await setUpNamedOwner(h);
+  workspaceId = (await owner.get("/workspace")).body.workspace.id;
+  const project = await makeProject(owner, "storefront", ["production"]);
+  projectId = project.projectId;
+  environmentId = project.environments.production as string;
+  web = (await makeService(owner, environmentId, { kind: "redis", name: "web" })).service.id;
+  api = (await makeService(owner, environmentId, { kind: "redis", name: "api-internal" })).service
+    .id;
+  for (const [service, host] of [
+    [web, "web.example.org"],
+    [api, "api.example.org"],
+  ] as const) {
+    await h.test.db
+      .insertInto("hostname")
+      .values({
+        workspace_id: workspaceId,
+        host,
+        source: "own",
+        service_id: service,
+        target: "host",
+        dns: null as never,
+      })
+      .execute();
+  }
+  log = `${[
+    line("web.example.org", "/", 0, web),
+    line("web.example.org", "/cart", 1, web, 500),
+    line("api.example.org", "/v1", 2, api),
+    line("13.61.19.252", "/", 3, null, 404),
+    line("13.61.19.252", "/Bin/ScreenConnect.ClientSetup.msi", 4, null, 404),
+    line("old.example.org", "/", 5, GONE),
+  ].join("\n")}\n`;
+});
+
+describe("which service each request went to (spec 32.33)", () => {
+  test("the table names each request's service; requests no route matched have none", async () => {
+    const reply = await owner.get("/analytics?range=24h");
+    expect(reply.status).toBe(200);
+    const body = reply.body;
+    expect(Date.parse(body.readAt)).toBeGreaterThan(Date.now() - 60_000);
+    const byPath = new Map<string, unknown>(
+      body.table.entries.map((entry: { path: string; service: unknown }) => [
+        entry.path,
+        entry.service,
+      ]),
+    );
+    expect(byPath.get("/cart")).toEqual({
+      id: web,
+      name: "web",
+      project: "storefront",
+      environment: "production",
+      projectId,
+      environmentId,
+    });
+    expect((byPath.get("/v1") as { name: string }).name).toBe("api-internal");
+    expect(byPath.get("/Bin/ScreenConnect.ClientSetup.msi")).toBeNull();
+    expect(byPath.get("/")).not.toBeUndefined();
+    const gone = body.table.entries.find(
+      (entry: { host: string }) => entry.host === "old.example.org",
+    );
+    expect(gone.service).toMatchObject({
+      id: GONE,
+      name: ANALYTICS_MESSAGES.removedService,
+      projectId: null,
+    });
+    // The filter offers every service in the range, the busiest first; "none" is No service,
+    // after the services it ties with.
+    const choices = body.serviceChoices as {
+      value: string;
+      service: { name: string } | null;
+      requests: number;
+      errors: number;
+    }[];
+    expect(choices.map((item) => item.requests)).toEqual([2, 2, 1, 1]);
+    expect(choices[1]?.value).toBe("none");
+    expect(choices[1]?.service).toBeNull();
+    expect(
+      Object.fromEntries(choices.map((item) => [item.value, [item.requests, item.errors]])),
+    ).toEqual({ none: [2, 2], [web]: [2, 1], [api]: [1, 0], [GONE]: [1, 0] });
+  });
+
+  test("filtered by a service, or by requests that reached none; an unknown value is refused", async () => {
+    const one = (await owner.get(`/analytics?range=24h&service=${web}`)).body;
+    expect(one.stats.requests).toBe(2);
+    expect(one.stats.serverErrors).toBe(1);
+    expect(
+      one.table.entries.every((entry: { service: { id: string } }) => entry.service?.id === web),
+    ).toBe(true);
+    expect(one.hosts).toEqual([{ host: "web.example.org", requests: 2, errors: 1 }]);
+    expect(one.serviceChoices.length).toBe(4);
+    expect(one.selectedService.name).toBe("web");
+    const none = (await owner.get("/analytics?range=24h&service=none")).body;
+    expect(none.stats.requests).toBe(2);
+    expect(none.table.entries.every((entry: { service: unknown }) => entry.service === null)).toBe(
+      true,
+    );
+    // Upper case is the same id.
+    expect((await owner.get(`/analytics?service=${web.toUpperCase()}`)).body.stats.requests).toBe(
+      2,
+    );
+    const bad = await owner.get("/analytics?service=web");
+    expect(bad.status).toBe(400);
+    expect(bad.body.error.message).toBe(ANALYTICS_MESSAGES.unknownService);
+    expect(bad.body.error.fields).toEqual({ service: "Pick a service from the list." });
+  });
+
+  test("someone who isn't an instance administrator sees only their own services, by name (32.13)", async () => {
+    const member = await addMember(h, owner, "member@example.com", {
+      capabilities: ["analytics.see"],
+      scope: { serviceIds: [web] },
+    });
+    const reply = await member.get("/analytics?range=24h");
+    expect(reply.status).toBe(200);
+    expect(reply.body.stats.requests).toBe(2);
+    expect(reply.body.serviceChoices.map((item: { value: string }) => item.value)).toEqual([web]);
+    const text = JSON.stringify(reply.body);
+    expect(text).not.toContain("api-internal");
+    expect(text).not.toContain(api);
+    expect(text).not.toContain("13.61.19.252");
+  });
+});

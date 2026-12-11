@@ -403,6 +403,7 @@ describe("what the page shows (spec 32.20)", () => {
     durationMs: 5,
     client: "",
     country,
+    serviceId: null,
     fields: {},
   });
   const entries = [

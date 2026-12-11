@@ -3,13 +3,16 @@ import {
   ANALYTICS_MAX_BUCKETS,
   deleteLogsWarning,
   durationText,
+  lastRefreshedText,
   loggingSwitchWarning,
+  NO_SERVICE,
   pageRangeText,
   parseAccessLine,
   planBuckets,
   quantile,
   type RequestEntry,
   rangeWindow,
+  serviceIdOfRequest,
   summarize,
 } from "../src/index.ts";
 
@@ -24,6 +27,7 @@ function entry(
   durationMs: number,
   host = "app.example.com",
   path = "/",
+  serviceId: string | null = null,
 ): RequestEntry {
   return {
     id: `1-${at}-${status}-${durationMs}`,
@@ -34,6 +38,7 @@ function entry(
     status,
     durationMs,
     client: "203.0.113.9",
+    serviceId,
     fields: {},
   };
 }
@@ -263,6 +268,79 @@ describe("the confirm dialogs say what happens next (G3-16, spec 13.1)", () => {
     );
     expect(loggingSwitchWarning(false)).toBe(
       "The router restarts to apply this, so sites can be unreachable for a few seconds.",
+    );
+  });
+});
+
+describe("which service each request went to (spec 32.33)", () => {
+  const WEB = "0f1d5845-68aa-4c2e-9b1a-2f3c4d5e6f70";
+  const API = "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d";
+
+  test("read from the router's names for a service's routes", () => {
+    expect(serviceIdOfRequest({ ServiceName: `nz-s-${WEB}-1a2b3c4d@file` })).toBe(WEB);
+    // A redirect to HTTPS has the router only.
+    expect(serviceIdOfRequest({ RouterName: `nz-s-${WEB}-1a2b3c4d-http@file` })).toBe(WEB);
+    expect(
+      serviceIdOfRequest({ RouterName: `nz-s-${API.toUpperCase()}-1a2b3c4d-held-https@file` }),
+    ).toBe(API);
+    // No route of a service matched: the router answered itself.
+    expect(serviceIdOfRequest({})).toBeNull();
+    expect(serviceIdOfRequest({ RouterName: "nz-web-https@file" })).toBeNull();
+    expect(serviceIdOfRequest({ RouterName: "nz-console-https@file" })).toBeNull();
+    expect(serviceIdOfRequest({ ServiceName: `nz-s-${WEB}-zz@file` })).toBeNull();
+    const parsed = parseAccessLine(
+      JSON.stringify({
+        DownstreamStatus: 200,
+        RequestMethod: "GET",
+        RequestHost: "web.example.com",
+        StartUTC: "2026-11-25T10:00:00Z",
+        RouterName: `nz-s-${WEB}-1a2b3c4d-https@file`,
+        ServiceName: `nz-s-${WEB}-1a2b3c4d@file`,
+      }),
+      "1-0",
+    );
+    expect(parsed?.serviceId).toBe(WEB);
+  });
+
+  test("the service filter, and what it offers with the other filters applied", () => {
+    const entries = [
+      entry(T0 + 1, 200, 1, "web.example.com", "/", WEB),
+      entry(T0 + 2, 500, 1, "web.example.com", "/", WEB),
+      entry(T0 + 3, 200, 1, "api.example.com", "/", API),
+      entry(T0 + 4, 404, 1, "13.61.19.252", "/", null),
+      entry(T0 + 5, 404, 1, "13.61.19.252", "/wp-login.php", null),
+      entry(T0 + 6, 404, 1, "13.61.19.252", "/.env", null),
+    ];
+    const window = { from: T0, to: T0 + HOUR };
+    const all = summarize(entries, window);
+    expect(all.serviceChoices).toEqual([
+      { serviceId: null, requests: 3, errors: 3 },
+      { serviceId: WEB, requests: 2, errors: 1 },
+      { serviceId: API, requests: 1, errors: 0 },
+    ]);
+    const web = summarize(entries, { ...window, service: WEB });
+    expect(web.stats.requests).toBe(2);
+    expect(web.entries.every((item) => item.serviceId === WEB)).toBe(true);
+    // The filter still offers every service.
+    expect(web.serviceChoices.length).toBe(3);
+    const none = summarize(entries, { ...window, service: NO_SERVICE });
+    expect(none.stats).toMatchObject({ requests: 3, clientErrors: 3 });
+    expect(none.hosts).toEqual([{ host: "13.61.19.252", requests: 3, errors: 3 }]);
+    // Other filters narrow the choices: 5xx only leaves the web service.
+    const failed = summarize(entries, { ...window, statuses: ["5xx"] });
+    expect(failed.serviceChoices).toEqual([{ serviceId: WEB, requests: 1, errors: 1 }]);
+  });
+
+  test("Last refreshed: the time, then how long ago", () => {
+    const at = new Date(2026, 11, 11, 13, 42, 7);
+    expect(lastRefreshedText(at, new Date(2026, 11, 11, 13, 42, 50))).toBe(
+      "Last refreshed 13:42:07",
+    );
+    expect(lastRefreshedText(at, new Date(2026, 11, 11, 13, 45, 8))).toBe(
+      "Last refreshed 13:42:07 · 3 min ago",
+    );
+    expect(lastRefreshedText(at, new Date(2026, 11, 11, 15, 50, 0))).toBe(
+      "Last refreshed 13:42:07 · 2 hours ago",
     );
   });
 });

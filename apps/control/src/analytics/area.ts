@@ -8,6 +8,7 @@ import {
   AppError,
   COUNTRY_VALUE_PATTERN,
   describeTaskSchedule,
+  NO_SERVICE,
   nextRunAfter,
   pageRangeText,
   parseCron,
@@ -119,9 +120,109 @@ export const analyticsQuerySchema = z.object({
     .refine((value) => !value || COUNTRY_VALUE_PATTERN.test(value), {
       message: "Pick a country from the list.",
     }),
+  /** One service's id, or "none" for requests that reached no service (spec 32.33). */
+  service: z
+    .string()
+    .trim()
+    .max(64)
+    .optional()
+    .transform((value) => value?.toLowerCase() || undefined)
+    .refine((value) => !value || value === NO_SERVICE || SERVICE_ID.test(value), {
+      message: "Pick a service from the list.",
+    }),
   page: z.coerce.number().int().min(1).max(100_000).default(1),
   sort: z.enum(["time-desc", "time-asc"]).default("time-desc"),
 });
+
+const SERVICE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * A service the table and the filter name (spec 32.33). Project and environment ids come only
+ * for services in this workspace, so the console links only to pages that exist here.
+ */
+export interface AnalyticsServiceView {
+  id: string;
+  name: string;
+  project: string | null;
+  environment: string | null;
+  projectId: string | null;
+  environmentId: string | null;
+}
+
+/**
+ * Names the services requests went to (spec 32.33). Someone who isn't an instance administrator
+ * gets names only for services they can see ("Another service" otherwise); a service that is
+ * gone is a "Removed service".
+ */
+async function serviceViews(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  ids: readonly string[],
+): Promise<Map<string, AnalyticsServiceView>> {
+  const views = new Map<string, AnalyticsServiceView>();
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return views;
+  const rows = await services.db
+    .selectFrom("service as s")
+    .innerJoin("project as p", "p.id", "s.project_id")
+    .innerJoin("environment as e", "e.id", "s.environment_id")
+    .select([
+      "s.id",
+      "s.name",
+      "s.workspace_id",
+      "s.project_id",
+      "s.environment_id",
+      "p.name as project",
+      "e.name as environment",
+    ])
+    .where("s.id", "in", unique)
+    .execute();
+  for (const row of rows) {
+    const here = row.workspace_id === actor.workspace.id;
+    const visible =
+      actor.isInstanceAdmin ||
+      (here &&
+        actor.access.can("service.see", {
+          kind: "service",
+          id: row.id,
+          projectId: row.project_id,
+          environmentId: row.environment_id,
+        }));
+    views.set(
+      row.id,
+      visible
+        ? {
+            id: row.id,
+            name: row.name,
+            project: row.project,
+            environment: row.environment,
+            projectId: here ? row.project_id : null,
+            environmentId: here ? row.environment_id : null,
+          }
+        : {
+            id: row.id,
+            name: ANALYTICS_MESSAGES.otherService,
+            project: null,
+            environment: null,
+            projectId: null,
+            environmentId: null,
+          },
+    );
+  }
+  for (const id of unique) {
+    if (!views.has(id)) {
+      views.set(id, {
+        id,
+        name: ANALYTICS_MESSAGES.removedService,
+        project: null,
+        environment: null,
+        projectId: null,
+        environmentId: null,
+      });
+    }
+  }
+  return views;
+}
 export type AnalyticsQuery = z.input<typeof analyticsQuerySchema>;
 
 export async function requireAnalytics(actor: WorkspaceActor): Promise<void> {
@@ -173,12 +274,19 @@ export async function analyticsPage(
   const parsed = analyticsQuerySchema.safeParse(input);
   if (!parsed.success) {
     const country = parsed.error.issues.some((issue) => issue.path[0] === "country");
+    const service = parsed.error.issues.some((issue) => issue.path[0] === "service");
     throw new AppError(
       "invalid_request",
       country
         ? "That isn't a country the filter knows. Pick one from the list."
-        : "Check the filters and try again.",
-      country ? { fields: { country: "Pick a country from the list." } } : undefined,
+        : service
+          ? ANALYTICS_MESSAGES.unknownService
+          : "Check the filters and try again.",
+      country
+        ? { fields: { country: "Pick a country from the list." } }
+        : service
+          ? { fields: { service: "Pick a service from the list." } }
+          : undefined,
     );
   }
   const query = parsed.data;
@@ -226,6 +334,7 @@ export async function analyticsPage(
     ...(query.q ? { search: query.q } : {}),
     statuses: query.status,
     ...(query.country ? { country: query.country } : {}),
+    ...(query.service ? { service: query.service } : {}),
     excludeHosts: consoleHost ? [consoleHost.toLowerCase()] : [],
   });
   const ordered = query.sort === "time-asc" ? [...summary.entries].reverse() : summary.entries;
@@ -233,7 +342,16 @@ export async function analyticsPage(
   const pages = Math.max(1, Math.ceil(total / ANALYTICS_PAGE_SIZE));
   const page = Math.min(query.page, pages);
   const rows = ordered.slice((page - 1) * ANALYTICS_PAGE_SIZE, page * ANALYTICS_PAGE_SIZE);
+  // The service picked stays in the filter even with no requests in the range.
+  const named = await serviceViews(services, actor, [
+    ...summary.serviceChoices.flatMap((item) => (item.serviceId ? [item.serviceId] : [])),
+    ...rows.flatMap((entry) => (entry.serviceId ? [entry.serviceId] : [])),
+    ...(query.service && query.service !== NO_SERVICE ? [query.service] : []),
+  ]);
+  const serviceOf = (id: string | null) => (id ? (named.get(id) ?? null) : null);
   return {
+    /** When the log was read for this answer: the page's "Last refreshed" (spec 32.33). */
+    readAt: new Date(now).toISOString(),
     recording: {
       enabled: settings.enabled,
       message: settings.enabled ? ANALYTICS_MESSAGES.recording : ANALYTICS_MESSAGES.off,
@@ -252,6 +370,15 @@ export async function analyticsPage(
     hosts: summary.hosts,
     countries: summary.countries,
     countryChoices: summary.countryChoices,
+    /** What the service filter offers, the busiest first; `service: null` is "No service". */
+    serviceChoices: summary.serviceChoices.map((item) => ({
+      value: item.serviceId ?? NO_SERVICE,
+      service: serviceOf(item.serviceId),
+      requests: item.requests,
+      errors: item.errors,
+    })),
+    selectedService:
+      query.service && query.service !== NO_SERVICE ? serviceOf(query.service) : null,
     countryTable: countryTableInfo(services.log),
     table: {
       entries: rows.map((entry) => ({
@@ -264,6 +391,8 @@ export async function analyticsPage(
         durationMs: entry.durationMs,
         client: entry.client,
         country: entry.country ?? null,
+        /** Null: the request reached no service (spec 32.33). */
+        service: serviceOf(entry.serviceId),
         fields: entry.fields,
       })),
       page,
