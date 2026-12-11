@@ -10,6 +10,7 @@ import {
 import {
   NEARZERO_LABELS,
   PUSH_DEPLOYS_PAUSED,
+  ROLLBACK_COMPOSE_NO_COMMIT,
   ROLLBACK_NO_COMPOSE_FILES,
   rollbackComposeNotGitMessage,
 } from "@nearzero/shared";
@@ -499,6 +500,29 @@ describe("Redeploy this version of a Compose service (spec 33.2, 33.2a)", () => 
     expect(failed.status).toBe("failed");
     expect(failed.error).toBe(rollbackComposeNotGitMessage("aaaaaaa"));
     expect(compose.deploys).toHaveLength(deploys);
+    expect((await deployment(b.id)).status).toBe("active");
+  });
+
+  test("a repository version with no commit recorded fails before anything is fetched", async () => {
+    const service = await repositoryStack();
+    runner.headCommit = COMMIT_A;
+    compose.repository.set("deploy/compose.yml", FILE_A);
+    const a = await deploy(service.id);
+    await h.test.db
+      .updateTable("deployment")
+      .set({ commit_hash: null })
+      .where("id", "=", a.id)
+      .execute();
+    runner.headCommit = COMMIT_B;
+    const b = await deploy(service.id);
+    expect(b.status).toBe("active");
+    runner.commands.length = 0;
+    const failed = await rollback(a.id);
+    expect(failed.status).toBe("failed");
+    expect(failed.error).toBe(ROLLBACK_COMPOSE_NO_COMMIT);
+    // Fetching the branch's newest would bring back the wrong version.
+    expect(runner.commands.some((command) => command.kind === "source.git")).toBe(false);
+    expect(runner.commands.some((command) => command.kind.startsWith("compose."))).toBe(false);
     expect((await deployment(b.id)).status).toBe("active");
   });
 
