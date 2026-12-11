@@ -152,7 +152,7 @@ type FormRequest =
   | { kind: "model_key"; placeholder: "sk-or-…"; canSave: boolean; settingsPath: string }   // PUT /workspace/keys/model
   | { kind: "research_key"; canSave: boolean; whoCanAdd: string }                  // PUT /workspace/keys/research
   | { kind: "project_name"; label: "Project name"; suggestion: string | null }
-  | { kind: "picker"; purpose: "provider" | "access" | "repository" | "branch" | "project" | "server" | "how_to_run" | "service";
+  | { kind: "picker"; purpose: "provider" | "access" | "repository" | "branch" | "project" | "server" | "how_to_run" | "service" | "confirm";
       title: string; options: { value: string; label: string; description?: string; icon?: string }[];
       searchable: boolean }                                                         // > 8 options or any repository/branch list: dropdown with search from 7
   | { kind: "project_delete"; project: { id; name }; summary: string;
@@ -168,7 +168,7 @@ type FormRequest =
 | model_key | `{ outcome: "saved" }` | Nothing: the "add a key" reply is hidden from the chat and the model, and the question is asked again in a new turn |
 | research_key | `{ outcome: "saved" }` | Nothing |
 | project_name | `{ outcome: "named", name }` | The name |
-| picker | `{ outcome: "chosen", option, label }` (`option` is the option's `value`) | The chosen label |
+| picker | `{ outcome: "chosen", option, label }` (`option` is the option's `value`) | The chosen label (for purpose `confirm`, what the action then did) |
 | project_delete | `{ outcome: "delete" }` or `{ outcome: "keep" }` | The choice |
 
 ## Guided flows (spec 19.7, M11c)
@@ -209,6 +209,8 @@ What the model gets: images only when the model takes images (at most 5 MB each,
 The model's actions are the capability catalog in `apps/control/src/agent/catalog/` (one module per area of spec 20). Each declares its Agent policy, its step labels (present and past tense) and how its target is named, resolves names first (typos tolerated: 1 for 4 to 7 letters, 2 for 8 or more; returning the real candidates when nothing matches), calls the area's own exported function with the person's actor, and returns a result with secrets removed (variable values, build arguments and secrets, database passwords, tokens, Compose file contents, credentials in URLs). Results reach the model cut at 12,000 characters. Changes are audited with actor "Agent" (`agent.<capability>`), and so are policy refusals (`agent.refused`).
 
 Round 2 (30d R4-04 to R4-07): `read_service` reads one service's source, builder and commands, push deploys, hostnames and last 5 deployments; `read_task_run_log` reads a task run's output (200 lines by default, at most 10,000); `create_app_from_git_url` and `create_app_from_provider` take the builder and commands like `change_app_build`; `create_database` takes an image, a database name and a user (never a password). `add_hostname` takes a port, a path and the Compose service only (spec 20.6). A name that matches nothing fails with a reason that lists the candidates itself.
+
+Rollbacks (spec 33.2, 33.2a): `rollback_service` (policy "Deploy and run services") takes a service and an optional `version`, a commit (at least 4 characters) or a deployment id; with none it picks the newest "previous" deployment. It changes nothing until the person confirms in a picker form of purpose `confirm`, titled "Roll web back to 4f2a91c "Fix checkout totals", deployed 2 days ago? Your current variables and settings are kept." with the options `rollback` ("Roll back") and `cancel` ("Cancel"), waiting as "Waiting for your confirmation". Roll back calls `POST /deployments/:id/rollback`'s function and tells the model to follow the deployment with `follow_deployment`; Cancel changes nothing. A database, or a service with no earlier successful version, fails with the API's words. `resume_push_deploys` (policy "Create and configure services") resumes push deploys a rollback paused, and `read_push_deploys` reports the pause (`paused: { since, rolledBackTo, note } | null`). "roll back web", "rollback web" and "redeploy previous web" go to the model, not the "deploy <name>" shortcut.
 
 `GET /agent/capabilities` (owners and admins) lists the catalog for the settings page: `{ capabilities: { name, area, policy, policyLabel, changes, available, pending }[] }`. `pending` names a module that isn't finished yet (the capability answers that it isn't available yet).
 

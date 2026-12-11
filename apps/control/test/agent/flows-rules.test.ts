@@ -152,6 +152,21 @@ describe('"deploy <name>"', () => {
   });
 });
 
+describe("going back to an earlier version (spec 33.2a)", () => {
+  test('"roll back web" and its kin go to the model, which has rollback_service', () => {
+    for (const text of [
+      "roll back web",
+      "rollback web",
+      "Roll-back web please",
+      "roll web back",
+      "redeploy previous web",
+      "deploy the previous version of acme/web",
+    ]) {
+      expect(intentOf(text)).toBeNull();
+    }
+  });
+});
+
 describe("import from Git", () => {
   test("triggers, with what the message already says", () => {
     expect(intentOf("Deploy a Git repository")).toMatchObject({

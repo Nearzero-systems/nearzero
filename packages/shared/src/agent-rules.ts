@@ -174,7 +174,9 @@ export type PickerPurpose =
   | "project"
   | "server"
   | "how_to_run"
-  | "service";
+  | "service"
+  /** A yes or no before an action, as buttons: the Agent's rollback (spec 33.2a). */
+  | "confirm";
 
 export type FormRequest =
   | {

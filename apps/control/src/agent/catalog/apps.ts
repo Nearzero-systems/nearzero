@@ -7,11 +7,13 @@ import {
   mountRows,
   mountsRequestSchema,
   PORT_MODES,
+  PUSH_DEPLOYS_PAUSED_NOTE,
   portNumberSchema,
   portsRequestSchema,
   providerSourceRequestSchema,
 } from "@nearzero/shared";
 import { z } from "zod";
+import { pushDeploysPausedView } from "../../deploys/records.ts";
 import { generateForService } from "../../domains/hostnames.ts";
 import { getRepository, listBranches, usableProviders } from "../../git-providers/reads.ts";
 import { gitSourceView, saveProviderSource } from "../../git-providers/sources.ts";
@@ -887,7 +889,7 @@ export const readPushDeploys = defineCapability({
   name: "read_push_deploys",
   area: "applications",
   description:
-    "Read an app's or Compose service's push deploys: on or off, push or tag trigger, watch paths, whether the GitHub App delivers pushes or a webhook is needed (with setup steps), and whether a deploy webhook exists. The webhook URL itself works like a password, so it is never given to you: the person copies it from the service's Settings.",
+    "Read an app's or Compose service's push deploys: on or off, paused after a rollback, push or tag trigger, watch paths, whether the GitHub App delivers pushes or a webhook is needed (with setup steps), and whether a deploy webhook exists. The webhook URL itself works like a password, so it is never given to you: the person copies it from the service's Settings.",
   input: z.object(serviceInput),
   policies: [],
   changes: false,
@@ -902,11 +904,20 @@ export const readPushDeploys = defineCapability({
     const view = await gitSourceView(ctx.services, ctx.actor, service.id).catch(() => null);
     const webhook = canDeploy ? await currentWebhookToken(ctx.services, service.id) : null;
     const consoleUrl = ctx.services.consoleUrl();
+    const paused = await pushDeploysPausedView(ctx.services.db, service.id);
     return {
       target: onServer(service),
       refs: serviceRefs(service),
       result: {
         autodeploy: settings.deploy.autodeploy,
+        // After a rollback, pushes deploy nothing until resumed or deployed by hand (33.2a).
+        paused: paused
+          ? {
+              since: paused.at,
+              rolledBackTo: paused.commit?.slice(0, 7) ?? null,
+              note: `${PUSH_DEPLOYS_PAUSED_NOTE} Pushes and webhook calls deploy nothing until they are resumed (resume_push_deploys) or someone deploys the service.`,
+            }
+          : null,
         source: source?.type ?? "none",
         trigger: source && "trigger" in source ? source.trigger : null,
         watchPaths: source && "watchPaths" in source ? source.watchPaths : [],

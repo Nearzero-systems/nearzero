@@ -598,6 +598,8 @@ const GENERIC = new Set([
   "main",
   "master",
   "new",
+  // "redeploy previous web" asks for a rollback (33.2a), not a service called "previous web".
+  "previous",
   "now",
   "please",
   "project",
@@ -638,9 +640,13 @@ const GIT_WORDS = /\b(?:git|github|gitlab|bitbucket|gitea|repos?|repositor(?:y|i
 /** Talk of these without Git words is not an import (spec 19.7). */
 const NOT_GIT =
   /\b(?:images?|docker\s+hub|databases?|dbs?|postgres(?:ql)?|mysql|mariadb|mongo(?:db)?|redis|libsql|sqlite|compose|docker-compose|templates?|stacks?)\b/i;
-/** Requests about something else that merely mention an app. */
+/**
+ * Requests about something else that merely mention an app. Going back to an earlier version
+ * ("roll back web", "deploy the previous version of acme/web") is the model's, with
+ * rollback_service (spec 33.2a).
+ */
 const OTHER_TOPICS =
-  /\b(?:logs?|tasks?|cron|backups?|domains?|hostnames?|ports?|mounts?|volumes?|firewall|terminal|restart|rollback|variables?|env\s+vars?|metrics|status)\b/i;
+  /\b(?:logs?|tasks?|cron|backups?|domains?|hostnames?|ports?|mounts?|volumes?|firewall|terminal|restart|roll(?:ing|ed|s)?[\s-]*back|previous|variables?|env\s+vars?|metrics|status)\b/i;
 const NOT_A_REPO = new Set([
   ...GENERIC,
   "and",

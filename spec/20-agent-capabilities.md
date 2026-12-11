@@ -67,6 +67,8 @@ Default images are the same in the console and the Agent (today they differ; see
 | Capability | Policy | Rules |
 | --- | --- | --- |
 | Deploy, redeploy, rebuild | Deploy and run services | Apps and Compose queue a build; databases deploy. |
+| Roll back to an earlier version | Deploy and run services | Asks first, then the same action as Redeploy this version (33.2a). Not for databases. |
+| Resume push deploys after a rollback | Create and configure services | 33.2a. |
 | Start, stop, restart, reload | Deploy and run services | Restart and reload mean stop then start. |
 | Follow the latest deployment | none | For 5 to 900 seconds (default 300), checking every 3 seconds. Outcomes: succeeded (with live addresses, plus any pending DNS record or a note that there is no domain), failed (last 80 log lines), cancelled, still running (last 20 lines), not started. |
 

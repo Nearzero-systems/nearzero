@@ -413,8 +413,10 @@ describe("the capability catalog (spec 20)", () => {
       "create_compose_from_repository",
       "create_database",
       "add_hostname",
-      // 20.7 deploying, 20.8 logs
+      // 20.7 deploying (with 33.2a's rollbacks), 20.8 logs
       "deploy_service",
+      "rollback_service",
+      "resume_push_deploys",
       "service_action",
       "follow_deployment",
       "list_deployments",
@@ -464,6 +466,8 @@ describe("the capability catalog (spec 20)", () => {
     expect(policyOf.create_app_from_git_url).toEqual(["services.configure", "services.import-git"]);
     expect(policyOf.add_hostname).toEqual(["services.configure", "services.assign-domains"]);
     expect(policyOf.deploy_service).toEqual(["services.deploy"]);
+    expect(policyOf.rollback_service).toEqual(["services.deploy"]);
+    expect(policyOf.resume_push_deploys).toEqual(["services.configure"]);
     expect(policyOf.list_ssh_keys).toEqual(["ssh-keys.read"]);
     expect(policyOf.remove_server).toEqual(["servers.remove"]);
     expect(policyOf.create_task).toEqual(["tasks.run"]);

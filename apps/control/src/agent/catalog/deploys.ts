@@ -2,11 +2,16 @@ import {
   AGENT_LIMITS,
   DEPLOYMENT_STATUS_LABELS,
   type DeploymentStatus,
+  isDatabaseKind,
+  ROLLBACK_NO_DATABASES,
+  ROLLBACK_ONLY_PREVIOUS,
+  rollbackVersionName,
   stripTerminalCodes,
 } from "@nearzero/shared";
 import { z } from "zod";
 import { replacementNote } from "../../deploys/health-watch.ts";
 import { readLogText } from "../../deploys/log.ts";
+import { requestRollback, resumePushDeploys } from "../../deploys/rollback.ts";
 import { startServiceDeploy } from "../../deploys/routes.ts";
 import {
   OTHER_SERVER_RECORD_LABEL,
@@ -565,8 +570,174 @@ export const analyzeLogsCapability = defineCapability({
   },
 });
 
+/** "2 days ago", for a version's time in the rollback confirmation (33.2a). */
+export function timeAgo(at: Date, now: number): string {
+  const minutes = Math.max(0, Math.floor((now - at.getTime()) / 60_000));
+  const unit = (value: number, word: string) => `${value} ${word}${value === 1 ? "" : "s"} ago`;
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return unit(minutes, "minute");
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return unit(hours, "hour");
+  return unit(Math.floor(hours / 24), "day");
+}
+
+interface RollbackConfirmation {
+  serviceId: string;
+  serviceName: string;
+  deploymentId: string;
+  version: string;
+}
+
+/**
+ * The version "roll back web" goes back to (33.2a): the given deployment id or commit prefix, else
+ * the newest earlier version that deployed successfully. A database, or a service with none, gets
+ * the API's words.
+ */
+async function rollbackVersion(
+  ctx: Parameters<typeof findService>[0],
+  service: Awaited<ReturnType<typeof findService>>,
+  version: string | undefined,
+) {
+  if (isDatabaseKind(service.kind)) throw new InputRefusal(ROLLBACK_NO_DATABASES);
+  await serviceForAction(ctx.services, ctx.actor, service.id, "service.deploy");
+  let query = ctx.services.db
+    .selectFrom("deployment")
+    .select(["id", "status", "title", "commit_hash", "image_digest", "created_at", "finished_at"])
+    .where("workspace_id", "=", ctx.actor.workspace.id)
+    .where("service_id", "=", service.id);
+  const wanted = version?.trim().toLowerCase() || null;
+  if (wanted === null) query = query.where("status", "=", "previous");
+  else if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(wanted)) {
+    query = query.where("id", "=", wanted);
+  } else if (/^[0-9a-f]{4,40}$/.test(wanted)) {
+    query = query.where("commit_hash", "like", `${wanted}%`);
+  } else {
+    throw new InputRefusal(
+      "Name the version by its commit (at least 4 characters) or its deployment id from list_deployments, or leave it out for the last good one.",
+    );
+  }
+  const rows = await query.orderBy("created_at", "desc").limit(20).execute();
+  const target = rows.find((row) => row.status === "previous");
+  if (target) return target;
+  if (wanted !== null && rows.length === 0) {
+    throw new InputRefusal(
+      `No deployment of ${service.name} matches "${version}". Name a commit or a deployment id from list_deployments, or leave the version out for the last good one.`,
+    );
+  }
+  throw new InputRefusal(ROLLBACK_ONLY_PREVIOUS);
+}
+
+export const rollbackServiceCapability = defineCapability({
+  name: "rollback_service",
+  area: "deploying",
+  description:
+    "Roll an app or Compose service back to an earlier version that deployed successfully: its code and image go back, today's variables and settings are kept. With no version, the newest earlier version. The person always confirms in a form first. A queued rollback is not a successful one: follow it with follow_deployment. After it, push deploys of the service are paused until they are resumed (resume_push_deploys) or someone deploys. Databases have no rollback.",
+  input: z.object({
+    ...serviceInput,
+    version: z
+      .string()
+      .trim()
+      .max(100)
+      .optional()
+      .describe("A commit (or its first characters) or a deployment id from an earlier result."),
+  }),
+  policies: ["services.deploy"],
+  changes: true,
+  label: { running: "Rolling back", done: "Started rollback" },
+  startTarget: (input) => input.service,
+  async run(ctx, input) {
+    const service = await findService(ctx, input);
+    guardService(ctx, service);
+    await requireServerReady(ctx, { id: service.serverId, name: service.serverName }, "deployed");
+    const target = await rollbackVersion(ctx, service, input.version);
+    const version = rollbackVersionName({
+      commit: target.commit_hash,
+      imageDigest: target.image_digest,
+      at: target.finished_at ?? target.created_at,
+    });
+    const when = timeAgo(target.finished_at ?? target.created_at, ctx.services.now());
+    const confirmation: RollbackConfirmation = {
+      serviceId: service.id,
+      serviceName: service.name,
+      deploymentId: target.id,
+      version,
+    };
+    return {
+      target: onServer(service),
+      refs: serviceRefs(service),
+      result: { waiting: "The person is asked to confirm the rollback in a form." },
+      form: {
+        form: {
+          kind: "picker",
+          purpose: "confirm",
+          title: `Roll ${service.name} back to ${version} "${target.title}", deployed ${when}? Your current variables and settings are kept.`,
+          options: [
+            { value: "rollback", label: "Roll back" },
+            { value: "cancel", label: "Cancel" },
+          ],
+          searchable: false,
+        },
+        waitLabel: "Waiting for your confirmation",
+        context: { ...confirmation },
+      },
+    };
+  },
+  async answer(ctx, context, answer) {
+    const confirmation = context as unknown as RollbackConfirmation;
+    if (answer.outcome !== "chosen" || answer.option !== "rollback") {
+      return {
+        target: confirmation.serviceName,
+        result: {
+          outcome: `The person chose not to roll ${confirmation.serviceName} back. Nothing changed.`,
+        },
+      };
+    }
+    // Checked again as things are now: the service may have moved to production meanwhile.
+    const service = await findService(ctx, { service: confirmation.serviceId });
+    guardService(ctx, service);
+    // The same action as the console's button (33.2a): a version that is no longer an earlier
+    // successful one gets the API's words.
+    const started = await requestRollback(ctx.services, ctx.actor, confirmation.deploymentId);
+    return {
+      target: onServer(service),
+      refs: serviceRefs(service),
+      deployedServiceId: service.id,
+      result: {
+        message: started.message,
+        rolledBackTo: confirmation.version,
+        deployment: { id: started.deployment.id, status: started.deployment.statusLabel },
+        next: "It is queued, not finished. Follow it with follow_deployment.",
+      },
+    };
+  },
+});
+
+export const resumePushDeploysCapability = defineCapability({
+  name: "resume_push_deploys",
+  area: "deploying",
+  description:
+    "Resume push deploys of an app or Compose service that a rollback paused, so the next push or deploy webhook call deploys again.",
+  input: z.object(serviceInput),
+  policies: ["services.configure"],
+  changes: true,
+  label: { running: "Resuming push deploys", done: "Resumed push deploys" },
+  startTarget: (input) => input.service,
+  async run(ctx, input) {
+    const service = await findService(ctx, input);
+    guardService(ctx, service);
+    const done = await resumePushDeploys(ctx.services, ctx.actor, service.id);
+    return {
+      target: onServer(service),
+      refs: serviceRefs(service),
+      result: done,
+    };
+  },
+});
+
 export const deployCapabilities = [
   deployServiceCapability,
+  rollbackServiceCapability,
+  resumePushDeploysCapability,
   serviceActionCapability,
   followDeploymentCapability,
   listDeploymentsCapability,
