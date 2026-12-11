@@ -439,6 +439,85 @@ describe("Add user with policies (spec 32.6)", () => {
     await made.close();
   }, 90_000);
 
+  test("a release that lands while the tab is open: the next page loads afresh once, and Show and the sidebar button work (spec 32.38)", async () => {
+    // Only a built console names its script by build; the dev server's never changes.
+    if (process.env.E2E_CONSOLE === "dev") return;
+    for (const older of [false, true]) {
+      const { context: made, page } = await open(ownerToken, "/acme/dashboard/settings/general");
+      // The next pages come from the new release: the console script under a new address.
+      await page.route(/\/acme\/dashboard\/(settings\/members|agent)$/, async (route) => {
+        const response = await route.fetch();
+        const body = (await response.text()).replace(
+          /(Document\.astro_astro_type_script_index_0_lang\.[\w-]+\.js)/g,
+          "$1?release=next",
+        );
+        await route.fulfill({ response, body });
+      });
+      await page.evaluate((older) => {
+        Object.assign(window, { nzBeforeRelease: true });
+        // An older release (1.2.0 and before) doesn't say its script is running.
+        if (older) Reflect.deleteProperty(window, "nzConsoleScript");
+      }, older);
+      // An in-app page never fires load; the fresh load does.
+      const loaded = page.waitForEvent("load", { timeout: 15_000 });
+      await page.locator('a[href$="/settings/members"]:visible').first().click();
+      await loaded;
+      await page.waitForURL(/\/settings\/members$/);
+      await page.waitForLoadState("networkidle");
+      const after = await page.evaluate(() => ({
+        fresh: !("nzBeforeRelease" in window),
+        scripts: document.querySelectorAll('script[src*="?release=next"]').length,
+      }));
+      expect(after, `older ${older}`).toEqual({ fresh: true, scripts: 1 });
+
+      await openAddUser(page);
+      const dialog = page.locator("#nz-add-user");
+      await dialog.getByRole("radio", { name: "Set a password" }).check();
+      const input = dialog.locator("#nz-add-user-password");
+      const show = dialog.locator("[data-password-show]");
+      const state = async () => ({
+        type: await input.getAttribute("type"),
+        label: (await show.textContent())?.trim(),
+        pressed: await show.getAttribute("aria-pressed"),
+      });
+      await input.fill("a long password 1");
+      await show.click();
+      expect(await state()).toEqual({ type: "text", label: "Hide", pressed: "true" });
+      await show.click();
+      expect(await state()).toEqual({ type: "password", label: "Show", pressed: "false" });
+      // Generate shows what it made, and the button says so.
+      await dialog.getByRole("button", { name: "Generate" }).click();
+      expect(await state()).toEqual({ type: "text", label: "Hide", pressed: "true" });
+      // Opened again, the password is hidden and the button says Show.
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+      await openAddUser(page);
+      await dialog.getByRole("radio", { name: "Set a password" }).check();
+      expect(await state()).toEqual({ type: "password", label: "Show", pressed: "false" });
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+
+      // On to the Agent page in the same release: no fresh load, and the sidebar button works.
+      await page.evaluate(() => Object.assign(window, { nzSameRelease: true }));
+      await page.locator('a[href$="/dashboard/agent"]:visible').first().click();
+      await page.waitForURL(/\/dashboard\/agent$/);
+      await page.waitForLoadState("networkidle");
+      expect(await page.evaluate(() => "nzSameRelease" in window)).toBe(true);
+      const nav = page.locator("[data-primary-nav]");
+      const want = (await nav.getAttribute("data-state")) === "open" ? "closed" : "open";
+      await page.locator("[data-nav-toggle]").click();
+      await page.waitForFunction(
+        (want) => document.querySelector("[data-primary-nav]")?.getAttribute("data-state") === want,
+        want,
+        { timeout: 2_000 },
+      );
+      // And it stays: a second handler would have put it back.
+      await page.waitForTimeout(500);
+      expect(await nav.getAttribute("data-state")).toBe(want);
+      await made.close();
+    }
+  }, 120_000);
+
   test("an email that isn't one is refused under the field, before anything is sent", async () => {
     const { context: made, page } = await open(ownerToken, "/acme/dashboard/settings/members");
     let sent = 0;

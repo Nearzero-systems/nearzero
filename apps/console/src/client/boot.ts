@@ -1,3 +1,4 @@
+import { bootStep } from "../lib/one-boot.ts";
 import { initAccessEditors } from "./access-editor.ts";
 import { initAgentHome } from "./agent.ts";
 import { initAnalytics } from "./analytics.ts";
@@ -56,69 +57,103 @@ import { initWorkspaceDialogs } from "./workspaces.ts";
  * client router).
  */
 
-initMotion();
-initTheme();
-initDialogs();
-initMenus();
-initForms();
-initCopyButtons();
-initTabs();
-initTabGlider();
-initSidebarToggle();
-initPixelGlow();
-initBell();
-initLocalTimes();
-initProjectsList();
-initAgentHome();
-initApiForms();
-initAccessEditors();
-initWorkspaceDialogs();
-initProfile();
-initTwoFactor();
-initUserButton();
-initMembers();
-initSettingsPages();
-initRouterFiles();
-initEnvironmentDialogs();
-initTeardown();
-initServiceDelete();
-initServicesList();
-initCreateService();
-initDeployButtons();
-initVariables();
-initCanvas();
-initAddDomain();
-initConnectionCards();
-initNewApplication();
-initOperations();
-initGitProviders();
-initGitImport();
-initGitSource();
-initBackups();
-initCompose();
-// The server dialog and the one live state of every server on the page (spec 32.1).
-initServerDialog();
-initAppAddress();
-// Tasks, Analytics, monitoring and notification channels (spec 12–15).
-initCharts();
-initTasks();
-initAnalytics();
-initMonitoring();
-initChannels();
+// Set by the running console script, so a second one (a newer release's, after an in-app page)
+// knows (spec 32.38).
+const RUNNING = "nzConsoleScript";
+const RELOADED = "nz-reloaded-for-release";
 
-const routed = document.querySelector('meta[name="astro-view-transitions-enabled"]') !== null;
-if (routed) {
-  initNavigation();
-  initPrefetch();
+function lastReload(): number | null {
+  try {
+    const saved = Number(sessionStorage.getItem(RELOADED));
+    return saved > 0 ? saved : null;
+  } catch {
+    return null;
+  }
 }
 
-function onPage(): void {
-  showPageToasts();
-  watchServersOnPage();
-  openMarkedDialogs();
-  scrollCurrentIntoView();
+const step = bootStep({
+  running: RUNNING in window,
+  readyState: document.readyState,
+  lastReload: lastReload(),
+  now: Date.now(),
+});
+if (step === "reload") {
+  try {
+    sessionStorage.setItem(RELOADED, String(Date.now()));
+  } catch {
+    // Without storage the guard can't hold, and one fresh load is still right.
+  }
+  location.reload();
+} else if (step === "boot") {
+  Object.assign(window, { [RUNNING]: true });
+  boot();
 }
 
-if (routed) document.addEventListener("astro:page-load", onPage);
-else if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", onPage);
-else onPage();
+function boot(): void {
+  initMotion();
+  initTheme();
+  initDialogs();
+  initMenus();
+  initForms();
+  initCopyButtons();
+  initTabs();
+  initTabGlider();
+  initSidebarToggle();
+  initPixelGlow();
+  initBell();
+  initLocalTimes();
+  initProjectsList();
+  initAgentHome();
+  initApiForms();
+  initAccessEditors();
+  initWorkspaceDialogs();
+  initProfile();
+  initTwoFactor();
+  initUserButton();
+  initMembers();
+  initSettingsPages();
+  initRouterFiles();
+  initEnvironmentDialogs();
+  initTeardown();
+  initServiceDelete();
+  initServicesList();
+  initCreateService();
+  initDeployButtons();
+  initVariables();
+  initCanvas();
+  initAddDomain();
+  initConnectionCards();
+  initNewApplication();
+  initOperations();
+  initGitProviders();
+  initGitImport();
+  initGitSource();
+  initBackups();
+  initCompose();
+  // The server dialog and the one live state of every server on the page (spec 32.1).
+  initServerDialog();
+  initAppAddress();
+  // Tasks, Analytics, monitoring and notification channels (spec 12–15).
+  initCharts();
+  initTasks();
+  initAnalytics();
+  initMonitoring();
+  initChannels();
+
+  const routed = document.querySelector('meta[name="astro-view-transitions-enabled"]') !== null;
+  if (routed) {
+    initNavigation();
+    initPrefetch();
+  }
+
+  function onPage(): void {
+    showPageToasts();
+    watchServersOnPage();
+    openMarkedDialogs();
+    scrollCurrentIntoView();
+  }
+
+  if (routed) document.addEventListener("astro:page-load", onPage);
+  else if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", onPage);
+  else onPage();
+}

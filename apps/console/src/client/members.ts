@@ -203,6 +203,21 @@ function showAddResult(
   result.querySelector<HTMLElement>("[data-dialog-close]")?.focus();
 }
 
+/**
+ * Shows or hides Add user's password, and the Show button says what it does next (spec 32.38).
+ * Show, Generate (which shows what it made) and reopening the dialog all go through here, so
+ * the button never says Show over a password already shown, or the reverse.
+ */
+function showPassword(root: ParentNode, shown: boolean): void {
+  const input = root.querySelector<HTMLInputElement>("#nz-add-user-password");
+  if (input) input.type = shown ? "text" : "password";
+  const button = root.querySelector<HTMLElement>("[data-password-show]");
+  if (!button) return;
+  button.setAttribute("aria-pressed", shown ? "true" : "false");
+  const label = button.querySelector<HTMLElement>("[data-password-show-label]");
+  if (label) label.textContent = shown ? "Hide" : "Show";
+}
+
 function resetAddUser(root: HTMLElement): void {
   const form = root.querySelector<HTMLFormElement>("[data-add-user-form]");
   const result = root.querySelector<HTMLElement>("[data-add-result]");
@@ -212,8 +227,7 @@ function resetAddUser(root: HTMLElement): void {
     form.hidden = false;
   }
   if (result) result.hidden = true;
-  const password = root.querySelector<HTMLInputElement>("#nz-add-user-password");
-  if (password) password.type = "password";
+  showPassword(root, false);
   closeInlinePolicy(root, false);
   createdHere.delete(root);
   showKeptPolicies(root);
@@ -679,21 +693,18 @@ export function initMembers(): void {
     }
     const show = target.closest<HTMLElement>("[data-password-show]");
     if (show) {
-      const input = document.querySelector<HTMLInputElement>("#nz-add-user-password");
-      if (input) {
-        const visible = input.type === "password";
-        input.type = visible ? "text" : "password";
-        show.setAttribute("aria-pressed", visible ? "true" : "false");
-        const label = show.querySelector<HTMLElement>("[data-password-show-label]");
-        if (label) label.textContent = visible ? "Hide" : "Show";
-      }
+      const root = show.closest<HTMLElement>("[data-add-user]") ?? document;
+      const input = root.querySelector<HTMLInputElement>("#nz-add-user-password");
+      if (input) showPassword(root, input.type === "password");
       return;
     }
-    if (target.closest("[data-password-generate]")) {
-      const input = document.querySelector<HTMLInputElement>("#nz-add-user-password");
+    const generate = target.closest<HTMLElement>("[data-password-generate]");
+    if (generate) {
+      const root = generate.closest<HTMLElement>("[data-add-user]") ?? document;
+      const input = root.querySelector<HTMLInputElement>("#nz-add-user-password");
       if (input) {
         input.value = generatePassword((count) => crypto.getRandomValues(new Uint8Array(count)));
-        input.type = "text";
+        showPassword(root, true);
         input.dispatchEvent(new Event("input", { bubbles: true }));
       }
       return;

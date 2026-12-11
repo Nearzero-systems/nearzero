@@ -926,3 +926,14 @@ The owner reported that on Create a new application the sidebar's expand button 
 
 **Acceptance (32.37)**
 - With the sidebar saved open and saved closed, the new-application page (on its Configure step) shows the 52px rail with no expand button, and the project's overview shows the saved state with its button; a screenshot at 1280px in Dusk.
+
+## 32.38 A release that lands while a tab is open (2026-12-11)
+
+The owner reported that Add user's Show button didn't show the password. Earlier the same day they reported the sidebar button jerking without opening (32.37). Both came after the upgrade to 1.2.0 with a console tab open. The console script's address carries its build, and an in-app page from the new release ran the new script next to the old one. Every click handler then fired twice, so Show, the sidebar button and every other toggle undid themselves.
+
+- The console script runs once per page. When a newer release's script arrives with an in-app page (next to a running one, or on a page already complete when an older release doesn't say it's running), the page loads afresh, once, so the new release takes over. A second fresh load within 10 seconds never happens, so it can't loop.
+- Add user's Show button always says what it does next. Generate shows the password and the button says Hide. Opened again, the dialog hides the password and the button says Show.
+
+**Acceptance (32.38)**
+- Unit: the decision boots the page's own script; it loads afresh for a second script (marked running, or on a complete page); it never loads twice within 10 seconds and never runs two at once.
+- Browser, built console: from a page on one release, an in-app link to a page from the next release (the script under a new address) loads afresh once. This holds both with this release running and with an older one that doesn't say it is. Show then shows and hides; Generate shows and says Hide; reopened, it says Show. On to the Agent page in the same release, nothing reloads, and the sidebar button changes the sidebar and it stays.
