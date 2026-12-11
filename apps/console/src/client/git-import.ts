@@ -77,11 +77,48 @@ function configureForm(page: HTMLElement): HTMLFormElement | null {
 let latest = 0;
 let filterTimer: number | undefined;
 
-function setNote(page: HTMLElement, text: string, error = false): void {
+/** The account as people know it: its login on the host, else the name it was given here. */
+function accountLabel(account: Account): string {
+  return account.account ?? account.name;
+}
+
+function spinner(): HTMLElement {
+  const spin = document.createElement("span");
+  spin.className = "nz-spinner";
+  spin.setAttribute("aria-hidden", "true");
+  return spin;
+}
+
+/** The line above the list: a count, a search in progress (with a spinner), or nothing. */
+function setNote(page: HTMLElement, text: string, busy = false): void {
   const note = page.querySelector<HTMLElement>("[data-git-repo-note]");
   if (!note) return;
-  note.textContent = text;
-  note.classList.toggle("nz-inline-error", error);
+  note.replaceChildren(...(busy ? [spinner()] : []), text);
+  note.dataset.busy = String(busy);
+}
+
+/**
+ * What the list says while it has no repositories to show (spec 32.36): a spinner and whose
+ * repositories are loading, or why loading failed with Try again.
+ */
+function listStatus(list: HTMLElement, how: "loading" | "failed", text: string): void {
+  const status = document.createElement("div");
+  status.className = "nz-git-repo-status";
+  status.dataset.gitRepoStatus = how;
+  status.setAttribute("role", how === "loading" ? "status" : "alert");
+  const message = document.createElement("p");
+  message.textContent = text;
+  if (how === "loading") status.append(spinner(), message);
+  else {
+    message.className = "nz-inline-error";
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "nz-btn nz-btn--outline";
+    retry.dataset.gitRepoRetry = "";
+    retry.textContent = "Try again";
+    status.append(message, retry);
+  }
+  list.replaceChildren(status);
 }
 
 function repositoryButton(repository: Repository): HTMLButtonElement {
@@ -116,14 +153,25 @@ async function loadRepositories(page: HTMLElement): Promise<void> {
   const account = accountsOf(page).find((item) => item.id === select?.value);
   if (!select || !list || !account) return;
   const ticket = ++latest;
-  setNote(page, "Loading repositories…");
   list.setAttribute("aria-busy", "true");
+  if (list.dataset.account === account.id && list.dataset.state !== "failed") {
+    // A search in the same account: its repositories stay, and can still be picked.
+    list.dataset.state = "searching";
+    setNote(page, search ? `Searching for "${search}"…` : "Loading repositories…", true);
+  } else {
+    // Another account's repositories go at once, so only this account's can be picked.
+    list.dataset.account = account.id;
+    list.dataset.state = "loading";
+    setNote(page, "");
+    listStatus(list, "loading", `Loading repositories from ${accountLabel(account)}…`);
+  }
   try {
     const answer = await callApi<{ repositories: Repository[]; truncated: boolean; cap: number }>(
       "GET",
       `/git-providers/${encodeURIComponent(account.id)}/repositories?search=${encodeURIComponent(search)}`,
     );
     if (ticket !== latest) return;
+    list.dataset.state = "ready";
     list.replaceChildren(...answer.repositories.map(repositoryButton));
     if (answer.repositories.length === 0) {
       setNote(
@@ -144,8 +192,9 @@ async function loadRepositories(page: HTMLElement): Promise<void> {
     }
   } catch (error) {
     if (ticket !== latest) return;
-    list.replaceChildren();
-    setNote(page, asApiError(error).message, true);
+    list.dataset.state = "failed";
+    setNote(page, "");
+    listStatus(list, "failed", asApiError(error).message);
   } finally {
     if (ticket === latest) list.removeAttribute("aria-busy");
   }
@@ -481,6 +530,10 @@ export function initGitImport(): void {
     const pick = target?.closest<HTMLElement>("[data-git-pick-kind]");
     if (pick) {
       chooseKind(page, pick.dataset.gitPickKind as GitProviderKind);
+      return;
+    }
+    if (target?.closest("[data-git-repo-retry]")) {
+      void loadRepositories(page);
       return;
     }
     const repo = target?.closest<HTMLElement>("[data-git-repo]");

@@ -141,6 +141,55 @@
     font-size: 12px;
   }
 
+  /*
+   * Loading repositories (spec 32.36). An empty list takes no room. While another account's
+   * repositories load, the list holds a spinner and whose they are; a search keeps the results
+   * (dimmed, still clickable) with a spinner on the line above. Nothing shows for the first
+   * 150ms, so a fast answer never flashes.
+   */
+  .nz-git-repo-list:empty {
+    display: none;
+  }
+
+  .nz-git-repo-list[data-state="searching"] > .nz-git-repo {
+    opacity: 0.6;
+  }
+
+  [data-git-repo-note] {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nz-git-repo-status {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    min-height: 7.5rem;
+    padding: 20px 16px;
+    color: var(--nz-text-dim);
+    font-size: 13px;
+    line-height: 18px;
+    text-align: center;
+  }
+
+  .nz-git-repo-status > p {
+    margin: 0;
+    max-width: 36rem;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-git-repo-status[data-git-repo-status="loading"] > p {
+    animation: nz-appear 1ms linear 150ms both;
+  }
+
+  .nz-git-repo-status .nz-spinner {
+    width: 18px;
+    height: 18px;
+  }
+
   .nz-git-accounts {
     display: flex;
     flex-direction: column;

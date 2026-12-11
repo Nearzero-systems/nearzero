@@ -903,3 +903,16 @@ The owner added the A record for their own domain, but Add domain kept saying it
   - the sentences aren't in a code font in Dusk or Light;
   - the record added while the dialog is open turns it into "Points here" with no click, and Add domain turns on;
   - nothing spills out of the card at 375 and 1440px in Light, Dark and Dusk, with screenshots.
+
+## 32.36 The repository list says when it's loading (2026-12-11)
+
+The owner asked for a clear loading state in Create a new application's Repository step: after changing the Git account, the list kept the previous account's repositories under a plain "Loading repositories…", with nothing to show it was working. Those repositories could still be clicked, which paired one account's repository with the other account.
+
+- **Another account (and the first load).** The list empties at once: no other account's repository can be picked. In its place, a spinner and "Loading repositories from <account>…", where the account is its login on the host (else its name in Nearzero). The line above the list is empty meanwhile.
+- **A search in the same account.** The results stay and can still be picked, dimmed, and the line above says "Searching for "web"…" (or "Loading repositories…" when the search was cleared) with a spinner.
+- **A failed load.** The list holds the reason and **Try again**, which loads that account's repositories again.
+- Nothing appears for the first 150ms, so a fast answer never flashes. An empty list takes no room. The loading message is a status and the failure an alert for screen readers.
+
+**Acceptance (32.36)**
+- In a browser with the repositories answers held back: the first load and an account change show the spinner and whose repositories, with no repository to pick; a search keeps the results dimmed with a spinner above; a failed load shows its message and Try again, which loads again.
+- The loading state fits the list's box at 375 and 1280px in Light, Dark and Dusk, with screenshots.

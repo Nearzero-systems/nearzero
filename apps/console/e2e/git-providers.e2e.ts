@@ -322,6 +322,154 @@ describe("connecting Gitea and importing a repository", () => {
     }
   }, 90_000);
 
+  test("changing the account empties the list at once and says whose repositories are loading; a search and a failure say so too (spec 32.36)", async () => {
+    const second = await api.call<{ provider: { id: string } }>("POST", "/git-providers/gitea", {
+      name: "Second Gitea",
+      url: gitea.base,
+      accessToken: gitea.hosts.gitea.accessToken,
+    });
+    // Every repositories answer waits until the test lets it through; the next one can fail.
+    const REPOSITORIES = "**/api/v1/git-providers/*/repositories*";
+    const held: (() => void)[] = [];
+    let failNext = false;
+    const hold = (view: Page) =>
+      view.route(REPOSITORIES, async (route) => {
+        await new Promise<void>((release) => held.push(release));
+        if (failNext) {
+          failNext = false;
+          await route.fulfill({
+            status: 429,
+            contentType: "application/json",
+            body: JSON.stringify({
+              error: {
+                code: "rate_limited",
+                message: "Gitea is limiting requests right now. Try again in a minute.",
+              },
+            }),
+          });
+        } else await route.continue();
+      });
+    const letThrough = async () => {
+      for (let i = 0; i < 400 && held.length === 0; i++) await Bun.sleep(25);
+      const release = held.shift();
+      if (!release) throw new Error("no repositories request was waiting");
+      release();
+    };
+    const spinnerShown = (view: Page, where: string) =>
+      view.waitForFunction((selector) => {
+        const spin = document.querySelector(selector);
+        return spin !== null && getComputedStyle(spin).visibility === "visible";
+      }, `${where} .nz-spinner`);
+    const shots = resolve(CONSOLE_ROOT, "test-artifacts", "32-36");
+    await mkdir(shots, { recursive: true });
+
+    await hold(page);
+    await page.goto(`${newApp()}?provider=gitea`);
+    const step = page.locator('[data-step="repository"]');
+    const list = page.locator("[data-git-repo-list]");
+    const note = page.locator("[data-git-repo-note]");
+    const status = list.locator(".nz-git-repo-status");
+    const accounts = JSON.parse(
+      (await page.locator("[data-new-app]").getAttribute("data-git-accounts")) ?? "[]",
+    ) as { id: string; kind: string; name: string; account: string | null }[];
+    const label = (id: string) => {
+      const account = accounts.find((item) => item.id === id);
+      return account?.account ?? account?.name;
+    };
+    const first = await page.inputValue("[data-git-account]");
+    const other = accounts.find((item) => item.kind === "gitea" && item.id !== first)?.id ?? "";
+    expect([first, other]).toContain(second.provider.id);
+
+    // The first load: a spinner and whose repositories, in the list's place.
+    await status.waitFor();
+    expect(await status.getAttribute("data-git-repo-status")).toBe("loading");
+    expect(await status.getAttribute("role")).toBe("status");
+    expect(await status.textContent()).toBe(`Loading repositories from ${label(first)}…`);
+    await spinnerShown(page, ".nz-git-repo-status");
+    await letThrough();
+    await page.waitForFunction(() => document.querySelectorAll("[data-git-repo]").length === 2);
+    expect(await note.textContent()).toBe("2 repositories.");
+
+    // Another account: the first account's repositories go at once, so none can be picked for it.
+    await page.selectOption("[data-git-account]", other);
+    await status.waitFor();
+    expect(await list.locator("[data-git-repo]").count()).toBe(0);
+    expect(await status.textContent()).toBe(`Loading repositories from ${label(other)}…`);
+    expect(await note.textContent()).toBe("");
+    await spinnerShown(page, ".nz-git-repo-status");
+    await step.screenshot({ path: resolve(shots, "account-loading-1280-dusk.png") });
+    await letThrough();
+    await page.waitForFunction(() => document.querySelectorAll("[data-git-repo]").length === 2);
+    expect(await list.getAttribute("data-account")).toBe(other);
+
+    // A search keeps the results, dimmed and still clickable, with a spinner above them.
+    await page.fill("[data-git-filter]", "web");
+    await page.waitForFunction(
+      () =>
+        document.querySelector("[data-git-repo-list]")?.getAttribute("data-state") === "searching",
+    );
+    expect(await note.textContent()).toBe('Searching for "web"…');
+    expect(await note.locator(".nz-spinner").count()).toBe(1);
+    expect(await list.locator("[data-git-repo]").count()).toBe(2);
+    expect(
+      await list
+        .locator("[data-git-repo]")
+        .first()
+        .evaluate((row) => getComputedStyle(row).opacity),
+    ).toBe("0.6");
+    await spinnerShown(page, "[data-git-repo-note]");
+    await step.screenshot({ path: resolve(shots, "searching-1280-dusk.png") });
+    await letThrough();
+    await page.waitForFunction(() => document.querySelectorAll("[data-git-repo]").length === 1);
+    expect(await note.textContent()).toBe("1 repository.");
+    expect(await note.locator(".nz-spinner").count()).toBe(0);
+
+    // A failed load says why in the list, with Try again.
+    failNext = true;
+    await page.selectOption("[data-git-account]", first);
+    await letThrough();
+    const failed = list.locator('[data-git-repo-status="failed"]');
+    await failed.waitFor();
+    expect(await failed.getAttribute("role")).toBe("alert");
+    expect(await failed.locator("p").textContent()).toBe(
+      "Gitea is limiting requests right now. Try again in a minute.",
+    );
+    expect(await list.locator("[data-git-repo]").count()).toBe(0);
+    await step.screenshot({ path: resolve(shots, "failed-1280-dusk.png") });
+    await failed.getByRole("button", { name: "Try again" }).click();
+    expect(await status.getAttribute("data-git-repo-status")).toBe("loading");
+    await letThrough();
+    await page.waitForFunction(() => document.querySelectorAll("[data-git-repo]").length === 1);
+    await page.unroute(REPOSITORIES);
+
+    // The loading state in every theme, on a phone too, inside the list's box.
+    for (const theme of ["light", "dark", "dusk"] as const) {
+      for (const width of [375, 1280]) {
+        const themed = await browser.newContext({ viewport: { width, height: 900 } });
+        await themed.addInitScript(INSECURE_CONTEXT);
+        await themed.addCookies([
+          { name: "nz_session", value: api.sessionToken(), url: stack.consoleUrl },
+          { name: "nz_theme", value: theme, url: stack.consoleUrl },
+        ]);
+        const view = await themed.newPage();
+        await hold(view);
+        await view.goto(`${newApp()}?provider=gitea`);
+        await view.locator(".nz-git-repo-status").waitFor();
+        await spinnerShown(view, ".nz-git-repo-status");
+        const fits = await view
+          .locator("[data-git-repo-list]")
+          .evaluate((box) => box.scrollWidth <= box.clientWidth);
+        expect(fits, `${theme} ${width}`).toBe(true);
+        await view
+          .locator('[data-step="repository"]')
+          .screenshot({ path: resolve(shots, `loading-${width}-${theme}.png`) });
+        await letThrough();
+        await view.waitForFunction(() => document.querySelectorAll("[data-git-repo]").length > 0);
+        await themed.close();
+      }
+    }
+  });
+
   test("no script errors, and no code or token in any address", () => {
     expect(problems).toEqual([]);
   });
