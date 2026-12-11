@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { $ } from "bun";
+import { $, SQL } from "bun";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
 import { addFakeServer, type FakeServer } from "../test-support/fake-runner-link.ts";
 import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
@@ -657,6 +657,99 @@ describe("projects, environments, services and variables, end to end", () => {
     }
     await page.goto(back);
   }, 90_000);
+
+  test("the Overview says which server an app or database runs on, and the container name has no strip (spec 32.39)", async () => {
+    const shots = resolve(CONSOLE_ROOT, "test-artifacts", "32-39");
+    await mkdir(shots, { recursive: true });
+    const placed = await api.call<{ server: { name: string; address: string } }>(
+      "GET",
+      `/servers/${server?.id}`,
+    );
+    const where = `${placed.server.name} · ${placed.server.address}`;
+    const count = async () =>
+      (await api.call<{ project: { serviceCount: number } }>("GET", `/projects/${project}`)).project
+        .serviceCount;
+    const before = await count();
+    const app = await api.call<{ service: { id: string; appName: string } }>(
+      "POST",
+      `/environments/${development}/services`,
+      {
+        serverId: server?.id,
+        kind: "application",
+        name: "placed",
+        settings: { image: "nginx:alpine" },
+      },
+    );
+    const database = await api.call<{ service: { id: string; appName: string } }>(
+      "POST",
+      `/environments/${development}/services`,
+      { serverId: server?.id, kind: "postgres", name: "placed-db" },
+    );
+    const db = new SQL(stack.env.DATABASE_URL as string);
+    try {
+      const base = `${stack.consoleUrl}/acme/dashboard/projects/${project}/${development}/services`;
+      for (const theme of ["dark", "dusk", "light"] as const) {
+        const themed = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+        await themed.addInitScript(INSECURE_CONTEXT);
+        await themed.addCookies([
+          { name: "nz_session", value: api.sessionToken(), url: stack.consoleUrl },
+          { name: "nz_theme", value: theme, url: stack.consoleUrl },
+        ]);
+        const view = await themed.newPage();
+        for (const service of [app.service, database.service]) {
+          // Not deployed yet: the server is already known.
+          await db`UPDATE service SET status = 'idle' WHERE id = ${service.id}`;
+          await view.goto(`${base}/${service.id}`);
+          const summary = view.locator(".nz-summary");
+          const fact = summary.locator("[data-service-server]");
+          expect((await fact.textContent())?.trim()).toBe(where);
+          expect(await fact.getAttribute("title")).toBe(where);
+          // Running: the container's name in code type with no strip behind it.
+          await db`UPDATE service SET status = 'running' WHERE id = ${service.id}`;
+          await view.reload();
+          const container = summary
+            .locator(".nz-fact", { hasText: "Container" })
+            .locator("span")
+            .nth(1);
+          expect((await container.textContent())?.trim()).toBe(service.appName);
+          expect(
+            await container.evaluate((element) => getComputedStyle(element).backgroundColor),
+          ).toBe("rgba(0, 0, 0, 0)");
+          expect((await summary.locator("[data-service-server]").textContent())?.trim()).toBe(
+            where,
+          );
+          const kind = service === app.service ? "app" : "database";
+          await summary.screenshot({ path: resolve(shots, `${kind}-summary-1280-${theme}.png`) });
+          if (theme === "dusk") {
+            await view.setViewportSize({ width: 375, height: 800 });
+            await summary.screenshot({ path: resolve(shots, `${kind}-summary-375-dusk.png`) });
+            await view.setViewportSize({ width: 1280, height: 900 });
+          }
+        }
+        await themed.close();
+      }
+    } finally {
+      // Back to never deployed, so deleting them needs nothing from the pretend server.
+      await db`UPDATE service SET status = 'idle' WHERE id IN (${app.service.id}, ${database.service.id})`;
+      await db.close();
+      // With the copies a new service gets in the project's other environments.
+      for (const [service, confirm] of [
+        [app.service, "placed"],
+        [database.service, "placed-db"],
+      ] as const) {
+        const plan = await api.call<{ plan: { copies: { id: string }[] } }>(
+          "GET",
+          `/services/${service.id}/delete-plan`,
+        );
+        await api.call("POST", `/services/${service.id}/delete`, {
+          confirm,
+          alsoDeleteCopyIds: plan.plan.copies.map((copy) => copy.id),
+        });
+      }
+      for (let tries = 0; tries < 120 && (await count()) !== before; tries++) await Bun.sleep(500);
+      expect(await count()).toBe(before);
+    }
+  }, 120_000);
 
   test("the service port: its hint, where it came from on the Overview, and left empty (32.27b)", async () => {
     const created = await api.call<{ service: { id: string } }>(

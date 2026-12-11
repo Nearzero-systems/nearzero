@@ -937,3 +937,15 @@ The owner reported that Add user's Show button didn't show the password. Earlier
 **Acceptance (32.38)**
 - Unit: the decision boots the page's own script; it loads afresh for a second script (marked running, or on a complete page); it never loads twice within 10 seconds and never runs two at once.
 - Browser, built console: from a page on one release, an in-app link to a page from the next release (the script under a new address) loads afresh once. This holds both with this release running and with an older one that doesn't say it is. Show then shows and hides; Generate shows and says Hide; reopened, it says Show. On to the Agent page in the same release, nothing reloads, and the sidebar button changes the sidebar and it stays.
+
+## 32.39 The Overview says which server a service runs on (2026-12-11)
+
+The owner asked to see where every service is deployed, at the top with the other facts, and for the container name to lose its background strip.
+
+- An app's and a database's Overview summary card has a Server fact: the server's name and its address, for example "web-1 · 203.0.113.10". A service on the Nearzero machine says "Nearzero host". When the person wasn't given the server, it says "Not shared with you". The fact shows before the first deploy too.
+- An app's second row is Container under Domain, then Server and Port at two columns each. A database's second row is Container, then Server. On phones every fact has its own row.
+- The container name is in code type with no strip behind it in every theme (the 21.10 strip is gone). A long name ends in an ellipsis with the full name on hover.
+- Compose has no summary card; its kept-images line already names the server (33.2a).
+
+**Acceptance (32.39)**
+- Browser: an app and a database on a server show its name and address before deploying and while running. While running, the container name has no background (Dark, Dusk, Light). Screenshots of both summary cards at 1280 in the three themes, and at 375 in Dusk.

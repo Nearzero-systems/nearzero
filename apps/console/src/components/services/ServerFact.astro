@@ -1,0 +1,32 @@
+---
+import type { ServerBrief, ServiceDetail } from "../../lib/data/index.ts";
+
+/**
+ * Where a service runs, on its Overview's summary card (spec 32.39): the server's name and
+ * address, "Nearzero host" for services on the Nearzero machine, and a plain line when the server
+ * isn't one the person was given.
+ */
+interface Props {
+  service: ServiceDetail;
+  server: ServerBrief | null;
+  class?: string;
+}
+
+const { service, server, class: className } = Astro.props;
+const where = server && service.serverId ? server : null;
+const full = where ? (where.address ? `${where.name} · ${where.address}` : where.name) : null;
+---
+
+<div class:list={["nz-fact", className]}>
+  <span class="nz-eyebrow">Server</span>
+  {
+    where ? (
+      <span title={full} data-service-server>
+        {where.name}
+        {where.address && <span class="nz-dim nz-code"> · {where.address}</span>}
+      </span>
+    ) : (
+      <span class="nz-dim" data-service-server>Not shared with you</span>
+    )
+  }
+</div>

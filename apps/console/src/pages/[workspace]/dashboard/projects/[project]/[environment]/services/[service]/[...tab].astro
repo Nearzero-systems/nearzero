@@ -62,9 +62,9 @@ const overview = tab === "overview";
 const [variables, server, hostnames, deployments, connection, webhook, sshKeys] = await Promise.all(
   [
     needsVariables ? ctx.data.serviceVariables(service.id) : Promise.resolve(null),
-    // The database's runtime server, and the server an app's or Compose service's kept images
-    // are on (spec 33.2a).
-    (tab === "settings" || service.kind === "compose") && service.serverId
+    // Where it runs, on the Overview (32.39); the database's runtime server; and the server an
+    // app's or Compose service's kept images are on (spec 33.2a).
+    (overview || tab === "settings" || service.kind === "compose") && service.serverId
       ? ctx.data.server(service.serverId)
       : Promise.resolve(null),
     routable ? ctx.data.serviceHostnames(service.id).catch(() => null) : Promise.resolve(null),
@@ -144,12 +144,18 @@ const title = tab === "overview" ? service.name : `${SERVICE_TAB_LABELS[tab]} ·
         suggested={suggestion?.available ? (suggestion.hostname ?? null) : null}
         deployments={deployments}
         sshKeys={sshKeys}
+        server={server}
       />
     )
   }
   {
     database && tab === "overview" && (
-      <DatabaseOverview service={service} connection={connection} deployments={deployments} />
+      <DatabaseOverview
+        service={service}
+        connection={connection}
+        deployments={deployments}
+        server={server}
+      />
     )
   }
   {service.kind !== "compose" && tab === "logs" && <LogsPanel service={service} />}

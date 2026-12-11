@@ -745,7 +745,6 @@
   }
 
   .nz-summary-row--below {
-    grid-template-columns: minmax(0, 1fr);
     margin-top: 20px;
     padding-top: 16px;
     border-top: 1px solid var(--nz-line);
@@ -756,8 +755,10 @@
     grid-template-columns: minmax(0, 2.2fr) repeat(4, minmax(0, 1fr));
   }
 
+  /* Container under Domain, then Server and Port two columns each (spec 32.39). */
+  .nz-fact--server,
   .nz-fact--port {
-    grid-column: span 4;
+    grid-column: span 2;
   }
 
   .nz-fact-status {
@@ -803,18 +804,6 @@
 
   .nz-fact-link:hover {
     color: var(--nz-text);
-  }
-
-  /* A code value on its strip: transparent in Light, #141416 in Dark, #111017 in Dusk. */
-  .nz-code-strip {
-    display: block;
-    font-family: var(--nz-font-code);
-    font-size: 12px;
-    line-height: 16px;
-  }
-
-  :root[data-tone="dark"] .nz-code-strip {
-    background: var(--nz-muted);
   }
 
   /* A small grey outlined pill (a database's TYPE). */
@@ -1201,6 +1190,7 @@
       gap: 16px;
     }
 
+    .nz-fact--server,
     .nz-fact--port {
       grid-column: auto;
     }
