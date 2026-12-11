@@ -106,7 +106,7 @@ RUN mkdir -p /out/app/control /out/app/console \
 # ---------------------------------------------------------------------------------------------
 FROM oven/bun:${BUN_VERSION}-alpine AS runtime
 
-ARG VERSION=1.1.4
+ARG VERSION=1.2.0
 ARG REVISION=unknown
 ARG SOURCE=https://github.com/Nearzero-systems/nearzero
 
