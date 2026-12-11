@@ -1698,7 +1698,12 @@ async function updateEnded(serverId: string, previous: string | null, timeoutMs 
     "the runner update to end",
     async () => {
       const [latest] = await updatesOf(serverId);
-      return latest && latest.id !== previous && ["succeeded", "failed"].includes(latest.state)
+      // The new runner connecting can end the update before the update job has saved its log
+      // (it saves it last), so the log is waited for too.
+      return latest &&
+        latest.id !== previous &&
+        ["succeeded", "failed"].includes(latest.state) &&
+        latest.log
         ? latest
         : null;
     },
