@@ -15,15 +15,16 @@ import AppShell from "./AppShell.astro";
  * A project's pages (spec 5.2, 21.10): the rail, a 272px project column titled with the
  * project's name (Overview, Services; the shared variables open from a service's Variables tab),
  * which becomes a row of tabs below 1024px, and the project / environment crumbs in the header
- * with the environment menu and its dialogs. The Compose page and the new-application page show
- * the rail only (`menu={false}`), with no project tabs on narrow screens either.
+ * with the environment menu and its dialogs. The new-application page shows the rail only
+ * (`menu={false}`): closed, with no button to open it (spec 32.37), and no project tabs on narrow
+ * screens either.
  */
 interface Props {
   page: ProjectPage;
   /** Where the environment switcher keeps you: the same section, or Overview from a service. */
   section: ProjectSection | "new-application" | "service";
   title: string;
-  /** The project column beside the rail; off on the Compose and new-application pages. */
+  /** The project column beside the rail; off on the new-application page, which keeps the rail. */
   menu?: boolean;
 }
 
@@ -85,6 +86,7 @@ const items = sections.map((item) => ({
   description={`The ${project.name} project's ${environment.name} environment and its services.`}
   active="projects"
   rail="project"
+  railOnly={!menu}
   crumbs={crumbs}
   plainCrumbs={section === "new-application"}
 >

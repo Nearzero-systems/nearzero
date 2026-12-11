@@ -22,6 +22,11 @@ interface Props {
   active?: NavKey;
   /** Agent and project pages: the sidebar can collapse to a rail. */
   rail?: RailPage;
+  /**
+   * The rail only, with no button to open it (the new-application page, spec 32.37): a focused
+   * page keeps its room for the form, whatever the sidebar is on other pages.
+   */
+  railOnly?: boolean;
   crumbs?: Crumbs;
   /** Crumbs without switch chevrons (the new-application page). */
   plainCrumbs?: boolean;
@@ -36,6 +41,7 @@ const {
   title,
   active,
   rail,
+  railOnly = false,
   crumbs,
   plainCrumbs = false,
   padded = true,
@@ -43,7 +49,11 @@ const {
 } = Astro.props;
 const { data, viewer, workspace } = ctx;
 const deployments = await data.recent();
-const railState = rail ? resolveNavState(Astro.cookies.get(NAV_COOKIE)?.value, rail) : undefined;
+const railState = railOnly
+  ? "closed"
+  : rail
+    ? resolveNavState(Astro.cookies.get(NAV_COOKIE)?.value, rail)
+    : undefined;
 // Sidebar items with nothing in them for this person are left out (R3-31, spec 32.13).
 const can = ctx.access.can;
 const shown = {
@@ -69,6 +79,7 @@ const shown = {
         workspace={workspace}
         active={active}
         railState={railState}
+        toggle={!railOnly}
         shown={shown}
       />
       <slot name="secondary" />

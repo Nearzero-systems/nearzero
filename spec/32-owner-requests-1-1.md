@@ -916,3 +916,13 @@ The owner asked for a clear loading state in Create a new application's Reposito
 **Acceptance (32.36)**
 - In a browser with the repositories answers held back: the first load and an account change show the spinner and whose repositories, with no repository to pick; a search keeps the results dimmed with a spinner above; a failed load shows its message and Try again, which loads again.
 - The loading state fits the list's box at 375 and 1280px in Light, Dark and Dusk, with screenshots.
+
+## 32.37 The new-application page keeps the rail (2026-12-11)
+
+The owner reported that on Create a new application the sidebar's expand button jerked and didn't open the sidebar, and asked that it not show on such pages. (On 1.2.0 code it opened in every check: 1024 to 1920px wide, at 2x, on a fresh load, after clicking through from the overview, on the Configure step and in the production build. The page is meant to show the rail only, per 21.10.)
+
+- The new-application page shows the rail, closed, with no expand button, whatever the person chose elsewhere: the form keeps its room.
+- Every other rail page is unchanged: the sidebar is as the person left it (the `nz_nav` cookie), with its button. Going to the new-application page from an open sidebar folds it to the rail as any state change does, and coming back opens it again.
+
+**Acceptance (32.37)**
+- With the sidebar saved open and saved closed, the new-application page (on its Configure step) shows the 52px rail with no expand button, and the project's overview shows the saved state with its button; a screenshot at 1280px in Dusk.

@@ -470,6 +470,37 @@ describe("connecting Gitea and importing a repository", () => {
     }
   });
 
+  test("the new-application page keeps the rail, with no button to open it; other project pages keep the person's choice (spec 32.37)", async () => {
+    const shots = resolve(CONSOLE_ROOT, "test-artifacts", "32-37");
+    await mkdir(shots, { recursive: true });
+    const overview = `${stack.consoleUrl}/acme/dashboard/projects/${projectId}/${environmentId}/overview`;
+    for (const saved of ["open", "closed"] as const) {
+      const themed = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+      await themed.addInitScript(INSECURE_CONTEXT);
+      await themed.addCookies([
+        { name: "nz_session", value: api.sessionToken(), url: stack.consoleUrl },
+        { name: "nz_theme", value: "dusk", url: stack.consoleUrl },
+        { name: "nz_nav", value: saved, url: stack.consoleUrl },
+      ]);
+      const view = await themed.newPage();
+      const nav = view.locator("[data-primary-nav]");
+      await view.goto(`${newApp()}?provider=gitea`);
+      await view.locator("[data-git-repo]").first().click();
+      await view.locator('[data-step="configure"]:not([hidden])').waitFor();
+      expect(await nav.getAttribute("data-state"), saved).toBe("closed");
+      expect(await view.locator("[data-nav-toggle]").count(), saved).toBe(0);
+      expect(Math.round((await nav.boundingBox())?.width ?? 0), saved).toBe(52);
+      if (saved === "open") {
+        await view.screenshot({ path: resolve(shots, "configure-rail-1280-dusk.png") });
+      }
+      // Elsewhere the sidebar is as the person left it, with its button.
+      await view.goto(overview);
+      expect(await nav.getAttribute("data-state"), saved).toBe(saved);
+      expect(await view.locator("[data-nav-toggle]").count(), saved).toBe(1);
+      await themed.close();
+    }
+  });
+
   test("no script errors, and no code or token in any address", () => {
     expect(problems).toEqual([]);
   });

@@ -20,9 +20,11 @@ interface Props {
   shown: NavShown;
   /** Present on rail pages: whether the sidebar is open, and the round toggle is shown. */
   railState?: NavState;
+  /** False on a rail-only page: the rail stays, with no button to open it (spec 32.37). */
+  toggle?: boolean;
 }
 
-const { viewer, workspace, active, railState, shown } = Astro.props;
+const { viewer, workspace, active, railState, toggle = true, shown } = Astro.props;
 const state = railState ?? "open";
 const toggleLabel = state === "open" ? "Collapse sidebar" : "Expand sidebar";
 ---
@@ -35,7 +37,7 @@ const toggleLabel = state === "open" ? "Collapse sidebar" : "Expand sidebar";
     <UserMenu viewer={viewer} workspace={workspace} id="nz-user-menu" />
   </div>
   {
-    railState && (
+    railState && toggle && (
       <button
         type="button"
         class="nz-nav-collapse"
