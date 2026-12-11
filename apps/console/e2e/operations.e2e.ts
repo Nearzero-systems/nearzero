@@ -133,6 +133,22 @@ afterAll(async () => {
   await stack?.stop();
 });
 
+/**
+ * A server being set up can't be deleted (32.29b); setup of an unreachable address ends on its
+ * own, so the delete waits for it rather than racing it.
+ */
+async function deleteAfterSetup(owner: ApiSession, serverId: string): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await owner.call("DELETE", `/servers/${serverId}`);
+      return;
+    } catch (error) {
+      if (attempt >= 90 || !String(error).includes("is being set up")) throw error;
+      await Bun.sleep(1_000);
+    }
+  }
+}
+
 describe("deploys, domains, servers and deployments, end to end", () => {
   let serviceUrl = "";
   let liveUrl = "";
@@ -297,9 +313,9 @@ describe("deploys, domains, servers and deployments, end to end", () => {
         "/servers",
       );
       for (const server of listed.servers.filter((item) => item.name === "mia-1"))
-        await owner.call("DELETE", `/servers/${server.id}`);
+        await deleteAfterSetup(owner, server.id);
     }
-  }, 120_000);
+  }, 240_000);
 
   test("a server without services is deleted from its card", async () => {
     await page.goto(`${base}/servers`);
