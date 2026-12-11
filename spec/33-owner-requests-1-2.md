@@ -73,6 +73,8 @@ These choices fill in 33.2. Where they and 33.2 disagree, 33.2 wins.
 - Migration 0993 adds `deployment.compose_files jsonb`: a successful Compose deploy saves the Compose file and Nearzero's additions it ran with, and the digest of each pulled (not built) service image, as `{ composeFile, additionsFile, images: { <service>: <repo@sha256:…> } }`.
 - Migration 0994 adds `service.push_paused_by uuid`, the rollback deployment that paused push deploys (`on delete set null`). Null means push deploys aren't paused.
 - `deploy.keepVersions` in the service's deploy settings, an integer from 1 to 20, defaults to 5 ("Versions kept for rollback"). It is saved with `PATCH /services/:id/deploy-settings` like autodeploy, and is refused outside 1–20 with "Keep from 1 to 20 versions."
+  - It counts earlier versions: the current version's image is always kept besides them.
+  - A saved value outside 1–20 (edited by hand) is read as the nearest of 1 and 20; anything not a number as 5.
 
 **API**
 - `POST /deployments/:id/rollback` needs deploy rights on the service and answers 202 with the new deployment, like Redeploy.

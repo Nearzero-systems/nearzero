@@ -5,6 +5,8 @@ import {
   dockerVolumeName,
   type GitProviderKind,
   isGitProviderKind,
+  MAX_KEEP_VERSIONS,
+  MIN_KEEP_VERSIONS,
   type PortMapping,
   portMappingSchema,
 } from "@nearzero/shared";
@@ -95,7 +97,13 @@ export interface AppSettings {
   servicePortSource: string | null;
   ports: PortMapping[];
   mounts: AppMount[];
-  deploy: { autodeploy: boolean; cleanCache: boolean; stabilitySeconds: number };
+  deploy: {
+    autodeploy: boolean;
+    cleanCache: boolean;
+    stabilitySeconds: number;
+    /** Earlier versions whose images stay on the server for rollback, 1–20 (spec 33.2a). */
+    keepVersions: number;
+  };
   /** Volumes of removed mounts to delete after the next successful deploy. */
   pendingVolumeRemovals: string[];
 }
@@ -113,6 +121,17 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 function text(value: unknown, fallback = ""): string {
   return typeof value === "string" ? value : fallback;
+}
+
+/**
+ * A saved "Versions kept for rollback" (spec 33.2a): a whole number kept within 1–20, so a hand-
+ * edited value can never prune every earlier version or none; anything else is the default.
+ */
+function keepVersionsOf(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return DEFAULT_DEPLOY_SETTINGS.keepVersions;
+  }
+  return Math.min(MAX_KEEP_VERSIONS, Math.max(MIN_KEEP_VERSIONS, Math.round(value)));
 }
 
 export function readSource(value: unknown): AppSource | null {
@@ -281,6 +300,7 @@ export function readAppSettings(settings: Record<string, unknown> | null): AppSe
         typeof deploy.stabilitySeconds === "number"
           ? deploy.stabilitySeconds
           : DEFAULT_DEPLOY_SETTINGS.stabilitySeconds,
+      keepVersions: keepVersionsOf(deploy.keepVersions),
     },
     pendingVolumeRemovals: Array.isArray(raw.pendingVolumeRemovals)
       ? raw.pendingVolumeRemovals.filter((item): item is string => typeof item === "string")

@@ -3,10 +3,14 @@ import {
   absolutePathProblem,
   BUILDER_TYPES,
   branchProblem,
+  DEFAULT_KEEP_VERSIONS,
   DEFAULT_STABILITY_SECONDS,
   DEPLOYMENT_STATUSES,
   HEROKU_STACKS,
+  KEEP_VERSIONS_REFUSED,
+  MAX_KEEP_VERSIONS,
   MAX_STABILITY_SECONDS,
+  MIN_KEEP_VERSIONS,
   normalizeBuildPath,
   PORT_MODES,
   PORT_PROTOCOLS,
@@ -308,12 +312,20 @@ export const deploySettingsRequestSchema = z.object({
     .min(0)
     .max(MAX_STABILITY_SECONDS, `Use at most ${MAX_STABILITY_SECONDS} seconds.`)
     .optional(),
+  /** "Versions kept for rollback" (spec 33.2, 33.2a): earlier versions whose images stay. */
+  keepVersions: z
+    .number(KEEP_VERSIONS_REFUSED)
+    .int(KEEP_VERSIONS_REFUSED)
+    .min(MIN_KEEP_VERSIONS, KEEP_VERSIONS_REFUSED)
+    .max(MAX_KEEP_VERSIONS, KEEP_VERSIONS_REFUSED)
+    .optional(),
 });
 
 export const DEFAULT_DEPLOY_SETTINGS = {
   autodeploy: true,
   cleanCache: false,
   stabilitySeconds: DEFAULT_STABILITY_SECONDS,
+  keepVersions: DEFAULT_KEEP_VERSIONS,
 } as const;
 
 export const startDeployRequestSchema = z.object({

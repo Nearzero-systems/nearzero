@@ -15,7 +15,7 @@ A service's format (`settings.format`: `compose` or `stack`) is fixed at creatio
 | The stack's summary, Preview Compose | Access to the service (`service.see`) |
 | The containers, per-container logs, the volumes | `service.deployments` |
 | Deploy, Reload, Start, Stop, container Restart / Start / Stop / Kill, the terminal | Deploy rights (`service.deploy`) |
-| Save the pasted file (`PATCH /services/:id { settings: { composeFile } }`), the repository source (git-providers.md), Autodeploy and Clean cache (`PATCH /services/:id/deploy-settings`) | Configure rights |
+| Save the pasted file (`PATCH /services/:id { settings: { composeFile } }`), the repository source (git-providers.md), Autodeploy, Clean cache and Versions kept for rollback (`PATCH /services/:id/deploy-settings`) | Configure rights |
 | Privileged options on the Nearzero host | An instance administrator's deploy (below) |
 
 ## The files Nearzero runs (spec 07 7.3)

@@ -239,6 +239,15 @@ export const MAX_STABILITY_SECONDS = 600;
 /** Databases get up to this long to start and answer (spec 23.1). */
 export const DATABASE_START_SECONDS = 120;
 
+// ---- Versions kept for rollback (spec 33.2, 33.2a)
+
+/** How many earlier versions' images a service keeps on its server, besides the current one. */
+export const DEFAULT_KEEP_VERSIONS = 5;
+export const MIN_KEEP_VERSIONS = 1;
+export const MAX_KEEP_VERSIONS = 20;
+export const KEEP_VERSIONS_LABEL = "Versions kept for rollback";
+export const KEEP_VERSIONS_REFUSED = "Keep from 1 to 20 versions.";
+
 // ---- Ports and mounts (spec 6.8)
 
 export const PORT_PROTOCOLS = ["tcp", "udp"] as const;

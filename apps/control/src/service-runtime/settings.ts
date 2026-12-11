@@ -552,7 +552,8 @@ export async function saveDeploySettings(
   serviceId: string,
   input: z.output<typeof deploySettingsRequestSchema>,
 ): Promise<ServiceView> {
-  // Compose stacks have the same Autodeploy, Clean cache and stability window (spec 07 7.2).
+  // Compose stacks have the same Autodeploy, Clean cache, stability window (spec 07 7.2) and
+  // versions kept for rollback (33.2a).
   const row = await serviceForAction(services, actor, serviceId, "service.configure");
   if (row.kind !== "application" && row.kind !== "compose") {
     throw new AppError("conflict", APPLICATIONS_ONLY);
@@ -562,6 +563,7 @@ export async function saveDeploySettings(
     autodeploy: input.autodeploy ?? current.autodeploy,
     cleanCache: input.cleanCache ?? current.cleanCache,
     stabilitySeconds: input.stabilitySeconds ?? current.stabilitySeconds,
+    keepVersions: input.keepVersions ?? current.keepVersions,
   };
   return save(
     services,
