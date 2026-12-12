@@ -601,34 +601,45 @@ const Turn = memo(function Turn({ turn, isLast, mine, authorName }: TurnProps) {
               {copy && (
                 <button
                   type="button"
-                  className="nz-btn nz-btn--ghost nz-turn-action"
+                  className="nz-btn nz-btn--ghost nz-btn--icon nz-turn-action"
                   data-copy={copy}
-                  title="Copy the answer"
+                  aria-label="Copy"
+                  data-tip="Copy"
                 >
-                  <Icon name="copy" size={14} />
-                  <span>Copy</span>
+                  <Icon name="copy" size={15} />
+                </button>
+              )}
+              {copy && mine && (
+                <button
+                  type="button"
+                  className="nz-btn nz-btn--ghost nz-btn--icon nz-turn-action"
+                  aria-label="Reply"
+                  data-tip="Reply"
+                  onClick={() => store.setQuote(clipQuote(copy))}
+                >
+                  <Icon name="reply" size={15} />
                 </button>
               )}
               {showRetry && (
                 <button
                   type="button"
-                  className="nz-btn nz-btn--ghost nz-turn-action"
-                  title="Ask again"
+                  className="nz-btn nz-btn--ghost nz-btn--icon nz-turn-action"
+                  aria-label="Retry"
+                  data-tip="Ask again"
                   onClick={() => void store.retry(turn)}
                 >
-                  <Icon name="refresh" size={14} />
-                  <span>Retry</span>
+                  <Icon name="refresh" size={15} />
                 </button>
               )}
               {showEdit && (
                 <button
                   type="button"
-                  className="nz-btn nz-btn--ghost nz-turn-action"
-                  title="Change your question and ask again"
+                  className="nz-btn nz-btn--ghost nz-btn--icon nz-turn-action"
+                  aria-label="Edit"
+                  data-tip="Edit your question"
                   onClick={() => store.edit(turn)}
                 >
-                  <Icon name="edit" size={14} />
-                  <span>Edit</span>
+                  <Icon name="edit" size={15} />
                 </button>
               )}
             </span>
@@ -657,16 +668,28 @@ const Turn = memo(function Turn({ turn, isLast, mine, authorName }: TurnProps) {
   );
 });
 
-// ---- "Ask Agent" on a selection (spec 19.4)
+// ---- The toolbar over selected text (spec 19.4, 35.2)
 
+/** How far the toolbar keeps from the window's edges, and its height with its gap. */
+const TOOLBAR_EDGE = 110;
+const TOOLBAR_LIFT = 46;
+
+/**
+ * Selected words in an answer or a question bring up a small dark toolbar above them, once the
+ * pointer lets go (or as the keyboard selects): "Ask Agent" quotes them into the message box,
+ * Copy copies them. It sits below the words when there is no room above, and goes away when the
+ * selection does or the chat scrolls.
+ */
 function AskAboutSelection({ scroller }: { scroller: HTMLElement | null }) {
   const store = useStore();
-  const [spot, setSpot] = useState<{ left: number; top: number; text: string } | null>(null);
+  const canAsk = useAgent((state) => (state.chat.session ? state.chat.session.mine : true));
+  const [spot, setSpot] = useState<{ x: number; top: number; text: string } | null>(null);
   useEffect(() => {
     if (!scroller) return;
+    let pressed = false;
     const update = () => {
       const selection = window.getSelection();
-      if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
+      if (pressed || !selection || selection.isCollapsed || selection.rangeCount === 0) {
         setSpot(null);
         return;
       }
@@ -675,43 +698,85 @@ function AskAboutSelection({ scroller }: { scroller: HTMLElement | null }) {
         range.commonAncestorContainer instanceof Element
           ? range.commonAncestorContainer
           : range.commonAncestorContainer.parentElement;
-      const answer = container?.closest(".nz-answer");
+      const message = container?.closest(".nz-answer, .nz-bubble");
       const text = selection.toString().trim();
-      if (!answer || !scroller.contains(answer) || text === "") {
+      if (!message || !scroller.contains(message) || text === "") {
         setSpot(null);
         return;
       }
       const box = range.getBoundingClientRect();
       const width = document.documentElement.clientWidth;
+      const center = box.left + box.width / 2;
+      const above = box.top - TOOLBAR_LIFT;
       setSpot({
-        left: Math.min(Math.max(8, box.left + box.width / 2 - 44), width - 100),
-        top: Math.min(box.bottom + 6, window.innerHeight - 40),
+        x: Math.min(Math.max(center, TOOLBAR_EDGE), width - TOOLBAR_EDGE),
+        top: above >= 8 ? above : Math.min(box.bottom + 8, window.innerHeight - TOOLBAR_LIFT),
         text,
       });
     };
+    const down = (event: PointerEvent) => {
+      if ((event.target as Element | null)?.closest?.(".nz-ask-selection")) return;
+      pressed = true;
+      setSpot(null);
+    };
+    const up = () => {
+      if (!pressed) return;
+      pressed = false;
+      // The selection settles after the pointer lets go (a double click picks a word then).
+      window.setTimeout(update, 0);
+    };
     const onScroll = () => setSpot(null);
     document.addEventListener("selectionchange", update);
+    document.addEventListener("pointerdown", down);
+    document.addEventListener("pointerup", up);
     scroller.addEventListener("scroll", onScroll, { passive: true });
     return () => {
       document.removeEventListener("selectionchange", update);
+      document.removeEventListener("pointerdown", down);
+      document.removeEventListener("pointerup", up);
       scroller.removeEventListener("scroll", onScroll);
     };
   }, [scroller]);
   if (!spot) return null;
+  const done = () => {
+    window.getSelection()?.removeAllRanges();
+    setSpot(null);
+  };
   return createPortal(
-    <button
-      type="button"
-      className="nz-btn nz-btn--outline nz-ask-selection"
-      style={{ left: spot.left, top: spot.top }}
+    // Pressing the toolbar must not clear the selection first, hence the mousedown default.
+    <div
+      className="nz-ask-selection"
+      role="toolbar"
+      aria-label="Selected text"
+      style={{ left: spot.x, top: spot.top }}
       onMouseDown={(event) => event.preventDefault()}
-      onClick={() => {
-        store.setQuote(clipQuote(spot.text));
-        window.getSelection()?.removeAllRanges();
-        setSpot(null);
-      }}
     >
-      Ask Agent
-    </button>,
+      {canAsk && (
+        <>
+          <button
+            type="button"
+            className="nz-ask-selection-button"
+            onClick={() => {
+              store.setQuote(clipQuote(spot.text));
+              done();
+            }}
+          >
+            <Icon name="agent" size={13} />
+            <span>Ask Agent</span>
+          </button>
+          <span className="nz-ask-selection-line" aria-hidden="true" />
+        </>
+      )}
+      <button
+        type="button"
+        className="nz-ask-selection-button"
+        data-copy={spot.text}
+        onClick={done}
+      >
+        <Icon name="copy" size={13} />
+        <span>Copy</span>
+      </button>
+    </div>,
     document.body,
   );
 }

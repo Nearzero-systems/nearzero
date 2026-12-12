@@ -875,6 +875,25 @@
   color: var(--nz-text-faint);
 }
 
+/* The selection toolbar and the buttons' tips: dark in every theme (spec 35.2). */
+@layer components {
+  :root {
+    --nz-pop-bg: #18181b;
+    --nz-pop-text: #fafafa;
+    --nz-pop-line: #18181b;
+  }
+
+  :root[data-tone="dark"] {
+    --nz-pop-bg: #27272a;
+    --nz-pop-line: rgb(255 255 255 / 0.12);
+  }
+
+  :root[data-theme="dusk"] {
+    --nz-pop-bg: #221c31;
+    --nz-pop-line: rgb(167 139 250 / 0.28);
+  }
+}
+
 /* ---------- The conversation (spec 19.4, 19.6) ---------- */
 @layer components {
   /* The conversation reads like a page (spec 35.2): 14px text, room between turns. */
@@ -1844,14 +1863,16 @@
     }
   }
 
+  /* Copy, Reply, Retry and Edit are icons; a short tip names each on hover or keyboard focus
+     (spec 35.2). */
   .nz-turn-action.nz-btn {
-    gap: 5px;
-    height: 26px;
-    padding: 0 8px;
+    position: relative;
+    width: 28px;
+    min-width: 28px;
+    height: 28px;
+    padding: 0;
     border-radius: 8px;
     color: var(--nz-text-dim);
-    font-size: 12px;
-    font-weight: 400;
   }
 
   .nz-turn-action.nz-btn:hover {
@@ -1859,9 +1880,42 @@
   }
 
   .nz-turn-action svg {
-    width: 14px;
-    height: 14px;
+    width: 15px;
+    height: 15px;
     flex: none;
+  }
+
+  .nz-turn-action[data-tip]::after {
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: 50%;
+    z-index: 5;
+    padding: 3px 8px;
+    border: 1px solid var(--nz-pop-line);
+    border-radius: 6px;
+    background: var(--nz-pop-bg);
+    color: var(--nz-pop-text);
+    content: attr(data-tip);
+    font-size: 11.5px;
+    font-weight: 500;
+    line-height: 16px;
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+    transform: translateX(-50%);
+    transition: opacity 120ms ease;
+  }
+
+  .nz-turn-action[data-tip]:hover::after,
+  .nz-turn-action[data-tip]:focus-visible::after {
+    opacity: 1;
+    transition-delay: 250ms;
+  }
+
+  @media (hover: none) {
+    .nz-turn-action[data-tip]::after {
+      display: none;
+    }
   }
 
   .nz-suggested {
@@ -1928,22 +1982,59 @@
     background-color: rgb(12 11 17 / 0.92);
   }
 
-  /* Floats over the answer under the selection, so it needs its own opaque fill in every
-     theme (outlined buttons are otherwise transparent, spec 21.10). */
-  .nz-ask-selection,
-  :root[data-theme="dusk"] .nz-ask-selection {
+  /* The dark toolbar over selected text (spec 35.2): "Ask Agent" and Copy in one rounded bar,
+     centred above the words. Its fill is opaque in every theme (B3-08). */
+  .nz-ask-selection {
     position: fixed;
     z-index: 70;
-    background-color: var(--nz-raised);
-    background-image: none;
-    border-color: var(--nz-line-strong);
-    color: var(--nz-text);
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 4px;
+    border: 1px solid var(--nz-pop-line);
+    border-radius: 12px;
+    background-color: var(--nz-pop-bg);
+    color: var(--nz-pop-text);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.28);
+    transform: translateX(-50%);
   }
 
-  .nz-ask-selection:hover,
-  :root[data-theme="dusk"] .nz-ask-selection:hover {
-    background-color: var(--nz-raised);
-    background-image: linear-gradient(var(--nz-hover), var(--nz-hover));
+  .nz-ask-selection-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .nz-ask-selection-button:hover {
+    background: rgb(255 255 255 / 0.1);
+  }
+
+  .nz-ask-selection-button:focus-visible {
+    outline: 2px solid rgb(255 255 255 / 0.6);
+    outline-offset: -2px;
+  }
+
+  .nz-ask-selection-button svg {
+    flex: none;
+    opacity: 0.85;
+  }
+
+  .nz-ask-selection-line {
+    width: 1px;
+    height: 16px;
+    margin: 0 2px;
+    background: rgb(255 255 255 / 0.18);
   }
 
   /* ---------- Secure forms, pickers and the permission card (spec 19.8, 19.9) ---------- */

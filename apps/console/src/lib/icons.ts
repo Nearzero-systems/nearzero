@@ -81,6 +81,8 @@ const ICONS = {
   sort: '<path d="M7.5 4.5v15M4.5 7.5l3-3 3 3M16.5 19.5v-15M13.5 16.5l3 3 3-3"/>',
   trash: '<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10 11v5M14 11v5"/>',
   edit: '<path d="M4.5 19.5h4l10-10-4-4-10 10z"/><path d="M13 7l4 4"/>',
+  // Reply: an arrow turning back to the left.
+  reply: '<path d="M9.5 14.5L4.5 9.5l5-5"/><path d="M4.5 9.5h9a6 6 0 0 1 6 6v3"/>',
   refresh: '<path d="M19.5 11.5a7.5 7.5 0 1 0-2.2 5.8"/><path d="M19.5 5v6.5H13"/>',
   mail: '<rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="M3.5 7.5 12 13l8.5-5.5"/>',
   brand: '<circle cx="12" cy="12" r="8"/><path d="M8.6 15.4 15.4 8.6"/>',

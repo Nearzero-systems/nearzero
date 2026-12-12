@@ -307,13 +307,43 @@ describe("the Agent chat", () => {
       /^(Just now|\d+ seconds ago)$/,
     );
     expect(await turn.locator(".nz-turn-time").getAttribute("title")).toMatch(/\d{4}/);
-    expect(await page.locator(".nz-turn-actions button", { hasText: "Retry" }).count()).toBe(0);
-    expect(await page.locator(".nz-turn-actions button", { hasText: "Edit" }).count()).toBe(1);
+    expect(await page.locator('.nz-turn-actions button[aria-label="Retry"]').count()).toBe(0);
+    expect(await page.locator('.nz-turn-actions button[aria-label="Edit"]').count()).toBe(1);
     await page.waitForTimeout(400);
     expect(await page.locator('.nz-status[data-state="working"]').count()).toBe(0);
     await page.locator(".nz-md-table table").waitFor();
     await page.locator(".nz-suggested").waitFor({ timeout: 15_000 });
     await page.screenshot({ path: resolve(SHOTS, "e2e-three-steps.png") });
+
+    // Reply quotes the answer into the message box (spec 35.2).
+    await turn.locator('.nz-turn-actions button[aria-label="Reply"]').click();
+    await page.locator(".nz-quote-chip").waitFor();
+    expect(await page.locator(".nz-quote-text").textContent()).toContain(
+      "Let me look at your projects",
+    );
+    await page.locator('.nz-quote-chip button[aria-label="Remove the quote"]').click();
+    await page.locator(".nz-quote-chip").waitFor({ state: "hidden" });
+    // Selected words bring up the toolbar above them: Ask Agent quotes them, Copy copies them.
+    await page.evaluate(() => {
+      const text = document.querySelector(".nz-answer-text");
+      if (!text) throw new Error("no answer text");
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      window.getSelection()?.removeAllRanges();
+      window.getSelection()?.addRange(range);
+    });
+    const bar = page.locator(".nz-ask-selection");
+    await bar.waitFor();
+    expect(await bar.locator("button").allTextContents()).toEqual(["Ask Agent", "Copy"]);
+    const words = await page.locator(".nz-answer-text").first().boundingBox();
+    const barBox = await bar.boundingBox();
+    expect((barBox?.y ?? 0) + (barBox?.height ?? 0)).toBeLessThanOrEqual((words?.y ?? 0) + 1);
+    await bar.locator("button", { hasText: "Ask Agent" }).click();
+    await bar.waitFor({ state: "hidden" });
+    expect(await page.locator(".nz-quote-text").textContent()).toContain(
+      "Let me look at your projects",
+    );
+    await page.locator('.nz-quote-chip button[aria-label="Remove the quote"]').click();
 
     await open(page, `${agentPath}?session=${sessionIdOf(page)}`);
     const again = page.locator(".nz-turn").last();
@@ -338,13 +368,13 @@ describe("the Agent chat", () => {
         .locator('.nz-status[data-state="done"] .nz-status-label')
         .textContent(),
     ).toMatch(/^Stopped after \d+s$/);
-    expect(await page.locator(".nz-turn-actions button", { hasText: "Retry" }).count()).toBe(1);
+    expect(await page.locator('.nz-turn-actions button[aria-label="Retry"]').count()).toBe(1);
 
     await open(page);
     await send(page, "This one is broken");
     await page.locator(".nz-answer-error").waitFor({ timeout: 90_000 });
     await lastTurnDone(page);
-    expect(await page.locator(".nz-turn-actions button", { hasText: "Retry" }).count()).toBe(1);
+    expect(await page.locator('.nz-turn-actions button[aria-label="Retry"]').count()).toBe(1);
     // Errors stay red after a reload.
     await open(page, `${agentPath}?session=${sessionIdOf(page)}`);
     await page.locator(".nz-answer-error").waitFor();

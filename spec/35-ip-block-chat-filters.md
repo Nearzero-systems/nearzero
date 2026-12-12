@@ -63,8 +63,10 @@ These change the look in 19.4 and 21.10 for the chat only. The rest of the conso
   - the full date and zone on hover, "Saturday, December 12, 2026 at 6:30 PM UTC". They keep themselves current.
 - **Under an answer:**
   - When it finished (see **Times**), always shown.
-  - Copy, Retry and Edit have icons.
+  - Copy, Reply, Retry and Edit are icon buttons, each named by a small dark tip on hover or keyboard focus ("Copy", "Reply", "Ask again", "Edit your question").
+  - Reply quotes the answer into the message box and puts the cursor there, so the next message answers it. It shows only to the session's author.
   - Under the last answer they always show. Under older answers they show while the pointer is over the turn (always on touch screens).
+- **Selected text:** selecting words in an answer or a question brings up a small dark bar above them once the pointer lets go (or as the keyboard selects): "Ask Agent" quotes them into the message box (for the session's author), and Copy copies them. With no room above, it sits below the words; it goes away when the selection does or the chat scrolls. Its fill is opaque in every theme (B3-08).
 - **Suggested follow-ups** are rounded pills with an arrow that moves on hover.
 - **Cards:** forms and the permission card have 12px corners and more room.
 - **The message box:**
