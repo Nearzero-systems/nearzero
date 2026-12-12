@@ -43,7 +43,12 @@ import {
   showsSearch,
 } from "../src/lib/agent/picker.ts";
 import { reconnectDelay, SseParser } from "../src/lib/agent/sse.ts";
-import { foldSteps, stepGroupSummary } from "../src/lib/agent/step-groups.ts";
+import {
+  foldSteps,
+  STEPS_FOLD_AFTER,
+  STEPS_SHOWN,
+  visibleSteps,
+} from "../src/lib/agent/step-groups.ts";
 import {
   applyEvent,
   copyTextOf,
@@ -311,7 +316,7 @@ describe("a turn built from its events (spec 19.4)", () => {
   });
 });
 
-describe("finished steps fold into one row (spec 35.2)", () => {
+describe("steps in a row show as one list (spec 35.2)", () => {
   const step = (key: string, label: string, state: StepPart["state"] = "succeeded"): StepPart => ({
     kind: "step",
     key,
@@ -328,58 +333,65 @@ describe("finished steps fold into one row (spec 35.2)", () => {
   const text = (key: string): TurnPart => ({ kind: "text", key, text: key });
   const shape = (parts: TurnPart[]) =>
     foldSteps(parts).map((piece) =>
-      piece.kind === "steps" ? `fold(${piece.steps.map((item) => item.key).join(",")})` : piece.key,
+      piece.kind === "steps" ? `list(${piece.steps.map((item) => item.key).join(",")})` : piece.key,
     );
 
-  test("two or more finished steps in a row fold; one alone keeps its row", () => {
+  test("every run of steps is one list, a single step too, in any state", () => {
     const turn = play(threeStepEvents());
     const keys = turn.parts.map((part) => part.key);
     expect(shape(turn.parts)).toEqual([
       keys[0] as string,
-      `fold(${keys[1]},${keys[2]})`,
+      `list(${keys[1]},${keys[2]})`,
       keys[3] as string,
-      keys[4] as string,
+      `list(${keys[4]})`,
       keys[5] as string,
     ]);
-    expect(shape([step("a", "A")])).toEqual(["a"]);
-    expect(shape([step("a", "A"), step("b", "B"), step("c", "C")])).toEqual(["fold(a,b,c)"]);
-  });
-
-  test("a running, failed, stopped or held step keeps its own row and splits the run", () => {
+    expect(shape([step("a", "A")])).toEqual(["list(a)"]);
     for (const state of ["running", "failed", "stopped", "needs_permission"] as const) {
-      expect(
-        shape([step("a", "A"), step("b", "B"), step("c", "C", state), step("d", "D")]),
-      ).toEqual(["fold(a,b)", "c", "d"]);
+      expect(shape([step("a", "A"), step("b", "B", state), step("c", "C")])).toEqual([
+        "list(a,b,c)",
+      ]);
     }
-    // Words between steps end a run.
-    expect(shape([step("a", "A"), text("t"), step("b", "B")])).toEqual(["a", "t", "b"]);
+    const deploys = { ...step("b", "Listed deployments"), capability: "list_deployments" };
+    expect(shape([step("a", "A"), deploys])).toEqual(["list(a,b)"]);
   });
 
-  test("a run that grows keeps its first step's key, so the row stays put", () => {
+  test("words between steps end a run", () => {
+    expect(shape([step("a", "A"), text("t"), step("b", "B")])).toEqual(["list(a)", "t", "list(b)"]);
+  });
+
+  test("a run that grows keeps its first step's key, so the list stays put", () => {
     const before = foldSteps([step("a", "A"), step("b", "B"), step("c", "C", "running")]);
-    const after = foldSteps([step("a", "A"), step("b", "B"), step("c", "C")]);
+    const after = foldSteps([step("a", "A"), step("b", "B"), step("c", "C"), step("d", "D")]);
     expect(before[0]?.key).toBe("steps:a");
     expect(after[0]?.key).toBe("steps:a");
     expect(after).toHaveLength(1);
   });
 
-  test("List deployments keeps its own row for the deployments under it", () => {
-    const deploys = { ...step("b", "Listed deployments"), capability: "list_deployments" };
-    expect(shape([step("a", "A"), deploys, step("c", "C"), step("d", "D")])).toEqual([
-      "a",
-      "b",
-      "fold(c,d)",
-    ]);
+  test("a long run shows its last steps and folds the earlier ones until opened", () => {
+    const run = (count: number) =>
+      Array.from({ length: count }, (_, index) => step(`s${index}`, `Step ${index}`));
+    expect(visibleSteps(run(STEPS_FOLD_AFTER), false).hidden).toBe(0);
+    const long = run(12);
+    const folded = visibleSteps(long, false);
+    expect(folded.hidden).toBe(12 - STEPS_SHOWN);
+    expect(folded.shown.map((item) => item.key)).toEqual(
+      long.slice(12 - STEPS_SHOWN).map((item) => item.key),
+    );
+    expect(visibleSteps(long, true)).toEqual({ hidden: 0, shown: long });
   });
 
-  test("the row says how many steps and what they did, each once", () => {
-    expect(
-      stepGroupSummary([
-        step("a", "Listed projects"),
-        step("b", "Ran a command"),
-        step("c", "Ran a command"),
-      ]),
-    ).toEqual({ title: "3 steps", detail: "Listed projects · Ran a command" });
+  test("a step that failed, stopped or needs permission never folds away", () => {
+    const long = Array.from({ length: 12 }, (_, index) =>
+      step(`s${index}`, `Step ${index}`, index === 3 ? "failed" : "succeeded"),
+    );
+    const { hidden, shown } = visibleSteps(long, false);
+    expect(hidden).toBe(3);
+    expect(shown[0]?.state).toBe("failed");
+    const early = long.map((item, index) =>
+      index === 1 ? { ...item, state: "stopped" as const } : item,
+    );
+    expect(visibleSteps(early, false).hidden).toBe(0);
   });
 });
 

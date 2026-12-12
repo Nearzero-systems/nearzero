@@ -75,6 +75,11 @@ export interface Initial {
   greetingVariant: number;
   /** The server's clock when it rendered the page: relative times start from it. */
   renderedAt: number;
+  /**
+   * The person's time zone from the `nz_tz` cookie, so message times render in it on the server
+   * and in the browser's first render alike; the browser then uses its own zone.
+   */
+  timeZone?: string;
 }
 
 export interface Conversation {
@@ -89,6 +94,8 @@ export interface Conversation {
 export interface AgentState {
   /** The time the first paint used, so the browser's first render matches it. */
   renderedAt: number;
+  /** The time zone the first paint used (the `nz_tz` cookie), if the person's was known. */
+  timeZone: string | undefined;
   workspace: string;
   viewerId: string;
   viewerName: string;
@@ -152,6 +159,7 @@ export class AgentStore {
     };
     this.state = {
       renderedAt: initial.renderedAt,
+      timeZone: initial.timeZone,
       workspace: initial.workspace,
       viewerId: initial.viewerId,
       viewerName: initial.viewerName,

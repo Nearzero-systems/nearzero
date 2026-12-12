@@ -132,6 +132,43 @@ export function calendarTime(date: Date, now: Date = new Date(), timeZone?: stri
   return `${dayText}, ${clock}`;
 }
 
+/**
+ * When a chat message was sent or answered (spec 35.2), in the person's own time zone:
+ * "Just now", "45 seconds ago", "12 minutes ago" and "3 hours ago" for the first 23 hours, then
+ * the time it happened ("Yesterday, 4:12 PM") until two days have passed, then "3 days ago",
+ * and after 30 days the date ("Nov 2, 4:12 PM"). A time ahead of the page's clock reads as now.
+ */
+export function messageTime(date: Date, now: Date = new Date(), timeZone?: string): string {
+  const seconds = Math.max(0, Math.floor((now.getTime() - date.getTime()) / 1000));
+  if (seconds < 10) return "Just now";
+  if (seconds < 60) return `${seconds} seconds ago`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes} ${minutes === 1 ? "minute" : "minutes"} ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 23) return `${hours} ${hours === 1 ? "hour" : "hours"} ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 2 || days > 30) return calendarTime(date, now, timeZone);
+  return `${days} days ago`;
+}
+
+/** The full date and time in a time zone, with the zone's name: for a message time's hover. */
+export function fullLocalDate(date: Date, timeZone?: string): string {
+  try {
+    return date.toLocaleString("en-US", {
+      weekday: "long",
+      year: "numeric",
+      month: "long",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      timeZone,
+      timeZoneName: "short",
+    });
+  } catch {
+    return fullDate(date);
+  }
+}
+
 /** A full date and time, as the bell and the Tasks table show it: "11/26/2026, 8:33:41 PM". */
 export function dateTime(date: Date, timeZone?: string): string {
   return date.toLocaleString("en-US", { timeZone });

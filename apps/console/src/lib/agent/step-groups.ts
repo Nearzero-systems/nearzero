@@ -1,42 +1,38 @@
-import { DEPLOY_SUMMARY_CAPABILITY } from "./deploy-summary.ts";
 import type { StepPart, TurnPart } from "./types.ts";
 
 /**
- * Steps folded into one row (spec 35.2), the way a person reads a long answer: what was done,
- * in a line, opened only when they want the detail.
+ * Steps in a row as one list (spec 35.2): what the Agent did, one line each under a hairline,
+ * the way the website's demo shows a run.
  */
 export interface StepGroup {
   kind: "steps";
-  /** The first step's key, so the row keeps its place (and stays open) as the run grows. */
+  /** The first step's key, so the list keeps its place (and stays open) as the run grows. */
   key: string;
   steps: StepPart[];
 }
 
 export type AnswerPiece = TurnPart | StepGroup;
 
-/** Steps that always keep their own row: what they show under it is the point of them. */
-function standalone(step: StepPart): boolean {
-  return step.capability === DEPLOY_SUMMARY_CAPABILITY;
-}
+/** A run longer than this shows its last steps and folds the earlier ones (spec 35.2). */
+export const STEPS_FOLD_AFTER = 8;
+/** How many of a long run's last steps stay in view. */
+export const STEPS_SHOWN = 6;
 
 /**
- * The answer's parts with each run of two or more finished steps folded into one row (spec 35.2).
- * Only steps that succeeded fold: one running, failed, stopped or waiting for permission keeps
- * its own row, so nothing that needs the person's eye is folded away. A run that grows while the
- * Agent works keeps its first step's key, so the row stays where it is and only its count moves.
+ * The answer's parts with each run of steps, one or more in any state, gathered into one list.
+ * Words, a form or a notice between steps end a run. A run that grows while the Agent works keeps
+ * its first step's key, so the list stays where it is and only grows.
  */
 export function foldSteps(parts: readonly TurnPart[]): AnswerPiece[] {
   const pieces: AnswerPiece[] = [];
   let run: StepPart[] = [];
   const flush = () => {
     const first = run[0];
-    if (run.length >= 2 && first)
-      pieces.push({ kind: "steps", key: `steps:${first.key}`, steps: run });
-    else pieces.push(...run);
+    if (first) pieces.push({ kind: "steps", key: `steps:${first.key}`, steps: run });
     run = [];
   };
   for (const part of parts) {
-    if (part.kind === "step" && part.state === "succeeded" && !standalone(part)) {
+    if (part.kind === "step") {
       run.push(part);
       continue;
     }
@@ -47,9 +43,21 @@ export function foldSteps(parts: readonly TurnPart[]): AnswerPiece[] {
   return pieces;
 }
 
-/** The folded row's words: "3 steps", then what they did in order, each said once. */
-export function stepGroupSummary(steps: readonly StepPart[]): { title: string; detail: string } {
-  const labels: string[] = [];
-  for (const step of steps) if (!labels.includes(step.label)) labels.push(step.label);
-  return { title: `${steps.length} steps`, detail: labels.join(" · ") };
+/**
+ * Of a run, the steps in view and how many earlier ones fold: none up to STEPS_FOLD_AFTER, else
+ * all but the last STEPS_SHOWN, unless the person opened them all. A step that failed, stopped or
+ * waits for permission never folds away: the fold ends just before the first one.
+ */
+export function visibleSteps(
+  steps: readonly StepPart[],
+  all: boolean,
+): { hidden: number; shown: readonly StepPart[] } {
+  if (all || steps.length <= STEPS_FOLD_AFTER) return { hidden: 0, shown: steps };
+  let hidden = steps.length - STEPS_SHOWN;
+  const needsEye = steps.findIndex(
+    (step) => step.state !== "succeeded" && step.state !== "running",
+  );
+  if (needsEye !== -1 && needsEye < hidden) hidden = needsEye;
+  if (hidden < 2) return { hidden: 0, shown: steps };
+  return { hidden, shown: steps.slice(hidden) };
 }

@@ -43,19 +43,26 @@ These change the look in 19.4 and 21.10 for the chat only. The rest of the conso
   - Turns sit 32px apart.
   - Code cards and tables have 10px corners, and code cards have a tinted head.
 - **Your message:**
-  - Your message is a rounded bubble (18px corners, 14px text) on the right.
-  - Under it, while the pointer is over it (always on touch screens), are when it was sent ("2 minutes ago", the full date on hover) and a Copy button.
+  - Your message is a rounded bubble (14px corners, 14px text, a faint fill and edge) on the right, as in the website's demo.
+  - Under it is when it was sent, always (see **Times**), and a Copy button while the pointer is over it (always on touch screens).
+- **The work line** leads every answer, as in the website's demo:
+  - While the Agent works: its mark (nine dots) pulsing, what it is doing with a light passing over the words, three dots, the time it has taken ("1m 26s") and "esc to stop".
+  - While it waits for your answer, the mark rests and the timer stops.
+  - Done, the mark rests beside the turn's footer: "Worked for 1m 26s · 5 steps", or "Stopped after 12s".
+  - The mark is in the text colour in Light and Dark, and violet in Dusk. With reduced motion, nothing moves.
 - **Steps:**
-  - A step is a quiet line in the dimmed text colour, with the chevron right after its words; it lights up under the pointer.
-  - Two or more steps in a row that succeeded fold into one line: "3 steps · Listed projects · Listed servers · Read project ›". Opened, it lists each step's own row, with a hairline on the left.
-  - A step that is running, failed, stopped or needs permission keeps its own row and splits the run, so nothing that needs you is folded away.
-  - "List deployments" keeps its own row too, for the deployments it shows.
-  - A run that grows while the Agent works keeps its place, and stays open if you opened it.
-- **Working:**
-  - The Agent's mark turns beside what it is doing; a light passes over those words; the time and "esc to stop" follow.
-  - While it waits for your answer, the mark rests.
-  - With reduced motion, nothing moves.
+  - Steps in a row are one list under a hairline that starts below the mark, whatever their state: a round tick (a cross when it failed, a square when stopped, a lock when it needs permission, a spinner while it runs), what the step did, and its target in a fainter colour.
+  - A step with more to show (its result, or why it failed) opens on a click; its chevron shows on hover, on focus and while open (always on touch screens). Why a step failed shows under it.
+  - Words, a form or a notice between steps end a list, so the answer reads in the order it happened.
+  - A list longer than 8 steps shows its last 6 and "N earlier steps" above them; a step that failed, stopped or needs permission never folds away.
+  - A list that grows while the Agent works keeps its place.
+- **Times**, under your message and at the foot of the answer (when it finished), in your own time zone (the browser's; the first paint uses the `nz_tz` cookie):
+  - "Just now", "45 seconds ago", "12 minutes ago", "3 hours ago" for the first 23 hours;
+  - then the time it happened, "Yesterday, 4:12 PM", until two days have passed;
+  - then "3 days ago", and after 30 days the date, "Nov 2, 4:12 PM";
+  - the full date and zone on hover, "Saturday, December 12, 2026 at 6:30 PM UTC". They keep themselves current.
 - **Under an answer:**
+  - When it finished (see **Times**), always shown.
   - Copy, Retry and Edit have icons.
   - Under the last answer they always show. Under older answers they show while the pointer is over the turn (always on touch screens).
 - **Suggested follow-ups** are rounded pills with an arrow that moves on hover.

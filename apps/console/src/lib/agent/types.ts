@@ -182,6 +182,8 @@ export interface TurnModel {
   live: boolean;
   /** When the current working stretch started (ms since epoch), for the status line's timer. */
   workingSince: number | null;
+  /** When the answer finished (ISO time), for the time under it (spec 35.2); null while live. */
+  finishedAt: string | null;
   /** This turn was the "add a key" reply and another turn answers the same question. */
   replacedBy: string | null;
   deepResearch: boolean;

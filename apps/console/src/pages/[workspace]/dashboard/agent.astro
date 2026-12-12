@@ -17,6 +17,7 @@ if (ctx instanceof Response) return ctx;
 const { data, viewer, workspace } = ctx;
 
 const sessionId = Astro.url.searchParams.get("session");
+const timeZone = knownTimeZone(Astro.cookies.get("nz_tz")?.value);
 const [home, list, detail] = await Promise.all([
   data.agentHome(),
   data.agentSessionList(),
@@ -31,11 +32,12 @@ const initial: Initial = {
   list,
   detail,
   detailError: sessionId && !detail ? "This session doesn't exist, or you can't open it." : null,
-  hour: hourIn(knownTimeZone(Astro.cookies.get("nz_tz")?.value)),
+  hour: hourIn(timeZone),
   // Without the person's zone the server's clock is a guess the browser corrects (B3-11).
-  hourKnown: knownTimeZone(Astro.cookies.get("nz_tz")?.value) !== undefined,
+  hourKnown: timeZone !== undefined,
   greetingVariant: Math.floor(Math.random() * 4),
   renderedAt: Date.now(),
+  timeZone,
 };
 ---
 

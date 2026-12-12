@@ -258,7 +258,7 @@ afterAll(async () => {
 }, 300_000);
 
 describe("the Agent chat", () => {
-  test("a three-step turn folds into one row that opens to three in order with targets, and the same after a reload", async () => {
+  test("a three-step turn shows its steps as one list in order with targets under the work line, and the same after a reload", async () => {
     await open(page);
     await page.locator(".nz-greeting").waitFor();
     // The thinking line shows within 200ms of sending (spec 23.5), measured inside the page.
@@ -269,7 +269,7 @@ describe("the Agent chat", () => {
           const box = document.querySelector("#nz-composer-input") as HTMLTextAreaElement;
           const start = performance.now();
           const observer = new MutationObserver(() => {
-            if (!document.querySelector(".nz-status")) return;
+            if (!document.querySelector('.nz-status[data-state="working"]')) return;
             observer.disconnect();
             done(performance.now() - start);
           });
@@ -280,42 +280,48 @@ describe("the Agent chat", () => {
         }),
     );
     expect(shownAfter).toBeLessThan(200);
-    expect(await page.locator(".nz-mark").count()).toBe(1);
+    expect(await page.locator('.nz-status[data-state="working"] .nz-mark').count()).toBe(1);
     await lastTurnDone(page);
-    // Three finished steps in a row fold into one row; opened, it lists each (spec 35.2).
-    expect(await page.locator(".nz-action-row").count()).toBe(0);
-    const folded = page.locator(".nz-stepfold-row");
-    expect(await folded.textContent()).toBe(
-      "3 stepsListed projects · Listed servers · Read project",
-    );
-    await folded.click();
-    expect(await folded.getAttribute("aria-expanded")).toBe("true");
-    const rows = await page.locator(".nz-action-row").allTextContents();
+    // The steps in a row are one list under a hairline, each with its target (spec 35.2).
+    const turn = page.locator(".nz-turn").last();
+    expect(await turn.locator(".nz-steplist").count()).toBe(1);
+    const rows = await turn.locator(".nz-action-row").allTextContents();
     expect(rows).toEqual([
       "Listed projects1 project",
       "Listed servers1 server",
       "Read projectShop",
     ]);
-    const order = await page
+    // The work line leads the answer; the words come before and after the steps.
+    const order = await turn
       .locator(".nz-answer > *")
       .evaluateAll((nodes) => nodes.map((node) => node.className.split(" ")[0]));
-    expect(order.indexOf("nz-answer-text")).toBeLessThan(order.indexOf("nz-stepfold"));
-    expect(order.lastIndexOf("nz-answer-text")).toBeGreaterThan(order.lastIndexOf("nz-stepfold"));
-    const footer = await page.locator(".nz-turn-footer").last().textContent();
+    expect(order[0]).toBe("nz-status");
+    expect(order.indexOf("nz-answer-text")).toBeLessThan(order.indexOf("nz-steplist"));
+    expect(order.lastIndexOf("nz-answer-text")).toBeGreaterThan(order.indexOf("nz-steplist"));
+    const worked = turn.locator('.nz-status[data-state="done"] .nz-status-label');
+    const footer = await worked.textContent();
     expect(footer).toMatch(/^Worked for \d+s · 3 steps$/);
+    // When the question was sent and the answer finished, both shown (spec 35.2).
+    expect(await turn.locator(".nz-q-time").textContent()).toMatch(/^(Just now|\d+ seconds ago)$/);
+    expect(await turn.locator(".nz-turn-time").textContent()).toMatch(
+      /^(Just now|\d+ seconds ago)$/,
+    );
+    expect(await turn.locator(".nz-turn-time").getAttribute("title")).toMatch(/\d{4}/);
     expect(await page.locator(".nz-turn-actions button", { hasText: "Retry" }).count()).toBe(0);
     expect(await page.locator(".nz-turn-actions button", { hasText: "Edit" }).count()).toBe(1);
     await page.waitForTimeout(400);
-    expect(await page.locator(".nz-mark").count()).toBe(0);
+    expect(await page.locator('.nz-status[data-state="working"]').count()).toBe(0);
     await page.locator(".nz-md-table table").waitFor();
     await page.locator(".nz-suggested").waitFor({ timeout: 15_000 });
     await page.screenshot({ path: resolve(SHOTS, "e2e-three-steps.png") });
 
     await open(page, `${agentPath}?session=${sessionIdOf(page)}`);
-    await page.locator(".nz-stepfold-row").click();
-    await page.locator(".nz-action-row").first().waitFor();
-    expect(await page.locator(".nz-action-row").allTextContents()).toEqual(rows);
-    expect(await page.locator(".nz-turn-footer").last().textContent()).toBe(footer);
+    const again = page.locator(".nz-turn").last();
+    await again.locator(".nz-action-row").first().waitFor();
+    expect(await again.locator(".nz-action-row").allTextContents()).toEqual(rows);
+    expect(
+      await again.locator('.nz-status[data-state="done"] .nz-status-label').textContent(),
+    ).toBe(footer);
     expect(rows.join(" ")).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
   }, 300_000);
 
@@ -325,9 +331,13 @@ describe("the Agent chat", () => {
     await page.locator(".nz-answer-text").nth(1).waitFor({ timeout: 90_000 });
     await page.locator("[data-stop]").click();
     await lastTurnDone(page, 90_000);
-    expect(await page.locator(".nz-turn-footer").last().textContent()).toMatch(
-      /^Stopped after \d+s$/,
-    );
+    expect(
+      await page
+        .locator(".nz-turn")
+        .last()
+        .locator('.nz-status[data-state="done"] .nz-status-label')
+        .textContent(),
+    ).toMatch(/^Stopped after \d+s$/);
     expect(await page.locator(".nz-turn-actions button", { hasText: "Retry" }).count()).toBe(1);
 
     await open(page);
@@ -354,7 +364,7 @@ describe("the Agent chat", () => {
     const text = second.page.locator(".nz-answer-text").nth(1);
     await text.waitFor();
     expect(((await text.textContent()) ?? "").startsWith(before.slice(0, 30))).toBe(true);
-    await second.page.locator(".nz-status").waitFor();
+    await second.page.locator('.nz-status[data-state="working"]').waitFor();
     const replayed = ((await text.textContent()) ?? "").length;
     await second.page.waitForFunction(
       (count) =>
@@ -373,7 +383,9 @@ describe("the Agent chat", () => {
     await send(page, "Set the variables for web");
     const form = page.locator(".nz-chatform-card", { hasText: "Variables for web" });
     await form.waitFor({ timeout: 90_000 });
-    expect(await page.locator(".nz-status-label").textContent()).toBe("Waiting for the variables");
+    expect(
+      await page.locator('.nz-status[data-state="waiting"] .nz-status-label').textContent(),
+    ).toBe("Waiting for the variables");
     const values = form.locator(".nz-chatvar-value");
     expect(await values.first().getAttribute("type")).toBe("password");
     // A pasted env file fills the rows and reports by line number only.
@@ -650,10 +662,10 @@ describe("the Agent chat", () => {
     // The chat bar, the steps, Copy and Edit, the follow-ups and the message box.
     expect(before.length).toBeGreaterThanOrEqual(10);
     expect(before.map((control) => control.name)).toContain("Chat history");
-    // The turn's three finished steps are one folded row (spec 35.2).
-    expect(before.map((control) => control.name)).toContain(
-      "3 stepsListed projects · Listed servers · Read project",
-    );
+    // The turn's three steps, each its own line in one list (spec 35.2).
+    for (const step of ["Listed projects1 project", "Listed servers1 server", "Read projectShop"]) {
+      expect(before.map((control) => control.name)).toContain(step);
+    }
     expect(before.filter((c) => !(c.pointer && c.keyboard && c.screenReader))).toEqual([]);
 
     await history.click();
@@ -832,9 +844,9 @@ describe("the Agent chat", () => {
       );
       expect(await card.locator(".nz-command-warning").count()).toBe(0);
       expect(await card.getAttribute("class")).not.toContain("nz-chatform-card--danger");
-      expect(await page.locator(".nz-status-label").textContent()).toBe(
-        "Waiting for you to run the command or not",
-      );
+      expect(
+        await page.locator('.nz-status[data-state="waiting"] .nz-status-label').textContent(),
+      ).toBe("Waiting for you to run the command or not");
       await page.screenshot({ path: resolve(SHOTS, "e2e-server-command-card.png") });
       await card.locator("button", { hasText: "Don't run" }).click();
       await page.locator(".nz-bubble", { hasText: "Don't run it" }).last().waitFor();

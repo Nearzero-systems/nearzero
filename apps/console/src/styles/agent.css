@@ -934,9 +934,9 @@
     max-width: min(36rem, 85%);
     min-width: 0;
     padding: 9px 14px;
-    border: 1px solid transparent;
-    border-radius: 18px;
-    background: var(--nz-hover);
+    border: 1px solid color-mix(in srgb, var(--nz-text) 7%, transparent);
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--nz-text) 6%, transparent);
     color: var(--nz-text);
     font-size: 14px;
     line-height: 22px;
@@ -953,17 +953,22 @@
     padding-right: 4px;
     color: var(--nz-text-dim);
     font-size: 11.5px;
+  }
+
+  /* The time shows always; Copy while the pointer is over the question (always on touch
+     screens). */
+  .nz-q-copy {
     opacity: 0;
     transition: opacity 140ms ease;
   }
 
-  .nz-question:hover .nz-q-meta,
-  .nz-question:focus-within .nz-q-meta {
+  .nz-question:hover .nz-q-copy,
+  .nz-question:focus-within .nz-q-copy {
     opacity: 1;
   }
 
   @media (hover: none) {
-    .nz-q-meta {
+    .nz-q-copy {
       opacity: 1;
     }
   }
@@ -1103,18 +1108,6 @@
     gap: 10px;
     min-width: 0;
     color: var(--nz-text);
-  }
-
-  @keyframes nz-mark-turn {
-    0%,
-    100% {
-      transform: rotate(0deg) scale(1);
-      opacity: 1;
-    }
-    50% {
-      transform: rotate(18deg) scale(0.86);
-      opacity: 0.7;
-    }
   }
 
   .nz-answer-text {
@@ -1376,89 +1369,97 @@
     border-radius: 0 0 6px 6px;
   }
 
-  /* Steps in line */
+  /* Steps in line (spec 35.2), as in the website's demo: a run of steps is one list under a
+     hairline that starts below the Agent's mark; each step is a round tick, what it did and its
+     target in the dimmed text colour. A step with more to show has a chevron on hover. */
+  .nz-steplist {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    margin: 0 0 0 6px;
+    padding: 2px 0 2px 14px;
+    border-left: 1px solid var(--nz-line-strong);
+    list-style: none;
+  }
+
+  :root[data-tone="dark"] .nz-steplist {
+    border-left-color: color-mix(in srgb, var(--nz-text) 12%, transparent);
+  }
+
   .nz-action {
     display: flex;
     flex-direction: column;
     min-width: 0;
   }
 
-  /* A step is a quiet line under the words (spec 35.2): its icon, what it did, its target and
-     a chevron right after them; the line lights up under the pointer. */
   .nz-action-row,
-  .nz-stepfold-row {
+  .nz-steplist-more-button {
     display: flex;
     align-items: center;
     gap: 8px;
     width: fit-content;
     max-width: 100%;
     min-width: 0;
-    padding: 4px 8px 4px 6px;
-    border: 1px solid transparent;
-    border-radius: 8px;
+    margin-left: -6px;
+    padding: 2px 6px;
+    border: 0;
+    border-radius: 6px;
     background: transparent;
     color: var(--nz-text-dim);
     font: inherit;
-    font-size: 12.5px;
-    line-height: 18px;
+    font-size: 13px;
+    line-height: 20px;
     text-align: left;
   }
 
   button.nz-action-row,
-  .nz-stepfold-row {
+  .nz-steplist-more-button {
     cursor: pointer;
   }
 
   button.nz-action-row:hover,
-  .nz-stepfold-row:hover {
+  .nz-steplist-more-button:hover {
     background: var(--nz-hover);
     color: var(--nz-text);
   }
 
   button.nz-action-row:focus-visible,
-  .nz-stepfold-row:focus-visible {
+  .nz-steplist-more-button:focus-visible {
     outline: 2px solid var(--nz-focus-ring);
     outline-offset: 0;
   }
 
-  .nz-action-row > svg,
-  .nz-stepfold-row > svg {
+  /* The chevron of a step with more to show: on hover, on focus and while open. */
+  .nz-action-row > svg {
     flex: none;
+    color: var(--nz-text-faint);
+    opacity: 0;
+    transition: opacity 120ms ease;
+  }
+
+  button.nz-action-row:hover > svg,
+  button.nz-action-row:focus-visible > svg,
+  button.nz-action-row[aria-expanded="true"] > svg {
+    opacity: 1;
+  }
+
+  @media (hover: none) {
+    .nz-action-row > svg {
+      opacity: 1;
+    }
+  }
+
+  .nz-steplist-more-button {
     color: var(--nz-text-faint);
   }
 
-  :root[data-tone="dark"] .nz-action-row > svg,
-  :root[data-tone="dark"] .nz-stepfold-row > svg {
+  :root[data-tone="dark"] .nz-steplist-more-button {
     color: var(--nz-text-dim);
   }
 
-  /* Finished steps folded into one row: "3 steps", what they did, then each when opened. */
-  .nz-stepfold {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-  }
-
-  .nz-stepfold-title {
+  .nz-steplist-more-button > svg {
     flex: none;
-    font-weight: 500;
-  }
-
-  .nz-stepfold-detail {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: var(--nz-text-dim);
-  }
-
-  .nz-stepfold-list {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    margin: 4px 0 2px 13px;
-    padding-left: 9px;
-    border-left: 1px solid var(--nz-line);
   }
 
   .nz-action-icon {
@@ -1489,7 +1490,7 @@
     display: block;
     width: 12px;
     height: 12px;
-    border: 2px solid var(--nz-line-strong);
+    border: 1.5px solid var(--nz-line-strong);
     border-top-color: var(--nz-run-dot);
     border-radius: 9999px;
     animation: nz-spin 800ms linear infinite;
@@ -1501,7 +1502,6 @@
 
   .nz-action-label {
     flex: none;
-    font-weight: 500;
   }
 
   .nz-action[data-state="running"] .nz-action-row {
@@ -1513,6 +1513,10 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    color: var(--nz-text-faint);
+  }
+
+  :root[data-tone="dark"] .nz-action-target {
     color: var(--nz-text-dim);
   }
 
@@ -1537,7 +1541,7 @@
   }
 
   .nz-action-reason {
-    margin: 2px 0 0 30px;
+    margin: 0 0 2px 24px;
     color: var(--nz-danger-text);
     font-size: 12px;
     line-height: 16px;
@@ -1554,7 +1558,7 @@
   .nz-action-deploys {
     display: flex;
     flex-direction: column;
-    margin: 4px 0 2px 30px;
+    margin: 4px 0 4px 24px;
     padding: 0;
     list-style: none;
     border: 1px solid var(--nz-line);
@@ -1614,7 +1618,7 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
-    margin: 4px 0 2px 30px;
+    margin: 4px 0 4px 24px;
     min-width: 0;
   }
 
@@ -1643,45 +1647,76 @@
     font-size: 11px;
   }
 
-  /* The live status line (spec 35.2): the Agent's mark turning, what it is doing with a light
-     passing over the words, the time it has taken, and how to stop it. */
+  /* The work line (spec 35.2), as in the website's demo. While the Agent works: its mark's nine
+     dots pulse, a light passes over what it is doing, three dots follow, then the time and how
+     to stop it. Waiting for an answer, the mark rests. Done: the mark and "Worked for …". */
   .nz-status {
     display: flex;
     align-items: center;
-    gap: 8px;
-    min-height: 24px;
+    gap: 9px;
+    min-height: 22px;
     color: var(--nz-text-dim);
     font-size: 13px;
+    line-height: 20px;
   }
 
   .nz-mark {
     display: inline-grid;
-    place-items: center;
-    width: 20px;
-    height: 20px;
     flex: none;
-    color: var(--nz-text);
+    grid-template-columns: repeat(3, 3px);
+    gap: 2px;
+    width: 13px;
   }
 
-  .nz-mark svg {
-    display: block;
-    animation: nz-mark-turn 2.4s ease-in-out infinite;
+  .nz-mark i {
+    width: 3px;
+    height: 3px;
+    border-radius: 50%;
+    background: var(--nz-text);
   }
 
-  .nz-status[data-waiting="true"] .nz-mark svg {
-    animation: none;
-    opacity: 0.7;
+  :root[data-theme="dusk"] .nz-mark i {
+    background: var(--nz-accent-soft);
   }
 
-  :root[data-theme="dusk"] .nz-mark {
-    color: var(--nz-accent-soft);
+  .nz-status[data-state="working"] .nz-mark i {
+    animation: nz-mark-pulse 1.4s ease-in-out infinite;
+  }
+
+  .nz-mark i:nth-child(3n + 2) {
+    animation-delay: 0.2s;
+  }
+
+  .nz-mark i:nth-child(3n) {
+    animation-delay: 0.4s;
+  }
+
+  /* At rest the mark is the Agent's icon: three of its dots dimmed. */
+  .nz-status[data-state="done"] .nz-mark i:is(:nth-child(2), :nth-child(6), :nth-child(8)),
+  .nz-status[data-state="waiting"] .nz-mark i:is(:nth-child(2), :nth-child(6), :nth-child(8)) {
+    opacity: 0.35;
+  }
+
+  @keyframes nz-mark-pulse {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.25;
+    }
   }
 
   .nz-status-label {
+    min-width: 0;
     color: var(--nz-text);
   }
 
-  .nz-status[data-waiting="false"] .nz-status-label {
+  .nz-status[data-state="done"] .nz-status-label {
+    color: var(--nz-text-dim);
+  }
+
+  .nz-status[data-state="working"] .nz-status-label {
     background:
       linear-gradient(
         90deg,
@@ -1707,25 +1742,39 @@
     }
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .nz-mark svg,
-    .nz-status[data-waiting="false"] .nz-status-label {
-      animation: none;
-    }
-
-    .nz-status[data-waiting="false"] .nz-status-label {
-      background: none;
-      color: var(--nz-text);
-    }
+  .nz-status-dots {
+    display: inline-flex;
+    gap: 2px;
+    margin-left: -5px;
+    color: var(--nz-text-faint);
   }
 
-  .nz-status-time,
+  .nz-status-dots i {
+    width: 3px;
+    height: 3px;
+    border-radius: 50%;
+    background: currentColor;
+    animation: nz-mark-pulse 1s ease-in-out infinite;
+  }
+
+  .nz-status-dots i:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+
+  .nz-status-dots i:nth-child(3) {
+    animation-delay: 0.3s;
+  }
+
+  .nz-status-time {
+    font-family: var(--nz-font-code);
+    font-size: 11.5px;
+    color: var(--nz-text-dim);
+  }
+
   .nz-status-esc {
+    margin-left: auto;
     font-family: var(--nz-font-small);
     font-size: 11px;
-  }
-
-  .nz-status-esc {
     color: var(--nz-text-faint);
   }
 
@@ -1736,6 +1785,19 @@
   @media (pointer: coarse) {
     .nz-status-esc {
       display: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nz-status[data-state="working"] .nz-mark i,
+    .nz-status-dots i,
+    .nz-status[data-state="working"] .nz-status-label {
+      animation: none;
+    }
+
+    .nz-status[data-state="working"] .nz-status-label {
+      background: none;
+      color: var(--nz-text);
     }
   }
 
@@ -1750,9 +1812,12 @@
     font-size: 12px;
   }
 
-  .nz-turn-footer {
-    font-family: var(--nz-font-small);
-    font-size: 11px;
+  /* When the answer finished, always shown (spec 35.2). */
+  .nz-turn-time {
+    padding-right: 2px;
+    color: var(--nz-text-dim);
+    font-size: 12px;
+    white-space: nowrap;
   }
 
   .nz-turn-actions {

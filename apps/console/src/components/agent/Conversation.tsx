@@ -8,7 +8,7 @@ import {
   questionFolds,
   shortReason,
 } from "../../lib/agent/folding.ts";
-import { foldSteps, type StepGroup, stepGroupSummary } from "../../lib/agent/step-groups.ts";
+import { foldSteps, type StepGroup, visibleSteps } from "../../lib/agent/step-groups.ts";
 import {
   copyTextOf,
   editVisible,
@@ -19,7 +19,7 @@ import {
   suggestionsVisible,
 } from "../../lib/agent/turn-model.ts";
 import type { PermissionCard, PersonMessage, StepPart, TurnModel } from "../../lib/agent/types.ts";
-import { fullDate, pastTime, shortPastTime } from "../../lib/time.ts";
+import { fullDate, fullLocalDate, messageTime, pastTime, shortPastTime } from "../../lib/time.ts";
 import { Icon, useAgent, useNow, useStore, workspacePath } from "./context.tsx";
 import { FormSlot } from "./forms.tsx";
 import { Markdown } from "./Markdown.tsx";
@@ -27,10 +27,11 @@ import { Expand, useHeightChange } from "./motion.tsx";
 
 /**
  * The conversation (spec 19.4, 19.6, 35.2): questions on the right in rounded bubbles with their
- * time and Copy, answers in Markdown with their steps in line (two or more finished steps fold
- * into one quiet row), the live status line with the Agent's mark, the turn footer with Copy,
- * Retry and Edit, the permission card, suggested follow-ups, "Ask Agent" on selected answer
- * text, and following new text until the person scrolls up. Any scroll up stops following at
+ * time and Copy; answers led by the work line (the Agent's mark, what it is doing and for how
+ * long, then "Worked for 1m 26s · 5 steps"), with their steps in line as lists under a hairline
+ * and the words in Markdown; Copy, Retry and Edit under them, the permission card, suggested
+ * follow-ups, "Ask Agent" on selected answer text, and following new text until the person
+ * scrolls up. Any scroll up stops following at
  * once, by wheel, touch, keys or the scroll bar, so text streaming in can't pull the view back
  * down before the person gets anywhere (spec 32.23c).
  */
@@ -81,18 +82,57 @@ function Attachments({ files }: { files: PersonMessage["files"] }) {
   );
 }
 
-/** Under a question, shown on hover or focus: when it was sent, and Copy (spec 35.2). */
+/** The person's time zone: the first paint's (the `nz_tz` cookie), then the browser's own. */
+function useLocalZone(): string | undefined {
+  const first = useAgent((state) => state.timeZone);
+  const [zone, setZone] = useState(first);
+  useEffect(() => {
+    try {
+      setZone(Intl.DateTimeFormat().resolvedOptions().timeZone || first);
+    } catch {
+      // A browser without time zone support keeps the first paint's zone.
+    }
+  }, [first]);
+  return zone;
+}
+
+/**
+ * When a message was sent or an answer finished (spec 35.2), in the person's own time zone:
+ * "45 seconds ago" … "3 hours ago", then "Yesterday, 4:12 PM", then "3 days ago"; the full date
+ * on hover. It keeps itself current: every 5 seconds in its first minute, every 30 in its first
+ * hour, then every 5 minutes.
+ */
+function MessageTime({ at, className }: { at: string; className: string }) {
+  const renderedAt = useAgent((state) => state.renderedAt);
+  const zone = useLocalZone();
+  const when = Date.parse(at);
+  const [now, setNow] = useState(renderedAt);
+  useEffect(() => {
+    if (!Number.isFinite(when)) return;
+    let timer = 0;
+    const tick = () => {
+      const current = Date.now();
+      setNow(current);
+      const age = current - when;
+      timer = window.setTimeout(tick, age < 60_000 ? 5_000 : age < 3_600_000 ? 30_000 : 300_000);
+    };
+    tick();
+    return () => window.clearTimeout(timer);
+  }, [when]);
+  if (!Number.isFinite(when)) return null;
+  const date = new Date(when);
+  return (
+    <time className={className} dateTime={at} title={fullLocalDate(date, zone)}>
+      {messageTime(date, new Date(now), zone)}
+    </time>
+  );
+}
+
+/** Under a question: when it was sent, always, and Copy on hover or focus (spec 35.2). */
 function QuestionMeta({ message }: { message: PersonMessage }) {
-  const now = useNow();
-  const at = Date.parse(message.createdAt);
-  const when = Number.isFinite(at) ? new Date(at) : null;
   return (
     <div className="nz-q-meta">
-      {when && (
-        <time className="nz-q-time" dateTime={message.createdAt} title={fullDate(when)}>
-          {pastTime(when, now)}
-        </time>
-      )}
+      <MessageTime at={message.createdAt} className="nz-q-time" />
       {message.text && (
         <button
           type="button"
@@ -145,32 +185,39 @@ function Question({ message }: { message: PersonMessage }) {
 
 // ---- Steps
 
-const STEP_ICON = {
-  running: null,
-  succeeded: "check",
-  failed: "close",
-  stopped: "stop",
-  needs_permission: "lock",
-} as const;
-
 const CHIP: Partial<Record<StepPart["state"], string>> = {
   failed: "Failed",
   stopped: "Stopped",
   needs_permission: "Needs permission",
 };
 
+/** A step's state as a small round mark: a tick, a cross, a square, a lock or a spinner. */
 function StepIcon({ state }: { state: StepPart["state"] }) {
   if (state === "running")
     return <span className="nz-action-spinner" aria-label="Running" role="img" />;
-  if (state === "stopped") {
-    return (
-      <svg viewBox="0 0 24 24" width={14} height={14} aria-label="Stopped" role="img">
-        <rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" />
-      </svg>
-    );
-  }
-  const name = STEP_ICON[state] ?? "check";
-  return <Icon name={name as "check"} label={CHIP[state] ?? "Done"} size={14} />;
+  if (state === "needs_permission") return <Icon name="lock" label={CHIP[state]} size={14} />;
+  const label = CHIP[state] ?? "Done";
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      width={15}
+      height={15}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.4}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      role="img"
+      aria-label={label}
+    >
+      <circle cx="8" cy="8" r="6" />
+      {state === "succeeded" && <path d="M5.6 8.2l1.6 1.6 3.2-3.4" />}
+      {state === "failed" && <path d="M6 6l4 4M10 6l-4 4" />}
+      {state === "stopped" && (
+        <rect x="6" y="6" width="4" height="4" rx="0.6" fill="currentColor" stroke="none" />
+      )}
+    </svg>
+  );
 }
 
 /**
@@ -222,7 +269,7 @@ function DeploySummary({ rows }: { rows: DeploySummaryRow[] }) {
 const StepRow = memo(function StepRow({ step }: { step: StepPart }) {
   const [open, setOpen] = useState(false);
   const [full, setFull] = useState(false);
-  const [box, change] = useHeightChange<HTMLDivElement>();
+  const [box, change] = useHeightChange<HTMLLIElement>();
   const expandable = Boolean(step.reason || step.result);
   const result = step.result ? foldResult(step.result, full) : null;
   const reasonUnder = step.state === "failed" && !open ? shortReason(step.reason) : null;
@@ -244,7 +291,7 @@ const StepRow = memo(function StepRow({ step }: { step: StepPart }) {
     </>
   );
   return (
-    <div className="nz-action" data-state={step.state} ref={box}>
+    <li className="nz-action" data-state={step.state} ref={box}>
       {expandable ? (
         <button
           type="button"
@@ -293,59 +340,81 @@ const StepRow = memo(function StepRow({ step }: { step: StepPart }) {
           )}
         </div>
       </Expand>
-    </div>
+    </li>
   );
 });
 
 /**
- * Two or more finished steps as one quiet row (spec 35.2): "3 steps", what they did, and a
- * chevron; opened, each step's own row with its result. It keeps its open state as the run grows.
+ * A run of steps as one list under a hairline (spec 35.2), like the website's demo: a round tick,
+ * what the step did and its target. A long run shows its last steps, with the earlier ones a
+ * click away; it keeps that choice as the run grows.
  */
-const StepGroupRow = memo(function StepGroupRow({ group }: { group: StepGroup }) {
-  const [open, setOpen] = useState(false);
-  const { title, detail } = stepGroupSummary(group.steps);
+const StepRun = memo(function StepRun({ group }: { group: StepGroup }) {
+  const [all, setAll] = useState(false);
+  const { hidden, shown } = visibleSteps(group.steps, all);
   return (
-    <div className="nz-stepfold" data-open={open ? "true" : "false"}>
-      <button
-        type="button"
-        className="nz-stepfold-row"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-      >
-        <span className="nz-action-icon nz-action-icon--succeeded">
-          <StepIcon state="succeeded" />
-        </span>
-        <span className="nz-stepfold-title">{title}</span>
-        <span className="nz-stepfold-detail">{detail}</span>
-        <Icon name={open ? "chevron-down" : "chevron-right"} size={14} />
-      </button>
-      <Expand open={open}>
-        <div className="nz-stepfold-list">
-          {group.steps.map((step) => (
-            <StepRow key={step.key} step={step} />
-          ))}
-        </div>
-      </Expand>
-    </div>
+    <ol className="nz-steplist" aria-label="Steps">
+      {hidden > 0 && (
+        <li className="nz-steplist-more">
+          <button type="button" className="nz-steplist-more-button" onClick={() => setAll(true)}>
+            <Icon name="chevron-right" size={14} />
+            <span>
+              {hidden} earlier {hidden === 1 ? "step" : "steps"}
+            </span>
+          </button>
+        </li>
+      )}
+      {shown.map((step) => (
+        <StepRow key={step.key} step={step} />
+      ))}
+    </ol>
   );
 });
 
-// ---- Live status and the Agent's mark
+// ---- The work line and the Agent's mark
+
+/** The Agent's mark, nine dots; they pulse while it works (spec 35.2). */
+function AgentMark() {
+  return (
+    <span className="nz-mark" aria-hidden="true">
+      <i />
+      <i />
+      <i />
+      <i />
+      <i />
+      <i />
+      <i />
+      <i />
+      <i />
+    </span>
+  );
+}
 
 /**
- * While the Agent works: its mark turning, what it is doing (the words shimmer), the time it has
- * taken and how to stop it. Waiting for an answer, the mark rests and the timer stops.
+ * The line that leads an answer (spec 35.2), as in the website's demo. While the Agent works:
+ * its mark pulsing, what it is doing (a light passes over the words), three dots, the time it
+ * has taken and how to stop it. Waiting for an answer, the mark rests and the timer stops.
+ * Done: the mark and the turn's footer, "Worked for 1m 26s · 5 steps".
  */
-function StatusLine({ turn }: { turn: TurnModel }) {
+function WorkLine({ turn, working }: { turn: TurnModel; working: boolean }) {
   const renderedAt = useAgent((state) => state.renderedAt);
   const [now, setNow] = useState(renderedAt);
   useEffect(() => {
+    if (!working) return;
     setNow(Date.now());
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, []);
-  const label = statusLabel(turn);
-  if (!label) return null;
+  }, [working]);
+  if (!working) {
+    if (!turn.footer) return null;
+    return (
+      <div className="nz-status" data-state="done">
+        <AgentMark />
+        <span className="nz-status-label">{turn.footer}</span>
+      </div>
+    );
+  }
+  const label = statusLabel(turn) ?? "Thinking";
   const waiting = turn.status?.kind === "waiting";
   const elapsed = waiting ? null : elapsedLabel(turn.workingSince, now);
   return (
@@ -353,12 +422,17 @@ function StatusLine({ turn }: { turn: TurnModel }) {
       className="nz-status"
       role="status"
       aria-live="polite"
-      data-waiting={waiting ? "true" : "false"}
+      data-state={waiting ? "waiting" : "working"}
     >
-      <span className="nz-mark" aria-hidden="true">
-        <Icon name="agent" size={16} />
-      </span>
+      <AgentMark />
       <span className="nz-status-label">{label}</span>
+      {!waiting && (
+        <span className="nz-status-dots" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </span>
+      )}
       {elapsed && <span className="nz-status-time">{elapsed}</span>}
       {!waiting && turn.state === "working" && <span className="nz-status-esc">esc to stop</span>}
     </div>
@@ -472,18 +546,17 @@ const Turn = memo(function Turn({ turn, isLast, mine, authorName }: TurnProps) {
     >
       <Question message={turn.message} />
       <div className="nz-answer">
+        <WorkLine turn={turn} working={working} />
         {pieces.map((part) => {
           switch (part.kind) {
             case "steps":
-              return <StepGroupRow key={part.key} group={part} />;
+              return <StepRun key={part.key} group={part} />;
             case "text":
               return (
                 <div key={part.key} className="nz-answer-text" data-answer-text>
                   <Markdown text={part.text} />
                 </div>
               );
-            case "step":
-              return <StepRow key={part.key} step={part} />;
             case "form":
               return (
                 <FormSlot
@@ -521,10 +594,9 @@ const Turn = memo(function Turn({ turn, isLast, mine, authorName }: TurnProps) {
         {turn.permissions.map((card) => (
           <Permission key={card.stepId || card.policy} turn={turn} card={card} mine={mine} />
         ))}
-        {working && <StatusLine turn={turn} />}
-        {!working && (turn.footer || copy || showRetry || showEdit) && (
+        {!working && (turn.finishedAt || copy || showRetry || showEdit) && (
           <footer className="nz-turn-foot">
-            {turn.footer && <span className="nz-turn-footer">{turn.footer}</span>}
+            {turn.finishedAt && <MessageTime at={turn.finishedAt} className="nz-turn-time" />}
             <span className="nz-turn-actions">
               {copy && (
                 <button
