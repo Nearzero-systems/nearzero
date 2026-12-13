@@ -116,12 +116,14 @@ export function isUntracked(run: Pick<DeleteRun, "state" | "tracked">): boolean 
   return run.state === "running" && !run.tracked;
 }
 
-/** How a planned service is described in the list: its kind, environment and server. */
-export function planRowDetail(service: DeletePlanService, serverName: (id: string) => string) {
+/**
+ * How a planned service is described in the list: its kind and environment. The plan is under a
+ * project, so it names no server: each service is removed from the server it runs on (the
+ * summary says so), and servers are seen under Infrastructure.
+ */
+export function planRowDetail(service: DeletePlanService): string {
   if (!service.access) return "No access";
-  const parts = [service.kindLabel, service.environment?.name].filter(Boolean);
-  if (service.serverId) parts.push(serverName(service.serverId));
-  return parts.join(" · ");
+  return [service.kindLabel, service.environment?.name].filter(Boolean).join(" · ");
 }
 
 /**

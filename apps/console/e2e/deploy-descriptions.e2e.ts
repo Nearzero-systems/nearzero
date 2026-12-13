@@ -4,25 +4,30 @@ import { resolve } from "node:path";
 import { $, SQL } from "bun";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
 import { type AgentStack, startAgentStack } from "../test-support/agent-stack.ts";
+import { serviceOnHost } from "../test-support/servers.ts";
 
 /**
  * Spec 32.18 in the browser: long deployment descriptions don't push the table.
- * - The Deployments page at 1024, 1100, 1130, 1279, 1280 and 1440px in Light, Dark and Dusk: no
- *   sideways scroll (page or table), every column header and every Status pill inside the table
- *   and uncut, the long message cut with an ellipsis on one line, its short commit and trigger
- *   whole after it, and ordinary project, environment and server names ("checkout-redesign-v2",
- *   "production", "Nearzero host") at their natural width, uncut, from 1130px (1100px before
- *   the row menus' column, spec 33.2a). Below it only "production" is sure to stay whole; the
- *   others are cut only as far as needed (Service at its narrowest), their whole text in their
- *   titles.
- * - A pathological project name is cut only so the table stays on the page (Service at its
- *   narrowest, the other names whole), and shows whole on hover (its title) and, wrapped, while
- *   its row has keyboard focus, with no column changing width.
- * - At 375, 390 and 768px: stacked rows (service, one-line description, status and time), with
- *   nothing scrolling sideways.
- * - The whole line on hover (the title) and on keyboard focus (the line wraps), not on a click.
- * - The same in the service's Deployments list, the bell (as rendered and as redrawn by the
- *   browser) and the Agent's deploy summary; and with reduced motion.
+ * - The Deployments page at 1024, 1100, 1280 and 1440px in Light, Dark and Dusk: no sideways
+ *   scroll (page or table); the columns Service (the project under it), Environment ("Current"
+ *   on the serving one), Status (the pill and the duration), Commit (the message, then the short
+ *   commit and trigger, then why it failed), Deployed and the row menus' column, and no Type or
+ *   Server column anywhere; every header and Status pill inside the table and uncut; the long
+ *   message and the long failure each cut with an ellipsis on one line, whole in their titles;
+ *   "production" always whole, and an ordinary project name ("checkout-redesign-v2") whole from
+ *   1280px, before that cut with its whole text in its title.
+ * - A pathological project name is cut inside the Service column, the table staying on the page
+ *   with no column changing width, and shows whole on hover (its title) and, wrapped, while its
+ *   row has keyboard focus.
+ * - The whole message on hover (the title) and on keyboard focus (the line wraps), not on a
+ *   click; why a deployment failed shows whole on keyboard focus too.
+ * - At 375, 390 and 768px: stacked rows (the service and project with the status, the message,
+ *   the environment with the time), with nothing scrolling sideways.
+ * - The project, environment and status filters change the address, keep only the deployments
+ *   of that very project (by id: deployments recorded under an earlier name stay in it) and
+ *   environment, combine with the search and with each other, and the footer counts the rows.
+ * - The same one-line rule in the service's Deployments list, the bell (as rendered and as
+ *   redrawn by the browser) and the Agent's deploy summary; and with reduced motion.
  *
  *   bun test e2e/deploy-descriptions.e2e.ts      (builds the console and runs the build)
  *   E2E_SKIP_BUILD=1 bun test …                  (runs the build already in dist/)
@@ -42,21 +47,34 @@ type Theme = (typeof THEMES)[number];
 const LONG =
   "fix(seo): update social preview title, description & OG image for WhatsApp links, Slack unfurls, iMessage previews, Telegram cards and every other messenger that reads Open Graph and Twitter card tags";
 const FULL = `${LONG} · e7a3c0e · push`;
-/** Ordinary names (spec 32.18: natural width): a 20-character project and "production". */
+/** Why the failed deployment failed: longer than its column at every width. */
+const FAILURE =
+  "Build failed: the registry answered 503 Service Unavailable three times while pulling node:22-alpine, so the build stopped before its first step and nothing was changed";
+/**
+ * The names the deployments were recorded with (spec 32.18: natural width): a 20-character
+ * project and "production". The project itself is called Shop: a deployment keeps the names it
+ * had when it ran.
+ */
 const PROJECT = "checkout-redesign-v2";
 const ENVIRONMENT = "production";
 const SERVER = "Nearzero host";
 const ENDLESS = `customer-portal-${"and-billing-dashboard-".repeat(5)}rewrite`;
+/** The Deployments table's columns, left to right; the last is named for screen readers only. */
+const COLUMNS = ["Service", "Environment", "Status", "Commit", "Deployed", "Actions"];
 
 let agent: AgentStack;
 let browser: Browser;
 let base = "";
 const problems: string[] = [];
 
-async function seedDeployments(): Promise<void> {
+function database(): SQL {
   const url = new URL(ADMIN_URL);
   url.pathname = `/${agent.stack.databaseName}`;
-  const db = new SQL(url.toString());
+  return new SQL(url.toString());
+}
+
+async function seedDeployments(): Promise<void> {
+  const db = database();
   try {
     const [service] = (await db`
       select s.id, s.workspace_id, s.name, s.app_name, e.id as environment_id, e.name as environment_name,
@@ -64,22 +82,22 @@ async function seedDeployments(): Promise<void> {
       from service s join environment e on e.id = s.environment_id join project p on p.id = e.project_id
       where s.id = ${agent.serviceId}`) as Record<string, string>[];
     if (!service) throw new Error("The seeded service is missing.");
-    const rows: [string, string, string, string | null, number][] = [
-      ["active", "push", LONG, "e7a3c0e9d1", 1],
-      ["previous", "agent", "Deploy from the Agent", null, 2],
-      ["failed", "webhook", `${LONG} (second try)`, "a1b2c3d4e5", 3],
-      ["cancelled", "manual", "Manual deployment", null, 4],
+    const rows: [string, string, string, string | null, number, string | null][] = [
+      ["active", "push", LONG, "e7a3c0e9d1", 1, null],
+      ["previous", "agent", "Deploy from the Agent", null, 2, null],
+      ["failed", "webhook", `${LONG} (second try)`, "a1b2c3d4e5", 3, FAILURE],
+      ["cancelled", "manual", "Manual deployment", null, 4, null],
     ];
-    for (const [status, trigger, title, commit, hoursAgo] of rows) {
+    for (const [status, trigger, title, commit, hoursAgo, error] of rows) {
       const at = new Date(Date.now() - hoursAgo * 3_600_000);
       await db`
         insert into deployment (workspace_id, service_id, project_id, environment_id, service_kind,
           service_name, app_name, project_name, environment_name, server_id, server_name, status,
-          trigger, title, commit_hash, created_at, started_at, finished_at)
+          trigger, title, commit_hash, error, created_at, started_at, finished_at)
         values (${service.workspace_id}, ${service.id}, ${service.project_id}, ${service.environment_id},
           'application', ${service.name}, ${service.app_name}, ${PROJECT},
           ${ENVIRONMENT}, null, ${SERVER}, ${status}, ${trigger}, ${title},
-          ${commit}, ${at}, ${at}, ${new Date(at.getTime() + 72_000)})`;
+          ${commit}, ${error}, ${at}, ${at}, ${new Date(at.getTime() + 72_000)})`;
     }
   } finally {
     await db.close();
@@ -186,76 +204,109 @@ afterAll(async () => {
   await agent?.stop();
 });
 
+/** The Deployments table as drawn: what each column holds and whether it fits. */
+async function measureTable(page: Page) {
+  return page.evaluate(() => {
+    const wrap = document.querySelector<HTMLElement>(".nz-deployments-table");
+    if (!wrap) throw new Error("no table");
+    const box = wrap.getBoundingClientRect();
+    const all = (selector: string) => [...wrap.querySelectorAll<HTMLElement>(selector)];
+    const whole = (element: HTMLElement) => element.scrollWidth <= element.clientWidth + 1;
+    // Inside its own cell, and the cell inside the table.
+    const inside = (element: HTMLElement) => {
+      const cell = element.closest("td, th") as HTMLElement;
+      const right = element.getBoundingClientRect().right;
+      return right <= cell.getBoundingClientRect().right + 1 && right <= box.right + 1;
+    };
+    const oneLine = (element: HTMLElement) =>
+      element.getBoundingClientRect().height <=
+      (Number.parseFloat(getComputedStyle(element).lineHeight) || 16) * 1.5;
+    const name = (element: HTMLElement) => ({
+      text: element.textContent ?? "",
+      title: element.title,
+      whole: whole(element),
+      inside: inside(element),
+    });
+    return {
+      scrolls: wrap.scrollWidth - wrap.clientWidth,
+      heads: all("thead th").map((th) => ({
+        text: th.textContent?.trim() ?? "",
+        inside: th.getBoundingClientRect().right <= box.right + 1,
+        whole: whole(th),
+      })),
+      columns: all("thead th").map((th) => Math.round(th.getBoundingClientRect().width)),
+      pills: all("[data-status-cell] .nz-pill").map((pill) => ({
+        text: pill.textContent?.trim() ?? "",
+        inside: inside(pill),
+        whole: whole(pill),
+      })),
+      durations: all("[data-status-cell] [data-duration-ms]").map((duration) => ({
+        text: duration.textContent?.trim() ?? "",
+        whole: whole(duration),
+      })),
+      services: all("tbody .nz-deploy-service").map(name),
+      projects: all("tbody .nz-deploy-project").map(name),
+      environments: all("tbody .nz-deploy-env > .nz-truncate").map(name),
+      // The rows with "Current" by their status, and whether each such label fits its cell.
+      current: all("tbody [data-deployment-row]")
+        .filter((row) => row.querySelector(".nz-deploy-current"))
+        .map((row) => row.dataset.status ?? ""),
+      currentFits: all("tbody .nz-deploy-current").every((pill) => inside(pill) && whole(pill)),
+      refs: all("tbody .nz-deploy-ref").map((ref) => {
+        const text = ref.querySelector<HTMLElement>(".nz-truncate") ?? ref;
+        return {
+          status: ref.closest<HTMLElement>("[data-deployment-row]")?.dataset.status ?? "",
+          text: ref.textContent?.trim() ?? "",
+          whole: whole(text),
+          inside: inside(ref),
+        };
+      }),
+      errors: all("tbody .nz-deploy-error").map((error) => ({
+        status: error.closest<HTMLElement>("[data-deployment-row]")?.dataset.status ?? "",
+        title: error.title,
+        whole: whole(error),
+        oneLine: oneLine(error),
+        inside: inside(error),
+      })),
+      times: all("tbody .nz-deploy-col-time time").map((time) => inside(time)),
+      menus: all("tbody .nz-deploy-col-actions .nz-btn").map((button) => inside(button)),
+      // What the old table had: a Type pill, a Server column and its names.
+      gone: wrap.querySelectorAll(".nz-type-pill, .nz-deploy-name, [class*='nz-deploy-col-server']")
+        .length,
+      text: wrap.textContent ?? "",
+    };
+  });
+}
+
+/** The rows on the page: their project and environment as shown, and their status. */
+async function shownRows(page: Page) {
+  return page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>("[data-deployment-row]")].map((row) => ({
+      project: row.querySelector(".nz-deploy-project")?.textContent ?? "",
+      environment: row.querySelector(".nz-deploy-env > .nz-truncate")?.textContent ?? "",
+      status: row.dataset.status ?? "",
+    })),
+  );
+}
+
 describe("the Deployments page (spec 32.18)", () => {
   test("at desktop widths every column shows, Status is never cut and the message is", async () => {
     for (const theme of THEMES) {
-      for (const width of [1024, 1100, 1130, 1279, 1280, 1440]) {
+      for (const width of [1024, 1100, 1280, 1440]) {
         const { context, page } = await newPage(width, theme);
         await open(page, `/${agent.workspace}/dashboard/deployments`);
         const where = `${width}px ${theme}`;
         expect(await pageOverflow(page), where).toBeLessThanOrEqual(0);
-        const table = await page.evaluate(() => {
-          const wrap = document.querySelector<HTMLElement>(".nz-deployments-table");
-          if (!wrap) throw new Error("no table");
-          const box = wrap.getBoundingClientRect();
-          const heads = [...wrap.querySelectorAll<HTMLElement>("thead th")].map((th) => ({
-            text: th.textContent?.trim() ?? "",
-            inside: th.getBoundingClientRect().right <= box.right + 1,
-            whole: th.scrollWidth <= th.clientWidth + 1,
-          }));
-          const pills = [...wrap.querySelectorAll<HTMLElement>("[data-status-cell] .nz-pill")].map(
-            (pill) => ({
-              text: pill.textContent ?? "",
-              inside: pill.getBoundingClientRect().right <= box.right + 1,
-              whole: pill.scrollWidth <= pill.clientWidth + 1,
-            }),
-          );
-          const widths = [...wrap.querySelectorAll<HTMLElement>("tbody tr:first-child td")].map(
-            (td) => Math.round(td.getBoundingClientRect().width),
-          );
-          const names = [...wrap.querySelectorAll<HTMLElement>("tbody .nz-deploy-name")].map(
-            (name) => ({
-              text: name.textContent ?? "",
-              title: name.title,
-              whole: name.scrollWidth <= name.clientWidth + 1,
-            }),
-          );
-          // The room the tightest row's message has: about 1em when Service is at its narrowest.
-          const message = Math.min(
-            ...[...wrap.querySelectorAll<HTMLElement>("tbody .nz-deploy-desc-text")].map(
-              (text) => text.clientWidth,
-            ),
-          );
-          return {
-            scrolls: wrap.scrollWidth - wrap.clientWidth,
-            heads,
-            pills,
-            widths,
-            names,
-            message,
-            em: Number.parseFloat(getComputedStyle(wrap).fontSize),
-            wrap: wrap.clientWidth,
-          };
-        });
-        expect(
-          table.scrolls,
-          `${where}: ${table.widths.join(" ")} in ${table.wrap}`,
-        ).toBeLessThanOrEqual(0);
-        expect(table.heads.map((head) => head.text)).toEqual([
-          "Service",
-          "Type",
-          "Project",
-          "Environment",
-          "Server",
-          "Deployed",
-          "Duration",
-          "Status",
-          // The row menus' column (spec 33.2), named for screen readers only.
-          "Actions",
-        ]);
+        const table = await measureTable(page);
+        expect(table.scrolls, `${where}: ${table.columns.join(" ")}`).toBeLessThanOrEqual(0);
+        // Service, Environment, Status, Commit, Deployed and the row menus: no Type, no Server.
+        expect(table.heads.map((head) => head.text)).toEqual(COLUMNS);
         for (const head of table.heads) {
           expect(head.inside && head.whole, `${where}: ${head.text}`).toBe(true);
         }
+        expect(table.gone, where).toBe(0);
+        expect(table.text, where).not.toContain(SERVER);
+        // Status: the pill, never cut, and the duration under it.
         expect(table.pills.map((pill) => pill.text)).toEqual([
           "Active",
           "Previous version",
@@ -265,31 +316,26 @@ describe("the Deployments page (spec 32.18)", () => {
         for (const pill of table.pills) {
           expect(pill.inside && pill.whole, `${where}: ${pill.text}`).toBe(true);
         }
-        // Project, environment and server at their natural width: from 1130px ordinary names
-        // aren't cut (1100px before the row menus' column took its 34px, spec 33.2a). Below it
-        // they can't all be whole (the columns' natural widths and Service's narrowest add up to
-        // more than the page), so "production" stays whole and the others are cut only as far as
-        // needed: Service is at its narrowest, its tightest message down to about one letter and
-        // its ellipsis. Every cut name keeps its whole text in its title.
-        expect(table.names).toHaveLength(12);
-        const sizes = `${table.widths.join(" ")} in ${table.wrap}`;
-        for (const name of table.names) {
-          expect([PROJECT, ENVIRONMENT, SERVER]).toContain(name.text);
-          expect(name.title).toBe(name.text);
-          if (width >= 1130 || name.text === ENVIRONMENT) {
-            expect(name.whole, `${where}: ${name.text} (${sizes})`).toBe(true);
-          }
-        }
-        if (table.names.some((name) => !name.whole)) {
-          expect(width, `${where}: a name is cut (${sizes})`).toBeLessThan(1130);
-          expect(
-            table.message,
-            `${where}: Service isn't at its narrowest (${sizes})`,
-          ).toBeLessThanOrEqual(table.em * 1.5);
-        }
-        const active = page.locator(
-          '[data-deployment-row][data-status="active"] [data-deploy-desc]',
+        expect(table.durations).toEqual(Array(4).fill({ text: "1m 12s", whole: true }));
+        // Service with its project under it: the project whole from 1280px; before that it may
+        // be cut, its whole text in its title.
+        expect(table.services.map((service) => [service.text, service.whole])).toEqual(
+          Array(4).fill(["web", true]),
         );
+        for (const project of table.projects) {
+          expect(project.text).toBe(PROJECT);
+          expect(project.title).toBe(PROJECT);
+          expect(project.inside, where).toBe(true);
+          if (width >= 1280) expect(project.whole, `${where}: ${table.columns}`).toBe(true);
+        }
+        expect(table.projects).toHaveLength(4);
+        // Environment: "production" always whole, "Current" only on the serving deployment.
+        expect(table.environments.map((env) => [env.text, env.whole, env.inside])).toEqual(
+          Array(4).fill([ENVIRONMENT, true, true]),
+        );
+        expect(table.current).toEqual(["active"]);
+        expect(table.currentFits, where).toBe(true);
+        // Commit: the message on one line, cut; then the short commit and trigger, whole.
         const index = await page.evaluate(() =>
           [...document.querySelectorAll(".nz-deployments-table [data-deploy-desc]")].findIndex(
             (line) =>
@@ -304,8 +350,22 @@ describe("the Deployments page (spec 32.18)", () => {
           metaWhole: true,
           metaInside: true,
         });
-        expect(line.title).toBe(FULL);
-        expect(await active.getAttribute("title")).toBe(FULL);
+        expect(line.title).toBe(LONG);
+        expect(table.refs.map((ref) => [ref.status, ref.text])).toEqual([
+          ["active", "e7a3c0e · push"],
+          ["previous", "Agent"],
+          ["failed", "a1b2c3d · webhook"],
+        ]);
+        for (const ref of table.refs) {
+          expect(ref.whole && ref.inside, `${where}: ${ref.text}`).toBe(true);
+        }
+        // Why it failed, on the failed row only: one line, cut, whole in its title.
+        expect(table.errors).toEqual([
+          { status: "failed", title: FAILURE, whole: false, oneLine: true, inside: true },
+        ]);
+        // Deployed, and the row menus, inside the table.
+        expect(table.times).toEqual(Array(4).fill(true));
+        expect(table.menus.every(Boolean), where).toBe(true);
         if (width === 1024 || width === 1440) {
           await page.screenshot({ path: resolve(SHOTS, `deployments-${theme}-${width}.png`) });
         }
@@ -314,89 +374,45 @@ describe("the Deployments page (spec 32.18)", () => {
     }
   }, 300_000);
 
-  test("a pathological project name is cut only to keep the table on the page, and shows whole on hover and keyboard focus", async () => {
-    const url = new URL(ADMIN_URL);
-    url.pathname = `/${agent.stack.databaseName}`;
-    const db = new SQL(url.toString());
-    await db`update deployment set project_name = ${ENDLESS} where status = 'active'`;
+  test("a pathological project name is cut only inside its column, and shows whole on hover and keyboard focus", async () => {
+    const db = database();
     try {
-      for (const width of [1024, 1100, 1130, 1279, 1440]) {
-        const { context, page } = await newPage(width, "dusk");
-        await open(page, `/${agent.workspace}/dashboard/deployments`);
+      for (const width of [1024, 1280, 1440]) {
         const where = `${width}px`;
+        const { context, page } = await newPage(width, "dusk");
+        await db`update deployment set project_name = ${PROJECT} where status = 'active'`;
+        await open(page, `/${agent.workspace}/dashboard/deployments`);
+        const ordinary = await measureTable(page);
+        await db`update deployment set project_name = ${ENDLESS} where status = 'active'`;
+        await open(page, `/${agent.workspace}/dashboard/deployments`);
         expect(await pageOverflow(page), where).toBeLessThanOrEqual(0);
-        const measure = () =>
-          page.evaluate((endless) => {
-            const wrap = document.querySelector<HTMLElement>(".nz-deployments-table");
-            if (!wrap) throw new Error("no table");
-            const box = wrap.getBoundingClientRect();
-            const names = [...wrap.querySelectorAll<HTMLElement>("tbody .nz-deploy-name")];
-            const long = names.find((name) => name.textContent === endless) as HTMLElement;
-            const cell = long.closest("td") as HTMLElement;
-            return {
-              scrolls: wrap.scrollWidth - wrap.clientWidth,
-              pills: [...wrap.querySelectorAll<HTMLElement>("[data-status-cell] .nz-pill")].every(
-                (pill) =>
-                  pill.getBoundingClientRect().right <= box.right + 1 &&
-                  pill.scrollWidth <= pill.clientWidth + 1,
-              ),
-              // The other names that are whole (at 1024px only "production" can be, see above).
-              others: names
-                .filter((name) => name !== long && name.scrollWidth <= name.clientWidth + 1)
-                .map((name) => name.textContent ?? ""),
-              title: long.title,
-              whole: long.scrollWidth <= long.clientWidth + 1,
-              inside: long.getBoundingClientRect().right <= cell.getBoundingClientRect().right + 1,
-              // Cut only as far as needed: Service is at its narrowest (its tightest message
-              // down to about one letter and its ellipsis).
-              message: Math.min(
-                ...[...wrap.querySelectorAll<HTMLElement>("tbody .nz-deploy-desc-text")].map(
-                  (text) => text.clientWidth,
-                ),
-              ),
-              em: Number.parseFloat(getComputedStyle(wrap).fontSize),
-              widths: [...wrap.querySelectorAll<HTMLElement>("tbody tr:first-child td")].map((td) =>
-                Math.round(td.getBoundingClientRect().width),
-              ),
-            };
-          }, ENDLESS);
-        const resting = await measure();
-        expect(resting, where).toMatchObject({
-          scrolls: 0,
-          pills: true,
+        const long = (table: Awaited<ReturnType<typeof measureTable>>) =>
+          table.projects.find((project) => project.text === ENDLESS);
+        const resting = await measureTable(page);
+        expect(resting.scrolls, where).toBeLessThanOrEqual(0);
+        expect(
+          resting.pills.every((pill) => pill.inside && pill.whole),
+          where,
+        ).toBe(true);
+        // No column changes width for it, and the other names stay as they were.
+        expect(resting.columns, where).toEqual(ordinary.columns);
+        expect(long(resting), where).toEqual({
+          text: ENDLESS,
           title: ENDLESS,
+          whole: false,
           inside: true,
         });
-        if (width >= 1130 || width === 1024) {
-          expect(resting.others.sort(), where).toEqual(
-            width >= 1130
-              ? [
-                  ...Array(3).fill(PROJECT),
-                  ...Array(4).fill(ENVIRONMENT),
-                  ...Array(4).fill(SERVER),
-                ].sort()
-              : Array(4).fill(ENVIRONMENT),
-          );
-        } else {
-          // In between, "production" is sure to be whole; the others may be cut.
-          expect(
-            resting.others.filter((name) => name === ENVIRONMENT),
-            where,
-          ).toHaveLength(4);
-        }
-        expect(resting.message, where).toBeLessThanOrEqual(resting.em * 1.5);
-        // Too long for any of these widths: cut, and whole while its row has keyboard focus,
-        // wrapped in its column: no column changes width.
-        expect(resting.whole, where).toBe(false);
+        expect(
+          resting.environments.every((env) => env.whole),
+          where,
+        ).toBe(true);
+        // Whole, wrapped in its column, while its row has keyboard focus.
         await page.keyboard.press("Shift");
         await page.locator('[data-deployment-row][data-status="active"] a.nz-row-link').focus();
-        expect(await measure(), `${where} focused`).toMatchObject({
-          scrolls: 0,
-          pills: true,
-          whole: true,
-          inside: true,
-          widths: resting.widths,
-        });
+        const focused = await measureTable(page);
+        expect(long(focused), `${where} focused`).toMatchObject({ whole: true, inside: true });
+        expect(focused.columns, `${where} focused`).toEqual(ordinary.columns);
+        expect(focused.scrolls, `${where} focused`).toBeLessThanOrEqual(0);
         expect(await pageOverflow(page), `${where} focused`).toBeLessThanOrEqual(0);
         await page.screenshot({ path: resolve(SHOTS, `deployments-long-name-${width}.png`) });
         await context.close();
@@ -407,7 +423,7 @@ describe("the Deployments page (spec 32.18)", () => {
     }
   }, 300_000);
 
-  test("keyboard focus shows the whole line; a click and the pointer don't change the row", async () => {
+  test("keyboard focus shows the whole line and why it failed; a click and the pointer don't change the row", async () => {
     const { context, page } = await newPage(1280, "light");
     await open(page, `/${agent.workspace}/dashboard/deployments`);
     const selector = '[data-deployment-row][data-status="active"] a.nz-row-link';
@@ -420,7 +436,7 @@ describe("the Deployments page (spec 32.18)", () => {
       );
     }
     expect(focused).toBe(true);
-    const line = page.locator(`${selector} [data-deploy-desc]`);
+    const line = page.locator('[data-deployment-row][data-status="active"] [data-deploy-desc]');
     const shown = await line.evaluate((element) => {
       const text = element.querySelector<HTMLElement>(".nz-deploy-desc-text");
       return {
@@ -431,10 +447,20 @@ describe("the Deployments page (spec 32.18)", () => {
     expect(shown.whole).toBe(true);
     expect(shown.lines).toBeGreaterThan(24);
     await page.screenshot({ path: resolve(SHOTS, "deployments-focus-light-1280.png") });
+    // The failed row: why it failed shows whole, wrapped, while the row has keyboard focus.
+    const failed = '[data-deployment-row][data-status="failed"]';
+    await page.keyboard.press("Shift");
+    await page.locator(`${failed} a.nz-row-link`).focus();
+    const error = await page.locator(`${failed} .nz-deploy-error`).evaluate((element) => ({
+      whole: element.scrollWidth <= element.clientWidth + 1,
+      lines: element.getBoundingClientRect().height,
+    }));
+    expect(error.whole).toBe(true);
+    expect(error.lines).toBeGreaterThan(24);
     // Hover shows the title; the row keeps its one line.
     await page.mouse.click(5, 5);
     await line.hover();
-    expect(await line.getAttribute("title")).toBe(FULL);
+    expect(await line.getAttribute("title")).toBe(LONG);
     const hovered = await line.evaluate((element) => element.getBoundingClientRect().height);
     expect(hovered).toBeLessThanOrEqual(24);
     // The deployment's own page shows the whole message, commit and trigger.
@@ -469,9 +495,11 @@ describe("the Deployments page (spec 32.18)", () => {
             headHidden: head ? getComputedStyle(head).display === "none" : true,
             rows: [...wrap.querySelectorAll<HTMLElement>("[data-deployment-row]")].map((row) => ({
               display: getComputedStyle(row).display,
-              service: visible(row.querySelector(".nz-deploy-cell > .nz-truncate")),
+              service: visible(row.querySelector(".nz-deploy-service")),
+              project: visible(row.querySelector(".nz-deploy-project")),
               line: visible(row.querySelector("[data-deploy-desc]")),
               status: visible(row.querySelector("[data-status-cell] .nz-pill")),
+              environment: visible(row.querySelector(".nz-deploy-env > .nz-truncate")),
               time: visible(row.querySelector(".nz-deploy-col-time time")),
               type: visible(row.querySelector(".nz-type-pill")),
             })),
@@ -484,8 +512,10 @@ describe("the Deployments page (spec 32.18)", () => {
           expect(row, where).toEqual({
             display: "grid",
             service: true,
+            project: true,
             line: true,
             status: true,
+            environment: true,
             time: true,
             type: false,
           });
@@ -511,6 +541,119 @@ describe("the Deployments page (spec 32.18)", () => {
       }
     }
   }, 300_000);
+
+  test("the project, environment and status filters keep only what they name, in the address too", async () => {
+    // A second project, Blog, with one deployment in its own "development" environment.
+    const blog = await agent.owner.call<{ project: { id: string }; environmentId: string }>(
+      "POST",
+      "/projects",
+      { name: "Blog", description: "The blog" },
+    );
+    const site = await serviceOnHost(agent.stack, agent.owner, blog.environmentId, {
+      kind: "application",
+      name: "site",
+      settings: { servicePort: 3000 },
+    });
+    const db = database();
+    const ids: string[] = [];
+    try {
+      const [service] = (await db`
+        select s.workspace_id, s.app_name, e.name as environment_name
+        from service s join environment e on e.id = s.environment_id
+        where s.id = ${site.service.id}`) as Record<string, string>[];
+      if (!service) throw new Error("The Blog service is missing.");
+      const at = new Date(Date.now() - 30 * 60_000);
+      const [row] = (await db`
+        insert into deployment (workspace_id, service_id, project_id, environment_id, service_kind,
+          service_name, app_name, project_name, environment_name, server_id, server_name, status,
+          trigger, title, commit_hash, created_at, started_at, finished_at)
+        values (${service.workspace_id}, ${site.service.id}, ${blog.project.id}, ${blog.environmentId},
+          'application', 'site', ${service.app_name}, 'Blog', ${service.environment_name}, null,
+          ${SERVER}, 'active', 'push', 'Show reading time on posts', 'a91c4f0e2d', ${at}, ${at},
+          ${new Date(at.getTime() + 47_000)})
+        returning id`) as { id: string }[];
+      if (row) ids.push(row.id);
+      const blogEnvironment = service.environment_name as string;
+      const { context, page } = await newPage(1280, "dusk");
+      const path = `/${agent.workspace}/dashboard/deployments`;
+      const total = () => page.locator("[data-deployments-total]").textContent();
+      const rowsBecome = (count: number) =>
+        page.waitForFunction(
+          (count) => document.querySelectorAll("[data-deployment-row]").length === count,
+          count,
+        );
+      await open(page, path);
+      expect(await shownRows(page)).toHaveLength(5);
+      expect(await total()).toBe("5 total");
+      // The choices: every project by name, every environment name they have.
+      const options = (name: string) =>
+        page.locator(`select[name="${name}"] option`).allTextContents();
+      expect(await options("project")).toEqual(["All projects", "Blog", "Shop"]);
+      expect((await options("environment"))[0]).toBe("All environments");
+      expect(await options("environment")).toContain(blogEnvironment);
+      expect(await options("status")).toContain("All statuses");
+
+      // A project: by id, so Shop's deployments recorded as "checkout-redesign-v2" are Shop's.
+      await page.selectOption('select[name="project"]', { label: "Shop" });
+      await page.waitForURL((url) => url.searchParams.get("project") === agent.projectId);
+      await rowsBecome(4);
+      expect((await shownRows(page)).map((row) => row.project)).toEqual(Array(4).fill(PROJECT));
+      expect(await total()).toBe("4 total");
+      expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
+      await page.screenshot({ path: resolve(SHOTS, "deployments-project-filter-dusk-1280.png") });
+
+      // And an environment Shop's deployments weren't in: none, and the address has both.
+      await page.selectOption('select[name="environment"]', { label: blogEnvironment });
+      await page.waitForURL(
+        (url) =>
+          url.searchParams.get("project") === agent.projectId &&
+          url.searchParams.get("environment") === blogEnvironment,
+      );
+      await page.locator(".nz-empty-title", { hasText: "No deployments found" }).waitFor();
+      expect(await shownRows(page)).toEqual([]);
+
+      // Back to every project: only Blog's deployment is in that environment.
+      await page.selectOption('select[name="project"]', { label: "All projects" });
+      await page.waitForURL(
+        (url) =>
+          !url.searchParams.has("project") &&
+          url.searchParams.get("environment") === blogEnvironment,
+      );
+      await rowsBecome(1);
+      expect(await shownRows(page)).toEqual([
+        { project: "Blog", environment: blogEnvironment, status: "active" },
+      ]);
+      expect(await total()).toBe("1 total");
+
+      // From the address: an environment no project has any more still filters, and stays
+      // chosen; status and search narrow a project's rows further.
+      const filtered = async (query: Record<string, string>) => {
+        await open(page, `${path}?${new URLSearchParams(query)}`);
+        return shownRows(page);
+      };
+      expect(await filtered({ environment: ENVIRONMENT })).toHaveLength(4);
+      expect(await page.locator('select[name="environment"]').inputValue()).toBe(ENVIRONMENT);
+      expect(await filtered({ project: agent.projectId, status: "failed" })).toEqual([
+        { project: PROJECT, environment: ENVIRONMENT, status: "failed" },
+      ]);
+      expect(await page.locator('select[name="status"]').inputValue()).toBe("failed");
+      expect(await filtered({ project: blog.project.id, status: "failed" })).toEqual([]);
+      expect(await filtered({ project: agent.projectId, q: "second try" })).toEqual([
+        { project: PROJECT, environment: ENVIRONMENT, status: "failed" },
+      ]);
+      expect(await page.locator("[data-deployments-search]").inputValue()).toBe("second try");
+      // A project the list doesn't have stays chosen, as "Another project", with nothing in it.
+      expect(await filtered({ project: "no-such-project" })).toEqual([]);
+      expect(await page.locator('select[name="project"]').inputValue()).toBe("no-such-project");
+      expect(await page.locator('select[name="project"] option:checked').textContent()).toBe(
+        "Another project",
+      );
+      await context.close();
+    } finally {
+      if (ids.length > 0) await db`delete from deployment where id in ${db(ids)}`;
+      await db.close();
+    }
+  }, 180_000);
 });
 
 describe("the same rule everywhere (spec 32.18)", () => {
@@ -658,9 +801,7 @@ describe("the same rule everywhere (spec 32.18)", () => {
   }, 300_000);
 
   test("the table stays still while durations tick (spec 32.40)", async () => {
-    const url = new URL(ADMIN_URL);
-    url.pathname = `/${agent.stack.databaseName}`;
-    const db = new SQL(url.toString());
+    const db = database();
     const ids: string[] = [];
     try {
       const [service] = (await db`
@@ -691,7 +832,7 @@ describe("the same rule everywhere (spec 32.18)", () => {
           page.evaluate(() => {
             const heads = [...document.querySelectorAll(".nz-deployments-table thead th")];
             const ticking = document.querySelector(
-              '.nz-deployments-table td[data-duration="running"]',
+              '.nz-deployments-table [data-status-cell] [data-duration="running"]',
             );
             return {
               columns: heads.map((th) => {

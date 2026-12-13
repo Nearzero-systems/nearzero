@@ -1,6 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import type { HostnameEntry } from "../src/lib/data/operations-types.ts";
-import { deploymentsQuery, pageHref } from "../src/lib/deployments-page.ts";
+import type {
+  DeploymentPage,
+  DeploymentQuery,
+  HostnameEntry,
+} from "../src/lib/data/operations-types.ts";
+import {
+  countText,
+  deploymentsQuery,
+  environmentChoices,
+  loadDeployments,
+  pageHref,
+} from "../src/lib/deployments-page.ts";
 import {
   bellStatus,
   confirmText,
@@ -260,6 +270,107 @@ describe("deployments (spec 11)", () => {
     expect(pageHref("/a/dashboard/deployments", { pageSize: 25 }, 1)).toBe(
       "/a/dashboard/deployments?pageSize=25",
     );
+  });
+
+  test("a project and an environment filter come from the address and stay in it", () => {
+    const query = deploymentsQuery(
+      new URLSearchParams("project=p-1&environment=production&status=all&page=2"),
+    );
+    expect(query).toEqual({
+      search: undefined,
+      status: "all",
+      type: "all",
+      pageSize: 50,
+      page: 2,
+      project: "p-1",
+      environment: "production",
+    });
+    expect(pageHref("/a/dashboard/deployments", query, 1)).toBe(
+      "/a/dashboard/deployments?project=p-1&environment=production",
+    );
+    // "all" and malformed ids are no filter.
+    const plain = deploymentsQuery(new URLSearchParams("project=a%20b&environment=all"));
+    expect(plain.project).toBeUndefined();
+    expect(plain.environment).toBeUndefined();
+  });
+
+  test("project and environment filters read the newest matches and page them here", async () => {
+    const row = (id: number, project: string, environment: string) =>
+      ({
+        id: `d${id}`,
+        project: { id: project, name: project.toUpperCase() },
+        environment: { id: `${project}-${environment}`, name: environment },
+      }) as unknown as DeploymentPage["deployments"][number];
+    const all = Array.from({ length: 230 }, (_, index) =>
+      row(index, index % 2 === 0 ? "shop" : "blog", index % 3 === 0 ? "production" : "staging"),
+    );
+    const asked: DeploymentQuery[] = [];
+    const load = async (query: DeploymentQuery): Promise<DeploymentPage> => {
+      asked.push(query);
+      const size = query.pageSize ?? 50;
+      const at = query.page ?? 1;
+      return {
+        deployments: all.slice((at - 1) * size, at * size),
+        total: all.length,
+        page: at,
+        pageSize: size,
+      };
+    };
+    // No project or environment: one request, the API's own page.
+    const plain = await loadDeployments(load, { pageSize: 10, page: 2 });
+    expect(plain.deployments.map((item) => item.id)).toEqual(all.slice(10, 20).map((i) => i.id));
+    expect(asked).toHaveLength(1);
+    asked.length = 0;
+    const shop = await loadDeployments(load, {
+      project: "shop",
+      environment: "production",
+      pageSize: 10,
+      page: 2,
+    });
+    // The API is asked with the environment's name as the search (never the project's: a renamed
+    // project's older deployments keep their old name), 100 at a time, until it runs out.
+    expect(asked.map((query) => [query.search, query.page, query.pageSize])).toEqual([
+      ["production", 1, 100],
+      ["production", 2, 100],
+      ["production", 3, 100],
+    ]);
+    const matching = all.filter(
+      (item) => item.project.id === "shop" && item.environment.name === "production",
+    );
+    expect(shop.total).toBe(matching.length);
+    expect(shop.deployments.map((item) => item.id)).toEqual(
+      matching.slice(10, 20).map((item) => item.id),
+    );
+    expect(shop.capped).toBe(false);
+    // A project alone asks with no search; the person's own search is passed as it is.
+    asked.length = 0;
+    await loadDeployments(load, { project: "shop", search: "pricing" });
+    await loadDeployments(load, { project: "blog" });
+    expect(asked.map((query) => query.search)).toEqual([
+      ...["pricing", "pricing", "pricing"],
+      ...[undefined, undefined, undefined],
+    ]);
+  });
+
+  test("the footer counts what the page shows", () => {
+    expect(countText({ total: 12, page: 1, pageSize: 50 }, 12)).toBe("12 total");
+    expect(countText({ total: 214, page: 2, pageSize: 50 }, 50)).toBe("51–100 of 214");
+    expect(countText({ total: 11, page: 2, pageSize: 10 }, 1)).toBe("11 of 11");
+  });
+
+  test("the environment filter offers every name in use, production ones first", () => {
+    expect(
+      environmentChoices([
+        {
+          environments: [
+            { name: "staging", isProduction: false },
+            { name: "production", isProduction: true },
+          ],
+        },
+        { environments: [{ name: "development", isProduction: false }] },
+        { environments: [{ name: "staging", isProduction: false }] },
+      ]),
+    ).toEqual(["production", "development", "staging"]);
   });
 
   test("the live address comes from the closing log line, else the first connected hostname", () => {

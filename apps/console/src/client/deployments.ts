@@ -23,7 +23,7 @@ function submit(form: HTMLFormElement): void {
   for (const [key, value] of new FormData(form)) {
     const text = String(value).trim();
     if (!text) continue;
-    if ((key === "status" || key === "type") && text === "all") continue;
+    if (["status", "type", "project", "environment"].includes(key) && text === "all") continue;
     if (key === "pageSize" && text === "50") continue;
     params.set(key, text);
   }

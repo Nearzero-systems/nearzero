@@ -658,14 +658,13 @@ describe("projects, environments, services and variables, end to end", () => {
     await page.goto(back);
   }, 90_000);
 
-  test("the Overview says which server an app or database runs on, and the container name has no strip (spec 32.39)", async () => {
+  test("the Overview of an app or database names no server, and the container name has no strip (spec 32.39)", async () => {
     const shots = resolve(CONSOLE_ROOT, "test-artifacts", "32-39");
     await mkdir(shots, { recursive: true });
     const placed = await api.call<{ server: { name: string; address: string } }>(
       "GET",
       `/servers/${server?.id}`,
     );
-    const where = `${placed.server.name} · ${placed.server.address}`;
     const count = async () =>
       (await api.call<{ project: { serviceCount: number } }>("GET", `/projects/${project}`)).project
         .serviceCount;
@@ -697,13 +696,13 @@ describe("projects, environments, services and variables, end to end", () => {
         ]);
         const view = await themed.newPage();
         for (const service of [app.service, database.service]) {
-          // Not deployed yet: the server is already known.
+          // A project's pages name no server: servers live under Infrastructure.
           await db`UPDATE service SET status = 'idle' WHERE id = ${service.id}`;
           await view.goto(`${base}/${service.id}`);
           const summary = view.locator(".nz-summary");
-          const fact = summary.locator("[data-service-server]");
-          expect((await fact.textContent())?.trim()).toBe(where);
-          expect(await fact.getAttribute("title")).toBe(where);
+          expect(await summary.locator(".nz-fact", { hasText: "Server" }).count()).toBe(0);
+          expect(await summary.textContent()).not.toContain(placed.server.name);
+          expect(await summary.textContent()).not.toContain(placed.server.address);
           // Running: the container's name in code type with no strip behind it.
           await db`UPDATE service SET status = 'running' WHERE id = ${service.id}`;
           await view.reload();
@@ -715,9 +714,7 @@ describe("projects, environments, services and variables, end to end", () => {
           expect(
             await container.evaluate((element) => getComputedStyle(element).backgroundColor),
           ).toBe("rgba(0, 0, 0, 0)");
-          expect((await summary.locator("[data-service-server]").textContent())?.trim()).toBe(
-            where,
-          );
+          expect(await summary.textContent()).not.toContain(placed.server.name);
           const kind = service === app.service ? "app" : "database";
           await summary.screenshot({ path: resolve(shots, `${kind}-summary-1280-${theme}.png`) });
           if (theme === "dusk") {

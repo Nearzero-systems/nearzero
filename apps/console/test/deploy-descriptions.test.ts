@@ -106,91 +106,59 @@ describe("the one-line rule in every list (spec 32.18)", () => {
 });
 
 describe("the Deployments table fits the page (spec 32.18)", () => {
-  const operations = read("styles/operations.css");
+  const css = read("styles/refresh-projects.css");
+  const page = read("pages/[workspace]/dashboard/deployments/index.astro");
 
-  test("names keep their natural width unless the table would scroll; the service column takes the rest", () => {
-    const desktop = operations.slice(operations.indexOf("@media (min-width: 1024px) {"));
-    expect(desktop.length).toBeGreaterThan(0);
-    // One grid whose rows share its columns: Service the rest (never less than its own
-    // minimum), Type natural, Project, Environment and Server natural unless there's no room,
-    // then Deployed, Duration and Status natural.
-    const table = rule(desktop, ".nz-deployments-table .nz-table");
-    expect(table).toContain("display: grid");
-    expect(table.replace(/\s+/g, " ")).toContain(
-      "minmax(auto, 1fr) max-content repeat(3, minmax(auto, max-content)) max-content max-content max-content",
-    );
-    const rows = rule(
-      desktop,
-      ".nz-deployments-table .nz-table thead,\n    .nz-deployments-table .nz-table tbody,\n    .nz-deployments-table .nz-table tr",
-    );
-    expect(rows).toContain("grid-template-columns: subgrid");
-    // A name cell's content doesn't hold its column open (its header does), so a name is cut
-    // only when the room runs out; the whole name shows on hover (its title) and, wrapped,
-    // while its row has keyboard focus.
-    expect(rule(desktop, ".nz-deployments-table td.nz-deploy-name-cell")).toContain(
-      "overflow: hidden",
-    );
+  test("Service with its project, Environment, Status with its duration, Commit, Deployed; no Server", () => {
+    const heads = [...page.matchAll(/<th class="[^"]*">([^<]+)<\/th>/g)].map((match) => match[1]);
+    expect(heads).toEqual(["Service", "Environment", "Status", "Commit", "Deployed"]);
+    expect(page).not.toContain("item.server");
+    expect(page).toContain('class="nz-deploy-col-status" data-status-cell');
+    expect(page).toContain("data-duration-ms={item.durationMs");
+    expect(page).toContain('class="nz-deploy-col-time"><Time date={item.createdAt}');
+    // The table is laid out in fixed columns inside its card, so it never scrolls sideways.
+    expect(rule(css, ".nz-deployments-table .nz-table")).toContain("table-layout: fixed");
+    expect(rule(css, ".nz-deploys-card")).toContain("overflow: hidden");
+  });
+
+  test("the commit's message is one line; why it failed is cut too, and whole on keyboard focus", () => {
+    expect(page).toContain('<DeployDescription title={item.title} class="nz-deploy-message" />');
+    const error = rule(css, ".nz-deploy-error");
+    expect(error).toContain("white-space: nowrap");
+    expect(error).toContain("text-overflow: ellipsis");
+    // While its row has keyboard focus, the message shows whole too: it isn't inside the link.
     expect(
       rule(
-        desktop,
-        ".nz-deployments-table tr:has(:focus-visible:not([data-quiet-focus])) .nz-deploy-name",
+        css,
+        ".nz-deployments-table tr:has(:focus-visible:not([data-quiet-focus])) .nz-deploy-desc",
       ),
     ).toContain("white-space: normal");
-    expect(rule(operations, ".nz-deployments-table .nz-deploy-name")).not.toContain("max-width");
-    // Service's minimum: the short commit and trigger after about a letter of the message.
-    expect(rule(desktop, ".nz-deployments-table .nz-deploy-desc")).toContain(
-      "grid-template-columns: minmax(auto, max-content) max-content",
+    // So do why it failed and the cut names.
+    const focused = rule(
+      css,
+      ".nz-deployments-table tr:has(:focus-visible:not([data-quiet-focus])) .nz-deploy-error,\n  .nz-deployments-table\n    tr:has(:focus-visible:not([data-quiet-focus]))\n    :is(.nz-deploy-service, .nz-deploy-project, .nz-deploy-env > .nz-truncate)",
     );
-    expect(rule(desktop, ".nz-deployments-table .nz-deploy-desc-text")).toContain("min-width: 1em");
-    expect(rule(desktop, ".nz-deployments-table .nz-deploy-cell > .nz-truncate")).toContain(
-      "contain: inline-size",
-    );
-    expect(rule(operations, ".nz-deployments-table .nz-deploy-cell")).toContain("min-width: 0");
-    const page = read("pages/[workspace]/dashboard/deployments/index.astro");
-    expect(
-      page.match(
-        /<td class="nz-cell-dim nz-deploy-col-more nz-deploy-name-cell"><span class="nz-truncate nz-deploy-name" title=\{item\.\w+\.name\}/g,
-      ),
-    ).toHaveLength(3);
-  });
-
-  test("on narrow desktops cells are tighter and the time and duration may take two lines", () => {
-    const at = operations.indexOf("@media (min-width: 1024px) and (max-width: 1279.98px)");
-    expect(at).toBeGreaterThan(0);
-    const narrow = operations.slice(at);
-    const cells = rule(
-      narrow,
-      ".nz-deployments-table .nz-table th,\n    .nz-deployments-table .nz-table td",
-    );
-    expect(cells).toContain("padding-left: 6px");
-    expect(cells).toContain("padding-right: 6px");
-    expect(rule(narrow, ".nz-deployments-table .nz-table :is(th, td):first-child")).toContain(
-      "padding-left: 8px",
-    );
-    expect(rule(narrow, ".nz-deployments-table .nz-table :is(th, td):last-child")).toContain(
-      "padding-right: 8px",
-    );
-    expect(rule(narrow, ".nz-deployments-table .nz-table").replace(/\s+/g, " ")).toContain(
-      "min-content min-content max-content",
+    expect(focused).toContain("white-space: normal");
+    expect(focused).toContain("overflow-wrap: anywhere");
+    expect(page).toContain('class="nz-deploy-error nz-danger-text" title={item.error}');
+    // Durations keep equal-width digits so a ticking one doesn't jump (spec 32.40).
+    expect(rule(css, ".nz-deployments-table .nz-deploy-col-duration")).toContain(
+      "font-variant-numeric: tabular-nums",
     );
   });
 
-  test("below 1024px each deployment is a stacked row: service, description, status and time", () => {
-    const narrow = operations.slice(operations.indexOf("@media (max-width: 1023.98px)"));
+  test("below 1024px each deployment is a stacked row: service and status, commit, environment and time", () => {
+    const narrow = css.slice(css.indexOf("@media (max-width: 1023.98px)"));
     expect(narrow.length).toBeGreaterThan(0);
     expect(rule(narrow, ".nz-deployments-table .nz-table thead")).toContain("display: none");
     const row = rule(narrow, ".nz-deployments-table .nz-table tbody tr");
     expect(row).toContain("display: grid");
     expect(row).toContain('"main status"');
-    expect(row).toContain('"main time"');
-    expect(
-      rule(narrow, ".nz-table-wrap.nz-deployments-table .nz-table tbody tr td.nz-deploy-col-more"),
-    ).toContain("display: none");
-    const page = read("pages/[workspace]/dashboard/deployments/index.astro");
-    // Type, project, environment, server and duration fold away; the rest stay.
-    expect(page.match(/nz-deploy-col-more/g)).toHaveLength(5);
-    expect(page).toContain('class="nz-deploy-col-status" data-status-cell');
-    expect(page).toContain('class="nz-cell-dim nz-deploy-col-time"');
+    expect(row).toContain('"commit commit"');
+    expect(row).toContain('"env time"');
+    expect(rule(narrow, ".nz-deployments-table td.nz-deploy-col-time")).toContain(
+      "grid-area: time",
+    );
   });
 });
 

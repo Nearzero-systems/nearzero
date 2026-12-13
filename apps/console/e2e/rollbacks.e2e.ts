@@ -450,7 +450,8 @@ describe("Versions kept for rollback (spec 33.2, 33.2a)", () => {
     expect(await line.locator(".nz-kept-images-wait").count()).toBe(1);
     await fold.locator("summary").click();
     await line.filter({ hasText: "Kept images use" }).waitFor({ timeout: 30_000 });
-    expect((await line.textContent())?.trim()).toBe("Kept images use 1.25 GB on web-1.");
+    // A project's pages name no server (servers live under Infrastructure).
+    expect((await line.textContent())?.trim()).toBe("Kept images use 1.25 GB on its server.");
 
     const field = fold.getByRole("spinbutton", { name: KEEP_VERSIONS_LABEL });
     expect(await field.inputValue()).toBe("5");

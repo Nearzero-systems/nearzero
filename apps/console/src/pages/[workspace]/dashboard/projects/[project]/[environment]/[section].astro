@@ -79,7 +79,6 @@ const routable = services.filter(isRoutable);
 const servers = serverChoices(targets);
 const serviceBase = `${dashboardPath(slug, `projects/${encodeURIComponent(project.id)}/${encodeURIComponent(environment.id)}/services`)}/`;
 const servicesPath = projectPath(slug, project.id, environment.id, "services");
-const serverNames = Object.fromEntries(targets.map((target) => [target.id, target.name]));
 const titles = {
   overview: "Overview",
   services: "Services",
@@ -264,6 +263,6 @@ const envVar = ["$", "{{environment.NAME}}"].join("");
     }
     {section === "overview" && routable.length > 0 && <AddDomainDialog workspace={slug} services={routable} />}
     {section !== "variables" && <DeleteServiceDialog />}
-    {section === "services" && <TeardownDialog servers={serverNames} />}
+    {section === "services" && <TeardownDialog />}
   </Fragment>
 </ProjectLayout>

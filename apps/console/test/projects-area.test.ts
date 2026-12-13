@@ -30,9 +30,12 @@ import {
 } from "../src/lib/projects.ts";
 import { newApplicationPath, servicePath } from "../src/lib/routes.ts";
 import {
+  type DeletePlanService,
   type DeleteRun,
   ITEM_STATES,
   isUntracked,
+  planRowDetail,
+  SERVICE_DIALOG_TEXT,
   serviceDeleteOutcome,
 } from "../src/lib/teardown.ts";
 import {
@@ -473,6 +476,30 @@ describe("deleting (spec 05 5.1, 5.2)", () => {
     expect(partial.message).toBe(
       "Service removed, but not everywhere. Not removed: production (db): The server can't be reached.",
     );
+  });
+
+  test("the plan names each service's kind and environment, and no server (it is under a project)", () => {
+    const planned = (extra: Partial<DeletePlanService> = {}): DeletePlanService => ({
+      id: "s1",
+      name: "db",
+      kind: "postgres",
+      kindLabel: "PostgreSQL",
+      environment: { id: "e1", name: "production" },
+      serverId: "srv-1",
+      production: true,
+      access: true,
+      status: "running",
+      deploying: false,
+      willStop: true,
+      beingDeleted: false,
+      ...extra,
+    });
+    expect(planRowDetail(planned())).toBe("PostgreSQL · production");
+    expect(planRowDetail(planned({ serverId: "host" }))).toBe("PostgreSQL · production");
+    expect(planRowDetail(planned({ environment: null }))).toBe("PostgreSQL");
+    expect(planRowDetail(planned({ access: false }))).toBe("No access");
+    // What is removed is said once, of "its server", never by name.
+    expect(SERVICE_DIALOG_TEXT).toContain("everything it keeps on its server");
   });
 
   test("a running delete the platform stopped carrying out is untracked", () => {

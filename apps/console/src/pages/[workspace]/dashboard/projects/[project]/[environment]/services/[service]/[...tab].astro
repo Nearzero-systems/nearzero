@@ -62,9 +62,9 @@ const overview = tab === "overview";
 const [variables, server, hostnames, deployments, connection, webhook, sshKeys] = await Promise.all(
   [
     needsVariables ? ctx.data.serviceVariables(service.id) : Promise.resolve(null),
-    // Where it runs, on the Overview (32.39); the database's runtime server; and the server an
-    // app's or Compose service's kept images are on (spec 33.2a).
-    (overview || tab === "settings" || service.kind === "compose") && service.serverId
+    // The database's runtime server, in its Settings. A project's pages name no server
+    // anywhere else: not on the Overview, not beside the kept images (spec 33.2a).
+    database && tab === "settings" && service.serverId
       ? ctx.data.server(service.serverId)
       : Promise.resolve(null),
     routable ? ctx.data.serviceHostnames(service.id).catch(() => null) : Promise.resolve(null),
@@ -131,7 +131,6 @@ const title = tab === "overview" ? service.name : `${SERVICE_TAB_LABELS[tab]} ·
         webhook={webhook}
         canGenerate={suggestion?.available === true}
         sshKeys={sshKeys}
-        serverName={server?.name ?? null}
       />
     )
   }
@@ -144,7 +143,6 @@ const title = tab === "overview" ? service.name : `${SERVICE_TAB_LABELS[tab]} ·
         suggested={suggestion?.available ? (suggestion.hostname ?? null) : null}
         deployments={deployments}
         sshKeys={sshKeys}
-        server={server}
       />
     )
   }
@@ -154,7 +152,6 @@ const title = tab === "overview" ? service.name : `${SERVICE_TAB_LABELS[tab]} ·
         service={service}
         connection={connection}
         deployments={deployments}
-        server={server}
       />
     )
   }
@@ -172,7 +169,7 @@ const title = tab === "overview" ? service.name : `${SERVICE_TAB_LABELS[tab]} ·
   }
   {
     service.kind === "application" && tab === "settings" && (
-      <AppSettings service={service} afterDelete={servicesHref} workspace={slug} hostnames={hostnames} webhook={webhook} serverName={server?.name ?? null} />
+      <AppSettings service={service} afterDelete={servicesHref} workspace={slug} hostnames={hostnames} webhook={webhook} />
     )
   }
   {isDatabase(service) && tab === "settings" && <DatabaseSettings service={service} server={server} afterDelete={servicesHref} />}

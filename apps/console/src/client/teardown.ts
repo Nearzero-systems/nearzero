@@ -48,19 +48,6 @@ function part<T extends HTMLElement = HTMLElement>(name: string): T | null {
   return root()?.querySelector<T>(`[data-teardown-${name}]`) ?? null;
 }
 
-function servers(): Record<string, string> {
-  try {
-    return JSON.parse(root()?.dataset.servers ?? "{}") as Record<string, string>;
-  } catch {
-    return {};
-  }
-}
-
-function serverName(id: string): string {
-  if (id === "host") return "Nearzero host";
-  return servers()[id] ?? "a server";
-}
-
 function show(view: "loading" | "plan" | "run"): void {
   for (const name of ["loading", "plan", "run"] as const) {
     const element = part(name);
@@ -120,7 +107,7 @@ function renderPlan(plan: DeletePlan, problem?: string): void {
       name.textContent = service.name ?? "";
       const detail = document.createElement("span");
       detail.className = "nz-dim nz-truncate";
-      detail.textContent = planRowDetail(service, serverName);
+      detail.textContent = planRowDetail(service);
       const marks = document.createElement("span");
       marks.className = "nz-teardown-marks";
       if (service.production) marks.append(badge("Production", "prod"));

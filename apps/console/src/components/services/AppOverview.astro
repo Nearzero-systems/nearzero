@@ -1,10 +1,5 @@
 ---
-import type {
-  DeploymentView,
-  ServerBrief,
-  ServiceDetail,
-  ServiceHostnames,
-} from "../../lib/data/index.ts";
+import type { DeploymentView, ServiceDetail, ServiceHostnames } from "../../lib/data/index.ts";
 import { sourceFacts } from "../../lib/git-providers.ts";
 import { applicationSource, SERVICE_STATUS, servicePortFact } from "../../lib/projects.ts";
 import { dashboardPath } from "../../lib/routes.ts";
@@ -18,15 +13,14 @@ import BuildPanel from "./BuildPanel.astro";
 import GitUrlSourceTab from "./GitUrlSourceTab.astro";
 import ImageSourceTab from "./ImageSourceTab.astro";
 import ProviderSourceTab from "./ProviderSourceTab.astro";
-import ServerFact from "./ServerFact.astro";
 import UploadSourceTab from "./UploadSourceTab.astro";
 
 /**
  * An application's Overview (spec 06 6.3, 21.10): the summary card (Domain, Status, Source,
- * Branch, Repository, then Container, the Server it runs on (32.39) and Port with where it came
- * from, 32.27b), then one box of folds: Source (closed; a tab per kind of
- * source), Build (not for images) and Deployments (open), with the live build log above while a
- * deploy runs.
+ * Branch, Repository, then Container and Port with where it came from, 32.27b), then one box
+ * of folds: Source (closed; a tab per kind of source), Build (not for images) and Deployments
+ * (open), with the live build log above while a deploy runs. No server: a project's pages never
+ * name one (where it runs is chosen in Settings and shown under Infrastructure).
  */
 interface Props {
   service: ServiceDetail;
@@ -36,11 +30,9 @@ interface Props {
   suggested: string | null;
   deployments: DeploymentView[];
   sshKeys: { id: string; name: string }[] | null;
-  /** The server it runs on, when the person was given it (spec 32.39). */
-  server: ServerBrief | null;
 }
 
-const { service, workspace, hostnames, suggested, deployments, sshKeys, server } = Astro.props;
+const { service, workspace, hostnames, suggested, deployments, sshKeys } = Astro.props;
 const shownSource = appSource(service.settings);
 const source = applicationSource(service);
 const status = SERVICE_STATUS[service.status];
@@ -108,7 +100,6 @@ const tabs = [
         <span class="nz-eyebrow">Container</span>
         {service.status === "idle" ? <span class="nz-dim">Not deployed</span> : <span class="nz-code" title={service.appName}>{service.appName}</span>}
       </div>
-      <ServerFact service={service} server={server} class="nz-fact--server" />
       <div class="nz-fact nz-fact--port">
         <span class="nz-eyebrow">Port</span>
         <span title={port} data-service-port-fact>{port}</span>
