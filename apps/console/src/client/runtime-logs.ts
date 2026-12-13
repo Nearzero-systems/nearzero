@@ -12,7 +12,8 @@ import { showToast } from "./toasts.ts";
  * was lost. Each line is drawn readable (spec 32.32: colours, a short time, a level marker); Copy
  * and Download take what is shown as plain text (Download works on plain HTTP: a Blob link).
  * The Compose page's section (`data-logs-pick`) waits for a container to be picked: until then
- * the box says so and its tools stay hidden.
+ * the box says so and its tools stay hidden. A project's Logs page (`data-logs-plain`) says the
+ * same things without naming a server or its runner, as project pages name no servers.
  */
 
 interface Stream {
@@ -32,9 +33,21 @@ function el<T extends HTMLElement>(panel: HTMLElement, selector: string): T | nu
   return panel.querySelector<T>(selector);
 }
 
+const PLAIN_AWAY =
+  "This service's output can't be reached right now. It shows again once it's back.";
+const PLAIN_LOST = "Lost the connection for a moment; the log continues when it's back.";
+const PLAIN_GAP = "Some output was lost while it couldn't be reached.";
+
+/** On a project's Logs page, a message that names a server or its runner says it plainly. */
+function plainText(panel: HTMLElement, text: string, instead: string): string {
+  return panel.hasAttribute("data-logs-plain") && /\b(server|servers|runner|host)\b/i.test(text)
+    ? instead
+    : text;
+}
+
 function setStatus(panel: HTMLElement, text: string): void {
   const slot = el(panel, "[data-logs-status]");
-  if (slot) slot.textContent = text;
+  if (slot) slot.textContent = plainText(panel, text, PLAIN_AWAY);
 }
 
 function write(panel: HTMLElement, stream: Stream, text: string): void {
@@ -114,7 +127,7 @@ function open(panel: HTMLElement): void {
         connected: boolean;
         message: string;
       };
-      setStatus(panel, data.connected ? "" : data.message);
+      setStatus(panel, data.connected ? "" : plainText(panel, data.message, PLAIN_LOST));
     } catch {
       // Ignore.
     }
@@ -124,7 +137,7 @@ function open(panel: HTMLElement): void {
       write(
         panel,
         stream,
-        `\n[${(JSON.parse((event as MessageEvent).data) as { message: string }).message}]\n`,
+        `\n[${plainText(panel, (JSON.parse((event as MessageEvent).data) as { message: string }).message, PLAIN_GAP)}]\n`,
       );
     } catch {
       // Ignore.

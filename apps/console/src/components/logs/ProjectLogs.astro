@@ -1,0 +1,407 @@
+---
+import {
+  ANALYTICS_MESSAGES,
+  countryFlag,
+  countryName,
+  durationText,
+  STATUS_CLASSES,
+} from "@nearzero/shared/browser";
+import {
+  type AnalyticsFetch,
+  logTime,
+  percentText,
+  projectServiceIds,
+  scopedAnalytics,
+} from "../../lib/analytics-views.ts";
+import { isApiError } from "../../lib/api-error.ts";
+import type {
+  AnalyticsPageView,
+  EnvironmentView,
+  ProjectView,
+  ServiceView,
+} from "../../lib/data/index.ts";
+import { chartHtml } from "../../lib/line-chart.ts";
+import { requestText, requestUrl } from "../../lib/long-text.ts";
+import { localTime, statusPill } from "../../lib/m10.ts";
+import type { DashboardContext } from "../../lib/page.ts";
+import { isRoutable } from "../../lib/projects.ts";
+import { projectLogsViews, projectPath } from "../../lib/routes.ts";
+import CountryName from "../analytics/CountryName.astro";
+import LogsPanel from "../services/LogsPanel.astro";
+import Button from "../ui/Button.astro";
+import CutText from "../ui/CutText.astro";
+import EmptyState from "../ui/EmptyState.astro";
+import Icon from "../ui/Icon.astro";
+import LinkTabs from "../ui/LinkTabs.astro";
+import PageHead from "../ui/PageHead.astro";
+import StatusPill from "../ui/StatusPill.astro";
+import TableWrap from "../ui/TableWrap.astro";
+
+/**
+ * A project's Logs (one environment): Requests, the request log narrowed to this project's
+ * services here (the Analytics data, summed per service in lib/analytics-views.ts; for people
+ * who see Analytics), and App output, a service's own live log (the service page's Logs panel).
+ * Requests has a search over hosts and paths, the range, Follow (reads the log again every few
+ * seconds while on its first page) and Refresh; a summary card with the requests, the share of
+ * server errors and, when it can be told, the 95th percentile, with the requests per hour; then
+ * Status, Service, Host and Country, and the table, whose rows open the request drawer Analytics
+ * uses. Project pages name no servers, so nothing here does.
+ */
+interface Props {
+  ctx: DashboardContext;
+  project: ProjectView;
+  environment: EnvironmentView;
+  services: ServiceView[];
+  url: URL;
+}
+
+const { ctx, project, environment, services, url } = Astro.props;
+const slug = ctx.workspace.slug;
+const base = projectPath(slug, project.id, environment.id, "logs");
+const can = projectLogsViews(ctx.access);
+const query = url.searchParams;
+const view = can.requests && query.get("view") !== "output" ? "requests" : "output";
+const viewHref = (next: "requests" | "output") => {
+  const params = new URLSearchParams();
+  const picked = query.get("service");
+  if (picked) params.set("service", picked);
+  if (next === "output") params.set("view", "output");
+  const text = params.toString();
+  return text ? `${base}?${text}` : base;
+};
+
+// ---- Requests
+const RANGES = [
+  { value: "1h", label: "Last hour" },
+  { value: "24h", label: "Last 24 hours" },
+  { value: "3d", label: "Last 3 days" },
+  { value: "7d", label: "Last 7 days" },
+  { value: "30d", label: "Last 30 days" },
+] as const;
+const rangeParam = query.get("range") ?? "";
+const range = RANGES.find((item) => item.value === rangeParam)?.value ?? "24h";
+const rangeLabel = RANGES.find((item) => item.value === range)?.label ?? "";
+const status = (STATUS_CLASSES as readonly string[]).includes(query.get("status") ?? "")
+  ? (query.get("status") as string)
+  : "";
+const serviceParam = (query.get("service") ?? "").toLowerCase();
+const service = services.some((item) => item.id === serviceParam) ? serviceParam : "";
+const countryParam = (query.get("country") ?? "").trim();
+const country = /^[A-Za-z]{2}$|^(private|unknown)$/.test(countryParam)
+  ? /^[a-z]{2}$/i.test(countryParam)
+    ? countryParam.toUpperCase()
+    : countryParam
+  : "";
+const host = (query.get("host") ?? "").trim().toLowerCase().slice(0, 253);
+const search = (query.get("q") ?? "").trim().slice(0, 400);
+const follow = query.get("follow") === "1";
+const pageWanted = Math.max(1, Math.min(100_000, Number(query.get("page") ?? "1") || 1));
+
+// The request log matches one text against host and path together, so a picked host and a
+// search read as that host with paths starting with the search.
+const text = (
+  host ? `${host}${search ? `${search.startsWith("/") ? "" : "/"}${search}` : ""}` : search
+).slice(0, 500);
+const api = new URLSearchParams();
+if (range === "1h") {
+  const now = Date.now();
+  api.set("range", "custom");
+  api.set("from", new Date(now - 3_600_000).toISOString());
+  api.set("to", new Date(now).toISOString());
+} else {
+  api.set("range", range);
+}
+if (text) api.set("q", text);
+if (status) api.set("status", status);
+if (country) api.set("country", country);
+if (pageWanted > 1) api.set("page", String(pageWanted));
+
+let page: AnalyticsPageView | null = null;
+let percentiles = true;
+let failed = false;
+if (view === "requests") {
+  try {
+    const fetch: AnalyticsFetch = (params) => ctx.data.analytics(params);
+    if (service) {
+      page = await fetch(new URLSearchParams([...api, ["service", service]]));
+    } else {
+      const all = await fetch(api);
+      if (all) {
+        const scoped = await scopedAnalytics(
+          fetch,
+          all,
+          api,
+          projectServiceIds(all, project.id, environment.id),
+        );
+        page = scoped.page;
+        percentiles = scoped.percentiles;
+      }
+    }
+  } catch (error) {
+    if (!isApiError(error) || error.code === "control_unreachable") throw error;
+    failed = true;
+  }
+}
+const stats = page?.stats;
+// The hosts of this project's services here, and any host the log shows for them.
+const hostLists =
+  view === "requests"
+    ? await Promise.all(
+        services
+          .filter(isRoutable)
+          .map((item) => ctx.data.serviceHostnames(item.id).catch(() => null)),
+      )
+    : [];
+const hostOptions = [
+  ...new Set([
+    ...hostLists.flatMap((list) =>
+      (list?.hostnames ?? []).map((item) => item.hostname.toLowerCase()),
+    ),
+    ...(page?.hosts ?? []).map((item) => item.host.toLowerCase()),
+    ...(host ? [host] : []),
+  ]),
+].sort();
+const countryOptions = page
+  ? [
+      ...(country && !page.countryChoices.some((item) => item.country === country)
+        ? [{ country, requests: 0, errors: 0 }]
+        : []),
+      ...page.countryChoices,
+    ]
+  : [];
+const optionText = (value: string) => {
+  const flag = countryFlag(value);
+  return `${flag ? `${flag} ` : ""}${countryName(value)}`;
+};
+const chart =
+  page && page.chart.buckets.length >= 3
+    ? chartHtml(
+        {
+          xs: page.chart.buckets.map((bucket) => bucket.start),
+          unit: "count",
+          xLabel: page.chart.bucketMs >= 24 * 3_600_000 ? "day" : "hour",
+          series: [
+            {
+              label: "Requests",
+              values: page.chart.buckets.map((bucket) => bucket.requests),
+              tone: "accent",
+            },
+          ],
+        },
+        page.chart.label,
+      )
+    : "";
+const href = (changes: Record<string, string | null>) => {
+  const next = new URLSearchParams(query);
+  for (const [key, value] of Object.entries(changes)) {
+    if (value === null || value === "") next.delete(key);
+    else next.set(key, value);
+  }
+  if (!("page" in changes)) next.delete("page");
+  const out = next.toString();
+  return out ? `${base}?${out}` : base;
+};
+const serviceName = (id: string | undefined) =>
+  services.find((item) => item.id === id)?.name ?? null;
+// Follow reads the log again only on the newest page.
+const following = follow && (page?.table.page ?? 1) === 1;
+
+// ---- App output
+const outputService =
+  services.find((item) => item.id === serviceParam) ??
+  services.find((item) => item.kind !== "compose") ??
+  services[0];
+const STATUS_TITLES: Record<string, string> = {
+  "2xx": "2xx answered",
+  "3xx": "3xx redirected",
+  "4xx": "4xx client errors",
+  "5xx": "5xx server errors",
+};
+---
+
+<PageHead title="Logs" class="nz-logs-head">
+  {can.requests && (
+    <LinkTabs
+      label="Logs view"
+      class="nz-segmented nz-logs-views"
+      items={[
+        { label: "Requests", href: viewHref("requests"), current: view === "requests" },
+        { label: "App output", href: viewHref("output"), current: view === "output" },
+      ]}
+    />
+  )}
+</PageHead>
+<div class="nz-body nz-logs" data-analytics-page data-project-logs>
+  {view === "requests" ? (
+    !page ? (
+      <EmptyState title="Could not load the requests" text={failed ? "The request log can't be read right now. Try again in a moment." : "Try refreshing."} />
+    ) : (
+      <>
+        <form class="nz-analytics-filters nz-logs-filters" method="get" action={base} data-analytics-filters data-logs-requests>
+          <div class="nz-filter-row nz-logs-toolbar">
+            <label class="nz-analytics-search nz-logs-search">
+              <span class="nz-visually-hidden">{host ? "Path" : "Search hosts and paths"}</span>
+              <input type="search" name="q" class="nz-input nz-input--filled" placeholder={host ? "Path, like /checkout" : "Search hosts and paths…"} value={search} autocomplete="off" />
+            </label>
+            <label class="nz-logs-select nz-logs-range">
+              <span class="nz-visually-hidden">Range</span>
+              <span class="nz-select-wrap">
+                <select name="range" class="nz-select nz-select--toolbar" data-analytics-auto>
+                  {RANGES.map((item) => (
+                    <option value={item.value === "24h" ? "" : item.value} selected={item.value === range}>{item.label}</option>
+                  ))}
+                </select>
+                <Icon name="chevron-down" />
+              </span>
+            </label>
+            <label class="nz-check nz-logs-follow">
+              <input type="checkbox" name="follow" value="1" checked={follow} data-analytics-auto data-logs-follow-requests={following ? "" : undefined} />
+              <span>Follow</span>
+            </label>
+            <Button variant="icon" icon="refresh" label="Refresh" outlined data-analytics-refresh />
+          </div>
+
+          {!page.recording.enabled && (
+            <p class="nz-inline-note nz-warn-note">{ANALYTICS_MESSAGES.off}, so new requests are not recorded.</p>
+          )}
+          {page.source.error && <p class="nz-inline-note nz-warn-note">The request log can't be read right now. Try again in a moment.</p>}
+
+          <section class="nz-card nz-logs-summary" aria-label="Summary">
+            <div class="nz-logs-stats">
+              <div class="nz-logs-stat">
+                <p class="nz-stat-label">Requests</p>
+                <p class="nz-stat-value">{stats?.requests.toLocaleString("en-US")}</p>
+                <p class="nz-stat-note">{rangeLabel}</p>
+              </div>
+              <div class="nz-logs-stat">
+                <p class="nz-stat-label">Server errors</p>
+                <p class="nz-stat-value">{percentText(stats?.serverErrors ?? 0, stats?.requests ?? 0)}</p>
+                <p class="nz-stat-note">{(stats?.serverErrors ?? 0).toLocaleString("en-US")} answered 5xx</p>
+              </div>
+              {percentiles && stats?.p95Ms !== null && stats?.p95Ms !== undefined && (
+                <div class="nz-logs-stat">
+                  <p class="nz-stat-label">95th percentile</p>
+                  <p class="nz-stat-value">{durationText(stats.p95Ms)}</p>
+                  <p class="nz-stat-note">Median {durationText(stats.medianMs)}</p>
+                </div>
+              )}
+            </div>
+            {chart && <div class="nz-logs-chart"><Fragment set:html={chart} /></div>}
+          </section>
+
+          <div class="nz-filter-row nz-logs-picks">
+            <label class="nz-logs-select" data-filter-on={status ? "true" : undefined}>
+              <span class="nz-visually-hidden">Status</span>
+              <span class="nz-select-wrap">
+                <select name="status" class="nz-select nz-select--toolbar" data-analytics-auto>
+                  <option value="" selected={!status}>Status</option>
+                  {STATUS_CLASSES.map((value) => (
+                    <option value={value} selected={value === status}>{STATUS_TITLES[value]}</option>
+                  ))}
+                </select>
+                <Icon name="chevron-down" />
+              </span>
+            </label>
+            <label class="nz-logs-select" data-filter-on={service ? "true" : undefined}>
+              <span class="nz-visually-hidden">Service</span>
+              <span class="nz-select-wrap">
+                <select name="service" class="nz-select nz-select--toolbar" data-analytics-auto>
+                  <option value="" selected={!service}>Service</option>
+                  {services.map((item) => (
+                    <option value={item.id} selected={item.id === service}>{item.name}</option>
+                  ))}
+                </select>
+                <Icon name="chevron-down" />
+              </span>
+            </label>
+            <label class="nz-logs-select" data-filter-on={host ? "true" : undefined}>
+              <span class="nz-visually-hidden">Host</span>
+              <span class="nz-select-wrap">
+                <select name="host" class="nz-select nz-select--toolbar" data-analytics-auto>
+                  <option value="" selected={!host}>Host</option>
+                  {hostOptions.map((item) => (
+                    <option value={item} selected={item === host}>{item}</option>
+                  ))}
+                </select>
+                <Icon name="chevron-down" />
+              </span>
+            </label>
+            <label class="nz-logs-select" data-filter-on={country ? "true" : undefined}>
+              <span class="nz-visually-hidden">Country</span>
+              <span class="nz-select-wrap">
+                <select name="country" class="nz-select nz-select--toolbar" data-analytics-auto>
+                  <option value="" selected={!country}>Country</option>
+                  {countryOptions.map((item) => (
+                    <option value={item.country} selected={item.country === country}>{optionText(item.country)}</option>
+                  ))}
+                </select>
+                <Icon name="chevron-down" />
+              </span>
+            </label>
+            {(status || service || host || country || search || range !== "24h") && (
+              <a class="nz-text-link nz-small nz-filter-clear" href={base}>Clear filters</a>
+            )}
+          </div>
+        </form>
+
+        <div class="nz-card nz-requests-card nz-logs-card">
+          <TableWrap label="Requests" class="nz-logs-table nz-table-wrap--flush">
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Status</th>
+                <th>Service</th>
+                <th class="nz-requests-wide">Request</th>
+                <th>Country</th>
+                <th class="nz-logs-duration">Duration</th>
+              </tr>
+            </thead>
+            <tbody>
+              {page.table.entries.map((entry) => {
+                const full = requestUrl(entry);
+                return (
+                  <tr class="nz-request-row" tabindex="0" data-request={JSON.stringify(entry)} aria-label={`${entry.method} ${full}, ${entry.status}`}>
+                    <td class="nz-nowrap nz-code nz-logs-time" data-log-time={entry.at} title={localTime(entry.at, true)}>{logTime(entry.at)}</td>
+                    <td class="nz-logs-status"><StatusPill status={statusPill(entry.status)} label={String(entry.status)} /></td>
+                    <td class="nz-logs-service">{entry.service ? (serviceName(entry.service.id) ?? entry.service.name) : "—"}</td>
+                    <td class="nz-request-cell nz-logs-request"><span class="nz-logs-req"><span class="nz-logs-method">{entry.method}</span><CutText text={requestText(entry.host, entry.path, full)} /></span></td>
+                    <td class="nz-logs-country"><CountryName country={entry.country} /></td>
+                    <td class="nz-nowrap nz-logs-duration">{durationText(entry.durationMs)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </TableWrap>
+          {page.table.entries.length === 0 && <p class="nz-requests-empty">{services.length === 0 ? `No services in ${environment.name} yet.` : "No requests in this range."}</p>}
+          <div class="nz-requests-foot">
+            <span>{page.table.total === 0 ? "0 requests" : page.table.rangeText}</span>
+            <span class="flex gap-2">
+              <Button variant="outline" href={href({ page: String(page.table.page - 1) })} disabled={page.table.page <= 1}>Previous</Button>
+              <Button variant="outline" href={href({ page: String(page.table.page + 1) })} disabled={page.table.page >= page.table.pages}>Next</Button>
+            </span>
+          </div>
+        </div>
+      </>
+    )
+  ) : !outputService ? (
+    <EmptyState title="No services yet" text={`Services you add to ${environment.name} show their output here.`} />
+  ) : (
+    <div class="nz-logs-output">
+      <form class="nz-filter-row" method="get" action={base} data-analytics-filters>
+        <input type="hidden" name="view" value="output" />
+        <label class="nz-logs-select nz-logs-pick-service">
+          <span class="nz-label nz-logs-pick-label">Service</span>
+          <span class="nz-select-wrap">
+            <select name="service" class="nz-select nz-select--toolbar" data-analytics-auto>
+              {services.map((item) => (
+                <option value={item.id} selected={item.id === outputService.id}>{item.name}</option>
+              ))}
+            </select>
+            <Icon name="chevron-down" />
+          </span>
+        </label>
+      </form>
+      <LogsPanel service={outputService} containers={outputService.kind === "compose"} title={outputService.name} plain />
+    </div>
+  )}
+</div>

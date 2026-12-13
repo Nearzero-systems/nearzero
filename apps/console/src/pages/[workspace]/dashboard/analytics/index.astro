@@ -24,6 +24,15 @@ import PageHead from "../../../../components/ui/PageHead.astro";
 import StatusPill from "../../../../components/ui/StatusPill.astro";
 import TableWrap from "../../../../components/ui/TableWrap.astro";
 import AppShell from "../../../../layouts/AppShell.astro";
+import {
+  busiestBucket,
+  busiestText,
+  percentText,
+  projectServiceIds,
+  projectTotals,
+  scopedAnalytics,
+  serverErrorSeries,
+} from "../../../../lib/analytics-views.ts";
 import { isApiError } from "../../../../lib/api-error.ts";
 import type { AnalyticsPageView, AnalyticsServiceView } from "../../../../lib/data/index.ts";
 import { chartHtml } from "../../../../lib/line-chart.ts";
@@ -38,6 +47,9 @@ import { dashboardPath, servicePath } from "../../../../lib/routes.ts";
 // everyone else, and so are the install's settings (recording, cleanup, Delete all) for anyone
 // but instance administrators. One page scroll: the table is never trapped in an inner scroll
 // area. client/analytics.ts runs the drawer and the settings; client/charts.ts the crosshair.
+// "All projects" (`?project=<id>`, which a project's pages link here with) narrows everything to
+// that project's services, summed in the console (lib/analytics-views.ts). Three cards: requests,
+// server errors (5xx) and the 95th percentile; then By project, Busiest hosts and Top countries.
 const ctx = await dashboardContext(Astro);
 if (ctx instanceof Response) return ctx;
 const admin = ctx.access.can.analytics;
@@ -75,11 +87,44 @@ for (const key of ["from", "to"]) {
     else params.delete(key);
   }
 }
+// One project: its id, from the projects the person can see.
+const projectParam = (params.get("project") ?? "").trim().toLowerCase();
+const projectList = admin
+  ? await ctx.data
+      .projects()
+      .then((list) => list.projects)
+      .catch(() => [])
+  : [];
+const project = projectList.some((item) => item.id === projectParam) ? projectParam : "";
+if (project) params.set("project", project);
+else params.delete("project");
 let page: AnalyticsPageView | null = null;
 let failure: string | null = null;
+// Whether the median and 95th percentile are the shown requests' own (one service at a time
+// when a project with several is picked) and the server errors (5xx) per point of the chart.
+let percentiles = true;
+let serverErrorPoints: number[] = [];
+let serviceIgnored = false;
 if (admin) {
   try {
-    page = await ctx.data.analytics(params);
+    const fetch = (query: URLSearchParams) => ctx.data.analytics(query);
+    page = await fetch(params);
+    let scope: string[] | null = null;
+    if (page && project) {
+      // A service of another project doesn't narrow this one; the project's services are summed.
+      const inProject = service !== "" && page.selectedService?.projectId === project;
+      if (service && !inProject) {
+        serviceIgnored = true;
+        params.delete("service");
+      }
+      if (!inProject) {
+        scope = projectServiceIds(page, project);
+        const scoped = await scopedAnalytics(fetch, page, params, scope);
+        page = scoped.page;
+        percentiles = scoped.percentiles;
+      }
+    }
+    if (page) serverErrorPoints = await serverErrorSeries(fetch, params, page.chart, scope);
   } catch (error) {
     if (!isApiError(error) || error.code === "control_unreachable") throw error;
     failure = error.message;
@@ -87,6 +132,7 @@ if (admin) {
 } else {
   Astro.response.status = 403;
 }
+const pickedServiceId = serviceIgnored ? "" : service;
 const base = dashboardPath(ctx.workspace.slug, "analytics");
 const search = params.get("q") ?? "";
 const href = (changes: Record<string, string | null>) => {
@@ -103,7 +149,12 @@ const href = (changes: Record<string, string | null>) => {
   return text ? `${base}?${text}` : base;
 };
 const filtered =
-  Boolean(search) || statuses.length > 0 || range !== "24h" || Boolean(country) || Boolean(service);
+  Boolean(search) ||
+  statuses.length > 0 ||
+  range !== "24h" ||
+  Boolean(country) ||
+  Boolean(pickedServiceId) ||
+  Boolean(project);
 // The filters in use, each a chip whose link drops just that one (spec 35.3).
 const withoutStatus = (value: string) => {
   const next = new URLSearchParams(Astro.url.searchParams);
@@ -121,31 +172,45 @@ const STATUS_CLASS_TITLES: Record<string, string> = {
   "5xx": "Server errors: 500 to 599",
 };
 const stats = page?.stats;
-const percent = stats && stats.requests > 0 ? `${Math.round(stats.errorRate * 1000) / 10}%` : "0%";
-const chart = page
+const xLabel = page && page.chart.bucketMs >= 24 * 3_600_000 ? "day" : "hour";
+const xs = page?.chart.buckets.map((bucket) => bucket.start) ?? [];
+// Requests per point, and server errors (5xx) per point in red (asked for apart, as the
+// request log counts 4xx and 5xx together per point).
+const requestsChart = page
   ? chartHtml(
       {
-        xs: page.chart.buckets.map((bucket) => bucket.start),
+        xs,
         unit: "count",
-        xLabel: page.chart.bucketMs >= 24 * 3_600_000 ? "day" : "hour",
+        xLabel,
         series: [
           {
             label: "Requests",
             values: page.chart.buckets.map((bucket) => bucket.requests),
             tone: "accent",
           },
-          {
-            label: "Errors",
-            values: page.chart.buckets.map((bucket) => bucket.errors),
-            tone: "danger",
-          },
         ],
       },
       page.chart.label,
     )
   : "";
+const errorsChart = page
+  ? chartHtml(
+      {
+        xs,
+        unit: "count",
+        xLabel,
+        series: [{ label: "Server errors", values: serverErrorPoints, tone: "danger" }],
+      },
+      page.chart.label.replace(/^Requests/, "Server errors"),
+    )
+  : "";
+const busiest = page ? busiestBucket(page.chart.buckets) : null;
+const span = page ? page.chart.buckets.length * page.chart.bucketMs : 0;
 const topHost = page?.hosts[0]?.requests ?? 1;
 const topCountry = page?.countries[0]?.requests ?? 1;
+// By project: the service filter's counts summed by project (every project in the range).
+const byProject = page ? projectTotals(page, ANALYTICS_MESSAGES.noService).slice(0, 6) : [];
+const topProject = byProject[0]?.requests ?? 1;
 // The filter offers every country in the range, and keeps the one picked even with no requests.
 const countryOptions = page
   ? [
@@ -159,33 +224,39 @@ const optionText = (value: string) => {
   const flag = countryFlag(value);
   return `${flag ? `${flag} ` : ""}${countryName(value)}`;
 };
-// The service filter (spec 32.33) offers every service in the range, and keeps the one picked.
+// The service filter (spec 32.33) offers every service in the range, and keeps the one picked;
+// with a project picked, only that project's.
 const serviceText = (view: AnalyticsServiceView | null) =>
   view
     ? `${view.name}${view.project && view.environment ? ` (${view.project} · ${view.environment})` : ""}`
     : ANALYTICS_MESSAGES.noService;
 const serviceOptions = page
   ? [
-      ...(service && !page.serviceChoices.some((item) => item.value === service)
+      ...(pickedServiceId && !page.serviceChoices.some((item) => item.value === pickedServiceId)
         ? [
             {
-              value: service,
-              service: service === NO_SERVICE ? null : page.selectedService,
+              value: pickedServiceId,
+              service: pickedServiceId === NO_SERVICE ? null : page.selectedService,
               requests: 0,
               errors: 0,
             },
           ]
         : []),
       ...page.serviceChoices,
-    ]
+    ].filter((item) => !project || item.service?.projectId === project)
   : [];
 const serviceHref = (view: AnalyticsServiceView) =>
   view.projectId && view.environmentId
     ? servicePath(ctx.workspace.slug, view.projectId, view.environmentId, view.id)
     : null;
+// "Shop · web": the project and the service a request went to.
+const placeText = (view: AnalyticsServiceView) =>
+  view.project ? `${view.project} · ${view.name}` : view.name;
+// The project filter: every project the person can see.
+const projectName = projectList.find((item) => item.id === project)?.name ?? "";
 // The two date fields always show the window's days (redrawn in the browser's own zone).
 const dayOf = (iso: string | undefined) => (iso ? iso.slice(0, 10) : "");
-const pickedService = serviceOptions.find((item) => item.value === service);
+const pickedService = serviceOptions.find((item) => item.value === pickedServiceId);
 const chips: { kind: string; label: string; href: string }[] = [
   ...(search ? [{ kind: "Host or path", label: search, href: href({ q: null }) }] : []),
   ...(range !== "24h"
@@ -200,10 +271,13 @@ const chips: { kind: string; label: string; href: string }[] = [
         },
       ]
     : []),
+  ...(project
+    ? [{ kind: "Project", label: projectName, href: href({ project: null, service: null }) }]
+    : []),
   ...(country
     ? [{ kind: "Country", label: optionText(country), href: href({ country: null }) }]
     : []),
-  ...(service
+  ...(pickedServiceId
     ? [
         {
           kind: "Service",
@@ -266,22 +340,18 @@ const chips: { kind: string; label: string; href: string }[] = [
           )}
           </div>
         </div>
-        <form class="nz-analytics-filters" method="get" action={base} data-analytics-filters>
+        <form class="nz-analytics-filters nz-an-filters" method="get" action={base} data-analytics-filters>
           <div class="nz-filter-row">
-            <label class="nz-analytics-search">
-              <span class="nz-visually-hidden">Filter by host or path</span>
-              <input type="search" name="q" class="nz-input nz-input--filled" placeholder={ANALYTICS_MESSAGES.searchPlaceholder} value={search} autocomplete="off" />
-            </label>
             <div class="nz-filter-time">
               <div class="nz-segmented nz-range-group" role="group" aria-label="Range">
                 {ANALYTICS_RANGES.map((value) => (
-                  <label class="nz-segment" data-active={value === range ? "true" : undefined}>
+                  <label class="nz-segment" data-active={value === range ? "true" : undefined} hidden={value === "custom" && range !== "custom" ? true : undefined}>
                     <input type="radio" name="range" value={value} checked={value === range} class="nz-visually-hidden" data-analytics-auto />
                     {ANALYTICS_RANGE_LABELS[value]}
                   </label>
                 ))}
               </div>
-              <div class="nz-analytics-dates" data-analytics-custom hidden={range === "custom" ? undefined : true}>
+              <div class="nz-analytics-dates" data-analytics-custom>
                 <label class="nz-visually-hidden" for="nz-analytics-from-day">From</label>
                 <input id="nz-analytics-from-day" type="date" class="nz-input nz-input--filled nz-analytics-date" value={dayOf(page.window.from)} data-analytics-day="from" data-day-utc={page.window.from} />
                 <span class="nz-dim" aria-hidden="true">–</span>
@@ -292,8 +362,10 @@ const chips: { kind: string; label: string; href: string }[] = [
                 <input type="hidden" name="tz" value="0" data-analytics-tz />
               </div>
             </div>
-          </div>
-          <div class="nz-filter-row">
+            <label class="nz-analytics-search">
+              <span class="nz-visually-hidden">Filter by host or path</span>
+              <input type="search" name="q" class="nz-input nz-input--filled" placeholder={ANALYTICS_MESSAGES.searchPlaceholder} value={search} autocomplete="off" />
+            </label>
             <label class="nz-analytics-country" data-filter-on={country ? "true" : undefined}>
               <span class="nz-visually-hidden">Country</span>
               <span class="nz-select-wrap">
@@ -306,13 +378,27 @@ const chips: { kind: string; label: string; href: string }[] = [
                 <Icon name="chevron-down" />
               </span>
             </label>
-            <label class="nz-analytics-service" data-filter-on={service ? "true" : undefined}>
+          </div>
+          <div class="nz-filter-row">
+            <label class="nz-analytics-project" data-filter-on={project ? "true" : undefined}>
+              <span class="nz-visually-hidden">Project</span>
+              <span class="nz-select-wrap">
+                <select name="project" class="nz-select nz-select--toolbar" data-analytics-auto data-analytics-project>
+                  <option value="" selected={!project}>All projects</option>
+                  {projectList.map((item) => (
+                    <option value={item.id} selected={item.id === project}>{item.name}</option>
+                  ))}
+                </select>
+                <Icon name="chevron-down" />
+              </span>
+            </label>
+            <label class="nz-analytics-service" data-filter-on={pickedServiceId ? "true" : undefined}>
               <span class="nz-visually-hidden">Service</span>
               <span class="nz-select-wrap">
                 <select name="service" class="nz-select nz-select--toolbar" data-analytics-auto data-analytics-service>
-                  <option value="" selected={!service}>{ANALYTICS_MESSAGES.allServices}</option>
+                  <option value="" selected={!pickedServiceId}>{ANALYTICS_MESSAGES.allServices}</option>
                   {serviceOptions.map((item) => (
-                    <option value={item.value} selected={item.value === service}>{serviceText(item.service)}</option>
+                    <option value={item.value} selected={item.value === pickedServiceId}>{serviceText(item.service)}</option>
                   ))}
                 </select>
                 <Icon name="chevron-down" />
@@ -350,30 +436,64 @@ const chips: { kind: string; label: string; href: string }[] = [
         {page.source.error && <p class="nz-inline-note nz-warn-note">{page.source.error}</p>}
         {page.can.manage && page.settings.applyError && <p class="nz-inline-note nz-warn-note">The router hasn't taken the setting yet: {page.settings.applyError}</p>}
 
-        <div class="nz-stat-strip">
-          <section class="nz-stat" aria-label="Requests">
-            <p class="nz-stat-label">Requests</p>
-            <p class="nz-stat-value">{stats?.requests.toLocaleString("en-US")}</p>
+        <div class="nz-an-cards">
+          <section class="nz-card nz-an-card nz-analytics-chart" aria-labelledby="nz-an-requests">
+            <p class="nz-stat-label" id="nz-an-requests">Requests</p>
+            <p class="nz-stat-value nz-an-value">{stats?.requests.toLocaleString("en-US")}</p>
+            <p class="nz-stat-note">
+              {busiest ? (
+                <span data-busiest={busiest.start} data-bucket-ms={page.chart.bucketMs} data-span-ms={span}>{busiestText(busiest.start, page.chart.bucketMs, span)}</span>
+              ) : (
+                ANALYTICS_MESSAGES.noRequests
+              )}
+            </p>
+            <Fragment set:html={requestsChart} />
           </section>
-          <section class="nz-stat" aria-label="Errors">
-            <p class="nz-stat-label">Errors</p>
-            <p class="nz-stat-value">{stats?.errors.toLocaleString("en-US")}</p>
-            <p class="nz-stat-note">{stats?.clientErrors} 4xx · {stats?.serverErrors} 5xx{stats && stats.errors > 0 ? ` · ${percent}` : ""}</p>
+          <section class="nz-card nz-an-card nz-an-errors" aria-labelledby="nz-an-errors">
+            <p class="nz-stat-label" id="nz-an-errors">Server errors</p>
+            <p class="nz-stat-value nz-an-value">{percentText(stats?.serverErrors ?? 0, stats?.requests ?? 0)}</p>
+            <p class="nz-stat-note">{(stats?.serverErrors ?? 0).toLocaleString("en-US")} answered 5xx · {(stats?.clientErrors ?? 0).toLocaleString("en-US")} answered 4xx</p>
+            <Fragment set:html={errorsChart} />
           </section>
-          <section class="nz-stat" aria-label="Median response">
-            <p class="nz-stat-label">Median response</p>
-            <p class="nz-stat-value">{durationText(stats?.medianMs ?? null)}</p>
-          </section>
-          <section class="nz-stat" aria-label="95th percentile">
-            <p class="nz-stat-label">95th percentile</p>
-            <p class="nz-stat-value">{durationText(stats?.p95Ms ?? null)}</p>
+          <section class="nz-card nz-an-card nz-an-latency" aria-labelledby="nz-an-p95">
+            <p class="nz-stat-label" id="nz-an-p95">95th percentile</p>
+            <p class="nz-stat-value nz-an-value">{percentiles ? durationText(stats?.p95Ms ?? null) : "—"}</p>
+            <p class="nz-stat-note">
+              {percentiles
+                ? `Median ${durationText(stats?.medianMs ?? null)}`
+                : "Pick one of the project's services to see its response times."}
+            </p>
+            <p class="nz-an-card-foot">Response times are for the whole range; there is no chart of them per hour yet.</p>
           </section>
         </div>
 
-        <div class="nz-analytics-grid">
-          <section class="nz-card nz-analytics-chart" aria-labelledby="nz-analytics-chart-title">
-            <h2 class="nz-analytics-card-title" id="nz-analytics-chart-title">{page.chart.label}</h2>
-            <Fragment set:html={chart} />
+        <div class="nz-analytics-grid nz-an-lists">
+          <section class="nz-card nz-analytics-projects" aria-labelledby="nz-analytics-projects-title" data-by-project>
+            <h2 class="nz-analytics-card-title" id="nz-analytics-projects-title">By project</h2>
+            {byProject.length === 0 ? (
+              <p class="nz-dim">No projects yet</p>
+            ) : (
+              <ol class="nz-an-list">
+                {byProject.map((item) => (
+                  <li>
+                    <a
+                      class="nz-busy-host"
+                      href={item.projectId ? href({ project: item.projectId, service: null }) : item.name === ANALYTICS_MESSAGES.noService ? href({ service: NO_SERVICE, project: null }) : href({})}
+                      aria-current={item.projectId !== null && item.projectId === project ? "true" : undefined}
+                      title={item.projectId ? `Show ${item.name} only` : undefined}
+                      data-project-row={item.projectId ?? ""}
+                    >
+                      <CutText text={valueText(item.name)} />
+                      <span class="nz-dim">
+                        {item.requests.toLocaleString("en-US")}
+                        {item.errors > 0 && <span class="nz-danger-text"> · {item.errors.toLocaleString("en-US")} err</span>}
+                      </span>
+                      <span class="nz-busy-host-bar" style={`--share:${Math.max(2, Math.round((item.requests / topProject) * 100))}%`} aria-hidden="true"></span>
+                    </a>
+                  </li>
+                ))}
+              </ol>
+            )}
           </section>
           <section class="nz-card nz-analytics-hosts" aria-labelledby="nz-analytics-hosts-title">
             <h2 class="nz-analytics-card-title" id="nz-analytics-hosts-title">Busiest hosts</h2>
@@ -430,7 +550,7 @@ const chips: { kind: string; label: string; href: string }[] = [
                 <th>Method</th>
                 <th class="nz-requests-wide">Request</th>
                 <th>Status</th>
-                <th>Service</th>
+                <th>Project · service</th>
                 <th>Client</th>
                 <th>Country</th>
               </tr>
@@ -447,9 +567,9 @@ const chips: { kind: string; label: string; href: string }[] = [
                     <td class="nz-request-service" data-request-service={entry.service?.id ?? NO_SERVICE}>
                       {entry.service ? (
                         serviceHref(entry.service) ? (
-                          <a class="nz-request-service-link" href={serviceHref(entry.service) as string} aria-label={`Open ${serviceText(entry.service)}`}><CutText text={valueText(entry.service.name)} /></a>
+                          <a class="nz-request-service-link" href={serviceHref(entry.service) as string} aria-label={`Open ${serviceText(entry.service)}`}><CutText text={valueText(placeText(entry.service))} /></a>
                         ) : (
-                          <CutText text={valueText(entry.service.name)} />
+                          <CutText text={valueText(placeText(entry.service))} />
                         )
                       ) : (
                         <span class="nz-dim nz-no-service" title={ANALYTICS_MESSAGES.noServiceTitle}><span class="nz-no-service-long">{ANALYTICS_MESSAGES.noService}</span><span class="nz-no-service-short" aria-hidden="true">—</span></span>

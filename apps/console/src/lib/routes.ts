@@ -8,8 +8,28 @@ import type { Capability } from "@nearzero/shared/browser";
 export const DOCS_URL = "https://nearzero.dev/docs";
 export const SUPPORT_URL = "mailto:support@nearzero.dev";
 
-export const PROJECT_SECTIONS = ["overview", "services", "variables"] as const;
+export const PROJECT_SECTIONS = ["overview", "services", "logs", "variables"] as const;
 export type ProjectSection = (typeof PROJECT_SECTIONS)[number];
+
+/** Each project section's name in its column, its tabs and its page title. */
+export const PROJECT_SECTION_LABELS: Record<ProjectSection, string> = {
+  overview: "Overview",
+  services: "Services",
+  logs: "Logs",
+  variables: "Shared variables",
+};
+
+/**
+ * What a project's Logs show a person: the requests to its services (the request log, for those
+ * who see Analytics) and their services' own output (everyone who can see a service may read its
+ * logs, spec 22.3 "see this service's deployments and logs"). The section shows when either does.
+ */
+export function projectLogsViews(access: { can: { analytics: boolean } }): {
+  requests: boolean;
+  output: boolean;
+} {
+  return { requests: access.can.analytics, output: true };
+}
 
 export const SETTINGS_ENTRIES = [
   { key: "about", label: "About Nearzero", path: "" },

@@ -6,6 +6,7 @@ import {
   durationText,
   lastRefreshedText,
 } from "@nearzero/shared/browser";
+import { busiestText, logTime } from "../lib/analytics-views.ts";
 import {
   browserCopyEnvironment,
   COPIED_MESSAGE,
@@ -197,6 +198,12 @@ function localize(): void {
   for (const cell of document.querySelectorAll<HTMLElement>("[data-local-iso]")) {
     cell.textContent = localTime(cell.dataset.localIso ?? "", true);
   }
+  // A project's Logs: the time alone today, with the day before.
+  const now = new Date();
+  for (const cell of document.querySelectorAll<HTMLElement>("[data-log-time]")) {
+    cell.textContent = logTime(cell.dataset.logTime ?? "", now);
+    cell.title = localTime(cell.dataset.logTime ?? "", true);
+  }
   for (const input of document.querySelectorAll<HTMLInputElement>("[data-local-time][data-utc]")) {
     const iso = input.dataset.utc;
     if (!iso || input.value) continue;
@@ -213,6 +220,16 @@ function localize(): void {
     input.value = new Date(date.getTime() - date.getTimezoneOffset() * 60_000)
       .toISOString()
       .slice(0, 10);
+  }
+  // "Busiest at 17:00" on the Requests card, in the browser's zone.
+  for (const slot of document.querySelectorAll<HTMLElement>("[data-busiest]")) {
+    const start = Number(slot.dataset.busiest);
+    if (!Number.isFinite(start)) continue;
+    slot.textContent = busiestText(
+      start,
+      Number(slot.dataset.bucketMs ?? "0"),
+      Number(slot.dataset.spanMs ?? "0"),
+    );
   }
   for (const zone of document.querySelectorAll<HTMLInputElement>("[data-analytics-tz]")) {
     zone.value = String(new Date().getTimezoneOffset());
@@ -233,6 +250,31 @@ function localize(): void {
       if (index !== undefined) label.textContent = timeText(spec.xs[index] as number, spec.xLabel);
     });
   }
+}
+
+/**
+ * A project's Logs with Follow on (`data-logs-follow-requests`, its newest page): the log is read
+ * again every few seconds, but not while a request is open, a field has focus or the tab is away.
+ */
+const FOLLOW_EVERY_MS = 5_000;
+let followTimer: number | undefined;
+
+function follow(): void {
+  window.clearTimeout(followTimer);
+  if (!document.querySelector("[data-logs-follow-requests]")) return;
+  followTimer = window.setTimeout(() => {
+    const active = document.activeElement;
+    const busy =
+      document.hidden ||
+      document.querySelector("dialog[open]") !== null ||
+      (active instanceof HTMLElement &&
+        active.matches("input:not([type=checkbox]), select, textarea"));
+    if (busy) {
+      follow();
+      return;
+    }
+    void refreshPage();
+  }, FOLLOW_EVERY_MS);
 }
 
 export function initAnalytics(): void {
@@ -261,6 +303,11 @@ export function initAnalytics(): void {
       return;
     }
     if (!form || !target?.matches("[data-analytics-auto]")) return;
+    // Another project: the service picked belongs to the old one.
+    if (target.matches("[data-analytics-project]")) {
+      const service = form.querySelector<HTMLSelectElement>("[data-analytics-service]");
+      if (service) service.value = "";
+    }
     if (target.name === "range") {
       const custom = form.querySelector<HTMLElement>("[data-analytics-custom]");
       for (const segment of form.querySelectorAll<HTMLElement>(".nz-segment")) {
@@ -338,6 +385,8 @@ export function initAnalytics(): void {
   setInterval(showRefreshed, 15_000);
 
   const routed = document.querySelector('meta[name="astro-view-transitions-enabled"]') !== null;
+  document.addEventListener("astro:page-load", follow);
+  document.addEventListener("astro:before-swap", () => window.clearTimeout(followTimer));
   if (routed) document.addEventListener("astro:page-load", localize);
   else if (document.readyState === "loading")
     document.addEventListener("DOMContentLoaded", localize);
