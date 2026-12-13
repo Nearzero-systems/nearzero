@@ -7,7 +7,6 @@ import {
   type FirewallRange,
   type FirewallState,
   firewallState,
-  sampleDomains,
 } from "./firewall.ts";
 import { type DashboardContext, dashboardContext } from "./page.ts";
 import { type FirewallSection, firewallPath } from "./routes.ts";
@@ -56,7 +55,10 @@ export async function firewallPage(
   const allowed = ctx.access.can.servers;
   if (!allowed) astro.response.status = 403;
   const params = astro.url.searchParams;
-  const sample = import.meta.env.DEV && params.has("sample");
+  // Development only: production builds drop this branch and the sample module with it.
+  let demo: typeof import("./firewall-sample.ts") | null = null;
+  if (import.meta.env.DEV && params.has("sample")) demo = await import("./firewall-sample.ts");
+  const sample = demo !== null;
 
   const servers: FirewallServer[] = [];
   let hostnames: HostnameEntry[] = [];
@@ -97,7 +99,7 @@ export async function firewallPage(
   }
   const own = [...new Set(onServer.map((entry) => entry.hostname))];
   const index = server ? servers.indexOf(server) : 0;
-  const domains = own.length > 0 || !sample ? own : sampleDomains(index);
+  const domains = own.length > 0 || !demo ? own : demo.sampleDomains(index);
   const proxied = onServer.flatMap((entry) =>
     entry.dns.proxiedBy ? [{ hostname: entry.hostname, by: entry.dns.proxiedBy }] : [],
   );
@@ -119,7 +121,11 @@ export async function firewallPage(
     allowed,
     servers,
     server,
-    state: server ? firewallState(server.id, { sample, range, servers }) : null,
+    state: server
+      ? demo
+        ? demo.sampleState(server.id, { range, servers })
+        : firewallState(server.id)
+      : null,
     domains,
     proxied,
     sample,
