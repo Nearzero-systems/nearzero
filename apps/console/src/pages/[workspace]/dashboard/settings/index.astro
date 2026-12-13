@@ -1,6 +1,7 @@
 ---
 import { MONITORING_MESSAGES, VERSION } from "@nearzero/shared";
 import MonitoringPanel from "../../../../components/monitoring/MonitoringPanel.astro";
+import CleanupNowContent from "../../../../components/servers/CleanupNowContent.astro";
 import Button from "../../../../components/ui/Button.astro";
 import CopyButton from "../../../../components/ui/CopyButton.astro";
 import Dialog from "../../../../components/ui/Dialog.astro";
@@ -142,7 +143,7 @@ const domainPage = settingsVisibility(ctx.access).domain
             >
               {cleaning ? "Cleaning up…" : "Clean up now"}
             </Button>
-            <span class="nz-small nz-dim">Old images and build cache, now. Nothing in use.</span>
+            <span class="nz-small nz-dim">Old images, build cache and stopped containers, now. Nothing in use.</span>
           </div>
         </div>
       </section>
@@ -168,20 +169,7 @@ const domainPage = settingsVisibility(ctx.access).domain
           title="Clean up the Nearzero host now?"
           description="Frees disk space on the machine Nearzero runs on. Nothing in use is touched."
         >
-          <div class="nz-stack-sm">
-            <p class="nz-small font-medium">Removed</p>
-            <ul class="nz-small nz-cleanup-list">
-              <li>Images no container uses: old builds, earlier Nearzero versions and images pulled for builds. Unused images other software pulled on this machine go too.</li>
-              <li>Docker's build cache and the app builder's cache. The next build of each app takes longer.</li>
-            </ul>
-            <p class="nz-small font-medium">Kept</p>
-            <ul class="nz-small nz-cleanup-list">
-              <li>Every container, running or stopped, and the images it uses.</li>
-              <li>Versions kept for rollback.</li>
-              <li>Every volume and database with its data, and Nearzero's own settings and logs.</li>
-            </ul>
-            <p class="nz-small nz-dim">It waits for deploys on this machine to finish, and deploys wait for it.</p>
-          </div>
+          <CleanupNowContent place="machine" />
           <div class="nz-dialog-foot">
             <Button variant="outline" data-dialog-close>Cancel</Button>
             <Button variant="primary" data-host-cleanup-go>Clean up now</Button>

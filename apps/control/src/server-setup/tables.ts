@@ -64,6 +64,9 @@ export interface DockerCleanupTable {
   /** bigint comes back as a number (see database.ts). */
   last_freed_bytes: number | null;
   last_error: string | null;
+  /** Stopped containers "Clean up now" removed (spec 36); null when none were asked for. */
+  last_removed_containers: ColumnType<number | null, number | null | undefined, number | null>;
+  last_containers_note: ColumnType<string | null, string | null | undefined, string | null>;
 }
 
 export interface ServerRemovalTable {

@@ -429,6 +429,12 @@ export const commandParamsSchemas = {
    * unused images carrying that label stay unless they are untagged (spec 33.2a: versions kept
    * for rollback are reused by their tags), and the answer echoes `keepLabel`. Older runners
    * drop the field and prune every unused image, answering without it.
+   *
+   * With `containers` (spec 36, "Clean up now"), those stopped containers are removed first, each
+   * only if it still exists, Nearzero doesn't manage it and it isn't running, never with its
+   * volumes and never by force; the answer lists `removedContainers` (names) and
+   * `keptContainers` (name and why). Older runners drop the field, remove nothing and answer
+   * without `removedContainers`.
    */
   "system.prune": z.object({
     images: z.enum(["dangling", "unused"]).default("unused"),
@@ -436,6 +442,10 @@ export const commandParamsSchemas = {
     keepLabel: z
       .string()
       .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/)
+      .optional(),
+    containers: z
+      .array(z.string().regex(/^[0-9a-f]{12,64}$/))
+      .max(200)
       .optional(),
   }),
   /** A Compose stack: files are written to the runner's work folder, then `docker compose up`. */
@@ -949,6 +959,29 @@ export const NEARZERO_LABELS = {
   /** The move from 0.1.x that created it, while there is one (spec 29.5). */
   attempt: "dev.nearzero.migration-attempt",
 } as const;
+
+/** The states of a container that isn't running (spec 36): created, exited, or dead. */
+export const STOPPED_CONTAINER_STATES: readonly string[] = ["created", "exited", "dead"];
+
+/**
+ * Whether "Clean up now" may remove a container (spec 36): it isn't running (running,
+ * restarting, paused and removing never count) and Nearzero doesn't manage it. Nearzero keeps
+ * its own stopped containers on purpose: Start starts them again, a failed deploy's logs stay
+ * readable and a cancelled deploy starts the previous version again. The label counts whatever
+ * its value.
+ */
+export function cleanupRemovable(container: {
+  state: string;
+  labels: Record<string, string> | null | undefined;
+}): boolean {
+  return (
+    STOPPED_CONTAINER_STATES.includes(container.state) &&
+    container.labels?.[NEARZERO_LABELS.managed] === undefined
+  );
+}
+
+/** At most this many stopped containers go in one cleanup (spec 36). */
+export const CLEANUP_MAX_CONTAINERS = 200;
 
 /** The labels naming 1.0 (and the move attempt, when given) on what it creates. */
 export function editionLabels(attempt?: string | null): Record<string, string> {

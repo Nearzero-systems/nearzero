@@ -534,4 +534,79 @@ describe("a runner on a server", () => {
     expect(cache(after), `before: ${cache(before)}`).toMatch(/^Build Cache=[^=]+=0B/);
     await HOST.exec("docker rm nz1-stopped; docker volume rm nz1-data");
   }, 600_000);
+
+  test("Clean up now removes the stopped containers asked for, never their volumes, Nearzero's or a running one (spec 36)", async () => {
+    await HOST.must("docker pull -q busybox:1.36");
+    // An image only the leftover container uses, so it goes once the container does.
+    await HOST.must(
+      "printf 'FROM busybox:1.36\\nRUN echo x > /x\\n' | docker build -q -t nz1-gone-image:v1 -",
+    );
+    // A stopped container of other software, with a named and an anonymous volume, each with a file.
+    await HOST.must("docker volume create nz1-named");
+    await HOST.must(
+      "docker run --name nz1-leftover -v nz1-named:/named -v /anon nz1-gone-image:v1 sh -c 'echo named > /named/file; echo anon > /anon/file'",
+    );
+    const anonymous = (
+      await HOST.must(
+        `docker inspect nz1-leftover --format '{{range .Mounts}}{{if eq .Destination "/anon"}}{{.Name}}{{end}}{{end}}'`,
+      )
+    ).trim();
+    expect(anonymous).toMatch(/^[0-9a-f]{64}$/);
+    // A stopped container Nearzero manages, a running one of other software, and one that is
+    // already gone.
+    await HOST.must(
+      `docker create --name nz1-managed --label ${NEARZERO_LABELS.managed}=true busybox:1.36 true`,
+    );
+    await HOST.must("docker run -d --name nz1-running busybox:1.36 sleep 600");
+    await HOST.must("docker create --name nz1-was busybox:1.36 true");
+    const id = async (name: string) =>
+      (await HOST.must(`docker inspect ${name} --format '{{.Id}}'`)).trim();
+    const leftover = await id("nz1-leftover");
+    const managed = await id("nz1-managed");
+    const running = await id("nz1-running");
+    const was = await id("nz1-was");
+    await HOST.must("docker rm nz1-was");
+
+    const result = (await harness.services.runners.command(
+      serverId,
+      "system.prune",
+      {
+        images: "unused",
+        buildCache: true,
+        keepLabel: NEARZERO_LABELS.service,
+        containers: [leftover, managed, running, was],
+      },
+      { timeoutMs: 600_000 },
+    )) as {
+      removedContainers?: string[];
+      keptContainers?: { name: string; reason: string }[];
+    };
+    expect(result.removedContainers).toEqual(["nz1-leftover"]);
+    expect(result.keptContainers).toEqual([
+      { name: "nz1-managed", reason: "Nearzero manages it" },
+      { name: "nz1-running", reason: "it started again" },
+      { name: was.slice(0, 12), reason: "it no longer exists" },
+    ]);
+
+    // The leftover went, and its image with it; both its volumes stay with their files.
+    expect((await HOST.exec("docker inspect nz1-leftover")).code).not.toBe(0);
+    expect((await HOST.exec("docker image inspect nz1-gone-image:v1")).code).not.toBe(0);
+    const volumes = (await HOST.must("docker volume ls -q")).split("\n");
+    expect(volumes).toContain("nz1-named");
+    expect(volumes).toContain(anonymous);
+    expect(
+      (await HOST.must("docker run --rm -v nz1-named:/d busybox:1.36 cat /d/file")).trim(),
+    ).toBe("named");
+    expect(
+      (await HOST.must(`docker run --rm -v ${anonymous}:/d busybox:1.36 cat /d/file`)).trim(),
+    ).toBe("anon");
+    // Nearzero's stopped container is still there; the running one still runs.
+    expect(JSON.parse(await HOST.must("docker inspect nz1-managed"))[0].State.Status).toBe(
+      "created",
+    );
+    expect(JSON.parse(await HOST.must("docker inspect nz1-running"))[0].State.Running).toBe(true);
+    await HOST.exec(
+      `docker rm -f nz1-managed nz1-running; docker volume rm nz1-named ${anonymous}`,
+    );
+  }, 600_000);
 });

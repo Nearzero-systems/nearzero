@@ -533,6 +533,9 @@ export interface DockerCleanup {
     freedBytes: number | null;
     freedText: string | null;
     error: string | null;
+    /** Stopped containers "Clean up now" removed (spec 36); absent from older answers. */
+    removedContainers?: number | null;
+    containersNote?: string | null;
   } | null;
 }
 

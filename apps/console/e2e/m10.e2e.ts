@@ -507,13 +507,19 @@ describe("M10 through the console", () => {
       "Clean up the Nearzero host now?",
       "Images no container uses",
       "Docker's build cache and the app builder's cache",
-      "Every container, running or stopped, and the images it uses.",
-      "Versions kept for rollback.",
-      "Every volume and database with its data, and Nearzero's own settings and logs.",
+      "Stopped containers Nearzero doesn't manage, listed here, and then their images.",
+      "Every running container, and the images it uses.",
+      "Every container Nearzero manages, running or stopped",
+      "Every volume and database with its data, versions kept for rollback, and Nearzero's own settings and logs.",
       "It waits for deploys on this machine to finish, and deploys wait for it.",
     ]) {
       expect(text).toContain(line);
     }
+    // Nothing stopped on the host: it says so, and no box to tick.
+    await dialog
+      .locator("[data-cleanup-containers-status]", { hasText: "No stopped containers to remove." })
+      .waitFor();
+    expect(await dialog.locator("[data-cleanup-containers-pick]").isHidden()).toBe(true);
     await dialog.screenshot({ path: resolve(SHOTS, "e2e-host-cleanup-dialog.png") });
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await dialog.waitFor({ state: "hidden" });
@@ -541,6 +547,120 @@ describe("M10 through the console", () => {
     );
     await card.screenshot({ path: resolve(SHOTS, "e2e-host-cleanup-done.png") });
   }, 120_000);
+
+  test("Clean up now in a server's Maintenance lists the stopped containers, removes them when ticked, and says so (spec 36)", async () => {
+    server.leftovers.push(
+      {
+        id: "a1".repeat(32),
+        name: "old-web",
+        image: "nginx:1.25",
+        state: "exited",
+        status: "Exited (0) 3 weeks ago",
+        labels: {},
+        createdAt: 1_700_000_000,
+      },
+      {
+        id: "b2".repeat(32),
+        name: "scratch",
+        image: "busybox:1.36",
+        state: "created",
+        status: "Created",
+        labels: {},
+        createdAt: 1_700_000_100,
+      },
+    );
+    await page.goto(`${stack.consoleUrl}/acme/dashboard/servers`);
+    await settle();
+    await page.evaluate(
+      (id) =>
+        document.dispatchEvent(
+          new CustomEvent("nz:server-details", { detail: { serverId: id }, cancelable: true }),
+        ),
+      serverId,
+    );
+    const details = page.locator("#nz-server-details");
+    await details.waitFor({ state: "visible" });
+    const open = details.locator("[data-sd-cleanup-open]");
+    await open.waitFor({ state: "visible", timeout: 20_000 });
+    expect((await open.textContent())?.trim()).toBe("Clean up now");
+    const confirm = details.locator("[data-sd-cleanup-confirm]");
+    const pruned = server.prunes.length;
+
+    // It asks first, naming each stopped container; Cancel starts nothing.
+    await open.click();
+    await confirm.waitFor({ state: "visible" });
+    const list = confirm.locator("[data-cleanup-containers-list] li");
+    await list.first().waitFor();
+    expect(await list.allTextContents()).toEqual([
+      "old-webnginx:1.25 · Exited (0) 3 weeks ago",
+      "scratchbusybox:1.36 · Created",
+    ]);
+    const box = confirm.getByRole("checkbox", { name: "Remove these 2 stopped containers" });
+    expect(await box.isChecked()).toBe(true);
+    const words = (await confirm.textContent()) ?? "";
+    for (const line of [
+      "Clean up this server now?",
+      "Anything these containers saved outside a volume goes with them. Their volumes stay.",
+      "Every container Nearzero manages, running or stopped",
+      "It waits for deploys on this server to finish, and deploys wait for it.",
+    ]) {
+      expect(words).toContain(line);
+    }
+    await confirm.screenshot({ path: resolve(SHOTS, "e2e-server-cleanup-confirm.png") });
+    await confirm.getByRole("button", { name: "Cancel" }).click();
+    await confirm.waitFor({ state: "hidden" });
+    await page.waitForTimeout(500);
+    expect(server.prunes.length).toBe(pruned);
+
+    // Unticked: images and caches go, the containers stay.
+    await open.click();
+    await list.first().waitFor();
+    await box.uncheck();
+    await confirm.locator("[data-sd-cleanup-go]").click();
+    await confirm.waitFor({ state: "hidden" });
+    expect(await toast("This can take a few minutes")).toContain("Cleaning up");
+    expect((await open.textContent())?.trim()).toBe("Cleaning up…");
+    expect(await open.isDisabled()).toBe(true);
+    expect(await toast(/Cleanup finished: freed/)).toMatch(/^Cleanup finished: freed [\d.]+ GB\.$/);
+    expect(server.prunes.slice(pruned)).toEqual([
+      { images: "unused", buildCache: true, keepLabel: "dev.nearzero.service" },
+    ]);
+    expect(server.leftovers.length).toBe(2);
+    expect((await open.textContent())?.trim()).toBe("Clean up now");
+
+    // Ticked: they go, and the end says how many.
+    await open.click();
+    await list.first().waitFor();
+    expect(await box.isChecked()).toBe(true);
+    await confirm.locator("[data-sd-cleanup-go]").click();
+    expect(await toast(/removed 2 stopped containers/)).toMatch(
+      /^Cleanup finished: freed [\d.]+ GB and removed 2 stopped containers\.$/,
+    );
+    expect(server.prunes.slice(pruned + 1)).toEqual([
+      {
+        images: "unused",
+        buildCache: true,
+        keepLabel: "dev.nearzero.service",
+        containers: ["a1".repeat(32), "b2".repeat(32)],
+      },
+    ]);
+    expect(server.leftovers).toEqual([]);
+    expect(await details.locator("[data-cleanup-last]").textContent()).toMatch(
+      /^Last cleanup .* freed [\d.]+ GB and removed 2 stopped containers\./,
+    );
+    await details
+      .locator("[data-sd-cleanup-open]")
+      .evaluate((element) => element.closest("section")?.scrollIntoView());
+    await details.screenshot({ path: resolve(SHOTS, "e2e-server-cleanup-done.png") });
+
+    // Opened again with nothing stopped: it says so.
+    await open.click();
+    await confirm
+      .locator("[data-cleanup-containers-status]", { hasText: "No stopped containers to remove." })
+      .waitFor();
+    await confirm.getByRole("button", { name: "Cancel" }).click();
+    await page.keyboard.press("Escape");
+  }, 180_000);
 
   test("monitoring on About Nearzero and in a server's details; alert thresholds save", async () => {
     await page.goto(`${stack.consoleUrl}/acme/dashboard/settings`);

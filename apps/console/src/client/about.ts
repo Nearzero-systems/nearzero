@@ -1,6 +1,7 @@
 import type { DockerCleanup } from "../lib/data/index.ts";
 import { cleanupLastLine, cleanupResult } from "../lib/docker-cleanup.ts";
 import { asApiError, callApi, refreshPage } from "./api.ts";
+import { confirmedContainerIds, loadCleanupContainers } from "./cleanup-containers.ts";
 import { showToast } from "./toasts.ts";
 
 /**
@@ -75,9 +76,14 @@ function followCleanup(root: HTMLElement): void {
 async function startCleanup(go: HTMLButtonElement): Promise<void> {
   const root = document.querySelector<HTMLElement>("[data-host-cleanup]");
   if (!root) return;
+  const dialog = go.closest("dialog");
+  // The stopped containers listed and ticked (spec 36); none while the box is unticked.
+  const containers = dialog ? confirmedContainerIds(dialog) : [];
   go.disabled = true;
   try {
-    const { cleanup } = await callApi<{ cleanup: DockerCleanup }>("POST", `${CLEANUP_PATH}/run`);
+    const { cleanup } = await callApi<{ cleanup: DockerCleanup }>("POST", `${CLEANUP_PATH}/run`, {
+      containers,
+    });
     go.closest("dialog")?.close();
     showCleanup(root, cleanup);
     showToast("Cleaning up the Nearzero host. This can take a few minutes.", { tone: "success" });
@@ -101,6 +107,19 @@ export function initAbout(): void {
 
   // Clean up now (spec 32.41): the dialog's button starts it; a page that opens while one runs
   // follows it too.
+  // Opening the dialog reads the host's stopped containers again (spec 36).
+  document.addEventListener("click", (event) => {
+    const open = (event.target as Element | null)?.closest<HTMLButtonElement>(
+      "[data-host-cleanup-open]",
+    );
+    const dialog = document.getElementById("nz-host-cleanup-now");
+    if (!open || !dialog) return;
+    void loadCleanupContainers(
+      dialog,
+      "host",
+      dialog.querySelector<HTMLButtonElement>("[data-host-cleanup-go]"),
+    );
+  });
   document.addEventListener("click", (event) => {
     const go = (event.target as Element | null)?.closest<HTMLButtonElement>(
       "[data-host-cleanup-go]",

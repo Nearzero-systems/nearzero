@@ -1,4 +1,9 @@
-import { AppError, RUNNER_UPDATE_MESSAGES, type SetupRunView } from "@nearzero/shared";
+import {
+  AppError,
+  CLEANUP_MAX_CONTAINERS,
+  RUNNER_UPDATE_MESSAGES,
+  type SetupRunView,
+} from "@nearzero/shared";
 import { Hono } from "hono";
 import { z } from "zod";
 import { recordAudit } from "../audit/audit.ts";
@@ -11,7 +16,7 @@ import { HOST_TARGET } from "../runners/hub.ts";
 import { loadView } from "../servers/servers.ts";
 import type { ControlServices } from "../services.ts";
 import { storedAudit } from "./audit.ts";
-import { cleanupView, setCleanup, startCleanup } from "./cleanup.ts";
+import { cleanupContainers, cleanupView, setCleanup, startCleanup } from "./cleanup.ts";
 import { auditServer, checkServer, shownValidation, validationOnOpen } from "./inspect.ts";
 import { readSetupLog, type SetupEvent, setupBus } from "./log.ts";
 import { latestRemoval } from "./removal.ts";
@@ -37,6 +42,13 @@ const startSchema = z.object({
 });
 
 const cleanupSchema = z.object({ enabled: z.boolean({ error: "Send enabled: true or false." }) });
+/** Clean up now's body (spec 36): the stopped containers the person confirmed, if any. */
+const cleanupRunSchema = z.object({
+  containers: z
+    .array(z.string().regex(/^[0-9a-f]{12,64}$/, "Send container ids as Docker gives them."))
+    .max(CLEANUP_MAX_CONTAINERS, `Send at most ${CLEANUP_MAX_CONTAINERS} containers at a time.`)
+    .default([]),
+});
 
 const FINGERPRINT = /^SHA256:[A-Za-z0-9+/]{43}$/;
 const trustSchema = z.object({
@@ -342,10 +354,25 @@ export function serverSetupRoutes(services: ControlServices): Hono<AppEnv> {
     return c.json({ cleanup: await setCleanup(services, actor, c.req.param("id"), enabled) });
   });
 
-  // Clean up now (spec 32.41): the same cleanup at once; answers while it runs.
+  // Clean up now (spec 32.41): the same cleanup at once; answers while it runs. With the
+  // stopped containers the person confirmed, those go first (spec 36). No body works as before.
   app.post("/servers/:id/docker-cleanup/run", async (c) => {
     const actor = await workspaceActorFor(c, services);
-    return c.json({ cleanup: await startCleanup(services, actor, c.req.param("id")) }, 202);
+    const length = Number(c.req.header("content-length") ?? "0");
+    const hasBody = (c.req.header("content-type") ?? "") !== "" || length > 0;
+    const { containers } = hasBody
+      ? await readBody(c, cleanupRunSchema)
+      : { containers: [] as string[] };
+    return c.json(
+      { cleanup: await startCleanup(services, actor, c.req.param("id"), containers) },
+      202,
+    );
+  });
+
+  // The stopped containers Clean up now may remove there (spec 36).
+  app.get("/servers/:id/docker-cleanup/containers", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    return c.json(await cleanupContainers(services, actor, c.req.param("id")));
   });
 
   // ---- Deleting a server with its services (spec 9.6)

@@ -8,6 +8,7 @@ import {
   test,
 } from "bun:test";
 import {
+  CLEANUP_CONTAINER_MESSAGES,
   DEPLOYMENTS_KEPT_PER_SERVICE,
   DOCKER_CLEANUP_EVENT,
   NEARZERO_LABELS,
@@ -580,6 +581,198 @@ describe("deploying an image (spec 6.5)", () => {
       .where("action", "=", "server.docker-cleanup-started")
       .execute();
     expect(audit.length).toBe(1);
+  });
+
+  test("Clean up now removes only the stopped containers Nearzero doesn't manage that were confirmed (spec 36)", async () => {
+    const service = await app();
+    const first = await deploy(service.id);
+    await runJobs();
+    expect((await deployment(first.id)).status).toBe("active");
+    await h.test.db.updateTable("job").set({ state: "succeeded" }).execute();
+    runner.commands.length = 0;
+    const ours = [...runner.containers.values()].map((container) => container.id);
+    expect(ours.length).toBeGreaterThan(0);
+
+    // What sits on the machine besides the app: leftovers of other software in each stopped
+    // state, a stopped app and a stopped Compose service of Nearzero's, and a running container.
+    let created = 1_700_000_000;
+    const put = (
+      id: string,
+      name: string,
+      state: "created" | "running" | "exited" | "dead",
+      labels: Record<string, string> = {},
+    ) => {
+      const image = `${name}:1`;
+      runner.images.set(image, {});
+      runner.containers.set(id, {
+        id,
+        name,
+        image,
+        labels,
+        env: {},
+        state,
+        exitCode: 0,
+        startedAt: new Date(0).toISOString(),
+        restartCount: 0,
+        output: "",
+        ports: [],
+        files: [],
+        createdAt: created++,
+      });
+      return id;
+    };
+    const oldWeb = put("a1".repeat(32), "old-web", "exited");
+    const scratch = put("b2".repeat(32), "scratch", "created");
+    const crashed = put("c3".repeat(32), "crashed", "dead");
+    const stoppedApp = put("d4".repeat(32), "stopped-app", "exited", {
+      [NEARZERO_LABELS.managed]: "true",
+      [NEARZERO_LABELS.service]: service.id,
+    });
+    const stoppedStack = put("e5".repeat(32), "stack-db-1", "exited", {
+      [NEARZERO_LABELS.managed]: "true",
+      "com.docker.compose.project": "stack",
+    });
+    const busy = put("f6".repeat(32), "busy", "running");
+
+    // The list: the three leftovers, oldest first, nothing of Nearzero's, nothing running.
+    const listed = await owner.get("/servers/host/docker-cleanup/containers");
+    expect(listed.status).toBe(200);
+    expect(listed.body.blocked).toBeNull();
+    expect(listed.body.containers.map((item: { id: string }) => item.id)).toEqual([
+      oldWeb,
+      scratch,
+      crashed,
+    ]);
+    expect(listed.body.containers[0]).toMatchObject({
+      name: "old-web",
+      image: "old-web:1",
+      state: "exited",
+    });
+
+    // Only who may clean up the machine may see it.
+    const member = await addMember(h, owner, "kim@example.com", { role: "member" });
+    expect((await member.get("/servers/host/docker-cleanup/containers")).status).toBe(403);
+
+    // A container Nearzero manages, or one that runs, is refused at the start: nothing starts.
+    const jobs = () =>
+      h.test.db
+        .selectFrom("job")
+        .select(["payload", "state"])
+        .where("kind", "=", "servers.docker-cleanup")
+        .where("state", "in", ["queued", "running"])
+        .execute();
+    for (const id of [stoppedApp, stoppedStack, busy]) {
+      const refused = await owner.post("/servers/host/docker-cleanup/run", {
+        containers: [oldWeb, id],
+      });
+      expect(refused.status).toBe(400);
+      expect(refused.body.error.message).toContain(
+        "isn't a stopped container Nearzero doesn't manage",
+      );
+    }
+    expect(await jobs()).toEqual([]);
+    expect(
+      (await owner.post("/servers/host/docker-cleanup/run", { containers: ["not-an-id"] })).status,
+    ).toBe(400);
+
+    // Confirmed: one job, carrying the ids, audited with the names.
+    const started = await owner.post("/servers/host/docker-cleanup/run", {
+      containers: [oldWeb, scratch, crashed],
+    });
+    expect(started.status).toBe(202);
+    expect(started.body.cleanup.running).toBe(true);
+    expect(await jobs()).toEqual([
+      {
+        payload: { target: "host", manual: true, containers: [oldWeb, scratch, crashed] },
+        state: "queued",
+      },
+    ]);
+    const audit = await h.test.db
+      .selectFrom("audit_event")
+      .select("details")
+      .where("action", "=", "server.docker-cleanup-started")
+      .orderBy("id", "desc")
+      .executeTakeFirstOrThrow();
+    expect(audit.details).toEqual({ containers: ["old-web", "scratch", "crashed"] });
+    // A second start with containers while one waits is refused, so none is silently left out.
+    const again = await owner.post("/servers/host/docker-cleanup/run", { containers: [oldWeb] });
+    expect(again.status).toBe(409);
+    expect(again.body.error.message).toBe(
+      "A Docker cleanup is already running on Nearzero host. Try again when it ends.",
+    );
+
+    // One starts meanwhile: it stays, and the line says why.
+    const scratchContainer = runner.containers.get(scratch);
+    if (scratchContainer) scratchContainer.state = "running";
+    await runJobs();
+    const prunes = runner.commands.filter((command) => command.kind === "system.prune");
+    expect(prunes.map((command) => command.params)).toEqual([
+      {
+        images: "unused",
+        buildCache: true,
+        keepLabel: NEARZERO_LABELS.service,
+        containers: [oldWeb, scratch, crashed],
+      },
+    ]);
+    expect(runner.containers.has(oldWeb)).toBe(false);
+    expect(runner.containers.has(crashed)).toBe(false);
+    for (const id of [scratch, stoppedApp, stoppedStack, busy, ...ours]) {
+      expect(runner.containers.has(id)).toBe(true);
+    }
+    // Their images were left unused, so they went too.
+    expect(runner.images.has("old-web:1")).toBe(false);
+    expect(runner.images.has("stopped-app:1")).toBe(true);
+    const view = (await owner.get("/servers/host/docker-cleanup")).body.cleanup;
+    expect(view.running).toBe(false);
+    expect(view.last).toMatchObject({
+      error: null,
+      removedContainers: 2,
+      containersNote: "1 stopped container stayed: scratch (it started again).",
+    });
+
+    // A runner from before spec 36 keeps every container: the line says to update it.
+    if (scratchContainer) scratchContainer.state = "exited";
+    runner.pruneDropsContainers = true;
+    try {
+      expect(
+        (await owner.post("/servers/host/docker-cleanup/run", { containers: [scratch] })).status,
+      ).toBe(202);
+      await runJobs();
+    } finally {
+      runner.pruneDropsContainers = false;
+    }
+    expect(runner.containers.has(scratch)).toBe(true);
+    expect((await owner.get("/servers/host/docker-cleanup")).body.cleanup.last).toMatchObject({
+      removedContainers: 0,
+      containersNote:
+        "Stopped containers stayed: update this server's runner, then clean up again.",
+    });
+
+    // No containers asked for: as before, and the line says nothing about them.
+    expect((await owner.post("/servers/host/docker-cleanup/run", {})).status).toBe(202);
+    await runJobs();
+    expect((await owner.get("/servers/host/docker-cleanup")).body.cleanup.last).toMatchObject({
+      removedContainers: null,
+      containersNote: null,
+    });
+
+    // While a move from 0.1.x isn't finalized, no stopped container may go.
+    await h.test.db.insertInto("migration_state").values({ phase: "moved" }).execute();
+    try {
+      const blocked = await owner.get("/servers/host/docker-cleanup/containers");
+      expect(blocked.body).toEqual({
+        containers: [],
+        blocked: { reason: "move", message: CLEANUP_CONTAINER_MESSAGES.move },
+      });
+      const refused = await owner.post("/servers/host/docker-cleanup/run", {
+        containers: [scratch],
+      });
+      expect(refused.status).toBe(400);
+      expect(refused.body.error.message).toBe(CLEANUP_CONTAINER_MESSAGES.move);
+    } finally {
+      await h.test.db.deleteFrom("migration_state").execute();
+    }
+    for (const id of [scratch, stoppedApp, stoppedStack, busy]) runner.containers.delete(id);
   });
 
   test("a Compose stack builds only when one of its services has a build step (G2-05)", () => {

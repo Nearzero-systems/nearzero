@@ -1,5 +1,11 @@
 import {
   AppError,
+  CLEANUP_CONTAINER_MESSAGES,
+  CLEANUP_MAX_CONTAINERS,
+  type CleanupContainersView,
+  type CleanupContainerView,
+  type ContainerState,
+  cleanupRemovable,
   DOCKER_CLEANUP_EVENT,
   DOCKER_CLEANUP_OLD_RUNNER,
   DOCKER_CLEANUP_TEXT,
@@ -7,6 +13,7 @@ import {
   formatBytes,
   localTime,
   NEARZERO_LABELS,
+  stoppedContainersText,
   usableTimeZone,
   zonedInstant,
 } from "@nearzero/shared";
@@ -22,6 +29,7 @@ import { HOST_TARGET, RunnerCommandError } from "../runners/hub.ts";
 import { HOST_NAME, resolveTarget } from "../servers/targets.ts";
 import type { ControlServices } from "../services.ts";
 import { firstWorkspaceId } from "../workspaces/workspaces.ts";
+import "../migration/tables.ts";
 
 /**
  * The daily Docker cleanup (spec 09 9.4, 14.4, 15.3): unused images and build cache are removed
@@ -37,6 +45,10 @@ import { firstWorkspaceId } from "../workspaces/workspaces.ts";
  * same prune, keeping what any container uses and the versions kept for rollback, waiting for
  * deploys on the machine and making them wait. It leaves the day's 23:50 run and its
  * notification as they were; the person who started it sees what it freed.
+ *
+ * "Clean up now" also removes the stopped containers Nearzero doesn't manage that the person
+ * confirmed by name (spec 36): checked when it starts, then again by the runner, one by one,
+ * just before the prune. The daily run never removes a container.
  */
 
 export const CLEANUP_TICK_JOB = "servers.docker-cleanup-tick";
@@ -45,6 +57,8 @@ const TICK_MS = 5 * 60_000;
 /** A cleanup missed by more than this (Nearzero was stopped) waits for the next day. */
 const LATE_WINDOW_MS = 60 * 60_000;
 const CLEANUP_HOUR = 23;
+/** A container id as Docker gives it (the full 64 hex digits), or its short form. */
+const CONTAINER_ID = /^[0-9a-f]{12,64}$/;
 const CLEANUP_MINUTE = 50;
 
 export async function targetTimeZone(db: Db, target: string): Promise<string> {
@@ -187,37 +201,101 @@ async function eventWorkspace(
 /** Nearzero's own images, which the daily cleanup leaves to the per-deploy rule (33.2a). */
 const KEEP_LABEL = NEARZERO_LABELS.service;
 
+/** What the runner's prune answers. */
+interface PruneAnswer {
+  reclaimedBytes?: number;
+  keepLabel?: unknown;
+  removedContainers?: unknown;
+  keptContainers?: unknown;
+}
+
+/** What the runner did with the stopped containers asked for (spec 36). */
+interface ContainersOutcome {
+  /** Names it removed; null when the runner didn't say (one from before 36 removes none). */
+  removed: string[] | null;
+  kept: { name: string; reason: string }[];
+}
+
+function containersOutcome(answer: PruneAnswer | null): ContainersOutcome {
+  const removed = Array.isArray(answer?.removedContainers)
+    ? answer.removedContainers.filter((name): name is string => typeof name === "string")
+    : null;
+  const kept = Array.isArray(answer?.keptContainers)
+    ? answer.keptContainers.flatMap((item) => {
+        const entry = item as { name?: unknown; reason?: unknown } | null;
+        return typeof entry?.name === "string" && typeof entry.reason === "string"
+          ? [{ name: entry.name, reason: entry.reason }]
+          : [];
+      })
+    : [];
+  return { removed, kept };
+}
+
 /**
- * The runner's prune, keeping Nearzero's images (spec 33.2a). A runner from before 33.2a reads
- * past `keepLabel` and prunes every unused image, versions kept for rollback included; only a
- * newer one echoes the label back, so `keptVersions` is false otherwise. One that refuses the
- * field gets the plain prune.
+ * The runner's prune, keeping Nearzero's images (spec 33.2a), after removing the stopped
+ * containers asked for (spec 36), if any. A runner from before 33.2a reads past `keepLabel` and
+ * prunes every unused image, versions kept for rollback included; only a newer one echoes the
+ * label back, so `keptVersions` is false otherwise. One that refuses the field gets the plain
+ * prune. A runner from before 36 reads past `containers` and answers without
+ * `removedContainers`, so none counts as removed.
  */
 async function prune(
   services: Pick<ControlServices, "runners">,
   target: string,
-): Promise<{ reclaimedBytes: number; keptVersions: boolean }> {
-  const send = (params: { keepLabel?: string }) =>
+  containers: readonly string[],
+): Promise<{
+  reclaimedBytes: number;
+  keptVersions: boolean;
+  containers: ContainersOutcome | null;
+}> {
+  const send = (params: { keepLabel?: string; containers?: string[] }) =>
     services.runners.command(
       target,
       "system.prune",
       { images: "unused", buildCache: true, ...params },
       { timeoutMs: 30 * 60_000 },
-    ) as Promise<{ reclaimedBytes?: number; keepLabel?: unknown } | null>;
+    ) as Promise<PruneAnswer | null>;
+  const asked = containers.length > 0 ? { containers: [...containers] } : {};
   let result: Awaited<ReturnType<typeof send>>;
   try {
-    result = await send({ keepLabel: KEEP_LABEL });
+    result = await send({ keepLabel: KEEP_LABEL, ...asked });
   } catch (error) {
     const refused =
       error instanceof RunnerCommandError &&
       (error.runnerCode === "invalid" || error.runnerCode === "unsupported");
     if (!refused) throw error;
+    // A runner from before 33.2a: the plain prune, and no container is removed.
     result = await send({});
-    return { reclaimedBytes: result?.reclaimedBytes ?? 0, keptVersions: false };
+    return {
+      reclaimedBytes: result?.reclaimedBytes ?? 0,
+      keptVersions: false,
+      containers: containers.length > 0 ? { removed: null, kept: [] } : null,
+    };
   }
   return {
     reclaimedBytes: result?.reclaimedBytes ?? 0,
     keptVersions: result?.keepLabel === KEEP_LABEL,
+    containers: containers.length > 0 ? containersOutcome(result) : null,
+  };
+}
+
+/** The last run's words on the containers asked for (spec 36). */
+function containersRecord(
+  asked: number,
+  outcome: ContainersOutcome | null,
+  moveOpen: boolean,
+): { removed: number | null; note: string | null } {
+  if (asked === 0) return { removed: null, note: null };
+  if (moveOpen) return { removed: 0, note: CLEANUP_CONTAINER_MESSAGES.moveAtRun };
+  if (!outcome || outcome.removed === null) {
+    return { removed: 0, note: CLEANUP_CONTAINER_MESSAGES.oldRunner };
+  }
+  if (outcome.kept.length === 0) return { removed: outcome.removed.length, note: null };
+  const shown = outcome.kept.slice(0, 5).map((item) => `${item.name} (${item.reason})`);
+  const more = outcome.kept.length - shown.length;
+  return {
+    removed: outcome.removed.length,
+    note: `${stoppedContainersText(outcome.kept.length)} stayed: ${shown.join(", ")}${more > 0 ? ` and ${more} more` : ""}.`,
   };
 }
 
@@ -230,25 +308,33 @@ export async function runCleanup(
   log: Logger,
   target: string,
   localDate: string | null,
+  containers: readonly string[] = [],
 ): Promise<{ freedBytes: number; keptVersions: boolean }> {
   const { db } = services;
-  const result = await prune(services, target);
+  // A move from 0.1.x opened since the person confirmed: its stopped containers stay (spec 36).
+  const blocked = containers.length > 0 && (await moveOpen(db));
+  const result = await prune(services, target, blocked ? [] : containers);
   const freedBytes = Math.max(0, Math.round(result.reclaimedBytes ?? 0));
   const now = new Date();
   if (localDate === null) {
+    const record = containersRecord(containers.length, result.containers, blocked);
+    const values = {
+      last_at: now,
+      last_freed_bytes: freedBytes,
+      last_error: null,
+      last_removed_containers: record.removed,
+      last_containers_note: record.note,
+    };
     await db
       .insertInto("docker_cleanup")
-      .values({ target, last_at: now, last_freed_bytes: freedBytes, last_error: null })
-      .onConflict((conflict) =>
-        conflict
-          .column("target")
-          .doUpdateSet({ last_at: now, last_freed_bytes: freedBytes, last_error: null }),
-      )
+      .values({ target, ...values })
+      .onConflict((conflict) => conflict.column("target").doUpdateSet(values))
       .execute();
     log.info("docker cleanup (now) finished", {
       target,
       freedBytes,
       keptVersions: result.keptVersions,
+      removedContainers: record.removed,
     });
     return { freedBytes, keptVersions: result.keptVersions };
   }
@@ -260,6 +346,8 @@ export async function runCleanup(
       last_at: now,
       last_freed_bytes: freedBytes,
       last_error: null,
+      last_removed_containers: null,
+      last_containers_note: null,
     })
     .onConflict((conflict) =>
       conflict.column("target").doUpdateSet({
@@ -267,6 +355,8 @@ export async function runCleanup(
         last_at: now,
         last_freed_bytes: freedBytes,
         last_error: null,
+        last_removed_containers: null,
+        last_containers_note: null,
       }),
     )
     .execute();
@@ -308,7 +398,12 @@ export function cleanupRunJob(services: ControlServices) {
         target: z.string().min(1).max(64),
         localDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
       }),
-      z.object({ target: z.string().min(1).max(64), manual: z.literal(true) }),
+      z.object({
+        target: z.string().min(1).max(64),
+        manual: z.literal(true),
+        // The stopped containers the person confirmed (spec 36).
+        containers: z.array(z.string().regex(CONTAINER_ID)).max(CLEANUP_MAX_CONTAINERS).optional(),
+      }),
     ]),
     maxAttempts: 3,
     lane: "cleanup",
@@ -316,6 +411,7 @@ export function cleanupRunJob(services: ControlServices) {
     async run(payload, { db, log, job }) {
       const target = payload.target;
       const localDate = "localDate" in payload ? payload.localDate : null;
+      const containers = "containers" in payload ? (payload.containers ?? []) : [];
       // A deploy pulls or builds its image before its container exists: the cleanup waits until
       // no deploy is going on this server, and deploys wait while it runs (31c G3-03).
       const { deployGoingOn } = await import("../deploys/queue.ts");
@@ -323,16 +419,25 @@ export function cleanupRunJob(services: ControlServices) {
         throw new DeferJob(60_000, "a deploy is going on this server");
       }
       try {
-        await runCleanup(services, log, target, localDate);
+        await runCleanup(services, log, target, localDate, containers);
       } catch (error) {
         if (job.attempt >= job.maxAttempts) {
           await db
             .insertInto("docker_cleanup")
-            .values({ target, last_at: new Date(), last_error: (error as Error).message })
+            .values({
+              target,
+              last_at: new Date(),
+              last_error: (error as Error).message,
+              last_removed_containers: null,
+              last_containers_note: null,
+            })
             .onConflict((conflict) =>
-              conflict
-                .column("target")
-                .doUpdateSet({ last_at: new Date(), last_error: (error as Error).message }),
+              conflict.column("target").doUpdateSet({
+                last_at: new Date(),
+                last_error: (error as Error).message,
+                last_removed_containers: null,
+                last_containers_note: null,
+              }),
             )
             .execute();
         }
@@ -363,7 +468,13 @@ export async function cleanupView(
   const zone = await targetTimeZone(services.db, target.key);
   const last = await services.db
     .selectFrom("docker_cleanup")
-    .select(["last_at", "last_freed_bytes", "last_error"])
+    .select([
+      "last_at",
+      "last_freed_bytes",
+      "last_error",
+      "last_removed_containers",
+      "last_containers_note",
+    ])
     .where("target", "=", target.key)
     .executeTakeFirst();
   return {
@@ -379,6 +490,8 @@ export async function cleanupView(
           freedBytes: last.last_freed_bytes,
           freedText: last.last_freed_bytes === null ? null : formatBytes(last.last_freed_bytes),
           error: last.last_error,
+          removedContainers: last.last_removed_containers,
+          containersNote: last.last_containers_note,
         }
       : null,
   };
@@ -435,23 +548,122 @@ async function cleanupPending(db: Db, target: string): Promise<boolean> {
 }
 
 /**
+ * True while a move from Nearzero 0.1.x isn't finalized: going back to 0.1.x starts its stopped
+ * containers again, so none is removed on any server (spec 36).
+ */
+async function moveOpen(db: Db): Promise<boolean> {
+  const state = await db.selectFrom("migration_state").select("phase").executeTakeFirst();
+  return state !== undefined && state.phase !== "finalized";
+}
+
+/** Every container on the target, as its runner lists them. */
+async function listContainers(
+  services: Pick<ControlServices, "runners">,
+  target: string,
+): Promise<ContainerState[]> {
+  const listed = await services.runners.command(
+    target,
+    "container.list",
+    { all: true, labels: [] },
+    { timeoutMs: 60_000 },
+  );
+  return Array.isArray(listed) ? (listed as ContainerState[]) : [];
+}
+
+function removableView(list: readonly ContainerState[]): CleanupContainerView[] {
+  return list
+    .filter((item) => cleanupRemovable(item))
+    .sort((a, b) => a.createdAt - b.createdAt || a.name.localeCompare(b.name))
+    .map((item) => ({
+      id: item.id,
+      name: item.name,
+      image: item.image,
+      state: item.state,
+      status: item.status,
+      createdAt: item.createdAt,
+    }));
+}
+
+/**
+ * The stopped containers "Clean up now" may remove on the target (spec 36): those Nearzero
+ * doesn't manage, oldest first. For the people who may start a cleanup there.
+ */
+export async function cleanupContainers(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  id: string,
+): Promise<CleanupContainersView> {
+  const target = await resolveTarget(services, actor, id, "server.manage");
+  if (await moveOpen(services.db)) {
+    return {
+      containers: [],
+      blocked: { reason: "move", message: CLEANUP_CONTAINER_MESSAGES.move },
+    };
+  }
+  return { containers: removableView(await listContainers(services, target.key)), blocked: null };
+}
+
+/**
+ * The confirmed ids, read again from the server: each must still be a stopped container
+ * Nearzero doesn't manage, or nothing starts (spec 36). Answers their full ids and names.
+ */
+async function confirmedContainers(
+  services: ControlServices,
+  target: string,
+  ids: readonly string[],
+): Promise<{ ids: string[]; names: string[] }> {
+  if (await moveOpen(services.db)) {
+    throw new AppError("invalid_request", CLEANUP_CONTAINER_MESSAGES.move);
+  }
+  const list = await listContainers(services, target);
+  const found: ContainerState[] = [];
+  for (const id of new Set(ids)) {
+    const item = list.find((container) => container.id === id || container.id.startsWith(id));
+    if (!item || !cleanupRemovable(item)) {
+      throw new AppError(
+        "invalid_request",
+        CLEANUP_CONTAINER_MESSAGES.notRemovable(item?.name ?? id.slice(0, 12)),
+      );
+    }
+    if (!found.some((container) => container.id === item.id)) found.push(item);
+  }
+  return { ids: found.map((item) => item.id), names: found.map((item) => item.name) };
+}
+
+/**
  * Starts the target's cleanup now, through the cleanup job (so it waits for deploys and they wait
- * for it). One already waiting or running is the one: a second click starts nothing.
+ * for it). One already waiting or running is the one: a second click starts nothing. With
+ * stopped containers to remove (spec 36), a cleanup already waiting or running is refused
+ * instead, so the containers aren't silently left out.
  */
 export async function startCleanup(
   services: ControlServices,
   actor: WorkspaceActor,
   id: string,
+  containers: readonly string[] = [],
 ): Promise<DockerCleanupView> {
   const target = await resolveTarget(services, actor, id, "server.manage");
+  const confirmed =
+    containers.length > 0
+      ? await confirmedContainers(services, target.key, containers)
+      : { ids: [], names: [] };
   const started = await services.db.transaction().execute(async (trx) => {
     await sql`select pg_advisory_xact_lock(hashtext(${`docker-cleanup-now:${target.key}`}))`.execute(
       trx,
     );
-    if (await cleanupPending(trx, target.key)) return false;
+    if (await cleanupPending(trx, target.key)) {
+      if (confirmed.ids.length > 0) {
+        throw new AppError("conflict", CLEANUP_CONTAINER_MESSAGES.busy(target.name));
+      }
+      return false;
+    }
     await new JobQueue(trx, { workerId: "api" }).enqueue({
       kind: CLEANUP_RUN_JOB,
-      payload: { target: target.key, manual: true },
+      payload: {
+        target: target.key,
+        manual: true,
+        ...(confirmed.ids.length > 0 ? { containers: confirmed.ids } : {}),
+      },
       maxAttempts: 3,
       idempotencyKey: `docker-cleanup-now:${target.key}:${crypto.randomUUID()}`,
     });
@@ -462,7 +674,7 @@ export async function startCleanup(
       action: "server.docker-cleanup-started",
       workspaceId: target.serverId ? actor.workspace.id : null,
       target: { kind: target.serverId ? "server" : "host", id: target.key },
-      details: {},
+      details: { containers: confirmed.names },
     });
   }
   return cleanupView(services, actor, id);

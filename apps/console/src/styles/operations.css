@@ -1581,6 +1581,67 @@
   }
 
   /* "Clean up now" under the host's daily cleanup switch (spec 32.41). */
+  /* Clean up now's stopped containers (spec 36): a short list that scrolls past eight. */
+  .nz-cleanup-containers {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .nz-cleanup-container-list {
+    display: grid;
+    gap: 0;
+    max-height: 15rem;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+    border: 1px solid var(--nz-line);
+    border-radius: 6px;
+  }
+
+  .nz-cleanup-container {
+    display: grid;
+    gap: 2px;
+    padding: 6px 10px;
+    min-width: 0;
+    font-size: 12.5px;
+    line-height: 18px;
+  }
+
+  .nz-cleanup-container + .nz-cleanup-container {
+    border-top: 1px solid var(--nz-line);
+  }
+
+  .nz-cleanup-container-name {
+    font-family: var(--nz-font-code);
+    color: var(--nz-text);
+    overflow-wrap: anywhere;
+  }
+
+  .nz-cleanup-container-about {
+    color: var(--nz-text-dim);
+    overflow-wrap: anywhere;
+  }
+
+  .nz-cleanup-container-warning {
+    color: var(--nz-warn);
+  }
+
+  /* The server dialog asks inline, under the Maintenance title. */
+  .nz-sd-cleanup-confirm {
+    padding: 10px 12px;
+    border: 1px solid var(--nz-line);
+    border-radius: 6px;
+    background: var(--nz-surface, transparent);
+    min-width: 0;
+  }
+
+  .nz-sd-cleanup-confirm-heading {
+    margin: 0;
+    font-weight: 600;
+  }
+
   .nz-host-cleanup {
     display: flex;
     flex-wrap: wrap;

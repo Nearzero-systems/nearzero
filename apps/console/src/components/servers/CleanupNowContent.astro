@@ -1,0 +1,41 @@
+---
+import { CLEANUP_CONTAINER_MESSAGES } from "@nearzero/shared/browser";
+
+/**
+ * What "Clean up now" removes and keeps (spec 32.41, 36), for the Nearzero host's dialog and the
+ * server dialog's Maintenance group. The stopped containers Nearzero doesn't manage are read from
+ * the server when it opens and listed by name (client/cleanup-containers.ts); a ticked box
+ * removes them, an unticked one keeps them.
+ */
+interface Props {
+  /** "machine" on About Nearzero, "server" in the server dialog. */
+  place: "machine" | "server";
+}
+
+const { place } = Astro.props;
+---
+
+<div class="nz-stack-sm nz-cleanup-now" data-cleanup-now>
+  <p class="nz-small font-medium">Removed</p>
+  <ul class="nz-small nz-cleanup-list">
+    <li>Images no container uses: old builds, earlier Nearzero versions and images pulled for builds. Unused images other software pulled on this {place} go too.</li>
+    <li>Docker's build cache and the app builder's cache. The next build of each app takes longer.</li>
+    <li>Stopped containers Nearzero doesn't manage, listed here, and then their images.</li>
+  </ul>
+  <div class="nz-cleanup-containers" data-cleanup-containers data-state="idle">
+    <p class="nz-small nz-dim" role="status" data-cleanup-containers-status></p>
+    <label class="nz-check nz-small" data-cleanup-containers-pick hidden>
+      <input type="checkbox" checked data-cleanup-containers-check />
+      <span data-cleanup-containers-label>Remove these stopped containers</span>
+    </label>
+    <ul class="nz-cleanup-container-list" aria-label="Stopped containers" data-cleanup-containers-list hidden></ul>
+    <p class="nz-small nz-cleanup-container-warning" data-cleanup-containers-warning hidden>{CLEANUP_CONTAINER_MESSAGES.savedInside}</p>
+  </div>
+  <p class="nz-small font-medium">Kept</p>
+  <ul class="nz-small nz-cleanup-list">
+    <li>Every running container, and the images it uses.</li>
+    <li>Every container Nearzero manages, running or stopped: apps, databases and Compose stacks someone stopped start again as they were.</li>
+    <li>Every volume and database with its data, versions kept for rollback, and Nearzero's own settings and logs.</li>
+  </ul>
+  <p class="nz-small nz-dim">It waits for deploys on this {place} to finish, and deploys wait for it.</p>
+</div>

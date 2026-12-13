@@ -357,7 +357,50 @@ export interface DockerCleanupView {
     freedBytes: number | null;
     freedText: string | null;
     error: string | null;
+    /** Stopped containers "Clean up now" removed (spec 36); null when none were asked for. */
+    removedContainers: number | null;
+    /** Why some asked-for containers stayed, or null. */
+    containersNote: string | null;
   } | null;
+}
+
+/** A stopped container "Clean up now" may remove (spec 36): one Nearzero doesn't manage. */
+export interface CleanupContainerView {
+  id: string;
+  name: string;
+  image: string;
+  /** created, exited or dead. */
+  state: string;
+  /** Docker's own words: "Exited (0) 3 days ago". */
+  status: string;
+  /** Seconds since the epoch, as Docker gives it. */
+  createdAt: number;
+}
+
+export interface CleanupContainersView {
+  containers: CleanupContainerView[];
+  /** Why no stopped container may go now: a move from 0.1.x isn't finalized. */
+  blocked: { reason: "move"; message: string } | null;
+}
+
+export const CLEANUP_CONTAINER_MESSAGES = {
+  move: "A move from Nearzero 0.1.x isn't finalized, so stopped containers stay: going back to 0.1.x starts them again.",
+  none: "No stopped containers to remove.",
+  savedInside:
+    "Anything these containers saved outside a volume goes with them. Their volumes stay.",
+  oldRunner: "Stopped containers stayed: update this server's runner, then clean up again.",
+  moveAtRun:
+    "Stopped containers stayed: a move from Nearzero 0.1.x isn't finalized, and going back to 0.1.x starts them again.",
+  busy: (server: string) =>
+    `A Docker cleanup is already running on ${server}. Try again when it ends.`,
+  notRemovable: (name: string) =>
+    `${name} isn't a stopped container Nearzero doesn't manage, so it stays. Open Clean up now again to see the list as it is now.`,
+  listFailed: (reason: string) => `Couldn't list the stopped containers: ${reason}`,
+} as const;
+
+/** "1 stopped container", "3 stopped containers". */
+export function stoppedContainersText(count: number): string {
+  return `${count} stopped container${count === 1 ? "" : "s"}`;
 }
 
 // ---- Setup runs as the console follows them

@@ -2,6 +2,7 @@ import { mkdir } from "node:fs/promises";
 import { join, posix, resolve } from "node:path";
 import {
   type CommandKind,
+  cleanupRemovable,
   isBuildToolName,
   NEARZERO_LABELS,
   type ParsedCommandParams,
@@ -95,6 +96,58 @@ async function guardReserved(docker: DockerClient, id: string, action: string): 
       `That container is part of Nearzero itself, so the runner won't ${action} it.`,
     );
   }
+}
+
+/**
+ * "Clean up now" (spec 36): removes the stopped containers asked for, one at a time, each read
+ * again first. One that no longer exists, that Nearzero manages, or that isn't stopped stays,
+ * with why; Docker's own refusal keeps it too. Volumes always stay (`removeStoppedContainer`).
+ */
+async function removeStoppedContainers(
+  docker: DockerClient,
+  ids: readonly string[],
+): Promise<{ removedContainers: string[]; keptContainers: { name: string; reason: string }[] }> {
+  const removedContainers: string[] = [];
+  const keptContainers: { name: string; reason: string }[] = [];
+  for (const id of new Set(ids)) {
+    let details: Awaited<ReturnType<DockerClient["inspectContainer"]>>;
+    try {
+      details = await docker.inspectContainer(id);
+    } catch (error) {
+      if (!(error instanceof DockerError)) throw error;
+      keptContainers.push({
+        name: id.slice(0, 12),
+        reason: error.status === 404 ? "it no longer exists" : `Docker refused: ${error.message}`,
+      });
+      continue;
+    }
+    const name = details.Name.replace(/^\//, "") || id.slice(0, 12);
+    const labels = details.Config.Labels ?? {};
+    if (labels[NEARZERO_LABELS.managed] !== undefined) {
+      keptContainers.push({ name, reason: "Nearzero manages it" });
+      continue;
+    }
+    if (!cleanupRemovable({ state: details.State.Status, labels })) {
+      keptContainers.push({ name, reason: "it started again" });
+      continue;
+    }
+    try {
+      await docker.removeStoppedContainer(details.Id);
+      removedContainers.push(name);
+    } catch (error) {
+      if (!(error instanceof DockerError)) throw error;
+      keptContainers.push({
+        name,
+        reason:
+          error.status === 404
+            ? "it no longer exists"
+            : error.status === 409
+              ? "it started again"
+              : `Docker refused: ${error.message}`,
+      });
+    }
+  }
+  return { removedContainers, keptContainers };
 }
 
 function requireStream(context: CommandContext): RunnerStream {
@@ -629,6 +682,12 @@ const handlers: { [K in CommandKind]: Handler<K> } = {
   "volume.list": async (params, context) => context.docker.listVolumes(params.labels),
 
   "system.prune": async (params, context) => {
+    // Stopped containers asked for by "Clean up now" go first, so their images count as unused
+    // below (spec 36). Each is read again here: whatever changed since it was listed stays.
+    const containers =
+      params.containers === undefined
+        ? null
+        : await removeStoppedContainers(context.docker, params.containers);
     const unused = params.images === "unused";
     const keepLabel = params.keepLabel;
     let images: { SpaceReclaimed: number };
@@ -653,6 +712,8 @@ const handlers: { [K in CommandKind]: Handler<K> } = {
       reclaimedBytes: (images.SpaceReclaimed ?? 0) + (cache.SpaceReclaimed ?? 0) + railpack,
       // Says the label was honoured: a runner from before 33.2a answers without it.
       ...(keepLabel ? { keepLabel } : {}),
+      // Says the containers were looked at: a runner from before 36 answers without them.
+      ...(containers ?? {}),
     };
   },
 

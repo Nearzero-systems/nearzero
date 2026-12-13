@@ -458,6 +458,17 @@ export class DockerClient {
     });
   }
 
+  /**
+   * Removes a stopped container for "Clean up now" (spec 36) and nothing else: never by force, so
+   * Docker refuses one that runs, and never its volumes, anonymous ones included, so their data
+   * stays.
+   */
+  async removeStoppedContainer(id: string): Promise<void> {
+    await this.call("DELETE", `/containers/${encodeURIComponent(id)}`, {
+      query: { force: false, v: false },
+    });
+  }
+
   /** The anonymous volumes a container mounts (Docker marks them, or names them by 64 hex digits). */
   async anonymousVolumesOf(id: string): Promise<string[]> {
     const details = await this.json<{ Mounts?: { Type?: string; Name?: string }[] }>(

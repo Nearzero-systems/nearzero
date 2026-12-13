@@ -21,6 +21,7 @@ import {
   type ValidationView,
 } from "@nearzero/shared/browser";
 import { browserCopyEnvironment, COPY_REFUSED_MESSAGE, copyText } from "../lib/copy-text.ts";
+import { cleanupDidWords, cleanupNoteWords, cleanupResult } from "../lib/docker-cleanup.ts";
 import { plainLog } from "../lib/log-text.ts";
 import {
   dnsCardError,
@@ -34,6 +35,7 @@ import {
 } from "../lib/servers.ts";
 import { asApiError, callApi } from "./api.ts";
 import { loadServerAddresses } from "./app-address.ts";
+import { confirmedContainerIds, loadCleanupContainers } from "./cleanup-containers.ts";
 import { openDialog } from "./dialogs.ts";
 import { logLineElement } from "./log-lines.ts";
 import {
@@ -194,6 +196,7 @@ function renderServer(root: HTMLElement, server: ServerView): void {
   );
   renderRunnerUpdate(root, server);
   renderSetupButton(root);
+  renderCleanupButton(root);
 }
 
 /**
@@ -357,7 +360,10 @@ function renderAudit(root: HTMLElement, view: AuditView | null): void {
   );
 }
 
-// ---- Maintenance (spec 9.4)
+// ---- Maintenance (spec 9.4, 36)
+
+const CLEANUP_POLL_MS = 3_000;
+let cleanupTimer: number | undefined;
 
 function renderCleanup(root: HTMLElement, view: DockerCleanupView | null): void {
   const toggle = q<HTMLInputElement>(root, "[data-cleanup-switch]");
@@ -368,11 +374,62 @@ function renderCleanup(root: HTMLElement, view: DockerCleanupView | null): void 
   let words = "";
   if (view?.last?.error) words = `Last cleanup failed: ${view.last.error}`;
   else if (view?.last)
-    words = `Last cleanup ${when(view.last.at)} freed ${view.last.freedText ?? "0 B"}.`;
+    words = `Last cleanup ${when(view.last.at)} ${cleanupDidWords(view.last)}.${cleanupNoteWords(view.last)}`;
   if (view?.enabled && view.nextRunAt) {
     words = `${words}${words ? " " : ""}Next: ${when(view.nextRunAt)} (${view.timeZone} on the server).`;
   }
   text(root, "[data-cleanup-last]", words);
+  root.dataset.cleanupLoaded = view ? "true" : "false";
+  root.dataset.cleanupRunning = view?.running ? "true" : "false";
+  renderCleanupButton(root);
+}
+
+/**
+ * Clean up now (spec 36), for who may add and remove servers there, once the server is Ready:
+ * "Cleaning up…" and disabled while a cleanup waits or runs. The confirmation goes away when the
+ * button does, or while one runs.
+ */
+function renderCleanupButton(root: HTMLElement): void {
+  const button = q<HTMLButtonElement>(root, "[data-sd-cleanup-open]");
+  const confirm = q(root, "[data-sd-cleanup-confirm]");
+  const allowed =
+    Boolean(session?.canManage) &&
+    root.dataset.readiness === "ready" &&
+    root.dataset.cleanupLoaded === "true";
+  const running = root.dataset.cleanupRunning === "true";
+  if (button) {
+    show(button, allowed);
+    button.disabled = running;
+    if (running) button.setAttribute("aria-busy", "true");
+    else button.removeAttribute("aria-busy");
+    button.textContent = running ? "Cleaning up…" : "Clean up now";
+  }
+  if (!allowed || running) show(confirm, false);
+}
+
+/** Reads the cleanup every few seconds until it ends, then says what it freed and removed. */
+function followCleanup(root: HTMLDialogElement, serverId: string): void {
+  window.clearTimeout(cleanupTimer);
+  cleanupTimer = window.setTimeout(async () => {
+    if (session?.serverId !== serverId || !root.open) return;
+    try {
+      const { cleanup } = await callApi<{ cleanup: DockerCleanupView }>(
+        "GET",
+        `/servers/${encodeURIComponent(serverId)}/docker-cleanup`,
+      );
+      if (session?.serverId !== serverId) return;
+      renderCleanup(root, cleanup);
+      if (cleanup.running) {
+        followCleanup(root, serverId);
+        return;
+      }
+      const result = cleanupResult(cleanup.last);
+      showToast(result.text, { tone: result.tone, persist: result.tone === "error" });
+    } catch {
+      // A blip: ask again.
+      followCleanup(root, serverId);
+    }
+  }, CLEANUP_POLL_MS);
 }
 
 // ---- App addresses (spec 32.3)
@@ -640,6 +697,7 @@ function renderSetup(root: HTMLElement, view: SetupView): void {
   if (!session) return;
   session.setupLoaded = true;
   session.canManage = view.canManage;
+  renderCleanupButton(root);
   paintControlAddress(q(root, "[data-control-address]"), view.controlAddress ?? null);
   paintNotice(root, noticeForView(session.notice, view));
   if (view.run && view.run.id !== session.runId) {
@@ -841,6 +899,9 @@ export async function openServer(serverId: string, options: OpenOptions = {}): P
   }
   renderAudit(root, audit.status === "fulfilled" ? audit.value.audit : null);
   renderCleanup(root, cleanup.status === "fulfilled" ? cleanup.value.cleanup : null);
+  // A cleanup already going (started here or elsewhere) is followed to its end (spec 36).
+  if (cleanup.status === "fulfilled" && cleanup.value.cleanup.running)
+    followCleanup(root, serverId);
   void loadValidation(root, serverId);
   void loadAddresses(root, serverId, false);
   if (options.start) await start(root, serverId);
@@ -867,6 +928,45 @@ function onClick(event: MouseEvent): void {
   const id = encodeURIComponent(serverId);
   if (target.closest("[data-sd-tab]")) {
     session.tabChosen = true;
+    return;
+  }
+  // Clean up now (spec 36): asks first, listing the stopped containers it would remove.
+  const cleanupConfirm = q(root, "[data-sd-cleanup-confirm]");
+  if (target.closest("[data-sd-cleanup-open]") && cleanupConfirm) {
+    cleanupConfirm.hidden = false;
+    cleanupConfirm.scrollIntoView({ block: "nearest" });
+    void loadCleanupContainers(
+      cleanupConfirm,
+      serverId,
+      q<HTMLButtonElement>(cleanupConfirm, "[data-sd-cleanup-go]"),
+    );
+    return;
+  }
+  if (target.closest("[data-sd-cleanup-cancel]") && cleanupConfirm) {
+    cleanupConfirm.hidden = true;
+    q<HTMLButtonElement>(root, "[data-sd-cleanup-open]")?.focus();
+    return;
+  }
+  const cleanupGo = target.closest<HTMLButtonElement>("[data-sd-cleanup-go]");
+  if (cleanupGo && cleanupConfirm) {
+    const containers = confirmedContainerIds(cleanupConfirm);
+    const name = latestServer(serverId)?.name ?? "the server";
+    void busy(cleanupGo, async () => {
+      try {
+        const answer = await callApi<{ cleanup: DockerCleanupView }>(
+          "POST",
+          `/servers/${id}/docker-cleanup/run`,
+          { containers },
+        );
+        cleanupConfirm.hidden = true;
+        if (session?.serverId !== serverId) return;
+        renderCleanup(root, answer.cleanup);
+        showToast(`Cleaning up ${name}. This can take a few minutes.`, { tone: "success" });
+        followCleanup(root, serverId);
+      } catch (error) {
+        showToast(asApiError(error).message, { tone: "error", persist: true });
+      }
+    });
     return;
   }
   const updateButton = target.closest<HTMLButtonElement>("[data-sd-update-runner]");
@@ -1093,6 +1193,7 @@ export function initServerDialog(): void {
     "close",
     (event) => {
       if (event.target !== dialog() || !session) return;
+      window.clearTimeout(cleanupTimer);
       session.source?.close();
       followServer(session.serverId, false);
       session = null;

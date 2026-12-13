@@ -12,6 +12,7 @@ import MonitoringPanel from "../monitoring/MonitoringPanel.astro";
 import Button from "../ui/Button.astro";
 import Icon from "../ui/Icon.astro";
 import Switch from "../ui/Switch.astro";
+import CleanupNowContent from "./CleanupNowContent.astro";
 import ControlAddress from "./ControlAddress.astro";
 
 /**
@@ -20,7 +21,7 @@ import ControlAddress from "./ControlAddress.astro";
  * Home and End move between them, client/misc.ts):
  * - Overview: the connection, setup and runner fields and the description in titled groups,
  *   with the runner's update after an upgrade and Update runner (32.25), the app address card
- *   (32.3), the daily Docker cleanup and the server's monitoring;
+ *   (32.3), the daily Docker cleanup with Clean up now (36) and the server's monitoring;
  * - Checks: the setup validation and Check again;
  * - Security: the security audit and Run audit;
  * - DNS: the server's hostname record in plain words, with the provider's steps folded, or,
@@ -101,7 +102,24 @@ const { domainsHref } = Astro.props;
           <AppAddress address={null} idPrefix="nz-sd-overview" checkWith="server" hideServer />
         </section>
         <section class="nz-sd-group" aria-labelledby="nz-sd-cleanup-title">
-          <h3 class="nz-sd-group-title" id="nz-sd-cleanup-title">Maintenance</h3>
+          <div class="nz-sd-group-head">
+            <h3 class="nz-sd-group-title" id="nz-sd-cleanup-title">Maintenance</h3>
+            <Button variant="outline" data-sd-cleanup-open hidden>Clean up now</Button>
+          </div>
+          <div
+            class="nz-sd-cleanup-confirm nz-stack-sm"
+            role="group"
+            aria-labelledby="nz-sd-cleanup-confirm-heading"
+            data-sd-cleanup-confirm
+            hidden
+          >
+            <p class="nz-sd-cleanup-confirm-heading" id="nz-sd-cleanup-confirm-heading">Clean up this server now?</p>
+            <CleanupNowContent place="server" />
+            <div class="nz-setup-fixes">
+              <Button variant="primary" data-sd-cleanup-go>Clean up now</Button>
+              <Button variant="outline" data-sd-cleanup-cancel>Cancel</Button>
+            </div>
+          </div>
           <Switch id="nz-details-cleanup" label="Daily Docker cleanup" description={DOCKER_CLEANUP_TEXT} data-cleanup-switch disabled />
           <p class="nz-small nz-dim" data-cleanup-last></p>
         </section>

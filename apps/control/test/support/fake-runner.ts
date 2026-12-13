@@ -26,7 +26,7 @@ export interface FakeContainer {
   image: string;
   labels: Record<string, string>;
   env: Record<string, string>;
-  state: "created" | "running" | "exited";
+  state: "created" | "running" | "exited" | "dead";
   exitCode: number;
   startedAt: string;
   restartCount: number;
@@ -51,6 +51,8 @@ export class FakeRunner {
   readonly routes = new Map<string, unknown>();
   /** Images whose containers exit right after they start, with this output. */
   readonly crashing = new Map<string, string>();
+  /** Answer the prune as a runner from before spec 36 does: drop `containers`. */
+  pruneDropsContainers = false;
   /** Nearzero's labelled copies of pulled images, and what they were pulled as. */
   readonly origins = new Map<string, string>();
   /**
@@ -475,6 +477,27 @@ export class FakeRunner {
         this.images.delete(String(params.image));
         return {};
       case "system.prune": {
+        // As the runner does (spec 36): the stopped containers asked for go first, each only if
+        // it still exists, isn't Nearzero's and isn't running; the answer says which went.
+        let containers: Record<string, unknown> = {};
+        if (Array.isArray(params.containers) && !this.pruneDropsContainers) {
+          const removedContainers: string[] = [];
+          const keptContainers: { name: string; reason: string }[] = [];
+          for (const id of params.containers as string[]) {
+            const container = this.containers.get(id);
+            if (!container) {
+              keptContainers.push({ name: id.slice(0, 12), reason: "it no longer exists" });
+            } else if (container.labels[NEARZERO_LABELS.managed] !== undefined) {
+              keptContainers.push({ name: container.name, reason: "Nearzero manages it" });
+            } else if (!["created", "exited", "dead"].includes(container.state)) {
+              keptContainers.push({ name: container.name, reason: "it started again" });
+            } else {
+              this.containers.delete(id);
+              removedContainers.push(container.name);
+            }
+          }
+          containers = { removedContainers, keptContainers };
+        }
         // As the runner does: unused images go, except those labelled `keepLabel` (spec 33.2a),
         // and the answer says the label was honoured.
         const used = new Set([...this.containers.values()].map((container) => container.image));
@@ -485,7 +508,7 @@ export class FakeRunner {
           this.images.delete(tag);
           reclaimedBytes += this.imageSizes.get(tag) ?? 1;
         }
-        return { reclaimedBytes, ...(keepLabel ? { keepLabel } : {}) };
+        return { reclaimedBytes, ...(keepLabel ? { keepLabel } : {}), ...containers };
       }
       case "workdir.remove":
         this.folders.delete(String(params.appKey));

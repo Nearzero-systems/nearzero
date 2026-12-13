@@ -27,6 +27,19 @@ export class M10Runner {
   readonly commands: string[] = [];
   /** What each Docker cleanup asked for (spec 32.41). */
   readonly prunes: Record<string, unknown>[] = [];
+  /**
+   * Stopped containers other software left here, as `container.list` shows them (spec 36):
+   * Clean up now lists them and removes those it is sent.
+   */
+  readonly leftovers: {
+    id: string;
+    name: string;
+    image: string;
+    state: string;
+    status: string;
+    labels: Record<string, string>;
+    createdAt: number;
+  }[] = [];
   /** Services whose container "runs" here. */
   readonly services = new Set<string>();
   /** The request log, as the router would write it. */
@@ -223,6 +236,25 @@ export class M10Runner {
     });
   }
 
+  /** The runner's container removal before a prune (spec 36): only what is still a leftover. */
+  #removeLeftovers(ids: unknown[]): {
+    removedContainers: string[];
+    keptContainers: { name: string; reason: string }[];
+  } {
+    const removedContainers: string[] = [];
+    const keptContainers: { name: string; reason: string }[] = [];
+    for (const id of ids) {
+      const at = this.leftovers.findIndex((container) => container.id === id);
+      if (at === -1) {
+        keptContainers.push({ name: String(id).slice(0, 12), reason: "it no longer exists" });
+        continue;
+      }
+      const [container] = this.leftovers.splice(at, 1);
+      if (container) removedContainers.push(container.name);
+    }
+    return { removedContainers, keptContainers };
+  }
+
   async #handle(
     kind: string,
     params: Record<string, unknown>,
@@ -230,6 +262,9 @@ export class M10Runner {
   ): Promise<unknown> {
     switch (kind) {
       case "container.list": {
+        // Every container, as Clean up now asks for them (spec 36): the leftovers.
+        if (params.all === true && ((params.labels as string[]) ?? []).length === 0)
+          return this.leftovers;
         const filter = ((params.labels as string[]) ?? [])[0] ?? "";
         const serviceId = filter.split("=")[1] ?? "";
         if (!this.services.has(serviceId)) return [];
@@ -320,6 +355,7 @@ export class M10Runner {
         return {
           reclaimedBytes: 4_200_000_000,
           ...(typeof params.keepLabel === "string" ? { keepLabel: params.keepLabel } : {}),
+          ...(Array.isArray(params.containers) ? this.#removeLeftovers(params.containers) : {}),
         };
       default:
         return {};
