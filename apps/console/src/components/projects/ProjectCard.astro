@@ -1,43 +1,33 @@
 ---
 import type { ProjectView } from "../../lib/data/index.ts";
-import { type ProjectActivity, projectLetter } from "../../lib/project-cards.ts";
+import { projectLetter } from "../../lib/project-cards.ts";
 import { openingEnvironment, servicesLabel } from "../../lib/projects.ts";
 import { projectPath } from "../../lib/routes.ts";
 import Avatar from "../ui/Avatar.astro";
 import Button from "../ui/Button.astro";
 import Menu from "../ui/Menu.astro";
 import MenuItem from "../ui/MenuItem.astro";
-import StatusPill from "../ui/StatusPill.astro";
 
 /**
- * A project card (spec 5.1): its letter, its name with a pill only while something builds or
- * failed, and its service count. A project is a set of services, so the card names no domain,
- * repository or server of its own. The icon button opens Analytics filtered to the project;
+ * A project card (spec 5.1): its letter, its name and its service count. A project is a set of
+ * services, so the card shows nothing that belongs to one of them: no domain, repository,
+ * deploy state or server. The icon button opens Analytics filtered to the project;
  * the "···" menu has Update and Delete. The whole card opens the project unless no environment
  * can.
  */
 interface Props {
   workspace: string;
   project: ProjectView;
-  /** Its pill (none known: a quiet card). */
-  activity?: ProjectActivity;
   /** Analytics, filtered to this project; null for someone without Analytics. */
   analyticsHref?: string | null;
   hidden?: boolean;
 }
 
-const {
-  workspace,
-  project,
-  activity = { state: null },
-  analyticsHref = null,
-  hidden = false,
-} = Astro.props;
+const { workspace, project, analyticsHref = null, hidden = false } = Astro.props;
 const environment = openingEnvironment(project);
 const href = environment ? projectPath(workspace, project.id, environment.id) : null;
 const menuId = `nz-project-menu-${project.id}`;
 const hasMenu = project.can.update || project.can.delete;
-const { state } = activity;
 ---
 
 <article
@@ -60,7 +50,6 @@ const { state } = activity;
         <h2 class="nz-title nz-title--service nz-project-name" title={project.name}>
           {href ? <a href={href}>{project.name}</a> : <span>{project.name}</span>}
         </h2>
-        {state && <StatusPill status={state.status} label={state.label} kind="deploy" class="nz-project-state" />}
       </div>
       <p class="nz-project-sub">
         {href ? servicesLabel(project.serviceCount) : "No environments available"}

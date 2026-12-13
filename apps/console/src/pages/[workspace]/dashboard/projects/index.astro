@@ -19,11 +19,10 @@ import { deploymentPill, deploymentPillLabel } from "../../../../lib/deploys.ts"
 import { setFlash } from "../../../../lib/flash.ts";
 import { dashboardContext, formText } from "../../../../lib/page.ts";
 import {
-  activityFor,
   agoText,
   productionDeployments,
   projectLetter,
-  recentByProject,
+  RECENT_PAGE_SIZE,
 } from "../../../../lib/project-cards.ts";
 import { type PreviewStatus, recentPreviews } from "../../../../lib/project-previews.ts";
 import {
@@ -90,15 +89,12 @@ const list = await data.projects(sort);
 const all = list.projects;
 const canCreate = list.can.create;
 const now = new Date();
-// The newest deployments, for each card's pill and for the Production card.
-const recent = await recentByProject((input) => data.deployments(input), all).catch(() => ({
-  newest: [],
-  byProject: new Map(),
-}));
-const activities = new Map(
-  all.map((project) => [project.id, activityFor(project, recent.byProject)]),
-);
-const production = productionDeployments(recent.newest, all);
+// The newest deployments, for the Production card.
+const newest = await data
+  .deployments({ pageSize: RECENT_PAGE_SIZE, page: 1 })
+  .then((page) => page.deployments)
+  .catch(() => []);
+const production = productionDeployments(newest, all);
 const previews = recentPreviews(Astro.url, now);
 const deploymentsBase = dashboardPath(workspace.slug, "deployments");
 const analyticsBase = dashboardPath(workspace.slug, "analytics");
@@ -195,7 +191,6 @@ const previewLabel = (status: PreviewStatus) => PREVIEW_LABELS[status];
                     <ProjectCard
                       workspace={workspace.slug}
                       project={project}
-                      activity={activities.get(project.id) ?? { state: null }}
                       analyticsHref={canAnalytics ? analyticsHref(project.id) : null}
                       hidden={!matches(project)}
                     />

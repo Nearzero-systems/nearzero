@@ -91,10 +91,6 @@
     min-width: 0;
   }
 
-  .nz-project-state {
-    flex: none;
-  }
-
   .nz-project-sub {
     color: var(--nz-text-dim);
     white-space: nowrap;
