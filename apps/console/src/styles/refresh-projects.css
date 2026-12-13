@@ -96,32 +96,8 @@
   }
 
   .nz-project-sub {
-    display: flex;
-    min-width: 0;
     color: var(--nz-text-dim);
     white-space: nowrap;
-  }
-
-  .nz-project-domain {
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .nz-project-count,
-  .nz-project-when {
-    flex: none;
-  }
-
-  .nz-project-domain + .nz-project-count::before,
-  .nz-project-domain + .nz-project-count + .nz-project-when::before {
-    content: " · ";
-    white-space: pre;
-  }
-
-  .nz-project-when {
-    display: none;
   }
 
   .nz-project-actions {
@@ -136,37 +112,6 @@
   .nz-project-actions .nz-btn--icon svg {
     width: 14px;
     height: 14px;
-  }
-
-  .nz-projects-page .nz-project-meta {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-  }
-
-  .nz-project-source > svg {
-    flex: none;
-    color: var(--nz-text-dim);
-  }
-
-  .nz-projects-page .nz-project-meta {
-    justify-content: flex-start;
-    gap: 12px;
-    padding: 0;
-    color: var(--nz-text-dim);
-    white-space: nowrap;
-  }
-
-  .nz-project-meta > time {
-    flex: none;
-  }
-
-  .nz-project-source {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
   }
 
   /* The side column's cards: a title with "All deployments", then rows of a letter, two lines
@@ -277,18 +222,8 @@
       align-items: center;
     }
 
-    .nz-projects-page .nz-project-meta,
-    .nz-project-analytics,
-    .nz-project-count {
+    .nz-project-analytics {
       display: none;
-    }
-
-    .nz-project-when {
-      display: block;
-    }
-
-    .nz-project-domain + .nz-project-count + .nz-project-when::before {
-      content: " · ";
     }
 
     .nz-projects-production {

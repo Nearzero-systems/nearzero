@@ -1,15 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import type { DeploymentView, HostnameEntry } from "../src/lib/data/operations-types.ts";
+import type { DeploymentView } from "../src/lib/data/operations-types.ts";
 import {
   agoText,
   byProject,
   productionDeployments,
-  projectDomains,
   projectLetter,
   projectState,
   recentByProject,
-  repositoryName,
-  sourceLabel,
 } from "../src/lib/project-cards.ts";
 import { recentPreviews } from "../src/lib/project-previews.ts";
 
@@ -60,44 +57,6 @@ describe("a project card (spec 5.1)", () => {
     ]);
     expect(groups.get("shop")?.map((item) => item.id)).toEqual(["new", "old"]);
     expect(groups.get("blog")?.map((item) => item.id)).toEqual(["blog"]);
-  });
-
-  test("its domains: production first, added ones before automatic ones", () => {
-    const host = (hostname: string, environmentId: string, automatic = false) =>
-      ({
-        hostname,
-        automatic,
-        service: { projectId: "shop", environmentId },
-      }) as unknown as HostnameEntry;
-    const project = {
-      id: "shop",
-      environments: [
-        { id: "shop-dev", name: "development", isDefault: true, isProduction: false },
-        { id: "shop-prod", name: "production", isDefault: false, isProduction: true },
-      ],
-    };
-    expect(
-      projectDomains(
-        [
-          host("dev.shop.example.com", "shop-dev"),
-          host("web-abc.apps.example.com", "shop-prod", true),
-          host("shop.example.com", "shop-prod"),
-          { hostname: "other.example.com", automatic: false, service: null } as HostnameEntry,
-        ],
-        project,
-      ),
-    ).toEqual(["shop.example.com", "web-abc.apps.example.com", "dev.shop.example.com"]);
-  });
-
-  test("where the code came from, in a few words", () => {
-    expect(repositoryName("https://github.com/acme/shop.git")).toBe("acme/shop");
-    expect(repositoryName("git@github.com:acme/shop.git")).toBe("acme/shop");
-    expect(repositoryName("ssh://git@git.example.com:2222/acme/shop")).toBe("acme/shop");
-    expect(repositoryName("acme/shop")).toBe("acme/shop");
-    expect(sourceLabel({ type: "git", repository: "acme/shop" })).toBe("acme/shop");
-    expect(sourceLabel({ type: "image", repository: "nginx:alpine" })).toBe("Image · nginx:alpine");
-    expect(sourceLabel({ type: "upload", repository: "site.zip" })).toBe("Upload · site.zip");
-    expect(sourceLabel({})).toBeNull();
   });
 
   test("short times and letters", () => {

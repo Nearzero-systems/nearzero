@@ -59,22 +59,6 @@
     outline-offset: 2px;
   }
 
-  .nz-project-meta {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 4px 12px;
-    padding: 8px 12px;
-    color: var(--nz-text-dim);
-  }
-
-  .nz-project-meta > span {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
   .nz-list-foot {
     margin-top: 12px;
     color: var(--nz-text-dim);

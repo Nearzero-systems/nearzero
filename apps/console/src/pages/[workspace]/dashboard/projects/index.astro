@@ -34,8 +34,7 @@ import {
 } from "../../../../lib/projects.ts";
 import { dashboardPath, projectPath, projectsPath } from "../../../../lib/routes.ts";
 
-// Projects (spec 5.1): title with Create project beside it, search (name, description or
-// domain), sort, two columns of cards, empty states, Update and Delete from each card's menu.
+// Projects (spec 5.1): title with Create project beside it, search (name or description), sort, two columns of cards, empty states, Update and Delete from each card's menu.
 // Beside them, the newest production deployments and, once there are any, recent previews.
 // The API sorts; the browser filters and re-sorts in place (client/projects.ts) so search stays
 // instant. No servers on this page: they live under Infrastructure.
@@ -87,25 +86,17 @@ if (Astro.request.method === "POST") {
 
 const query = (Astro.url.searchParams.get("q") ?? "").slice(0, 200);
 const sort = parseProjectSort(Astro.cookies.get(PROJECT_SORT_COOKIE)?.value);
-const [list, hostnames] = await Promise.all([
-  data.projects(sort),
-  // Each project's domains, read from the hostnames list (no DNS look-ups): empty for someone
-  // who can't open Domains.
-  data
-    .hostnames({})
-    .then((answer) => answer.hostnames)
-    .catch(() => []),
-]);
+const list = await data.projects(sort);
 const all = list.projects;
 const canCreate = list.can.create;
 const now = new Date();
-// The newest deployments, for each card's last deploy and pill and for the Production card.
+// The newest deployments, for each card's pill and for the Production card.
 const recent = await recentByProject((input) => data.deployments(input), all).catch(() => ({
   newest: [],
   byProject: new Map(),
 }));
 const activities = new Map(
-  all.map((project) => [project.id, activityFor(project, recent.byProject, hostnames)]),
+  all.map((project) => [project.id, activityFor(project, recent.byProject)]),
 );
 const production = productionDeployments(recent.newest, all);
 const previews = recentPreviews(Astro.url, now);
@@ -115,15 +106,9 @@ const analyticsHref = (projectId: string) =>
   `${analyticsBase}?${new URLSearchParams({ project: projectId })}`;
 const canDeployments = ctx.access.can.deployments;
 const canAnalytics = ctx.access.can.analytics;
-// Search covers the name, the description and the domains, as in the browser.
+// Search covers the name and the description, as in the browser.
 const matches = (project: (typeof all)[number]) =>
-  matchesSearch(
-    {
-      name: project.name,
-      description: [project.description, ...(activities.get(project.id)?.domains ?? [])].join("\n"),
-    },
-    query,
-  );
+  matchesSearch({ name: project.name, description: project.description }, query);
 const shown = all.filter(matches);
 const letterAvatar = (name: string) => ({
   kind: "initials" as const,
@@ -161,7 +146,7 @@ const previewLabel = (status: PreviewStatus) => PREVIEW_LABELS[status];
             <input
               type="search"
               class="nz-input nz-input--search"
-              placeholder="Search by name or domain"
+              placeholder="Search projects"
               value={query}
               data-project-search
               autocomplete="off"
@@ -210,9 +195,8 @@ const previewLabel = (status: PreviewStatus) => PREVIEW_LABELS[status];
                     <ProjectCard
                       workspace={workspace.slug}
                       project={project}
-                      activity={activities.get(project.id) ?? { latest: null, state: null, domains: [] }}
+                      activity={activities.get(project.id) ?? { state: null }}
                       analyticsHref={canAnalytics ? analyticsHref(project.id) : null}
-                      now={now}
                       hidden={!matches(project)}
                     />
                   ))}

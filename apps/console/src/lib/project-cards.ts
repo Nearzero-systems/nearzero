@@ -1,17 +1,11 @@
-import type {
-  DeploymentPage,
-  DeploymentQuery,
-  DeploymentView,
-  HostnameEntry,
-  ProjectView,
-} from "./data/index.ts";
+import type { DeploymentPage, DeploymentQuery, DeploymentView, ProjectView } from "./data/index.ts";
 import type { PillStatus } from "./projects.ts";
 import { shortPastTime } from "./time.ts";
 
 /**
- * What a project card and the Projects page's Production card show, from data the console
- * already loads: the workspace's newest deployments (GET /deployments) and its hostnames
- * (GET /domains/hostnames). No servers: a project's page never names one.
+ * What a project card and the Projects page's Production card show, from the workspace's
+ * newest deployments (GET /deployments). A project is a set of services, so its card names no
+ * domain, repository or server of its own: only its name, its service count and a pill.
  */
 
 /** A project card's pill: only while something builds or its last deploy failed. */
@@ -21,11 +15,7 @@ export interface ProjectState {
 }
 
 export interface ProjectActivity {
-  /** The project's newest deployment, if any is known. */
-  latest: DeploymentView | null;
   state: ProjectState | null;
-  /** The project's hostnames, the one to show first. */
-  domains: string[];
 }
 
 /** How many of the newest deployments the page reads in one request. */
@@ -74,48 +64,6 @@ export function projectState(deployments: readonly DeploymentView[]): ProjectSta
   return null;
 }
 
-/**
- * A project's hostnames: those of its production environments first, the ones people added
- * before automatic ones, then by name.
- */
-export function projectDomains(
-  hostnames: readonly HostnameEntry[],
-  project: Pick<ProjectView, "id" | "environments">,
-): string[] {
-  const production = new Set(
-    project.environments.filter((env) => env.isProduction).map((env) => env.id),
-  );
-  const rank = (entry: HostnameEntry) =>
-    (entry.service && production.has(entry.service.environmentId) ? 0 : 2) +
-    (entry.automatic ? 1 : 0);
-  return hostnames
-    .filter((entry) => entry.service?.projectId === project.id)
-    .sort((a, b) => rank(a) - rank(b) || a.hostname.localeCompare(b.hostname))
-    .map((entry) => entry.hostname)
-    .filter((host, index, all) => all.indexOf(host) === index);
-}
-
-/**
- * Where a deployment's code came from, in a few words: "acme/shop" for a repository (its
- * address without the host and ".git"), "Image · nginx:alpine", "Upload · site.zip".
- */
-export function sourceLabel(source: DeploymentView["source"]): string | null {
-  const repository = source.repository?.trim();
-  if (!repository) return null;
-  if (source.type === "image") return `Image · ${repository}`;
-  if (source.type === "upload") return `Upload · ${repository}`;
-  return repositoryName(repository);
-}
-
-export function repositoryName(repository: string): string {
-  const path = repository
-    .replace(/^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]+@)?[^/]+\//i, "")
-    .replace(/^[^@/\s]+@[^:/\s]+:/, "")
-    .replace(/\.git$/i, "")
-    .replace(/\/+$/, "");
-  return path || repository;
-}
-
 /** "just now", "4m ago", "3h ago", "2d ago" (the compact times of cards and short lists). */
 export function agoText(date: Date, now: Date = new Date()): string {
   const short = shortPastTime(date, now);
@@ -128,16 +76,10 @@ export function projectLetter(name: string): string {
 }
 
 export function activityFor(
-  project: Pick<ProjectView, "id" | "environments">,
+  project: Pick<ProjectView, "id">,
   deployments: ReadonlyMap<string, DeploymentView[]>,
-  hostnames: readonly HostnameEntry[],
 ): ProjectActivity {
-  const list = deployments.get(project.id) ?? [];
-  return {
-    latest: list[0] ?? null,
-    state: projectState(list),
-    domains: projectDomains(hostnames, project),
-  };
+  return { state: projectState(deployments.get(project.id) ?? []) };
 }
 
 /**
