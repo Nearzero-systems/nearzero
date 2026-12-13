@@ -84,14 +84,23 @@ export function newApplicationPath(
 /** Tabs of a service's page, per kind (spec 6.2, 8.2). Compose is one page of sections (7.2). */
 // The original's tabs first, in its order (spec 21.10), then the ones 1.0 adds.
 export const SERVICE_TABS = {
-  application: ["overview", "settings", "variables", "backups", "logs", "advanced"],
+  // Previews only for an app that builds from a Git repository (lib/previews.ts).
+  application: ["overview", "previews", "settings", "variables", "backups", "logs", "advanced"],
   database: ["overview", "settings", "variables", "backups", "logs"],
   compose: ["overview"],
 } as const;
-export type ServiceTab = "overview" | "logs" | "variables" | "advanced" | "backups" | "settings";
+export type ServiceTab =
+  | "overview"
+  | "previews"
+  | "logs"
+  | "variables"
+  | "advanced"
+  | "backups"
+  | "settings";
 
 export const SERVICE_TAB_LABELS: Record<ServiceTab, string> = {
   overview: "Overview",
+  previews: "Previews",
   logs: "Logs",
   variables: "Variables",
   advanced: "Advanced",

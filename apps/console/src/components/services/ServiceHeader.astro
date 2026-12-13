@@ -30,8 +30,8 @@ interface Props {
   hostnames: ServiceHostnames | null;
   /** A generated hostname is available (GET …/hostnames/suggestion). */
   canGenerate: boolean;
-  /** The service's tabs (Overview, Settings, Variables…). */
-  tabs?: { label: string; href: string; current: boolean }[];
+  /** The service's tabs (Overview, Settings, Variables…); Previews may carry a count. */
+  tabs?: { label: string; href: string; current: boolean; count?: number }[];
 }
 
 const { service, backHref, hostnames, canGenerate, tabs = [] } = Astro.props;

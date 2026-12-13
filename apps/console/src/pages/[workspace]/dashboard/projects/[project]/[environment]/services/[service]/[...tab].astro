@@ -2,6 +2,7 @@
 import DeployLive from "../../../../../../../../components/deploys/DeployLive.astro";
 import DeploymentLogDialog from "../../../../../../../../components/deploys/DeploymentLogDialog.astro";
 import TerminalDialog from "../../../../../../../../components/deploys/TerminalDialog.astro";
+import PreviewsPanel from "../../../../../../../../components/previews/PreviewsPanel.astro";
 import AddDomainDialog from "../../../../../../../../components/projects/AddDomainDialog.astro";
 import DeleteServiceDialog from "../../../../../../../../components/projects/DeleteServiceDialog.astro";
 import AdvancedPanel from "../../../../../../../../components/services/AdvancedPanel.astro";
@@ -17,6 +18,7 @@ import ServiceHeader from "../../../../../../../../components/services/ServiceHe
 import ServiceVariables from "../../../../../../../../components/services/ServiceVariables.astro";
 import ProjectLayout from "../../../../../../../../layouts/ProjectLayout.astro";
 import { dashboardContext } from "../../../../../../../../lib/page.ts";
+import { hasPreviews, previewsOf, usedSlots } from "../../../../../../../../lib/previews.ts";
 import { loadProjectPage, loadService } from "../../../../../../../../lib/project-page.ts";
 import { isDatabase, isRoutable } from "../../../../../../../../lib/projects.ts";
 import {
@@ -44,10 +46,11 @@ const group =
     : service.kind === "compose"
       ? "compose"
       : "database";
-// The Backups tab only for people who may see this service's backups (spec 6.2, 8.3).
+// The Backups tab only for people who may see this service's backups (spec 6.2, 8.3); Previews
+// only for an app that builds from a Git repository.
 const canSeeBackups = service.can.backups !== false;
 const tabs: readonly ServiceTab[] = SERVICE_TABS[group].filter(
-  (key) => key !== "backups" || canSeeBackups,
+  (key) => (key !== "backups" || canSeeBackups) && (key !== "previews" || hasPreviews(service)),
 );
 const tab = (Astro.params.tab ?? "overview") as ServiceTab;
 if (!tabs.includes(tab)) {
@@ -93,10 +96,13 @@ const suggestion =
 const manager = ctx.access.role === "owner" || ctx.access.role === "admin";
 const canManageDestinations =
   manager || ctx.access.capabilities.includes("backups.manage-destinations");
+// Previews: none yet (lib/previews.ts); the tab counts the open ones once there are some.
+const previews = tabs.includes("previews") ? previewsOf(service, Astro.url) : null;
 const items = tabs.map((key) => ({
   label: SERVICE_TAB_LABELS[key],
-  href: servicePath(slug, project.id, environment.id, service.id, key),
+  href: `${servicePath(slug, project.id, environment.id, service.id, key)}${key === "previews" && previews?.sample ? "?sample" : ""}`,
   current: key === tab,
+  count: key === "previews" && previews?.enabled ? usedSlots(previews) : undefined,
 }));
 const title = tab === "overview" ? service.name : `${SERVICE_TAB_LABELS[tab]} · ${service.name}`;
 ---
@@ -152,6 +158,16 @@ const title = tab === "overview" ? service.name : `${SERVICE_TAB_LABELS[tab]} ·
         service={service}
         connection={connection}
         deployments={deployments}
+      />
+    )
+  }
+  {
+    service.kind === "application" && tab === "previews" && previews && (
+      <PreviewsPanel
+        service={service}
+        view={previews}
+        workspace={slug}
+        variablesHref={servicePath(slug, project.id, environment.id, service.id, "variables")}
       />
     )
   }

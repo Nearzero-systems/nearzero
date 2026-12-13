@@ -33,6 +33,7 @@ import { initNavigation } from "./navigation.ts";
 import { initNewApplication } from "./new-application.ts";
 import { initOperations } from "./operations.ts";
 import { initPrefetch } from "./prefetch.ts";
+import { initPreviews } from "./previews.ts";
 import { initProfile } from "./profile.ts";
 import { initProjectsList } from "./projects.ts";
 import { initRouterFiles } from "./router-files.ts";
@@ -131,6 +132,7 @@ function boot(): void {
   initGitSource();
   initBackups();
   initCompose();
+  initPreviews();
   // The server dialog and the one live state of every server on the page (spec 32.1).
   initServerDialog();
   initAppAddress();
