@@ -138,14 +138,6 @@ const activityAt = latestAt ?? project.createdAt;
       }
     </div>
   </div>
-  {
-    latest && (
-      <p class="nz-project-commit">
-        <Icon name="commit" size={14} />
-        <span class="nz-truncate" title={latest.title}>{latest.title}</span>
-      </p>
-    )
-  }
   <p class="nz-project-meta">
     <time datetime={activityAt.toISOString()} title={fullDate(activityAt)}>
       {latestAt ? agoText(latestAt, now) : `Created ${agoText(project.createdAt, now)}`}

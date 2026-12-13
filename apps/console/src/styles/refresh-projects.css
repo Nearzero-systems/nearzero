@@ -138,7 +138,6 @@
     height: 14px;
   }
 
-  .nz-project-commit,
   .nz-projects-page .nz-project-meta {
     display: flex;
     align-items: center;
@@ -146,7 +145,6 @@
     min-width: 0;
   }
 
-  .nz-project-commit > svg,
   .nz-project-source > svg {
     flex: none;
     color: var(--nz-text-dim);
@@ -279,7 +277,6 @@
       align-items: center;
     }
 
-    .nz-project-commit,
     .nz-projects-page .nz-project-meta,
     .nz-project-analytics,
     .nz-project-count {
