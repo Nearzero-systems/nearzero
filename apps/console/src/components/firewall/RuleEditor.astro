@@ -1,0 +1,136 @@
+---
+import { KIND_LABELS, NEW_RULE_KINDS, NOT_AVAILABLE } from "../../lib/firewall.ts";
+import Button from "../ui/Button.astro";
+import Field from "../ui/Field.astro";
+import Icon from "../ui/Icon.astro";
+
+/**
+ * The rule editor on Firewall → Rules: a panel beside the table on wide screens, the whole page
+ * on phones. It is filled in the browser (client/firewall.ts) for the rule picked, or a new one;
+ * each kind shows its own fields. Save change adds the edit to the unpublished changes; with no
+ * firewall in the control plane yet it is not available outside the development sample.
+ */
+interface Props {
+  serverName: string;
+  domains: string[];
+  addressesHref: string;
+  editable: boolean;
+}
+
+const { serverName, domains, addressesHref, editable } = Astro.props;
+---
+
+<aside class="nz-card nz-fw-editor" data-fw-editor hidden aria-labelledby="nz-fw-editor-title">
+  <button type="button" class="nz-fw-editor-back" data-fw-cancel>
+    <Icon name="chevron-left" />
+    <span class="nz-truncate">Firewall · {serverName}</span>
+  </button>
+  <div class="nz-fw-editor-head">
+    <div class="min-w-0">
+      <h2 class="nz-fw-card-title" id="nz-fw-editor-title" data-fw-editor-title>Edit rule</h2>
+      <p class="nz-fw-editor-meta nz-dim" data-fw-editor-meta></p>
+    </div>
+    <Button variant="icon" icon="close" label="Close" class="nz-fw-editor-close" data-fw-cancel />
+  </div>
+  <form class="nz-form nz-fw-editor-form" data-scripted data-fw-editor-form novalidate>
+    <div data-fw-group="kind">
+      <Field
+        id="nz-fw-kind"
+        name="kind"
+        label="Kind"
+        as="select"
+        options={NEW_RULE_KINDS.map((kind) => ({ value: kind, label: KIND_LABELS[kind] }))}
+      />
+    </div>
+    <Field id="nz-fw-name" name="name" label="Name" autocomplete="off" maxlength={80} />
+    <div data-field data-fw-group="domains">
+      <label class="nz-label" for="nz-fw-domains-input">Domains</label>
+      <div class="nz-fw-chips" data-fw-chips="domains">
+        <ul class="nz-fw-chip-list" data-fw-chip-list></ul>
+        <input
+          id="nz-fw-domains-input"
+          class="nz-fw-chip-input"
+          list="nz-fw-domain-options"
+          placeholder="Add domain"
+          autocomplete="off"
+          spellcheck="false"
+          aria-describedby="nz-fw-domains-hint"
+        />
+      </div>
+      <datalist id="nz-fw-domain-options">
+        {domains.map((domain) => <option value={domain} />)}
+      </datalist>
+      <p class="nz-hint" id="nz-fw-domains-hint" data-fw-domains-hint>Leave it empty for every domain on this server.</p>
+      <p class="nz-field-error" data-fw-chip-error hidden></p>
+    </div>
+    <div data-field data-fw-group="addresses">
+      <label class="nz-label" for="nz-fw-allow-value">Allowed addresses</label>
+      <div class="nz-fw-address-box">
+        <div class="nz-fw-address-add" data-fw-address-add>
+          <input id="nz-fw-allow-value" class="nz-fw-bare-input nz-code" placeholder="An address or a range" autocomplete="off" spellcheck="false" data-fw-address-value />
+          <input class="nz-fw-bare-input" placeholder="Note" aria-label="Note" autocomplete="off" maxlength={60} data-fw-address-note />
+          <Button variant="ghost" data-fw-address-add-button>Add</Button>
+        </div>
+        <ul class="nz-fw-addresses" data-fw-address-list></ul>
+      </div>
+      <p class="nz-field-error" data-fw-address-error hidden></p>
+    </div>
+    <div data-fw-group="answer">
+      <Field
+        id="nz-fw-answer"
+        name="answer"
+        label="Everyone else gets"
+        as="select"
+        options={[
+          { value: "403", label: "403 Forbidden" },
+          { value: "404", label: "404 Not Found" },
+        ]}
+      />
+    </div>
+    <p class="nz-fw-lockout" data-fw-group="addresses" data-fw-lockout hidden>
+      <span class="nz-fw-lockout-ok"><Icon name="check" /></span>
+      <span class="nz-fw-lockout-warn"><Icon name="alert" /></span>
+      <span data-fw-lockout-text></span>
+    </p>
+    <div data-field data-fw-group="countries">
+      <label class="nz-label" for="nz-fw-countries-input">Countries</label>
+      <div class="nz-fw-chips" data-fw-chips="countries">
+        <ul class="nz-fw-chip-list" data-fw-chip-list></ul>
+        <input id="nz-fw-countries-input" class="nz-fw-chip-input" placeholder="Add a two-letter code, like NL" autocomplete="off" spellcheck="false" maxlength={2} />
+      </div>
+      <p class="nz-hint">Countries come from where each address block is registered, so a VPN can show another one.</p>
+      <p class="nz-field-error" data-fw-chip-error hidden></p>
+    </div>
+    <div data-field data-fw-group="paths">
+      <label class="nz-label" for="nz-fw-paths-input">Paths</label>
+      <div class="nz-fw-chips" data-fw-chips="paths">
+        <ul class="nz-fw-chip-list" data-fw-chip-list></ul>
+        <input id="nz-fw-paths-input" class="nz-fw-chip-input nz-code" placeholder="Add a path, like /.env" autocomplete="off" spellcheck="false" />
+      </div>
+      <p class="nz-hint">A request whose path starts with one of these is answered 404.</p>
+      <p class="nz-field-error" data-fw-chip-error hidden></p>
+    </div>
+    <div class="nz-fw-pair" data-fw-group="rate">
+      <Field id="nz-fw-per-second" name="perSecond" label="Requests a second" type="number" min="1" max="10000" inputmode="numeric" hint="Per address." />
+      <Field id="nz-fw-burst" name="burst" label="Burst" type="number" min="1" max="100000" inputmode="numeric" hint="Allowed at once before it slows." />
+    </div>
+    <div data-fw-group="at-once">
+      <Field id="nz-fw-at-once" name="atOnce" label="Requests at once" type="number" min="1" max="10000" inputmode="numeric" hint="Per address; more wait for a 429." />
+    </div>
+    <p class="nz-dim" data-fw-group="blocked">
+      The addresses it drops are kept on <a class="nz-text-link" href={addressesHref}>Addresses</a>.
+    </p>
+    <div class="nz-fw-tested" data-fw-tested>
+      <p class="nz-fw-tested-title">Tested on the last 24 hours</p>
+      <p class="nz-dim" data-fw-tested-text></p>
+    </div>
+    <p class="nz-field-error" data-fw-editor-error hidden></p>
+    <div class="nz-fw-editor-foot">
+      <p class="nz-dim nz-fw-editor-note">Saving adds it to the unpublished changes.</p>
+      <div class="nz-fw-editor-buttons">
+        <Button variant="outline" data-fw-cancel>Cancel</Button>
+        <Button variant="primary" type="submit" disabled={!editable} title={editable ? undefined : NOT_AVAILABLE}>Save change</Button>
+      </div>
+    </div>
+  </form>
+</aside>

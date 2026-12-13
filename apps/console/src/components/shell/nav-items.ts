@@ -9,6 +9,7 @@ export type NavKey =
   | "analytics"
   | "servers"
   | "domains"
+  | "firewall"
   | "settings"
   | "profile";
 
@@ -89,6 +90,15 @@ export function navGroups(workspace: string, options: NavShown) {
       label: "Domains",
       icon: "domains",
       href: dashboardPath(workspace, "domains"),
+    });
+  }
+  // Each server's router checks its own requests, so Firewall is for the people who see Servers.
+  if (options.servers !== false) {
+    infrastructure.push({
+      key: "firewall",
+      label: "Firewall",
+      icon: "shield",
+      href: dashboardPath(workspace, "firewall"),
     });
   }
   return { main, infrastructure };

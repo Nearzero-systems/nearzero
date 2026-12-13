@@ -110,6 +110,27 @@ export function servicePath(
   return dashboardPath(workspace, tab === "overview" ? base : `${base}/${tab}`);
 }
 
+/** Infrastructure → Firewall: its four tabs, each for one server (?server=). */
+export const FIREWALL_SECTIONS = [
+  { key: "overview", label: "Overview", path: "" },
+  { key: "rules", label: "Rules", path: "rules" },
+  { key: "addresses", label: "Addresses", path: "addresses" },
+  { key: "settings", label: "Settings", path: "settings" },
+] as const;
+export type FirewallSection = (typeof FIREWALL_SECTIONS)[number]["key"];
+
+export function firewallPath(
+  workspace: string,
+  section: FirewallSection = "overview",
+  query: Record<string, string | undefined> = {},
+): string {
+  const entry = FIREWALL_SECTIONS.find((item) => item.key === section);
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) if (value) params.set(key, value);
+  const search = params.toString();
+  return `${dashboardPath(workspace, `firewall${entry?.path ? `/${entry.path}` : ""}`)}${search ? `?${search}` : ""}`;
+}
+
 export function settingsPath(workspace: string, key: SettingsKey = "about"): string {
   const entry = SETTINGS_ENTRIES.find((item) => item.key === key);
   return dashboardPath(workspace, `settings${entry?.path ? `/${entry.path}` : ""}`);

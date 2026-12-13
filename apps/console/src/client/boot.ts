@@ -17,6 +17,7 @@ import { initDeployButtons } from "./deploys.ts";
 import { initDialogs, openMarkedDialogs } from "./dialogs.ts";
 import { initAddDomain } from "./domains.ts";
 import { initEnvironmentDialogs } from "./environments.ts";
+import { initFirewall } from "./firewall.ts";
 import { initForms } from "./forms.ts";
 import { initGitImport } from "./git-import.ts";
 import { initGitProviders } from "./git-providers.ts";
@@ -139,6 +140,8 @@ function boot(): void {
   initAnalytics();
   initMonitoring();
   initChannels();
+  // Infrastructure → Firewall: the rule editor and the address lists, on the page only.
+  initFirewall();
 
   const routed = document.querySelector('meta[name="astro-view-transitions-enabled"]') !== null;
   if (routed) {

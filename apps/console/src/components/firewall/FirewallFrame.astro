@@ -1,0 +1,155 @@
+---
+import AppShell from "../../layouts/AppShell.astro";
+import { NOT_AVAILABLE, plural, STRICT_DURATIONS } from "../../lib/firewall.ts";
+import type { FirewallPage } from "../../lib/firewall-page.ts";
+import { dashboardPath, FIREWALL_SECTIONS } from "../../lib/routes.ts";
+import NoAccessShell from "../settings/NoAccessShell.astro";
+import Button from "../ui/Button.astro";
+import Dialog from "../ui/Dialog.astro";
+import EmptyState from "../ui/EmptyState.astro";
+import Field from "../ui/Field.astro";
+import Icon from "../ui/Icon.astro";
+import LinkTabs from "../ui/LinkTabs.astro";
+import PageHead from "../ui/PageHead.astro";
+
+/**
+ * The frame every Firewall page shares: the title with Strict mode, the server switcher (each
+ * server's router checks its own requests), the four tabs, and the Strict mode dialog. Without a
+ * server there is nothing to set: it says where servers are added.
+ */
+interface Props {
+  page: FirewallPage;
+}
+
+const { page } = Astro.props;
+const { ctx, server, servers, state, section } = page;
+const sectionPath = page.href(section).split("?")[0];
+const counts = state
+  ? {
+      rules: state.draft.length,
+      addresses: state.blocked.length + state.allowed.length,
+    }
+  : null;
+const tabs = FIREWALL_SECTIONS.map((item) => ({
+  label: item.label,
+  href: page.href(item.key),
+  current: item.key === section,
+  ...(item.key === "rules" && counts ? { count: counts.rules } : {}),
+  ...(item.key === "addresses" && counts ? { count: counts.addresses } : {}),
+}));
+// A few servers sit side by side as a segmented row; more, and on phones, a select.
+const few = servers.length <= 5;
+const serverHref = (id: string) =>
+  page.href(section, {
+    server: id === servers[0]?.id ? undefined : id,
+    range: page.sample && page.range !== "24h" ? page.range : undefined,
+  });
+const strict = state?.strict;
+const canManageServers =
+  ctx.access.role === "owner" ||
+  ctx.access.role === "admin" ||
+  ctx.access.capabilities.includes("servers.manage");
+---
+
+{
+  !page.allowed ? (
+    <NoAccessShell ctx={ctx} title="Firewall" active="firewall" />
+  ) : (
+    <AppShell ctx={ctx} title="Firewall" active="firewall">
+      <div class="nz-fill nz-fw" data-fw-page data-fw-sample={page.sample ? "" : undefined}>
+        <PageHead title="Firewall">
+          {server && (
+            <Button variant="outline" data-dialog-open="nz-fw-strict" data-fw-strict-button title="Strict mode: off">
+              Strict mode
+            </Button>
+          )}
+        </PageHead>
+        {server && state ? (
+          <>
+            <div class="nz-fw-head">
+              <div class="nz-fw-server-row" data-few={few ? "true" : undefined}>
+                <span class="nz-fw-server-label" id="nz-fw-server-label">Server</span>
+                {few && (
+                  <nav class="nz-segmented nz-range-group nz-fw-servers" aria-labelledby="nz-fw-server-label">
+                    {servers.map((item) => (
+                      <a
+                        class="nz-segment"
+                        href={serverHref(item.id)}
+                        data-active={item.id === server.id ? "true" : undefined}
+                        aria-current={item.id === server.id ? "page" : undefined}
+                      >
+                        {item.name}
+                      </a>
+                    ))}
+                  </nav>
+                )}
+                <form class="nz-fw-server-pick" method="get" action={sectionPath} data-filter-form>
+                  <label class="nz-select-wrap">
+                    <span class="nz-visually-hidden">Server</span>
+                    <select class="nz-select nz-select--toolbar" name="server" data-default={servers[0]?.id}>
+                      {servers.map((item) => (
+                        <option value={item.id} selected={item.id === server.id}>{item.name}</option>
+                      ))}
+                    </select>
+                    <Icon name="chevron-down" />
+                  </label>
+                  {page.sample && <input type="hidden" name="sample" value="1" />}
+                  {page.sample && page.range !== "24h" && <input type="hidden" name="range" value={page.range} />}
+                </form>
+                <p class="nz-dim nz-fw-server-note">Each server's router checks its own requests.</p>
+              </div>
+              <LinkTabs label="Firewall sections" items={tabs} class="nz-fw-tabs" />
+            </div>
+            <slot />
+          </>
+        ) : (
+          <div class="nz-body">
+            <EmptyState title="No servers yet" text="Each server's router runs its own firewall. Add a server to set one.">
+              {canManageServers && (
+                <Button variant="primary" href={dashboardPath(ctx.workspace.slug, "servers")}>Open Servers</Button>
+              )}
+            </EmptyState>
+          </div>
+        )}
+      </div>
+      <Fragment slot="dialogs">
+        {server && strict && (
+          <Dialog
+            id="nz-fw-strict"
+            title="Strict mode"
+            description={`For a set time, every domain on ${server.name} gets ${plural(strict.perSecond, "request", "requests")} a second and ${strict.atOnce} at once per address. It turns itself off.`}
+          >
+            <form class="nz-form" data-scripted data-fw-strict-form novalidate>
+              <Field
+                id="nz-fw-strict-for"
+                name="minutes"
+                label="Turn off after"
+                as="select"
+                options={STRICT_DURATIONS.map((item) => ({
+                  value: String(item.minutes),
+                  label: item.label,
+                  selected: item.minutes === strict.minutes,
+                }))}
+              />
+              <p class="nz-hint">
+                Allowed addresses are left alone. Use it while something floods the server; the
+                limits are set under Settings.
+              </p>
+              <div class="nz-dialog-foot">
+                <Button variant="outline" data-dialog-close>Cancel</Button>
+                <Button
+                  variant="primary"
+                  type="submit"
+                  disabled={!page.sample}
+                  title={page.sample ? undefined : NOT_AVAILABLE}
+                >
+                  Turn on
+                </Button>
+              </div>
+            </form>
+          </Dialog>
+        )}
+      </Fragment>
+    </AppShell>
+  )
+}

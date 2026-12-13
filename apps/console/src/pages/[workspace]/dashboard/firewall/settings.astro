@@ -1,0 +1,124 @@
+---
+import FirewallFrame from "../../../../components/firewall/FirewallFrame.astro";
+import Button from "../../../../components/ui/Button.astro";
+import Field from "../../../../components/ui/Field.astro";
+import { listText, NOT_AVAILABLE, STRICT_DURATIONS } from "../../../../lib/firewall.ts";
+import { firewallPage } from "../../../../lib/firewall-page.ts";
+
+// Firewall → Settings: where the chosen server's router takes each visitor's address from (the
+// connection, or a proxy in front such as Cloudflare, trusted only from its address ranges), the
+// strict mode limits, and the defaults new rate limits start from. With no firewall in the
+// control plane yet, Save is not available outside the development sample.
+const page = await firewallPage(Astro, "settings");
+if (page instanceof Response) return page;
+const { server, state } = page;
+const editable = page.sample;
+const source = state?.source;
+const proxied = [...new Set(page.proxied.map((item) => item.by))];
+const behind = (by: string) =>
+  page.proxied.filter((item) => item.by === by).map((item) => item.hostname);
+---
+
+<FirewallFrame page={page}>
+  {server && state && source && (
+    <div class="nz-body nz-fw-body">
+      <form class="nz-fw-settings" data-scripted data-fw-settings-form novalidate>
+        <section class="nz-card nz-fw-setting" aria-labelledby="nz-fw-source-title">
+          <div class="nz-fw-list-head">
+            <h2 class="nz-fw-card-title" id="nz-fw-source-title">Where addresses come from</h2>
+            <p class="nz-dim">Blocked addresses, allow lists and limits all count by the visitor's address.</p>
+          </div>
+          <fieldset class="nz-fw-choices">
+            <legend class="nz-visually-hidden">Where addresses come from</legend>
+            <label class="nz-fw-choice">
+              <input type="radio" name="source" value="connection" checked={source.kind === "connection"} data-fw-source />
+              <span>
+                <span class="nz-fw-choice-title">The connection</span>
+                <span class="nz-dim">The address that connected to the server. Right when nothing sits in front of it.</span>
+              </span>
+            </label>
+            <label class="nz-fw-choice">
+              <input type="radio" name="source" value="proxy" checked={source.kind !== "connection"} data-fw-source />
+              <span>
+                <span class="nz-fw-choice-title">A proxy in front</span>
+                <span class="nz-dim">Such as Cloudflare. The proxy says who the visitor is, and only the proxy is believed.</span>
+              </span>
+            </label>
+          </fieldset>
+          <div class="nz-fw-proxy" data-fw-proxy hidden={source.kind === "connection"}>
+            <Field
+              id="nz-fw-proxy-kind"
+              name="proxy"
+              label="Proxy"
+              as="select"
+              data-fw-proxy-kind
+              options={[
+                { value: "cloudflare", label: "Cloudflare", selected: source.kind !== "proxy" },
+                { value: "proxy", label: "Another proxy", selected: source.kind === "proxy" },
+              ]}
+            />
+            <p class="nz-dim nz-fw-proxy-text" data-fw-proxy-for="cloudflare" hidden={source.kind === "proxy"}>
+              The visitor's address is read from <code>CF-Connecting-IP</code>, and only on requests
+              from Cloudflare's published address ranges. Anyone else is counted by their own address.
+            </p>
+            <div class="nz-fw-proxy-other" data-fw-proxy-for="proxy" hidden={source.kind !== "proxy"}>
+              <Field id="nz-fw-proxy-header" name="header" label="Header" value={source.header} class="nz-code" autocomplete="off" spellcheck="false" hint="The last address in it is the visitor's." />
+              <Field
+                id="nz-fw-proxy-ranges"
+                name="ranges"
+                label="Its address ranges"
+                as="textarea"
+                rows={3}
+                value={source.ranges.join("\n")}
+                class="nz-code"
+                placeholder="192.0.2.0/24"
+                spellcheck="false"
+                hint="One per line. The header is believed only on requests from these."
+              />
+            </div>
+          </div>
+          {proxied.length > 0 && (
+            <p class="nz-inline-note nz-fw-proxied">
+              {proxied.map((by) => `${listText(behind(by))} ${behind(by).length === 1 ? "points" : "point"} through ${by}.`).join(" ")}
+            </p>
+          )}
+        </section>
+
+        <section class="nz-card nz-fw-setting" aria-labelledby="nz-fw-strict-title">
+          <div class="nz-fw-list-head">
+            <h2 class="nz-fw-card-title" id="nz-fw-strict-title">Strict mode</h2>
+            <p class="nz-dim">The limits every domain on {server.name} gets while strict mode is on. Allowed addresses are left alone.</p>
+          </div>
+          <div class="nz-fw-pair nz-fw-triple">
+            <Field id="nz-fw-strict-second" name="strictPerSecond" label="Requests a second" type="number" min="1" max="10000" inputmode="numeric" value={String(state.strict.perSecond)} hint="Per address." />
+            <Field id="nz-fw-strict-once" name="strictAtOnce" label="Requests at once" type="number" min="1" max="10000" inputmode="numeric" value={String(state.strict.atOnce)} hint="Per address." />
+            <Field
+              id="nz-fw-strict-minutes"
+              name="strictMinutes"
+              label="Turns off after"
+              as="select"
+              options={STRICT_DURATIONS.map((item) => ({ value: String(item.minutes), label: item.label, selected: item.minutes === state.strict.minutes }))}
+            />
+          </div>
+        </section>
+
+        <section class="nz-card nz-fw-setting" aria-labelledby="nz-fw-defaults-title">
+          <div class="nz-fw-list-head">
+            <h2 class="nz-fw-card-title" id="nz-fw-defaults-title">Rate limit defaults</h2>
+            <p class="nz-dim">What a new Rate limit or Requests at once rule starts with. Rules keep their own once saved.</p>
+          </div>
+          <div class="nz-fw-pair nz-fw-triple">
+            <Field id="nz-fw-default-second" name="perSecond" label="Requests a second" type="number" min="1" max="10000" inputmode="numeric" value={String(state.defaults.perSecond)} hint="Per address." />
+            <Field id="nz-fw-default-burst" name="burst" label="Burst" type="number" min="1" max="100000" inputmode="numeric" value={String(state.defaults.burst)} hint="Allowed at once before it slows." />
+            <Field id="nz-fw-default-once" name="atOnce" label="Requests at once" type="number" min="1" max="10000" inputmode="numeric" value={String(state.defaults.atOnce)} hint="Per address." />
+          </div>
+          <p class="nz-dim nz-fw-foot">Over a limit, a request is answered 429 Too Many Requests.</p>
+        </section>
+
+        <div class="nz-fw-save">
+          <Button variant="primary" type="submit" disabled={!editable} title={editable ? undefined : NOT_AVAILABLE}>Save settings</Button>
+        </div>
+      </form>
+    </div>
+  )}
+</FirewallFrame>
