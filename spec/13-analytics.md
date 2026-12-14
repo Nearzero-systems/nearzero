@@ -1,8 +1,8 @@
 # 13. Analytics (request logs)
 
-Analytics shows the requests that the Nearzero host's router handled, for every workspace on the install. Instance administrators see all of it. Since 32.13, a member holding the "See Analytics" capability sees only requests to services they were given, and the sidebar item shows for them too. Turning request logging on or off, cleaning it up and "Delete all" stay with instance administrators.
+Analytics shows the requests that the routers of the Nearzero host and every server handled (37.1), for every workspace on the install. Instance administrators see all of it. Since 32.13, a member holding the "See Analytics" capability sees only requests to services they were given, and the sidebar item shows for them too. Turning request logging on or off, cleaning it up and "Delete all" stay with instance administrators.
 
-Scope in 1.0: the Nearzero host's router. Requests to apps on other servers are not included; the page says so ("Requests to apps on other servers are not counted yet."). Decision D1's runner makes per-server logs possible later.
+Scope in 1.0: the Nearzero host's router. Since 37.1, every server's router: Analytics reads each server's request log the same way.
 
 ## 13.1 Recording
 
