@@ -36,7 +36,7 @@ To upgrade, run the same command again. Your settings and data stay, and each se
 Pick any version from [Releases](https://github.com/Nearzero-systems/nearzero/releases):
 
 ```bash
-VERSION=1.4.2
+VERSION=1.4.3
 curl -fsSLO "https://cdn.nearzero.dev/v$VERSION/install.sh"
 curl -fsSLO "https://cdn.nearzero.dev/v$VERSION/install.sh.sha256"
 sha256sum -c install.sh.sha256 && sudo bash install.sh
