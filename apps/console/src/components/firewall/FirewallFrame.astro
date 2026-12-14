@@ -1,8 +1,18 @@
 ---
+import type { FirewallConfig } from "@nearzero/shared";
 import AppShell from "../../layouts/AppShell.astro";
-import { NOT_AVAILABLE, plural, STRICT_DURATIONS } from "../../lib/firewall.ts";
+import {
+  draftChanges,
+  draftChangesText,
+  type FirewallRule,
+  NO_EDIT,
+  plural,
+  ruleToConfig,
+  STRICT_DURATIONS,
+} from "../../lib/firewall.ts";
 import type { FirewallPage } from "../../lib/firewall-page.ts";
 import { dashboardPath, FIREWALL_SECTIONS } from "../../lib/routes.ts";
+import { calendarTime, relativeTime } from "../../lib/time.ts";
 import NoAccessShell from "../settings/NoAccessShell.astro";
 import Button from "../ui/Button.astro";
 import Dialog from "../ui/Dialog.astro";
@@ -15,8 +25,12 @@ import PageHead from "../ui/PageHead.astro";
 /**
  * The frame every Firewall page shares: the title row with the Server dropdown (each server's
  * router checks its own requests) and Strict mode at the right (spec 21.15), the four tabs under
- * it, and the Strict mode dialog. Without a server there is nothing to set: it says where servers
- * are added.
+ * it, what the server runs ("Published 3 minutes ago by Dana", "Applying…"), the bar with the
+ * draft's unpublished changes, Discard and Publish (spec 37.2), and the Strict mode dialog.
+ * Without a server there is nothing to set: it says where servers are added.
+ *
+ * The draft as a whole is embedded as JSON (`data-fw-state`): every page saves its part of it
+ * (client/firewall.ts).
  */
 interface Props {
   page: FirewallPage;
@@ -39,6 +53,57 @@ const tabs = FIREWALL_SECTIONS.map((item) => ({
   ...(item.key === "addresses" && counts ? { count: counts.addresses } : {}),
 }));
 const strict = state?.strict;
+const view = state?.view ?? null;
+const now = new Date();
+// The sample has no API answer: its configs come from its rules and lists.
+const asConfig = (rules: FirewallRule[]): FirewallConfig | null =>
+  state
+    ? {
+        rules: rules.map(ruleToConfig),
+        blocked: state.blocked,
+        allowed: state.allowed,
+        source: { kind: state.source.kind, ranges: state.source.ranges },
+        strict: {
+          ...state.strict,
+          minutes: state.strict.minutes as FirewallConfig["strict"]["minutes"],
+        },
+        defaults: state.defaults,
+      }
+    : null;
+const published = view?.published ?? (state ? asConfig(state.published) : null);
+const draft = view ? (view.draft ?? view.published) : state ? asConfig(state.draft) : null;
+const editable = page.sample || view?.canEdit === true;
+// Strict mode applies at once with the limits the server runs, not a draft's.
+const strictNow = published?.strict ?? strict;
+const changes = published && draft ? draftChanges(published, draft) : [];
+const changesText = draftChangesText(changes);
+const strictUntil = view?.strictUntil ? new Date(view.strictUntil) : null;
+const status = !view
+  ? null
+  : view.publishedAt
+    ? `Published ${relativeTime(new Date(view.publishedAt), now)}${view.publishedBy ? ` by ${view.publishedBy}` : ""}.`
+    : "Not published yet: the server runs only the built in rule.";
+const applying = view?.applying
+  ? view.applyError
+    ? `Not applied yet: ${view.applyError}`
+    : "Applying…"
+  : null;
+const savedBy =
+  view?.draft && view.draftSavedAt
+    ? `Saved ${relativeTime(new Date(view.draftSavedAt), now)}${view.draftSavedBy ? ` by ${view.draftSavedBy}` : ""}.`
+    : "";
+const frameJson =
+  server && published && draft
+    ? JSON.stringify({
+        target: server.id,
+        serverName: server.name,
+        revision: view?.revision ?? 0,
+        editable,
+        sample: page.sample,
+        published,
+        draft,
+      }).replaceAll("<", "\\u003c")
+    : "";
 const canManageServers =
   ctx.access.role === "owner" ||
   ctx.access.role === "admin" ||
@@ -75,9 +140,15 @@ const canManageServers =
               {page.sample && page.range !== "24h" && <input type="hidden" name="range" value={page.range} />}
             </form>
           )}
-          {server && (
-            <Button variant="outline" data-dialog-open="nz-fw-strict" data-fw-strict-button title="Strict mode: off">
-              Strict mode
+          {server && state && (
+            <Button
+              variant="outline"
+              data-dialog-open="nz-fw-strict"
+              data-fw-strict-button
+              data-on={strictUntil ? "true" : undefined}
+              title={strictUntil ? `Strict mode: on until ${calendarTime(strictUntil, now)}` : "Strict mode: off"}
+            >
+              {strictUntil ? "Strict mode on" : "Strict mode"}
             </Button>
           )}
         </PageHead>
@@ -85,6 +156,27 @@ const canManageServers =
           <>
             <div class="nz-fw-head">
               <LinkTabs label="Firewall sections" items={tabs} class="nz-fw-tabs" />
+            </div>
+            <script type="application/json" data-fw-state set:html={frameJson} />
+            <div class="nz-fw-frame-bar">
+              {status && (
+                <p class="nz-dim nz-fw-status" data-fw-status>
+                  {status}{applying && <> <span class="nz-fw-applying" data-fw-applying>{applying}</span></>}
+                </p>
+              )}
+              <div class="nz-fw-unpublished" data-fw-bar hidden={changes.length === 0}>
+                <p class="min-w-0">
+                  <strong data-fw-bar-count>{changesText.count}:</strong>{" "}
+                  <span class="nz-dim" data-fw-bar-text>{changesText.sentence}</span>{" "}
+                  <span class="nz-dim" data-fw-bar-saved>{savedBy}</span>
+                </p>
+                <div class="nz-fw-bar-actions">
+                  <Button variant="outline" data-fw-discard disabled={!editable} title={editable ? undefined : NO_EDIT}>Discard</Button>
+                  <Button variant="primary" data-fw-publish disabled={!editable} title={editable ? undefined : NO_EDIT}>
+                    Publish to {server.name}
+                  </Button>
+                </div>
+              </div>
             </div>
             <slot />
           </>
@@ -99,11 +191,28 @@ const canManageServers =
         )}
       </div>
       <Fragment slot="dialogs">
-        {server && strict && (
+        {server && strictNow && strictUntil && (
           <Dialog
             id="nz-fw-strict"
             title="Strict mode"
-            description={`For a set time, every domain on ${server.name} gets ${plural(strict.perSecond, "request", "requests")} a second and ${strict.atOnce} at once per address. It turns itself off.`}
+            description={`Every domain on ${server.name} gets ${plural(strictNow.perSecond, "request", "requests")} a second and ${strictNow.atOnce} at once per address until ${calendarTime(strictUntil, now)}. It turns itself off then.`}
+          >
+            <form class="nz-form" data-scripted data-fw-strict-form data-off novalidate>
+              <p class="nz-hint">Turning it off applies at once.</p>
+              <div class="nz-dialog-foot">
+                <Button variant="outline" data-dialog-close>Cancel</Button>
+                <Button variant="primary" type="submit" disabled={!editable} title={editable ? undefined : NO_EDIT}>
+                  Turn off
+                </Button>
+              </div>
+            </form>
+          </Dialog>
+        )}
+        {server && strictNow && !strictUntil && (
+          <Dialog
+            id="nz-fw-strict"
+            title="Strict mode"
+            description={`For a set time, every domain on ${server.name} gets ${plural(strictNow.perSecond, "request", "requests")} a second and ${strictNow.atOnce} at once per address. It turns itself off.`}
           >
             <form class="nz-form" data-scripted data-fw-strict-form novalidate>
               <Field
@@ -114,21 +223,17 @@ const canManageServers =
                 options={STRICT_DURATIONS.map((item) => ({
                   value: String(item.minutes),
                   label: item.label,
-                  selected: item.minutes === strict.minutes,
+                  selected: item.minutes === strictNow.minutes,
                 }))}
               />
               <p class="nz-hint">
-                Allowed addresses are left alone. Use it while something floods the server; the
-                limits are set under Settings.
+                It applies at once, without Publish. Allowed addresses are left alone. Use it while
+                something floods the server. Its limits are set under Settings and used here once
+                published.
               </p>
               <div class="nz-dialog-foot">
                 <Button variant="outline" data-dialog-close>Cancel</Button>
-                <Button
-                  variant="primary"
-                  type="submit"
-                  disabled={!page.sample}
-                  title={page.sample ? undefined : NOT_AVAILABLE}
-                >
+                <Button variant="primary" type="submit" disabled={!editable} title={editable ? undefined : NO_EDIT}>
                   Turn on
                 </Button>
               </div>

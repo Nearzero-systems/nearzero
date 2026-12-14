@@ -1,11 +1,12 @@
+import type { FirewallConfig, FirewallRuleConfig, FirewallView } from "@nearzero/shared";
 import { iconSvg } from "./icons.ts";
 
 /**
- * The Firewall pages' data (Infrastructure → Firewall). There is no firewall in the control
- * plane yet, so `firewallState` answers what every server has today: the built-in "Requests to
- * the IP address" rule (always on since 1.4.0) and the other rules present but off and empty,
- * with no counts. A development build opened with ?sample loads firewall-sample.ts instead, so
- * the populated pages can be looked at; production builds leave that module out.
+ * The Firewall pages' data (Infrastructure → Firewall). `firewallState` draws a server's
+ * firewall from the API (GET /servers/:id/firewall, spec 37.2): the published rules, and the
+ * draft the pages edit (the same as published when there is none). The firewall counts nothing
+ * yet, so there are no counts. A development build opened with ?sample loads firewall-sample.ts
+ * instead, so the populated pages can be looked at; production builds leave that module out.
  *
  * The rows the Rules and Addresses pages draw are HTML strings from this module, so the server's
  * first paint and the browser's redraws after an edit (client/firewall.ts) are the same markup.
@@ -54,6 +55,8 @@ export interface FirewallRule {
   last24h: number | null;
   /** What testing it on the last 24 hours found; null without request logs. */
   tested: { requests: number; addresses: number; fromList: number } | null;
+  /** Domains it covers that the person may not see (spec 32.23a): named only as a count. */
+  hiddenDomains?: number;
 }
 
 export interface StoppedAddress {
@@ -106,6 +109,8 @@ export interface FirewallState {
   defaults: { perSecond: number; burst: number; atOnce: number };
   counts: FirewallCounts | null;
   sample: boolean;
+  /** The API's answer; null in the development sample. */
+  view: FirewallView | null;
 }
 
 /** What the browser needs to edit the rules in place (embedded as JSON on the Rules page). */
@@ -126,6 +131,8 @@ export interface FirewallClientData {
 }
 
 export const NOT_AVAILABLE = "Not available yet";
+/** Why the controls are off for someone who may see a server but not change it (spec 37.2). */
+export const NO_EDIT = "Only people who manage this server can change its firewall.";
 /**
  * Why a count is empty. The firewall doesn't count anything yet (spec 37.2), whether or not the
  * server's request logs are on, so the note says that and nothing about the logs' switch.
@@ -186,40 +193,103 @@ export function blankRule(kind: RuleKind, id: string): FirewallRule {
   };
 }
 
-/** Every server's rules today: the built-in one on, the rest present and off. */
-function currentRules(): FirewallRule[] {
-  return (
-    [
-      "blocked-addresses",
-      "blocked-countries",
-      "ip-address",
-      "allow-only",
-      "scanner-paths",
-      "rate-limit",
-    ] as const
-  ).map((kind) => blankRule(kind, kind));
-}
-
 export interface StateOptions {
   range?: FirewallRange;
   /** The servers on the switcher, for "Stopped on each server". */
   servers?: { id: string }[];
 }
 
-/** The firewall of one server as it is now (see the module comment). */
-export function firewallState(serverId: string): FirewallState {
-  const rules = currentRules();
+/** A rule as the pages draw it, from one as Nearzero keeps it. */
+export function ruleFromConfig(rule: FirewallRuleConfig, hiddenDomains = 0): FirewallRule {
+  return {
+    ...rule,
+    builtIn: rule.kind === "ip-address",
+    last24h: null,
+    tested: null,
+    ...(hiddenDomains > 0 ? { hiddenDomains } : {}),
+  };
+}
+
+/** A rule as Nearzero keeps it: without what the page adds. */
+export function ruleToConfig(rule: FirewallRule): FirewallRuleConfig {
+  const {
+    builtIn: _builtIn,
+    last24h: _last24h,
+    tested: _tested,
+    hiddenDomains: _hidden,
+    ...kept
+  } = rule;
+  return kept;
+}
+
+/** One server's firewall for the pages: what it runs, and the draft they edit. */
+export function firewallState(serverId: string, view: FirewallView): FirewallState {
+  const draft = view.draft ?? view.published;
   return {
     serverId,
-    published: rules,
-    draft: structuredClone(rules),
-    blocked: [],
-    allowed: [],
-    source: { kind: "connection", header: "X-Forwarded-For", ranges: [] },
-    strict: { perSecond: 5, atOnce: 10, minutes: 60 },
-    defaults: { ...DEFAULTS },
+    published: view.published.rules.map((rule) =>
+      ruleFromConfig(rule, view.hiddenDomains[rule.id]),
+    ),
+    draft: draft.rules.map((rule) => ruleFromConfig(rule, view.hiddenDomains[rule.id])),
+    blocked: draft.blocked,
+    allowed: draft.allowed,
+    source: { kind: draft.source.kind, header: "X-Forwarded-For", ranges: draft.source.ranges },
+    strict: draft.strict,
+    defaults: draft.defaults,
     counts: null,
     sample: false,
+    view,
+  };
+}
+
+/**
+ * What the draft changes, for the bar above the pages: its rules (as `ruleChanges`), the
+ * address lists and the settings. Empty when the draft is what the server runs.
+ */
+export function draftChanges(published: FirewallConfig, draft: FirewallConfig): string[] {
+  const parts = ruleChanges(
+    published.rules.map(ruleFromConfig),
+    draft.rules.map(ruleFromConfig),
+  ).map((item) =>
+    item.change === "new"
+      ? `${item.name} is new`
+      : item.change === "removed"
+        ? `${item.name} was removed`
+        : `${item.name} was edited`,
+  );
+  const lists = [
+    ["blocked", "blocked", "unblocked"],
+    ["allowed", "allowed", "no longer allowed"],
+  ] as const;
+  for (const [list, added, removed] of lists) {
+    const before = new Set(published[list].map((entry) => entry.value.toLowerCase()));
+    const after = new Set(draft[list].map((entry) => entry.value.toLowerCase()));
+    const plus = [...after].filter((value) => !before.has(value)).length;
+    const minus = [...before].filter((value) => !after.has(value)).length;
+    if (plus > 0) parts.push(`${plural(plus, "address", "addresses")} ${added}`);
+    if (minus > 0) parts.push(`${plural(minus, "address", "addresses")} ${removed}`);
+  }
+  if (JSON.stringify(published.source) !== JSON.stringify(draft.source)) {
+    parts.push("where addresses come from changed");
+  }
+  if (
+    JSON.stringify(published.strict) !== JSON.stringify(draft.strict) ||
+    JSON.stringify(published.defaults) !== JSON.stringify(draft.defaults)
+  ) {
+    parts.push("the limits in Settings changed");
+  }
+  return parts;
+}
+
+/** "3 unpublished changes:" and "Scanner paths was edited, and 2 addresses blocked." */
+export function draftChangesText(parts: readonly string[]): { count: string; sentence: string } {
+  const sentence =
+    parts.length <= 1
+      ? `${parts[0] ?? ""}.`
+      : `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]}.`;
+  return {
+    count: plural(parts.length, "unpublished change", "unpublished changes"),
+    sentence: sentence.charAt(0).toUpperCase() + sentence.slice(1),
   };
 }
 
@@ -283,6 +353,11 @@ export function ruleSummary(rule: FirewallRule, blocked: readonly FirewallAddres
 
 export function appliesTo(rule: FirewallRule): string {
   if (rule.kind === "ip-address") return "The server's own address";
+  const hidden = rule.hiddenDomains ?? 0;
+  if (hidden > 0) {
+    const others = plural(hidden, "other domain", "other domains");
+    return rule.domains.length === 0 ? others : `${firstFew(rule.domains, 2)} and ${others}`;
+  }
   if (rule.domains.length === 0)
     return rule.kind === "allow-only" ? "No domain chosen" : "Every domain";
   return firstFew(rule.domains, 2);
@@ -547,7 +622,14 @@ export function ruleRowHtml(rule: FirewallRule, order: number, options: RowOptio
       : escapeHtml(appliesTo(rule));
   const toggle = rule.builtIn
     ? `<span class="nz-dim">Always on</span>`
-    : `<input type="checkbox" role="switch" class="nz-switch" data-fw-toggle="${escapeHtml(rule.id)}" aria-label="${escapeHtml(rule.name)}"${rule.on ? " checked" : ""}${options.editable ? "" : ` disabled title="${NOT_AVAILABLE}"`} />`;
+    : `<input type="checkbox" role="switch" class="nz-switch" data-fw-toggle="${escapeHtml(rule.id)}" aria-label="${escapeHtml(rule.name)}"${rule.on ? " checked" : ""}${
+        // Blocked countries waits for the router's lists to be measured (spec 37.3).
+        rule.kind === "blocked-countries"
+          ? ` disabled title="${NOT_AVAILABLE}"`
+          : options.editable
+            ? ""
+            : ` disabled title="${NO_EDIT}"`
+      } />`;
   return [
     `<tr data-fw-rule="${escapeHtml(rule.id)}"${options.change ? ` data-change="${options.change}"` : ""}>`,
     `<td class="nz-fw-order">${order}</td>`,
@@ -567,7 +649,7 @@ export function addressRowHtml(
 ): string {
   const remove = options.editable
     ? `<button type="button" class="nz-btn nz-btn--icon" data-fw-remove="${escapeHtml(options.list)}" data-index="${options.index}" aria-label="Remove ${escapeHtml(entry.value)}" title="Remove">${iconSvg("close")}</button>`
-    : `<button type="button" class="nz-btn nz-btn--icon" disabled aria-label="Remove ${escapeHtml(entry.value)}" title="${NOT_AVAILABLE}">${iconSvg("close")}</button>`;
+    : `<button type="button" class="nz-btn nz-btn--icon" disabled aria-label="Remove ${escapeHtml(entry.value)}" title="${NO_EDIT}">${iconSvg("close")}</button>`;
   return [
     `<li class="nz-fw-address">`,
     `<span class="nz-code nz-fw-address-value">${escapeHtml(entry.value)}</span>`,

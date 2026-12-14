@@ -378,7 +378,7 @@ The owner found a service page on a phone hard to use: the service's buttons sat
 - The bell's panel is the title and Channels over a hairline, then rows with no boxes: each deployment is two lines, the service with its project and the status in colored text, then the message alone and when it finished ("Today, 8:55 PM"). The environment, short commit and how it started are the row's hover title; the full date is the time's. The unread dot sits in the row's left margin. An invitation keeps "Role: …" and "Expires: …", its time in the same short form.
 
 **Not built yet.**
-- Infrastructure → Firewall (37.2, 37.3) and an app's pull request previews (33.1) have no control-plane side yet. A development server shows them so they can be worked on. A production build leaves them out: no Firewall menu item, no Previews tab, and their addresses answer "Page not found". They come back once their backends exist (`lib/unfinished.ts`).
+- An app's pull request previews (33.1) have no control-plane side yet. A development server shows them so they can be worked on. A production build leaves them out: no Previews tab, and their addresses answer "Page not found". They come back once their backend exists (`lib/unfinished.ts`). Infrastructure → Firewall was left out the same way until its rules reached the routers in 1.4.3 (37.2, 37.3); it is in every build since.
 
 **Acceptance**
 - At 375px, on every page with a title row, every visible button in that row is on the same line as the title.

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { builderSchema } from "./deploys.ts";
 import { ROUTER_FILE_MAX_BYTES, ROUTER_FILE_NAME } from "./router-file-rules.ts";
+import { routerFirewallCommandSchemas } from "./router-firewall.ts";
 import { accessLogCommandSchemas } from "./runner-access-log.ts";
 import { BACKUP_STREAMING_COMMANDS, backupCommandSchemas } from "./runner-backups.ts";
 import { COMPOSE_STREAMING_COMMANDS, composeCommandSchemas } from "./runner-compose.ts";
@@ -593,6 +594,8 @@ export const commandParamsSchemas = {
   ...migrationCommandSchemas,
   // Published ports in a remote server's host firewall (30b R2-13; runner-firewall.ts).
   ...firewallCommandSchemas,
+  // The Firewall's rules in the router (spec 37.3; router-firewall.ts).
+  ...routerFirewallCommandSchemas,
   // Removing Nearzero from a server it manages (spec 32.10; runner-uninstall.ts).
   ...uninstallCommandSchemas,
 } as const;

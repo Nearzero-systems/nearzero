@@ -4,26 +4,23 @@ import RuleEditor from "../../../../components/firewall/RuleEditor.astro";
 import Button from "../../../../components/ui/Button.astro";
 import TableWrap from "../../../../components/ui/TableWrap.astro";
 import {
-  changesCount,
-  changesSentence,
   type FirewallClientData,
   NO_COUNTS_NOTE,
-  NOT_AVAILABLE,
   ruleChanges,
   ruleRowHtml,
 } from "../../../../lib/firewall.ts";
 import { firewallPage } from "../../../../lib/firewall-page.ts";
 import { settingsPath, settingsVisibility } from "../../../../lib/routes.ts";
 
-// Firewall → Rules: the chosen server's rules in the order they run, each with what it covers,
-// what it does, what it stopped and its switch; the unpublished changes with Discard and Publish;
-// New rule; what Publish does; and the rule editor. Editing happens on the page
-// (client/firewall.ts); with no firewall in the control plane yet, Save, Publish and the switches
-// are not available outside the development sample.
+// Firewall → Rules: the chosen server's rules in the order they run (the draft, when there is
+// one), each with what it covers, what it does, what it stopped and its switch; New rule; what
+// Publish does; and the rule editor. Editing happens on the page and is saved as the server's
+// draft (client/firewall.ts); the frame has the unpublished changes, Discard and Publish. Only
+// people who manage the server may change it (spec 37.2).
 const page = await firewallPage(Astro, "rules");
 if (page instanceof Response) return page;
 const { server, state } = page;
-const editable = page.sample;
+const editable = page.sample || state?.view?.canEdit === true;
 const changes = state ? ruleChanges(state.published, state.draft) : [];
 const rows = state
   ? state.draft
@@ -65,18 +62,6 @@ const json = data ? JSON.stringify(data).replaceAll("<", "\\u003c") : "";
   {server && state && (
     <div class="nz-body nz-fw-body" data-fw-rules>
       <script type="application/json" data-fw-data set:html={json} />
-      <div class="nz-fw-unpublished" data-fw-bar hidden={changes.length === 0}>
-        <p class="min-w-0">
-          <strong data-fw-bar-count>{changesCount(changes)}:</strong>{" "}
-          <span class="nz-dim" data-fw-bar-text>{changesSentence(changes)}</span>
-        </p>
-        <div class="nz-fw-bar-actions">
-          <Button variant="outline" data-fw-discard>Discard</Button>
-          <Button variant="primary" data-fw-publish disabled={!editable} title={editable ? undefined : NOT_AVAILABLE}>
-            Publish to {server.name}
-          </Button>
-        </div>
-      </div>
       <div class="nz-fw-rules-layout" data-fw-layout>
         <div class="nz-fw-rules-main">
           <TableWrap label="Rules, in the order they run" class="nz-fw-rules-table">
@@ -101,13 +86,14 @@ const json = data ? JSON.stringify(data).replaceAll("<", "\\u003c") : "";
             <h2 class="nz-fw-card-title" id="nz-fw-publish-title">What Publish does</h2>
             <ol>
               <li>
-                <strong>Addresses and countries</strong> become the router's first check, so those
+                <strong>Blocked addresses</strong> become the router's first check, so those
                 requests are answered 403 Forbidden before any other rule or app sees them.
               </li>
               <li>
                 <strong>Domains, paths and limits</strong> go to the router as{" "}
                 <code>nearzero-firewall.yml</code>. The router reloads the file by itself in about a
-                second: nothing restarts and no request is lost.
+                second: nothing restarts and no request is lost. Only a change to where addresses
+                come from (Settings) restarts the router, for a few seconds.
               </li>
               <li>
                 <strong>If the server's runner is away</strong>, the change waits and applies when it

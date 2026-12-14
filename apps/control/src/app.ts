@@ -8,6 +8,7 @@ import { composeRoutes } from "./compose-runtime/routes.ts";
 import { type Db, databaseIsReachable } from "./db/database.ts";
 import { deployAreaRoutes } from "./deploys/area.ts";
 import { domainRoutes } from "./domains/routes.ts";
+import { firewallRoutes } from "./firewall/routes.ts";
 import { gitProviderRoutes } from "./git-providers/routes.ts";
 import { type AppEnv, requestContext } from "./http/context.ts";
 import { handleError, handleNotFound } from "./http/errors.ts";
@@ -106,6 +107,7 @@ export function createApp({ db, log, services, options }: AppDependencies): Hono
   api.route("/", projectAreaRoutes(shared));
   api.route("/", runnerGatewayRoutes(shared));
   api.route("/", serverRoutes(shared));
+  api.route("/", firewallRoutes(shared));
   api.route("/", serverSetupRoutes(shared));
   api.route("/", sshKeyRoutes(shared));
   api.route("/", domainRoutes(shared));

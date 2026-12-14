@@ -616,7 +616,12 @@ export class DockerClient {
 
   // ---- Networks and volumes
 
-  async findNetwork(name: string): Promise<{ Id: string; Name: string; Driver: string } | null> {
+  async findNetwork(name: string): Promise<{
+    Id: string;
+    Name: string;
+    Driver: string;
+    IPAM?: { Config?: { Subnet?: string; Gateway?: string }[] | null };
+  } | null> {
     try {
       return await this.json("GET", `/networks/${encodeURIComponent(name)}`);
     } catch (error) {

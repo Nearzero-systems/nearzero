@@ -3,6 +3,7 @@ import { onLogRunnerReady } from "../analytics/area.ts";
 import type { Db } from "../db/database.ts";
 import { describeTarget } from "../domains/addresses.ts";
 import { onRunnerReady } from "../domains/background.ts";
+import { onFirewallRunnerReady } from "../firewall/firewall.ts";
 import type { Logger } from "../log.ts";
 import { alertsOnMetrics } from "../monitoring/routes.ts";
 import { syncRoutes } from "../routing/routes.ts";
@@ -54,6 +55,10 @@ export function createRunnerHub(db: Db, log: Logger, services: () => ControlServ
       // Every router logs requests unless an administrator turned it off (spec 13.1, 37.1).
       await onLogRunnerReady(services(), target).catch((error: unknown) =>
         log.warn("couldn't give a runner its request log setting", { target, error }),
+      );
+      // Its published Firewall (spec 37.3), after its routes: the Firewall copies their routers.
+      await onFirewallRunnerReady(services(), target).catch((error: unknown) =>
+        log.warn("couldn't give a runner its Firewall", { target, error }),
       );
     },
     // Where remote runners should connect: they are moved there (spec 31, G3-01).

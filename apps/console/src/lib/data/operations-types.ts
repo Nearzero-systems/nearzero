@@ -1,3 +1,4 @@
+import type { FirewallView } from "@nearzero/shared";
 import type { ControlAddressView, RunnerUpdateView } from "@nearzero/shared/browser";
 import type { ServiceKind } from "./types.ts";
 
@@ -628,6 +629,8 @@ export interface OperationsData {
   dockerCleanup(serverId: string): Promise<DockerCleanup | null>;
   /** Throws the API's refusal (an offline runner, no access) for the page to show. */
   routerFiles(targetId: string): Promise<RouterFileList>;
+  /** A server's firewall ("host" for the Nearzero host, spec 37.2). Throws the API's refusal. */
+  firewall(targetId: string): Promise<FirewallView>;
   about(): Promise<AboutAddress>;
   health(): Promise<{ version: string } | null>;
 }

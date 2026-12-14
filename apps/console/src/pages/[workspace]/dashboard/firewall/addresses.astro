@@ -1,17 +1,17 @@
 ---
 import FirewallFrame from "../../../../components/firewall/FirewallFrame.astro";
 import Button from "../../../../components/ui/Button.astro";
-import { addressRowHtml, NOT_AVAILABLE, plural } from "../../../../lib/firewall.ts";
+import { addressRowHtml, NO_EDIT, plural } from "../../../../lib/firewall.ts";
 import { firewallPage } from "../../../../lib/firewall-page.ts";
 
 // Firewall → Addresses: the chosen server's blocked addresses (refused by its router, spec 37.3) and
-// allowed ones (never slowed or blocked), each with a note, to add and remove. With no firewall
-// in the control plane yet, adding and removing are not available outside the development
-// sample, where they change the page (client/firewall.ts).
+// allowed ones (never slowed or blocked), each with a note, to add and remove. Each change is
+// saved as the server's draft and applies on Publish (client/firewall.ts). Only people who
+// manage the server may change them (spec 37.2).
 const page = await firewallPage(Astro, "addresses");
 if (page instanceof Response) return page;
 const { server, state } = page;
-const editable = page.sample;
+const editable = page.sample || state?.view?.canEdit === true;
 const lists = state
   ? [
       {
@@ -25,7 +25,7 @@ const lists = state
       {
         id: "allowed",
         title: "Allowed addresses",
-        text: "Never slowed or blocked: rate limits, strict mode and blocked ranges leave them alone.",
+        text: "Blocked ranges, rate limits and strict mode leave them alone. An allow list still applies.",
         empty: "No allowed addresses.",
         button: "Allow",
         entries: state.allowed,
@@ -49,8 +49,8 @@ const lists = state
             <label class="nz-visually-hidden" for={`nz-fw-${list.id}-value`}>Address or range</label>
             <input id={`nz-fw-${list.id}-value`} class="nz-fw-bare-input nz-code" name="value" placeholder="An address or a range" autocomplete="off" spellcheck="false" />
             <label class="nz-visually-hidden" for={`nz-fw-${list.id}-note`}>Note</label>
-            <input id={`nz-fw-${list.id}-note`} class="nz-fw-bare-input" name="note" placeholder="Note" autocomplete="off" maxlength={60} />
-            <Button variant="outline" type="submit" disabled={!editable} title={editable ? undefined : NOT_AVAILABLE}>{list.button}</Button>
+            <input id={`nz-fw-${list.id}-note`} class="nz-fw-bare-input" name="note" placeholder="Note" autocomplete="off" maxlength={200} />
+            <Button variant="outline" type="submit" disabled={!editable} title={editable ? undefined : NO_EDIT}>{list.button}</Button>
           </form>
           <p class="nz-field-error nz-fw-list-error" data-fw-add-error hidden></p>
           <ul class="nz-fw-addresses" data-fw-list-rows data-empty={list.empty} set:html={

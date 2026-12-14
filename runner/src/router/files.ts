@@ -1,7 +1,12 @@
 import { randomBytes } from "node:crypto";
 import { mkdir, open, readdir, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { type HoldReason, type RouteSpec, routerFileNameProblem } from "@nearzero/shared";
+import {
+  type HoldReason,
+  ROUTER_FIREWALL_FILE,
+  type RouteSpec,
+  routerFileNameProblem,
+} from "@nearzero/shared";
 
 /**
  * The router's configuration as files (spec 25 D5: Traefik v3 with its file provider, written by
@@ -10,7 +15,8 @@ import { type HoldReason, type RouteSpec, routerFileNameProblem } from "@nearzer
  * temporary file in the same folder, flushed, then renamed over the old one), so the router never
  * reads half a file.
  *
- * Only files named route-*.yml, the shared middlewares file and the IP block are the runner's.
+ * Only files named route-*.yml, the shared middlewares file, the IP block and the Firewall's file
+ * (router/firewall.ts) are the runner's.
  * Anything else in the folder (the installer's console route, a person's own file) is left alone.
  */
 
@@ -198,6 +204,11 @@ export async function writeFileAtomically(path: string, contents: string, mode =
 
 export class RouteFiles {
   readonly directory: string;
+  /**
+   * The Firewall's file as the runner last wrote it (spec 37.3), put back by each check like the
+   * others; null until the runner has written it since it started, when the file is left as is.
+   */
+  firewall: string | null = null;
 
   constructor(directory: string) {
     this.directory = directory;
@@ -208,11 +219,23 @@ export class RouteFiles {
     for (const [name, wanted] of [
       [MIDDLEWARES_FILE, middlewaresFileContents()],
       [IP_BLOCK_FILE, ipBlockFileContents()],
+      ...(this.firewall === null ? [] : [[ROUTER_FIREWALL_FILE, this.firewall] as const]),
     ] as const) {
       const path = join(this.directory, name);
       const current = await readFile(path, "utf8").catch(() => null);
       if (current !== wanted) await writeFileAtomically(path, wanted);
     }
+  }
+
+  /** Writes the Firewall's file unless it already says exactly that. Returns whether it changed. */
+  async writeFirewall(contents: string): Promise<boolean> {
+    this.firewall = contents;
+    await mkdir(this.directory, { recursive: true });
+    const path = join(this.directory, ROUTER_FIREWALL_FILE);
+    const current = await readFile(path, "utf8").catch(() => null);
+    if (current === contents) return false;
+    await writeFileAtomically(path, contents);
+    return true;
   }
 
   /** Writes a route's file unless it already says exactly that. Returns whether it changed. */

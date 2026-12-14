@@ -1,8 +1,9 @@
+import type { FirewallConfig, FirewallView } from "@nearzero/shared";
 import {
   addressRowHtml,
   blankRule,
-  changesCount,
-  changesSentence,
+  draftChanges,
+  draftChangesText,
   type FirewallAddress,
   type FirewallClientData,
   type FirewallRule,
@@ -14,18 +15,169 @@ import {
   type RuleKind,
   ruleChanges,
   ruleRowHtml,
+  ruleToConfig,
 } from "../lib/firewall.ts";
 import { iconSvg } from "../lib/icons.ts";
+import { asApiError, callApi, refreshPage } from "./api.ts";
 import { showToast } from "./toasts.ts";
 
 /**
- * Firewall pages in the browser (Infrastructure → Firewall). There is no firewall in the control
- * plane yet, so nothing here calls the API: the rule editor, its address list and chips, and
- * the settings' choices work on the page; Save change, Publish, the switches, Block, Unblock and
- * the address lists change the page only in the development sample (?sample), and are disabled
- * with "Not available yet" everywhere else. Every listener is on the document, so in-app
- * navigation needs nothing more.
+ * Firewall pages in the browser (Infrastructure → Firewall, spec 37.2). Every change on a page
+ * (Save change in the rule editor, a rule's switch, an address added or removed, Save settings)
+ * is saved at once as the server's draft (PUT /servers/:id/firewall/draft), which the frame's bar
+ * then counts; Discard and Publish act on the whole draft, and Strict mode applies at once. In
+ * the development sample (?sample) nothing is sent: the page changes alone. Every listener is on
+ * the document, so in-app navigation needs nothing more.
  */
+
+// ---------- The server's draft (the frame's JSON)
+
+interface FrameState {
+  target: string;
+  serverName: string;
+  revision: number;
+  editable: boolean;
+  sample: boolean;
+  published: FirewallConfig;
+  draft: FirewallConfig;
+}
+
+let frameCache: { root: HTMLElement; state: FrameState } | null = null;
+
+function frameState(): FrameState | null {
+  const root = document.querySelector<HTMLElement>("[data-fw-page]");
+  if (!root) return null;
+  if (frameCache?.root === root) return frameCache.state;
+  try {
+    const text = root.querySelector("[data-fw-state]")?.textContent ?? "";
+    const state = JSON.parse(text) as FrameState;
+    frameCache = { root, state };
+    return state;
+  } catch {
+    return null;
+  }
+}
+
+function firewallApi(state: FrameState, path = ""): string {
+  return `/servers/${encodeURIComponent(state.target)}/firewall${path}`;
+}
+
+/** The bar's count and sentence for the draft as it is now. */
+function renderBar(state: FrameState, saved = ""): void {
+  const bar = document.querySelector<HTMLElement>("[data-fw-bar]");
+  if (!bar) return;
+  const parts = draftChanges(state.published, state.draft);
+  const text = draftChangesText(parts);
+  bar.hidden = parts.length === 0;
+  const count = bar.querySelector("[data-fw-bar-count]");
+  const sentence = bar.querySelector("[data-fw-bar-text]");
+  const savedText = bar.querySelector("[data-fw-bar-saved]");
+  if (count) count.textContent = `${text.count}:`;
+  if (sentence) sentence.textContent = text.sentence;
+  if (savedText && saved) savedText.textContent = saved;
+}
+
+/**
+ * Saves go one after another, each with the revision the one before it got back, so two switches
+ * flipped quickly don't refuse each other; Discard, Publish and Strict mode wait for them.
+ */
+let saving: Promise<unknown> = Promise.resolve();
+
+/**
+ * Saves a change to the draft: `change` edits a copy of the draft as it is when its turn comes,
+ * which is sent whole with the revision the page has. A refusal (someone else changed it
+ * meanwhile, a value the API won't take) is shown and the page's data is loaded again, so what
+ * it shows is what is saved.
+ */
+function saveDraft(change: (draft: FirewallConfig) => void, message?: string): Promise<boolean> {
+  const next = saving.then(() => saveNow(change, message));
+  saving = next.catch(() => {});
+  return next;
+}
+
+async function saveNow(
+  change: (draft: FirewallConfig) => void,
+  message?: string,
+): Promise<boolean> {
+  const state = frameState();
+  if (!state?.editable) return false;
+  const next = structuredClone(state.draft);
+  change(next);
+  if (state.sample) {
+    state.draft = next;
+    renderBar(state);
+    if (message) showToast(`${message} (sample)`, { tone: "success" });
+    return true;
+  }
+  try {
+    const answer = await callApi<{ firewall: FirewallView; message: string }>(
+      "PUT",
+      firewallApi(state, "/draft"),
+      { revision: state.revision, config: next },
+    );
+    state.revision = answer.firewall.revision;
+    state.published = answer.firewall.published;
+    state.draft = answer.firewall.draft ?? answer.firewall.published;
+    renderBar(state, "Saved just now.");
+    if (message) showToast(message, { tone: "success" });
+    return true;
+  } catch (error) {
+    showToast(asApiError(error).message, { tone: "error" });
+    await refreshPage();
+    return false;
+  }
+}
+
+/** Discard, Publish and Strict mode: one call, then the page's data again. */
+async function act(
+  method: string,
+  path: string,
+  body: Record<string, unknown>,
+  button: HTMLButtonElement | null,
+): Promise<void> {
+  if (!frameState()?.editable) return;
+  if (button) button.disabled = true;
+  await saving;
+  // A save may have moved the revision: read it as it is now.
+  const state = frameState();
+  if (!state) return;
+  const sent = "revision" in body ? { ...body, revision: state.revision } : body;
+  let restarting = false;
+  try {
+    const answer = await callApi<{ message: string; restarting?: boolean }>(
+      method,
+      firewallApi(state, path),
+      sent,
+    );
+    restarting = answer.restarting === true;
+    showToast(answer.message, { tone: "success" });
+  } catch (error) {
+    showToast(asApiError(error).message, { tone: "error" });
+  } finally {
+    if (button) button.disabled = false;
+  }
+  if (restarting) await routerBack();
+  await refreshPage();
+}
+
+/**
+ * After a Publish that restarts the server's router: on the Nearzero host this page comes
+ * through it, so the page says so and waits until Nearzero answers again.
+ */
+async function routerBack(): Promise<void> {
+  document.querySelector("[data-fw-bar]")?.toggleAttribute("hidden", true);
+  const status = document.querySelector("[data-fw-status]");
+  if (status) {
+    status.textContent = "Applying: the router restarts, so apps don't answer for a few seconds.";
+  }
+  for (let attempt = 0; attempt < 12; attempt++) {
+    await new Promise((resolve) => window.setTimeout(resolve, 2_500));
+    const up = await fetch("/api/v1/health", { cache: "no-store" })
+      .then((response) => response.ok)
+      .catch(() => false);
+    if (up) return;
+  }
+}
 
 interface RulesPage {
   root: HTMLElement;
@@ -78,18 +230,25 @@ function renderRules(page: RulesPage): void {
         .querySelector(`[data-fw-rule="${CSS.escape(editing)}"]`)
         ?.setAttribute("data-editing", "true");
   }
-  const bar = page.root.querySelector<HTMLElement>("[data-fw-bar]");
-  if (bar) {
-    bar.hidden = changes.length === 0;
-    const count = bar.querySelector("[data-fw-bar-count]");
-    const text = bar.querySelector("[data-fw-bar-text]");
-    if (count) count.textContent = `${changesCount(changes)}:`;
-    if (text) text.textContent = changesSentence(changes);
-  }
   const tab = document.querySelector<HTMLElement>(
     '.nz-fw-tabs a[href*="/firewall/rules"] .nz-count',
   );
   if (tab) tab.textContent = String(data.draft.length);
+}
+
+/** Saves the Rules page's rules as the draft's. */
+function saveRules(page: RulesPage): void {
+  void saveDraft((draft) => {
+    draft.rules = page.data.draft.map(ruleToConfig);
+  });
+}
+
+/** An id no rule has yet. */
+function newRuleId(page: RulesPage): string {
+  const taken = new Set([...page.data.draft, ...page.data.published].map((rule) => rule.id));
+  let id = `rule-${page.next++}`;
+  while (taken.has(id)) id = `rule-${page.next++}`;
+  return id;
 }
 
 // ---------- The rule editor
@@ -370,6 +529,7 @@ function saveEditor(page: RulesPage): void {
     if (index >= 0) page.data.draft[index] = rule;
   }
   closeEditor(page);
+  saveRules(page);
 }
 
 function addChip(editor: HTMLElement, input: HTMLInputElement): boolean {
@@ -494,7 +654,7 @@ function onClick(event: MouseEvent): void {
   if (target.closest("[data-fw-new]")) {
     const page = rulesPage(target);
     if (!page) return;
-    const rule = blankRule("allow-only", `new-${page.next++}`);
+    const rule = blankRule("allow-only", newRuleId(page));
     rule.on = true;
     rule.name = "Allow only some addresses";
     Object.assign(rule, page.data.defaults);
@@ -540,6 +700,7 @@ function onClick(event: MouseEvent): void {
     if (found?.data.editable) {
       found.data[name].splice(index, 1);
       renderList(found.root, found.data, name);
+      saveLists(found.data);
       const section = found.root.querySelector(`[data-fw-list="${name}"]`);
       focusAfterRemove(
         section?.querySelector("[data-fw-list-rows]"),
@@ -558,23 +719,44 @@ function onClick(event: MouseEvent): void {
     rule.on = toggle.checked;
     renderRules(page);
     page.root.querySelector<HTMLElement>(`[data-fw-toggle="${CSS.escape(rule.id)}"]`)?.focus();
+    saveRules(page);
     return;
   }
-  if (target.closest("[data-fw-discard]")) {
-    const page = rulesPage(target);
-    if (!page) return;
-    page.data.draft = clone(page.data.published);
-    if (page.editing) closeEditor(page);
-    else renderRules(page);
+  const discard = target.closest<HTMLButtonElement>("[data-fw-discard]");
+  if (discard && !discard.disabled) {
+    const state = frameState();
+    if (!state) return;
+    if (state.sample) {
+      const page = rulesPage(document.querySelector("[data-fw-rules]"));
+      if (page) {
+        page.data.draft = clone(page.data.published);
+        if (page.editing) closeEditor(page);
+        else renderRules(page);
+      }
+      state.draft = clone(state.published);
+      renderBar(state);
+      return;
+    }
+    void act("DELETE", "/draft", { revision: state.revision }, discard);
     return;
   }
-  if (target.closest("[data-fw-publish]")) {
-    const page = rulesPage(target);
-    if (!page?.data.editable) return;
-    page.data.published = clone(page.data.draft);
-    if (page.editing) closeEditor(page);
-    else renderRules(page);
-    showToast(`Published to ${page.data.serverName} (sample).`, { tone: "success" });
+  const publish = target.closest<HTMLButtonElement>("[data-fw-publish]");
+  if (publish && !publish.disabled) {
+    const state = frameState();
+    if (!state) return;
+    if (state.sample) {
+      const page = rulesPage(document.querySelector("[data-fw-rules]"));
+      if (page) {
+        page.data.published = clone(page.data.draft);
+        if (page.editing) closeEditor(page);
+        else renderRules(page);
+      }
+      state.published = clone(state.draft);
+      renderBar(state);
+      showToast(`Published to ${state.serverName} (sample).`, { tone: "success" });
+      return;
+    }
+    void act("POST", "/publish", { revision: state.revision }, publish);
     return;
   }
   const block = target.closest<HTMLButtonElement>("[data-fw-block]");
@@ -703,27 +885,98 @@ function onSubmit(event: SubmitEvent): void {
     found.data[addTo].unshift({ value, note });
     form.reset();
     renderList(found.root, found.data, addTo);
+    saveLists(found.data);
     return;
   }
   if (form.matches("[data-fw-strict-form]")) {
     event.preventDefault();
-    if (!document.querySelector("[data-fw-sample]")) return;
+    const state = frameState();
+    if (!state?.editable) return;
+    const off = form.hasAttribute("data-off");
     const select = form.querySelector<HTMLSelectElement>("select");
-    const label = select?.selectedOptions[0]?.textContent ?? "";
+    const minutes = off ? null : Number(select?.value);
     form.closest("dialog")?.close();
-    const button = document.querySelector<HTMLElement>("[data-fw-strict-button]");
-    if (button) {
-      button.textContent = "Strict mode on";
-      button.title = `Strict mode: on for ${label}`;
+    if (state.sample) {
+      const label = select?.selectedOptions[0]?.textContent ?? "";
+      showToast(`Strict mode is on for ${label} (sample).`, { tone: "success" });
+      return;
     }
-    showToast(`Strict mode is on for ${label} (sample).`, { tone: "success" });
+    void act("POST", "/strict", { minutes }, form.querySelector("button[type=submit]"));
     return;
   }
   if (form.matches("[data-fw-settings-form]")) {
     event.preventDefault();
-    if (document.querySelector("[data-fw-sample]"))
-      showToast("Settings saved (sample).", { tone: "success" });
+    const settings = readSettings(form);
+    if (!settings) return;
+    void saveDraft((draft) => {
+      draft.source = settings.source;
+      draft.strict = settings.strict;
+      draft.defaults = settings.defaults;
+    }, "Settings saved. Publish to apply them on the server.");
   }
+}
+
+/** Saves the Addresses page's lists as the draft's. */
+function saveLists(data: ListsData): void {
+  void saveDraft((draft) => {
+    draft.blocked = clone(data.blocked);
+    draft.allowed = clone(data.allowed);
+  });
+}
+
+/** The Settings form as the draft's settings, or null after showing what is wrong. */
+function readSettings(
+  form: HTMLFormElement,
+): Pick<FirewallConfig, "source" | "strict" | "defaults"> | null {
+  const value = (name: string) =>
+    (form.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement | null)?.value ?? "";
+  const whole = (name: string, max: number): number | null => {
+    const number = Number(value(name));
+    return Number.isInteger(number) && number >= 1 && number <= max ? number : null;
+  };
+  const checked = form.querySelector<HTMLInputElement>("[data-fw-source]:checked")?.value;
+  const kind: FirewallConfig["source"]["kind"] =
+    checked === "connection" ? "connection" : value("proxy") === "proxy" ? "proxy" : "cloudflare";
+  const ranges =
+    kind === "proxy"
+      ? value("ranges")
+          .split(/[\s,]+/)
+          .map((line) => line.trim())
+          .filter(Boolean)
+      : [];
+  const numbers = {
+    strictPerSecond: whole("strictPerSecond", 10_000),
+    strictAtOnce: whole("strictAtOnce", 10_000),
+    perSecond: whole("perSecond", 10_000),
+    burst: whole("burst", 100_000),
+    atOnce: whole("atOnce", 10_000),
+  };
+  const minutes = Number(value("strictMinutes"));
+  const problem =
+    kind === "proxy" && ranges.length === 0
+      ? "Add the proxy's address ranges, or the header can't be believed from anyone."
+      : ranges.find((range) => !isAddressOrRange(range))
+        ? `${ranges.find((range) => !isAddressOrRange(range))} isn't an address or a range.`
+        : Object.values(numbers).some((number) => number === null)
+          ? "Limits are whole numbers from 1 (a burst can go to 100,000, the others to 10,000)."
+          : null;
+  if (problem) {
+    showToast(problem, { tone: "error" });
+    return null;
+  }
+  return {
+    source: { kind, ranges },
+    strict: {
+      perSecond: numbers.strictPerSecond as number,
+      atOnce: numbers.strictAtOnce as number,
+      minutes: minutes as FirewallConfig["strict"]["minutes"],
+    },
+    defaults: {
+      perSecond: numbers.perSecond as number,
+      burst: numbers.burst as number,
+      atOnce: numbers.atOnce as number,
+    },
+  };
 }
 
 export function initFirewall(): void {

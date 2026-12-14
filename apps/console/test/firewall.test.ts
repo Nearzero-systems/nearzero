@@ -1,17 +1,42 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { defaultFirewallConfig, type FirewallView } from "@nearzero/shared";
 import {
   addressMatches,
+  appliesTo,
+  draftChanges,
+  draftChangesText,
   firewallChecks,
   firewallState,
   inList,
   isAddressOrRange,
   NO_COUNTS_NOTE,
+  ruleToConfig,
   whatHappens,
 } from "../src/lib/firewall.ts";
 
 const read = (path: string) => readFileSync(resolve(import.meta.dir, "../src", path), "utf8");
+
+/** A server's firewall as the API answers before anyone changed it. */
+function freshView(overrides: Partial<FirewallView> = {}): FirewallView {
+  return {
+    target: "web-2",
+    canEdit: true,
+    published: defaultFirewallConfig(),
+    draft: null,
+    revision: 0,
+    publishedAt: null,
+    publishedBy: null,
+    draftSavedAt: null,
+    draftSavedBy: null,
+    strictUntil: null,
+    applying: false,
+    applyError: null,
+    hiddenDomains: {},
+    ...overrides,
+  };
+}
 
 describe("addresses and ranges on the Firewall pages (spec 37.2)", () => {
   test("IPv4 addresses and ranges", () => {
@@ -86,7 +111,7 @@ describe("addresses and ranges on the Firewall pages (spec 37.2)", () => {
 
 describe("what the Firewall pages say (spec 37.2, 37.3)", () => {
   test("blocked addresses are refused by the router with 403, not dropped by a packet filter", () => {
-    const state = firewallState("web-2");
+    const state = firewallState("web-2", freshView());
     const blocked = state.draft.find((rule) => rule.kind === "blocked-addresses");
     expect(blocked && whatHappens(blocked)).toBe("403 Forbidden, before any other rule");
     expect(firewallChecks(state)[0]).toMatchObject({
@@ -121,5 +146,74 @@ describe("what the Firewall pages say (spec 37.2, 37.3)", () => {
     expect(read("pages/[workspace]/dashboard/firewall/index.astro")).toContain(
       '" in this workspace"',
     );
+  });
+});
+
+describe("the Firewall keeps its rules (spec 37.2)", () => {
+  test("the pages edit the draft and the bar counts what it changes", () => {
+    const draft = defaultFirewallConfig();
+    const scanner = draft.rules.find((rule) => rule.kind === "scanner-paths");
+    if (scanner) scanner.on = true;
+    draft.blocked.push({ value: "203.0.113.9", note: "Scanner" });
+    draft.source = { kind: "cloudflare", ranges: [] };
+    const view = freshView({ draft });
+    const state = firewallState("web-2", view);
+    expect(state.draft.find((rule) => rule.kind === "scanner-paths")?.on).toBe(true);
+    expect(state.published.find((rule) => rule.kind === "scanner-paths")?.on).toBe(false);
+    expect(state.blocked).toEqual([{ value: "203.0.113.9", note: "Scanner" }]);
+    const parts = draftChanges(view.published, draft);
+    expect(parts).toEqual([
+      "Scanner paths was edited",
+      "1 address blocked",
+      "where addresses come from changed",
+    ]);
+    expect(draftChangesText(parts)).toEqual({
+      count: "3 unpublished changes",
+      sentence:
+        "Scanner paths was edited, 1 address blocked, and where addresses come from changed.",
+    });
+    expect(draftChanges(view.published, view.published)).toEqual([]);
+  });
+
+  test("a rule's domains someone may not see are counted, not read as every domain (32.23a)", () => {
+    const config = defaultFirewallConfig();
+    const rate = config.rules.find((rule) => rule.kind === "rate-limit");
+    if (rate) rate.domains = ["shop.example.com"];
+    const state = firewallState(
+      "web-2",
+      freshView({ published: config, canEdit: false, hiddenDomains: { "rate-limit": 2 } }),
+    );
+    const shown = state.draft.find((rule) => rule.kind === "rate-limit");
+    expect(shown && appliesTo(shown)).toBe("shop.example.com and 2 other domains");
+    const blocked = state.draft.find((rule) => rule.kind === "blocked-addresses");
+    expect(blocked && appliesTo(blocked)).toBe("Every domain");
+    if (shown) shown.domains = [];
+    expect(shown && appliesTo(shown)).toBe("2 other domains");
+    // What is saved never carries the count.
+    expect(shown && "hiddenDomains" in ruleToConfig(shown)).toBe(false);
+  });
+
+  test("Firewall is in the menu of a production build, and Previews stays out", () => {
+    const nav = read("components/shell/nav-items.ts");
+    expect(nav).not.toContain("SHOW_UNFINISHED");
+    expect(nav).toContain('key: "firewall"');
+    expect(read("lib/firewall-page.ts")).not.toContain("SHOW_UNFINISHED");
+    expect(read("lib/unfinished.ts")).toContain("pull request previews");
+  });
+
+  test("controls say why they are off: no right to change, or not available (countries)", () => {
+    const lib = read("lib/firewall.ts");
+    expect(lib).toContain(
+      'export const NO_EDIT = "Only people who manage this server can change its firewall.";',
+    );
+    for (const page of [
+      "pages/[workspace]/dashboard/firewall/addresses.astro",
+      "pages/[workspace]/dashboard/firewall/settings.astro",
+      "pages/[workspace]/dashboard/firewall/rules.astro",
+      "components/firewall/FirewallFrame.astro",
+      "components/firewall/RuleEditor.astro",
+    ]) {
+      expect(read(page), page).not.toContain("NOT_AVAILABLE}");
+    }
   });
 });

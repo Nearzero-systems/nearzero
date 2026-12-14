@@ -1,3 +1,4 @@
+import type { FirewallView } from "@nearzero/shared";
 import type { ControlAddressView } from "@nearzero/shared/browser";
 import { ApiError } from "../api-error.ts";
 import { ControlClient } from "../control-client.ts";
@@ -184,6 +185,10 @@ export function operationsData(ctx: DataContext): OperationsData {
     },
     async routerFiles(targetId) {
       return api.get<RouterFileList>(`/servers/${id(targetId)}/router-files`);
+    },
+    async firewall(targetId) {
+      const raw = await api.get<{ firewall: FirewallView }>(`/servers/${id(targetId)}/firewall`);
+      return raw.firewall;
     },
     async dockerCleanup(serverId) {
       const raw = await orNull(

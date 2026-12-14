@@ -1,6 +1,5 @@
 import type { IconName } from "../../lib/icons.ts";
 import { agentPath, dashboardPath, projectsPath } from "../../lib/routes.ts";
-import { SHOW_UNFINISHED } from "../../lib/unfinished.ts";
 
 export type NavKey =
   | "agent"
@@ -94,8 +93,7 @@ export function navGroups(workspace: string, options: NavShown) {
     });
   }
   // Each server's router checks its own requests, so Firewall is for the people who see Servers.
-  // Development servers only until its rules reach the routers (lib/unfinished.ts).
-  if (options.servers !== false && SHOW_UNFINISHED) {
+  if (options.servers !== false) {
     infrastructure.push({
       key: "firewall",
       label: "Firewall",

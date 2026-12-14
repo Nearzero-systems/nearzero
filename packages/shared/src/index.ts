@@ -22,6 +22,7 @@ export * from "./projects.ts";
 export * from "./proxies.ts";
 export * from "./request-origin.ts";
 export * from "./router-file-rules.ts";
+export * from "./router-firewall.ts";
 export * from "./runner-access-log.ts";
 export * from "./runner-backups.ts";
 export * from "./runner-compose.ts";
