@@ -202,23 +202,23 @@
   --nz-text: #fafaf9;
   --nz-text-dim: rgb(250 250 249 / 0.66);
   --nz-text-faint: rgb(250 250 249 / 0.42);
-  --nz-primary: #7c3aed;
+  --nz-primary: #3e64e6;
   --nz-primary-text: #ffffff;
-  --nz-primary-hover: #8b5cf6;
+  --nz-primary-hover: #4f74f0;
   --nz-composer: rgba(10, 10, 12, 0.82);
   --nz-code: #13121a;
 
-  --nz-accent: #7c3aed;
-  --nz-accent-deep: #6d28d9;
-  --nz-accent-light: #8b5cf6;
-  --nz-accent-soft: #a78bfa;
-  --nz-accent-tint: rgba(124, 58, 237, 0.16);
+  --nz-accent: #3e64e6;
+  --nz-accent-deep: #2f4fc4;
+  --nz-accent-light: #5a80f8;
+  --nz-accent-soft: #7b9bff;
+  --nz-accent-tint: rgba(62, 100, 230, 0.16);
   --nz-glass: rgba(9, 9, 12, 0.62);
   --nz-glass-blur: 12px;
   --nz-cell: rgba(9, 9, 12, 0.88);
-  --nz-focus: rgba(167, 139, 250, 0.6);
-  --nz-selection: rgba(124, 58, 237, 0.4);
-  --nz-moonlight: linear-gradient(90deg, transparent, rgba(196, 181, 253, 0.75), transparent);
+  --nz-focus: rgba(123, 155, 255, 0.6);
+  --nz-selection: rgba(62, 100, 230, 0.4);
+  --nz-moonlight: linear-gradient(90deg, transparent, rgba(169, 190, 255, 0.75), transparent);
 
   /* Dusk panels are opaque (spec 21.10): the sky shows only on the Agent home and through the
      header, whose own hairline sits inside its 42px. */
@@ -241,7 +241,7 @@
   --nz-focus-ring: var(--nz-focus);
   --nz-field-ring: var(--nz-focus);
   --nz-focus-border: var(--nz-focus);
-  --nz-progress: linear-gradient(90deg, #6d28d9, #8b5cf6 60%, #c4b5fd);
+  --nz-progress: linear-gradient(90deg, #2f4fc4, #5a80f8 60%, #a9beff);
 
   --nz-font-ui: "Geist Variable", var(--nz-font-system);
   --nz-font-code: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;

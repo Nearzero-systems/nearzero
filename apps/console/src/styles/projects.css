@@ -279,7 +279,7 @@
   }
 
   :root[data-theme="dusk"] .nz-type-option:has(input:checked) {
-    border-color: rgb(167 139 250 / 0.6);
+    border-color: rgb(123 155 255 / 0.6);
   }
 
   :root[data-theme="dusk"] .nz-type-grid--buttons .nz-type-option:has(input:checked) {

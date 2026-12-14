@@ -84,7 +84,7 @@
   }
 
   /* The filled grey button (a database's Deploy): the primary button drawn at half strength,
-     grey in Light and Dark and a dim purple pixel button in Dusk, as the original draws it. */
+     grey in Light and Dark and a dim blue pixel button in Dusk, as the original draws it. */
   .nz-btn--secondary {
     background: var(--nz-primary);
     border-color: transparent;
@@ -96,7 +96,7 @@
     opacity: 0.65;
   }
 
-  /* A touch stronger in Dusk so its white text keeps the contrast floor on purple. */
+  /* A touch stronger in Dusk so its white text keeps the contrast floor on blue. */
   :root[data-theme="dusk"] .nz-btn--secondary {
     opacity: 0.6;
   }
@@ -166,36 +166,37 @@
     width: 100%;
   }
 
-  /* Dusk: primary is a pixel button; outlined buttons get a faint purple dot texture. */
+  /* Dusk: primary is a pixel button; outlined buttons get a faint blue dot texture. */
   :root[data-theme="dusk"] .nz-btn--primary,
   :root[data-theme="dusk"] .nz-btn--secondary {
     background-color: var(--nz-accent);
     background-image:
       radial-gradient(circle, rgb(255 255 255 / 0.16) 0.75px, transparent 0.8px),
-      linear-gradient(180deg, var(--nz-accent-light), var(--nz-accent-deep));
+      linear-gradient(180deg, #6b8dff, #3d63e6);
     background-size:
       3px 3px,
       100% 100%;
-    border-color: rgb(255 255 255 / 0.16);
+    border-color: #2c46a6;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22);
     color: #ffffff;
   }
 
   :root[data-theme="dusk"] .nz-btn--primary:hover {
     background-image:
       radial-gradient(circle, rgb(255 255 255 / 0.18) 0.75px, transparent 0.8px),
-      linear-gradient(180deg, #a78bfa, var(--nz-accent));
+      linear-gradient(180deg, #7b9bff, #4f74f0);
   }
 
   :root[data-theme="dusk"] .nz-btn--outline {
     background-color: transparent;
-    background-image: radial-gradient(circle, rgb(167 139 250 / 0.14) 0.75px, transparent 0.8px);
+    background-image: radial-gradient(circle, rgb(123 155 255 / 0.14) 0.75px, transparent 0.8px);
     background-size: 3px 3px;
     border-color: var(--nz-line);
   }
 
   :root[data-theme="dusk"] .nz-btn--outline:hover {
     background-color: rgb(255 255 255 / 0.07);
-    border-color: rgb(167 139 250 / 0.6);
+    border-color: rgb(123 155 255 / 0.6);
   }
 
   /* ---------- Fields ---------- */

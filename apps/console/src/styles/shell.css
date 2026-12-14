@@ -890,7 +890,7 @@
     overflow-y: auto;
   }
 
-  /* In Dusk the settings menu's current entry is neutral, not purple. */
+  /* In Dusk the settings menu's current entry is neutral, not blue. */
   :root[data-theme="dusk"] .nz-settings-links .nz-nav-item[aria-current="page"] {
     background: var(--nz-hover);
     color: var(--nz-text);

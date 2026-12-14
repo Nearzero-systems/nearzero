@@ -20,7 +20,7 @@
   }
 
   :root[data-theme="dusk"] .nz-project-card[data-openable="true"]:hover {
-    border-color: rgb(167 139 250 / 0.35);
+    border-color: rgb(123 155 255 / 0.35);
   }
 
   .nz-project-top {

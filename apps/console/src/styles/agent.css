@@ -42,18 +42,19 @@
     background-color: var(--nz-accent);
     background-image:
       radial-gradient(circle, rgb(255 255 255 / 0.16) 0.75px, transparent 0.8px),
-      linear-gradient(180deg, var(--nz-accent-light), var(--nz-accent-deep));
+      linear-gradient(180deg, #6b8dff, #3d63e6);
     background-size:
       3px 3px,
       100% 100%;
-    border-color: rgb(255 255 255 / 0.16);
+    border-color: #2c46a6;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22);
     color: #ffffff;
   }
 
   :root[data-theme="dusk"] .nz-new-session:hover {
     background-image:
       radial-gradient(circle, rgb(255 255 255 / 0.18) 0.75px, transparent 0.8px),
-      linear-gradient(180deg, #a78bfa, var(--nz-accent));
+      linear-gradient(180deg, #7b9bff, #4f74f0);
   }
 
   .nz-sessions-error {
@@ -495,7 +496,7 @@
   }
 
   :root[data-theme="dusk"] .nz-starter:hover {
-    background: linear-gradient(rgb(124 58 237 / 0.1), rgb(124 58 237 / 0.1)), var(--nz-cell);
+    background: linear-gradient(rgb(62 100 230 / 0.1), rgb(62 100 230 / 0.1)), var(--nz-cell);
   }
 
   :root[data-theme="dusk"] .nz-starter-icon {
@@ -713,13 +714,13 @@
   }
 
   :root[data-theme="dusk"] .nz-composer:focus-within {
-    border-color: rgb(167 139 250 / 0.7);
+    border-color: rgb(123 155 255 / 0.7);
     box-shadow:
-      0 0 0 3px rgb(124 58 237 / 0.18),
+      0 0 0 3px rgb(62 100 230 / 0.18),
       0 10px 28px -16px rgb(0 0 0 / 0.5);
   }
 
-  /* The send button stays purple in Dusk, dimmed to 50% until there is something to send. */
+  /* The send button stays blue in Dusk, dimmed to 50% until there is something to send. */
   :root[data-theme="dusk"] .nz-send:disabled {
     opacity: 0.5;
   }
@@ -754,8 +755,8 @@
     border-radius: 9999px;
     background: radial-gradient(
       circle,
-      rgb(167 139 250 / 0.14) 0%,
-      rgb(124 58 237 / 0.06) 38%,
+      rgb(123 155 255 / 0.14) 0%,
+      rgb(62 100 230 / 0.06) 38%,
       transparent 68%
     );
   }
@@ -768,13 +769,13 @@
     /* Lit from the upper left, with its shadowed side to the lower right. */
     background: radial-gradient(
       ellipse 60% 60% at 38% 36%,
-      #efe9ff 0%,
-      #e6defe 40%,
-      #cdc2f2 60%,
-      #8f84b4 74%,
-      #463e5f 84%,
-      #2a2539 92%,
-      #15121f 100%
+      #e9eeff 0%,
+      #dee5fe 40%,
+      #c2cdf2 60%,
+      #848fb4 74%,
+      #3e455f 84%,
+      #252a39 92%,
+      #12151f 100%
     );
   }
 
@@ -788,9 +789,9 @@
     border-radius: 50%;
     background: radial-gradient(
       ellipse at 50% 62%,
-      rgb(139 92 246 / 0.5) 0%,
-      rgb(124 58 237 / 0.26) 34%,
-      rgb(76 29 149 / 0.1) 58%,
+      rgb(90 128 248 / 0.5) 0%,
+      rgb(62 100 230 / 0.26) 34%,
+      rgb(47 79 196 / 0.1) 58%,
       transparent 72%
     );
   }
@@ -868,7 +869,7 @@
   border-radius: 9999px;
 }
 
-/* Nothing to send yet: a quiet grey square in Light and Dark; Dusk keeps it purple, dimmed. */
+/* Nothing to send yet: a quiet grey square in Light and Dark; Dusk keeps it blue, dimmed. */
 :root:not([data-theme="dusk"]) .nz-send:disabled {
   opacity: 1;
   background: var(--nz-hover);
@@ -889,8 +890,8 @@
   }
 
   :root[data-theme="dusk"] {
-    --nz-pop-bg: #221c31;
-    --nz-pop-line: rgb(167 139 250 / 0.28);
+    --nz-pop-bg: #1c2131;
+    --nz-pop-line: rgb(123 155 255 / 0.28);
   }
 }
 
@@ -1009,8 +1010,8 @@
   }
 
   :root[data-theme="dusk"] .nz-bubble {
-    background: rgb(124 58 237 / 0.12);
-    border-color: rgb(167 139 250 / 0.22);
+    background: rgb(62 100 230 / 0.12);
+    border-color: rgb(123 155 255 / 0.22);
   }
 
   .nz-q-text {
@@ -1269,7 +1270,7 @@
 
   :root[data-theme="dusk"] .nz-md a {
     color: var(--nz-accent-soft);
-    text-decoration-color: rgb(167 139 250 / 0.5);
+    text-decoration-color: rgb(123 155 255 / 0.5);
   }
 
   .nz-md :not(pre) > code {
@@ -2448,7 +2449,7 @@
 
   :root[data-theme="dusk"] .nz-quote-chip {
     border-left-color: var(--nz-accent-soft);
-    background: rgb(124 58 237 / 0.08);
+    background: rgb(62 100 230 / 0.08);
   }
 
   .nz-quote-chip > svg {

@@ -190,7 +190,7 @@
   pointer-events: none;
   overflow: hidden;
   background:
-    radial-gradient(120% 80% at 50% 120%, rgb(76 29 149 / 0.18), transparent 60%), var(--nz-page);
+    radial-gradient(120% 80% at 50% 120%, rgb(47 79 196 / 0.18), transparent 60%), var(--nz-page);
 }
 
 :root[data-theme="dusk"] .nz-sky {

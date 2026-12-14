@@ -102,7 +102,7 @@ function lightDots(
 }
 
 function colorFor(button: HTMLElement): string {
-  return button.classList.contains("nz-btn--primary") ? "#ffffff" : "#c4b5fd";
+  return button.classList.contains("nz-btn--primary") ? "#ffffff" : "#a9beff";
 }
 
 function draw(now: number): void {

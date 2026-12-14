@@ -67,7 +67,7 @@ function themeFor(dark: boolean) {
         background: "#0a0a0c",
         foreground: "#fafafa",
         cursor: "#fafafa",
-        selectionBackground: "#7c3aed66",
+        selectionBackground: "#3e64e666",
       }
     : {
         background: "#ffffff",
