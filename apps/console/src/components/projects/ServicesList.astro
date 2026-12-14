@@ -1,36 +1,70 @@
 ---
 import type { ServiceView } from "../../lib/data/index.ts";
-import { inServiceOrder, SERVICE_STATUS, serviceKindName } from "../../lib/projects.ts";
+import {
+  canvasDetail,
+  inServiceOrder,
+  isDatabase,
+  SERVICE_STATUS,
+  serviceKindName,
+} from "../../lib/projects.ts";
 import Button from "../ui/Button.astro";
+import Icon from "../ui/Icon.astro";
 import Menu from "../ui/Menu.astro";
 import MenuItem from "../ui/MenuItem.astro";
+import StatusPill from "../ui/StatusPill.astro";
+import Time from "../ui/Time.astro";
 
 /**
- * An environment's services with their status (spec 05 5.2, 21.10): applications, Compose
- * services, then databases; each row has the name with its type on a second line and the status
- * as plain grey text. On the Overview it is the "All services" card (`heading`); on the Services
- * page (`selectable`) the rows run edge to edge under a strip with "Select all", "N selected" and
- * "Delete selected", which opens the teardown dialog for the ticked ones
- * (client/services-list.ts, client/teardown.ts), and each row has a menu: Open service, Delete
- * service.
+ * An environment's services (spec 05 5.2, 21.12): applications, Compose services, then
+ * databases. Each row is the whole-row link to the service: a type tile, the name with its type
+ * and framework or runtime under it, the last deploy (its message and when), and the status pill.
+ * On the Overview it is the "All services" card (`heading`).
+ *
+ * On the Services page (`selectable`) each row also has a menu (Open service, Delete service),
+ * and the page header's "Select" button (`id` names this list for it) turns the rows into
+ * selectable ones: a tap anywhere on a row picks it, its tile becomes a round tick, and a
+ * floating bar shows the count, "Select all", "Cancel" and "Delete N services", which opens the
+ * teardown dialog for the picked ones (client/services-list.ts, client/teardown.ts). There are
+ * no checkboxes on screen until then.
  */
 interface Props {
   services: ServiceView[];
   hrefs: Record<string, string>;
   environmentId: string;
   selectable?: boolean;
+  /** The list's id, for the page header's "Select" button. */
+  id?: string;
   /** Where to go after a single delete from a row (the list itself). */
   afterDelete?: string;
   /** The Overview's card: its title and the "View all" link. */
   heading?: { title: string; href: string };
+  now?: Date;
 }
 
-const { services, hrefs, environmentId, selectable = false, afterDelete, heading } = Astro.props;
+const {
+  services,
+  hrefs,
+  environmentId,
+  selectable = false,
+  id,
+  afterDelete,
+  heading,
+  now = new Date(),
+} = Astro.props;
 const ordered = inServiceOrder(services);
 const deletable = selectable && services.some((service) => service.can.delete);
+
+const glyphOf = (service: ServiceView) =>
+  isDatabase(service) ? "database" : service.kind === "compose" ? "compose" : "app";
+const kindLine = (service: ServiceView) => {
+  const detail = canvasDetail(service).value;
+  const kind = serviceKindName(service.kind);
+  return detail && detail !== kind && detail !== "Unknown" ? `${kind} · ${detail}` : kind;
+};
 ---
 
 <div
+  id={id}
   class:list={["nz-services", heading ? "nz-card nz-services--card" : "nz-services--page"]}
   data-services-list
 >
@@ -42,53 +76,71 @@ const deletable = selectable && services.some((service) => service.can.delete);
       </div>
     )
   }
-  {
-    deletable && (
-      <div class="nz-strip nz-bulk-bar">
-        <label class="nz-check">
-          <input type="checkbox" data-service-select-all />
-          Select all
-        </label>
-        <span class="nz-dim" data-selected-count>0 selected</span>
-        <Button
-          variant="outline"
-          class="nz-bulk-delete"
-          data-teardown-open="services"
-          data-environment-id={environmentId}
-          data-bulk-delete
-          disabled
-        >
-          Delete selected
-        </Button>
-      </div>
-    )
-  }
   <div class="nz-service-list">
     {
       ordered.map((service) => {
         const status = SERVICE_STATUS[service.status];
         const menuId = `nz-service-menu-${service.id}`;
+        const glyph = glyphOf(service);
+        const last = service.deploy?.last ?? null;
+        const running = service.deploy?.inProgress ?? null;
         return (
           <div class="nz-service-row" data-service-row={service.id}>
-            {deletable && (
-              <input
-                type="checkbox"
-                class="nz-row-check"
-                value={service.id}
-                data-service-select
-                disabled={!service.can.delete}
-                aria-label={`Select ${service.name}`}
-              />
-            )}
+            <span class="nz-service-tile" data-glyph={glyph} aria-hidden="true">
+              <Icon name={glyph} size={16} class="nz-service-glyph" />
+              <span class="nz-service-tick">
+                <Icon name="check" size={12} box={24} />
+              </span>
+            </span>
             <div class="nz-service-main">
-              <a class="nz-service-name nz-row-link" href={hrefs[service.id]}>
+              <a class="nz-service-name nz-row-link" href={hrefs[service.id]} title={service.name}>
                 {service.name}
               </a>
-              <span class="nz-service-kind">{serviceKindName(service.kind)}</span>
+              <span class="nz-service-kind">{kindLine(service)}</span>
             </div>
-            <span class="nz-service-status" data-status={status.pill}>
-              {status.label}
-            </span>
+            <div class="nz-service-deploy">
+              {running ? (
+                <>
+                  <span class="nz-service-deploy-title">
+                    {running.status === "queued" ? "Waiting to deploy" : "Deploying now"}
+                  </span>
+                  {last?.finishedAt && (
+                    <span class="nz-service-deploy-when">
+                      Last deployed <Time date={last.finishedAt} now={now} />
+                    </span>
+                  )}
+                </>
+              ) : last ? (
+                <>
+                  <span
+                    class="nz-service-deploy-title"
+                    title={last.shortCommit ? `${last.title} · ${last.shortCommit}` : last.title}
+                  >
+                    <span class="nz-service-deploy-message">{last.title}</span>
+                    {last.shortCommit && (
+                      <span class="nz-service-deploy-commit">{last.shortCommit}</span>
+                    )}
+                  </span>
+                  <span class="nz-service-deploy-when">
+                    {last.succeeded ? "Deployed" : last.statusLabel}
+                    {last.finishedAt && (
+                      <>
+                        {" "}
+                        <Time date={last.finishedAt} now={now} />
+                      </>
+                    )}
+                  </span>
+                </>
+              ) : (
+                <span class="nz-service-deploy-when">Not deployed yet</span>
+              )}
+            </div>
+            <StatusPill
+              status={status.pill}
+              label={status.label}
+              kind="deploy"
+              class="nz-service-status"
+            />
             {selectable && (
               <>
                 <Button
@@ -98,6 +150,7 @@ const deletable = selectable && services.some((service) => service.can.delete);
                   popovertarget={menuId}
                   aria-haspopup="menu"
                   aria-expanded="false"
+                  class="nz-service-more"
                 />
                 <Menu id={menuId} label={`Actions for ${service.name}`} placement="bottom-end">
                   <MenuItem href={hrefs[service.id]}>Open service</MenuItem>
@@ -114,9 +167,55 @@ const deletable = selectable && services.some((service) => service.can.delete);
                 </Menu>
               </>
             )}
+            {deletable && (
+              <label class="nz-service-pick">
+                <input
+                  type="checkbox"
+                  class="nz-visually-hidden"
+                  value={service.id}
+                  data-service-select
+                  disabled={!service.can.delete}
+                  aria-label={
+                    service.can.delete
+                      ? `Select ${service.name}`
+                      : `${service.name} can't be deleted by you`
+                  }
+                />
+              </label>
+            )}
           </div>
         );
       })
     }
   </div>
+  {
+    deletable && (
+      <div
+        class="nz-select-bar"
+        role="toolbar"
+        aria-label="Selected services"
+        data-select-bar
+        hidden
+      >
+        <span class="nz-select-count" data-selected-count aria-live="polite">
+          Pick services to delete
+        </span>
+        <button type="button" class="nz-btn nz-btn--ghost" data-service-select-all>
+          Select all
+        </button>
+        <button type="button" class="nz-btn nz-btn--ghost" data-select-cancel>
+          Cancel
+        </button>
+        <Button
+          variant="danger"
+          data-teardown-open="services"
+          data-environment-id={environmentId}
+          data-bulk-delete
+          disabled
+        >
+          <span data-bulk-label>Delete</span>
+        </Button>
+      </div>
+    )
+  }
 </div>

@@ -9,9 +9,17 @@ import { Icon, useAgent, useStore } from "./context.tsx";
  * new chat (or the operator's fixed text), "What should I call you?" when the stored name looks
  * derived from the email, the message box right under the greeting, the four starters under the
  * box (three send at once, "Set up a server" only fills the box) and the disclaimer last.
+ * A starter is a card: a blue icon tile, the label, one line on what happens, and an arrow on
+ * hover (spec 19.2, 21.12).
  */
 
 const STARTER_ICONS: IconName[] = ["git", "check", "alert", "server"];
+const STARTER_NOTES = [
+  "Import a repository, build it and put it online",
+  "Checks the setup of every server",
+  "Reads the deploy's logs and finds the cause",
+  "Connect a new server over SSH",
+];
 
 function NamePrompt() {
   const store = useStore();
@@ -93,10 +101,14 @@ export function Home({ composer }: { composer: ReactNode }) {
             <span className="nz-starter-icon">
               <Icon name={STARTER_ICONS[index] ?? "agent"} />
             </span>
-            <span className="nz-starter-text">{starter.label}</span>
-            <span className="nz-starter-number" aria-hidden="true">
-              <span>{String(index + 1).padStart(2, "0")}</span>
-              <span>→</span>
+            <span className="nz-starter-body">
+              <span className="nz-starter-text">{starter.label}</span>
+              {STARTER_NOTES[index] && (
+                <span className="nz-starter-note">{STARTER_NOTES[index]}</span>
+              )}
+            </span>
+            <span className="nz-starter-go" aria-hidden="true">
+              <Icon name="arrow-right" size={14} />
             </span>
           </button>
         ))}

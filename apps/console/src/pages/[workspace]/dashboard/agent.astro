@@ -4,6 +4,7 @@ import type { Initial } from "../../../components/agent/store.ts";
 import AppShell from "../../../layouts/AppShell.astro";
 import { dashboardContext } from "../../../lib/page.ts";
 import { HOME_TITLE } from "../../../lib/page-meta.ts";
+import { settingsPath } from "../../../lib/routes.ts";
 import { hourIn, knownTimeZone } from "../../../lib/time.ts";
 
 // The Agent (spec 19.1, 21.10): sessions on the left and the chat beside them; the empty home
@@ -18,10 +19,13 @@ const { data, viewer, workspace } = ctx;
 
 const sessionId = Astro.url.searchParams.get("session");
 const timeZone = knownTimeZone(Astro.cookies.get("nz_tz")?.value);
-const [home, list, detail] = await Promise.all([
+const [home, list, detail, projectList, targets] = await Promise.all([
   data.agentHome(),
   data.agentSessionList(),
   sessionId ? data.agentSession(sessionId) : Promise.resolve(null),
+  // For the message box's "+" menu (spec 19.3); the chat works without them.
+  data.projects().catch(() => null),
+  data.targets().catch(() => []),
 ]);
 
 const initial: Initial = {
@@ -38,6 +42,15 @@ const initial: Initial = {
   greetingVariant: Math.floor(Math.random() * 4),
   renderedAt: Date.now(),
   timeZone,
+  places: {
+    projects: (projectList?.projects ?? []).map((project) => ({
+      id: project.id,
+      name: project.name,
+    })),
+    servers: targets.map((server) => ({ id: server.id, name: server.name, host: server.host })),
+    policiesHref: settingsPath(workspace.slug, "agent-policies"),
+    canManagePolicies: ctx.access.can.manageAgentPolicies,
+  },
 };
 ---
 

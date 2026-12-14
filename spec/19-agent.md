@@ -20,16 +20,23 @@ The Agent is the first item in the sidebar and the page people land on after sig
   2. "Which of my servers are ready for deployments?" (sends)
   3. "Why did my last deployment fail?" (sends)
   4. "Set up a server" (only fills the box with "Set up the server " for the person to finish)
-- In Dusk, the home shows the moon, the sunrise and the numbered starter grid ([21-design-system.md](21-design-system.md) 21.5).
+- Each starter is a card: a blue icon tile, the label, one line on what happens ("Import a repository, build it and put it online", "Checks the setup of every server", "Reads the deploy's logs and finds the cause", "Connect a new server over SSH"), and an arrow on hover ([21-design-system.md](21-design-system.md) 21.12).
+- In Dusk, the home also shows the moon and the sunrise (21.5).
 
 ## 19.3 The message box
 
 - Grows up to about 8 lines.
 - On a computer, Enter sends and Shift+Enter adds a line. On a phone, Return adds a line and the send button sends. Ctrl/Cmd+Enter sends everywhere.
 - Placeholder: "Ask Agent to deploy, check logs, or set up a server…"; with a quote attached, "Ask about the quoted text…".
-- Hint beside the send button: "Enter to send · Shift+Enter for a new line".
-- **Attach** ("+" button, drop on the box, or paste): each file becomes a chip with upload progress, which can be cancelled or removed and shows any error or notice on hover. At most 3 uploads run at once. Sending waits until all uploads finish.
-- **Deep research** toggle beside the attach button (see 19.10).
+- No keyboard hint is written beside the send button (owner's decision, 2026-12-14). While uploads are still running after Send, it says "Sends when the uploads finish".
+- **"+" menu** (2026-12-14): everything the box can add, and nothing that doesn't work.
+  - **Upload a file** opens the file picker.
+  - **Projects ›** and **Servers ›** open a list in place, with a way back ("Picking one names it in your message."). Picking one writes "the Shop project", "the web-1 server" or "the Nearzero host" into the message at the cursor, so the Agent works on exactly that one.
+  - **Response mode**: Standard ("Everyday tasks") or Deep research ("Searches the web"), with a tick on the current one (see 19.10).
+  - **Agent policies ›** opens Settings → Agent policies for owners and admins. Everyone else sees it greyed with "Set by admins" and a tip saying who decides.
+  - Arrow keys move, Right opens a list, Left or Escape goes back, Escape at the top closes it and focus returns to "+".
+- **Attach** ("Upload a file", drop on the box, or paste): each file becomes a chip with upload progress, which can be cancelled or removed and shows any error or notice on hover. At most 3 uploads run at once. Sending waits until all uploads finish.
+- **Deep research** while it is on shows as a blue chip beside "+" with its own × to turn it off.
 - **Send / Stop**: one button. An arrow sends; while the Agent works it becomes Stop.
 - No model picker.
 

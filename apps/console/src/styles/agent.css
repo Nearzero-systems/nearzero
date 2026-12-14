@@ -421,124 +421,140 @@
     flex: 1 1 100%;
   }
 
-  /* ---------- Starters ---------- */
+  /* ---------- Starters (spec 19.2, 21.12) ---------- */
+  /* Four cards in two columns: a blue icon tile, the label with one line on what happens, and
+     an arrow that slides in on hover. The same in every theme; Dusk makes the cards glass. */
   .nz-starters {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+    gap: 10px;
     width: 100%;
   }
 
   .nz-starter {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 12px;
     min-width: 0;
-    min-height: 38px;
-    padding: 6px 8px;
+    min-height: 64px;
+    padding: 12px 14px;
     border: 1px solid var(--nz-card-line);
-    border-radius: 6px;
+    border-radius: 12px;
     background: var(--nz-card);
     color: var(--nz-text);
     font: inherit;
-    font-size: 13px;
-    line-height: 18px;
     text-align: left;
     cursor: pointer;
+    transition:
+      border-color 0.15s ease,
+      background-color 0.15s ease;
   }
 
-  .nz-starter:hover {
-    background: var(--nz-hover);
+  .nz-starter:hover,
+  .nz-starter:focus-visible {
+    border-color: color-mix(in srgb, var(--nz-accent) 45%, var(--nz-card-line));
+    background: color-mix(in srgb, var(--nz-accent-tint) 60%, var(--nz-card));
+    box-shadow: 0 6px 20px -12px rgb(62 100 230 / 0.45);
+    outline: none;
+  }
+
+  .nz-starter:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
 
   .nz-starter-icon {
     display: grid;
     place-items: center;
-    width: 24px;
-    height: 24px;
+    width: 32px;
+    height: 32px;
     flex: none;
-    border-radius: 6px;
-    background: var(--nz-muted);
-    color: var(--nz-text-dim);
+    border-radius: 9px;
+    background: var(--nz-accent-tint);
+    color: var(--nz-accent);
+    transition:
+      background-color 0.15s ease,
+      color 0.15s ease;
   }
 
-  .nz-starter-icon svg {
-    width: 14px;
-    height: 14px;
-  }
-
-  .nz-starter-text {
-    flex: 1;
-    min-width: 0;
-  }
-
-  .nz-starter-number {
-    display: none;
-  }
-
-  /* Dusk: one grid split by 1px hairlines, 8px outer corners, numbers that turn into arrows. */
-  :root[data-theme="dusk"] .nz-starters {
-    gap: 1px;
-    overflow: hidden;
-    border: 1px solid var(--nz-line);
-    border-radius: 8px;
-    background: var(--nz-line);
-  }
-
-  :root[data-theme="dusk"] .nz-starter {
-    min-height: 56px;
-    gap: 12px;
-    border: 0;
-    border-radius: 0;
-    background: var(--nz-cell);
-    padding: 15px 16px;
-    line-height: 20px;
-  }
-
-  :root[data-theme="dusk"] .nz-starter:hover {
-    background: linear-gradient(rgb(62 100 230 / 0.1), rgb(62 100 230 / 0.1)), var(--nz-cell);
-  }
-
-  :root[data-theme="dusk"] .nz-starter-icon {
-    width: 26px;
-    height: 26px;
-    border: 1px solid rgb(255 255 255 / 0.12);
-    background: rgb(255 255 255 / 0.04);
+  :root[data-tone="dark"] .nz-starter-icon {
     color: var(--nz-accent-soft);
   }
 
-  :root[data-theme="dusk"] .nz-starter:hover .nz-starter-icon {
-    border-color: rgb(255 255 255 / 0.16);
-    background: linear-gradient(180deg, var(--nz-accent-light), var(--nz-accent-deep));
+  .nz-starter:hover .nz-starter-icon,
+  .nz-starter:focus-visible .nz-starter-icon {
+    background: var(--nz-accent);
     color: #ffffff;
   }
 
-  :root[data-theme="dusk"] .nz-starter-number {
+  .nz-starter-icon svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .nz-starter-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .nz-starter-text {
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 500;
+  }
+
+  .nz-starter-note {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--nz-text-dim);
+  }
+
+  .nz-starter-go {
     display: grid;
     flex: none;
-    font-family: var(--nz-font-small);
-    font-size: 11px;
+    place-items: center;
     color: var(--nz-text-faint);
-  }
-
-  .nz-starter-number > span {
-    grid-area: 1 / 1;
-    transition: opacity 120ms ease;
-  }
-
-  .nz-starter-number > span:last-child {
     opacity: 0;
+    transform: translateX(-4px);
+    transition:
+      opacity 0.15s ease,
+      transform 0.15s ease;
+  }
+
+  .nz-starter:hover .nz-starter-go,
+  .nz-starter:focus-visible .nz-starter-go {
+    color: var(--nz-accent);
+    opacity: 1;
+    transform: none;
+  }
+
+  :root[data-tone="dark"] .nz-starter:hover .nz-starter-go,
+  :root[data-tone="dark"] .nz-starter:focus-visible .nz-starter-go {
     color: var(--nz-accent-soft);
   }
 
-  .nz-starter:hover .nz-starter-number > span:first-child,
-  .nz-starter:focus-visible .nz-starter-number > span:first-child {
-    opacity: 0;
+  :root[data-theme="dusk"] .nz-starter {
+    border-color: var(--nz-line);
+    background: rgb(255 255 255 / 0.03);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
   }
 
-  .nz-starter:hover .nz-starter-number > span:last-child,
-  .nz-starter:focus-visible .nz-starter-number > span:last-child {
-    opacity: 1;
+  :root[data-theme="dusk"] .nz-starter:hover,
+  :root[data-theme="dusk"] .nz-starter:focus-visible {
+    border-color: rgb(123 155 255 / 0.45);
+    background: rgb(62 100 230 / 0.1);
+  }
+
+  /* Touch screens have no hover: the arrow shows all the time. */
+  @media (pointer: coarse) {
+    .nz-starter-go {
+      opacity: 1;
+      transform: none;
+    }
   }
 
   /* ---------- Message box ---------- */
@@ -723,6 +739,175 @@
   /* The send button stays blue in Dusk, dimmed to 50% until there is something to send. */
   :root[data-theme="dusk"] .nz-send:disabled {
     opacity: 0.5;
+  }
+
+  /* ---------- The "+" menu and the Deep research chip (spec 19.3) ---------- */
+  .nz-plus-menu {
+    z-index: 60;
+    width: 296px;
+    padding: 6px;
+    border-color: var(--nz-line-strong);
+    border-radius: 12px;
+    box-shadow:
+      0 18px 48px -16px rgb(0 0 0 / 0.35),
+      0 2px 8px rgb(0 0 0 / 0.08);
+    animation: nz-pop-in 120ms ease-out;
+  }
+
+  .nz-plus-menu .nz-menu-sep {
+    margin: 6px -6px;
+  }
+
+  .nz-plus-item {
+    min-height: 34px;
+    gap: 10px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    font-size: 13px;
+    line-height: 18px;
+    text-decoration: none;
+  }
+
+  .nz-plus-item svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .nz-plus-item > svg:last-child:not(:first-child) {
+    width: 14px;
+    height: 14px;
+    margin-left: auto;
+    color: var(--nz-text-faint);
+  }
+
+  .nz-plus-label {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+  }
+
+  .nz-plus-name {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .nz-plus-hint {
+    flex: none;
+    font-size: 12px;
+    color: var(--nz-text-faint);
+  }
+
+  .nz-plus-tick {
+    display: grid;
+    place-items: center;
+    width: 14px;
+    flex: none;
+  }
+
+  .nz-plus-tick svg {
+    width: 14px;
+    height: 14px;
+    color: var(--nz-accent);
+  }
+
+  :root[data-tone="dark"] .nz-plus-tick svg {
+    color: var(--nz-accent-soft);
+  }
+
+  .nz-plus-item[aria-checked="true"] {
+    color: var(--nz-text);
+    font-weight: 500;
+  }
+
+  .nz-plus-group {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .nz-plus-section {
+    padding: 6px 10px 4px;
+    font-size: 11px;
+    line-height: 14px;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--nz-text-faint);
+  }
+
+  .nz-plus-note {
+    padding: 0 10px 6px 36px;
+    font-size: 11.5px;
+    line-height: 16px;
+    color: var(--nz-text-faint);
+  }
+
+  .nz-plus-list {
+    max-height: 264px;
+    overflow-y: auto;
+    border-top: 1px solid var(--nz-line);
+    margin: 0 -6px;
+    padding: 4px 6px 0;
+  }
+
+  :root[data-theme="dusk"] .nz-plus-menu {
+    background: rgb(12 11 17 / 0.92);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+  }
+
+  .nz-plus[aria-expanded="true"] {
+    background: var(--nz-active-fill);
+    border-color: var(--nz-line-strong);
+    color: var(--nz-active-text);
+  }
+
+  /* Deep research while it is on: a blue chip beside "+", with its own ×. */
+  .nz-mode-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 4px 0 10px;
+    border: 1px solid color-mix(in srgb, var(--nz-accent) 35%, transparent);
+    border-radius: 9999px;
+    background: var(--nz-accent-tint);
+    color: var(--nz-active-text);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .nz-mode-chip > svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  .nz-mode-chip-x {
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: 0;
+    border-radius: 9999px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  .nz-mode-chip-x:hover,
+  .nz-mode-chip-x:focus-visible {
+    background: color-mix(in srgb, var(--nz-accent) 18%, transparent);
+    outline: none;
+  }
+
+  .nz-mode-chip-x svg {
+    width: 12px;
+    height: 12px;
   }
 
   /* ---------- Dusk scene: moon and sunrise, only while the chat is empty ---------- */

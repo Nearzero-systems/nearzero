@@ -172,7 +172,15 @@ const envVar = ["$", "{{environment.NAME}}"].join("");
   {
     section === "services" && (
       <>
-        <PageHead title="Services" size="small" />
+        {services.some((service) => service.can.delete) ? (
+          <PageHead title="Services" size="small">
+            <Button variant="outline" data-select-toggle aria-controls="nz-services" aria-pressed="false">
+              <span data-select-label>Select</span>
+            </Button>
+          </PageHead>
+        ) : (
+          <PageHead title="Services" size="small" />
+        )}
         <div class:list={["nz-body", services.length > 0 && "nz-body--flush"]}>
         {services.length === 0 ? (
           <EmptyState title="No services yet" text={`Services you add to ${environment.name} appear here.`}>
@@ -184,6 +192,7 @@ const envVar = ["$", "{{environment.NAME}}"].join("");
           </EmptyState>
         ) : (
           <ServicesList
+            id="nz-services"
             services={services}
             hrefs={hrefs}
             environmentId={environment.id}

@@ -1474,7 +1474,8 @@ async function behaviors(browser: Browser, people: People): Promise<void> {
           await fits(page, "#nz-env-add");
           await page.keyboard.press("Escape");
           await page.goto(`${BASE}${dev}/services`, { waitUntil: "networkidle" });
-          await page.locator("[data-service-select-all]").check();
+          await page.locator("[data-select-toggle]").click();
+          await page.locator("[data-service-select-all]").click();
           // Development holds the four seeded services and the operations seed's "api".
           const ticked = await page.locator("[data-service-select]:checked").count();
           await page.locator("[data-bulk-delete]").click();

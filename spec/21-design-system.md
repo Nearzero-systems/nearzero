@@ -113,7 +113,7 @@ Rule: serif only for big headlines. Body and small text stay in Geist.
 - The sunrise: a wide blue glow rising from below the bottom center (up to 1100px wide and 62% of the chat's height).
 - Both show only while the chat is empty.
 - The message box: `composer` glass with 10px blur, 8px corners, the `moonlight` line along its top, and a blue border on focus.
-- The four starters sit in one grid split by 1px hairlines, 8px outer corners. Each cell shows an icon tile and text, with its number (01 to 04) in mono at the right. On hover the number becomes an arrow (→), the cell takes a light blue tint, and the icon tile fills with the blue gradient.
+- The four starters are the same cards as in Light and Dark (21.12), made glass: a 3% white fill with a 10px blur and the hairline border; on hover a blue edge and a light blue tint. (The numbered grid was retired on 2026-12-14.)
 - The person's question bubbles: blue at 12% with a hairline border. The Agent's mark is `accent-soft`.
 
 ## 21.6 Shell layout
@@ -260,3 +260,27 @@ The owner moved the brand from purple to blue (the website's scale) and asked fo
   - second line, in grey: the calendar time and, for a finished deploy, how long it took ("Today, 12:25 PM · 1m 42s");
   - the status pill at the right, centered on both lines.
   - The time never wraps and the pill never shrinks, so a narrow window cuts only the message. On phones the pill sits at the right of the second line.
+
+## 21.12 Service rows, Select mode, the "+" menu and starters (owner's decisions, 2026-12-14)
+
+The owner asked for the Services list without checkboxes, the Agent's "+" to open a menu with every option the box has, no keyboard hint in the box, and better starters.
+
+**Service rows** (the Services page and the Overview's "All services" card):
+- Each row opens the service anywhere you click it. Left to right:
+  - a 32px type tile (application, Compose or database glyph, 8px corners; databases keep their tinted edge);
+  - the name (13px, weight 500) with the type and framework or runtime under it ("Application · Docker"; an unknown framework is left out);
+  - the last deploy: its message, cut with an ellipsis, with the short commit in mono, then "Deployed Today, 1:24 AM" (or the deploy's state, such as "Failed …"). A running deploy says "Deploying now" or "Waiting to deploy". A service never deployed says "Not deployed yet";
+  - the status pill (Running, Not running, Deploying, Error);
+  - on the Services page, the row menu (Open service, Delete service).
+- Rows are at least 64px tall. On phones the last deploy is hidden and the pill and menu stay at the right.
+
+**Select mode** (the Services page, for people who can delete services):
+- No checkboxes show until the page header's **Select** button is pressed; it then reads **Cancel**.
+- In Select mode a tap anywhere on a row picks it. The type tile becomes a 22px ring, and a picked row fills with the blue tint, a 2px blue edge at the left and a blue ticked circle. Rows the person can't delete are faded and can't be picked. Row menus hide.
+- A floating bar holds at the bottom of the window: "Pick services to delete" or "N selected", **Select all** (or **Clear** when all are picked), **Cancel**, and the red **Delete N services**. Delete opens the teardown dialog of 5.1 for the picked services.
+- Cancel, Escape (when no dialog or menu is open) or the header button leave Select mode and clear the picks. Keyboard and screen readers still use a real checkbox under each row.
+
+**The "+" menu** (19.3): a 296px menu with 12px corners above the "+" (below when there is no room). Items are 34px with 16px icons and labels on one line. A section label "Response mode" sits over the two modes, with a blue tick on the current one. Lists of projects and servers open in place under a back row. In Dusk the menu is glass. While the menu is open, "+" takes the blue tint.
+
+**Starters** (19.2): four cards in two columns with a 10px gap (one column on phones). Each card has 12px corners, a 32px blue-tinted icon tile, the label (13px, weight 500), one line in grey on what happens, and an arrow at the right. On hover or keyboard focus: a blue edge, a light blue tint, the icon tile filled blue with a white icon, and the arrow slides in. On touch screens the arrow always shows.
+

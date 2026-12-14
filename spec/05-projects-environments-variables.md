@@ -55,7 +55,7 @@
 
 **Services page**: every service in the environment with its status.
 - Row menu: "Open service", "Delete service".
-- Bulk: "Select all", "N selected", "Delete N selected", which opens the teardown dialog of 5.1 for those services (the person types the project name).
+- Bulk (2026-12-14, 21.12): the page header's "Select" button turns the rows into Select mode (no checkboxes on screen before that). A floating bar shows "N selected", "Select all", "Cancel" and "Delete N services", which opens the teardown dialog of 5.1 for those services (the person types the project name).
 - Deleting is refused while a service is deploying ("Wait for the deployment to finish before deleting this service."). A running service is stopped as part of its deletion. The same rule applies to single and bulk deletes (today bulk delete ignores the deploying check and single delete also refuses running services).
 
 **Delete service dialog** ("This service and its data will be removed."):
