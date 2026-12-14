@@ -1,5 +1,6 @@
 import {
   ANALYTICS_PAGE_SIZE,
+  ANALYTICS_RANGE_LABELS,
   ANALYTICS_TOP_COUNTRIES,
   ANALYTICS_TOP_HOSTS,
   type CountryCount,
@@ -14,7 +15,8 @@ import type { AnalyticsEntryView, AnalyticsPageView } from "./data/index.ts";
  * the table is merged from the services' own pages, newest first (oldest with `time-asc`), asking
  * for more of a service's pages only as the merge reaches their end. Medians and percentiles
  * don't add up, so they show only when one service had all the requests. Also the "By project"
- * card (the service filter's counts by project) and the busiest point of the chart.
+ * card (the service filter's counts by project), the busiest point of the chart and what the
+ * toolbar's time button says.
  */
 
 /** One call of GET /analytics with these filters; null when the person may not see it. */
@@ -125,6 +127,48 @@ export function logTime(iso: string, now: Date = new Date()): string {
   });
   if (date.toDateString() === now.toDateString()) return time;
   return `${date.toLocaleDateString("en-US", { month: "short", day: "numeric" })}, ${time}`;
+}
+
+const MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
+
+/**
+ * What the Analytics time button says (spec 35.3): "Last 24 hours", "Last 3 days", "Last 7 days"
+ * or "Last 30 days"; for a custom range its first and last days in this runtime's time zone (the
+ * browser redraws them in its own): "13 Dec – 14 Dec", "13 Dec" for one day, with the years when
+ * either day isn't in this year ("28 Dec 2025 – 3 Jan 2026"). "Custom range" when a day can't be
+ * read.
+ */
+export function rangeButtonText(
+  range: string,
+  from?: string,
+  to?: string,
+  now: Date = new Date(),
+): string {
+  if (range !== "custom") {
+    const labels: Readonly<Record<string, string>> = ANALYTICS_RANGE_LABELS;
+    return `Last ${labels[range] ?? ANALYTICS_RANGE_LABELS["24h"]}`;
+  }
+  const first = new Date(from ?? "");
+  const last = new Date(to ?? "");
+  if (Number.isNaN(first.getTime()) || Number.isNaN(last.getTime())) return "Custom range";
+  const years =
+    first.getFullYear() !== now.getFullYear() || last.getFullYear() !== now.getFullYear();
+  const day = (date: Date) =>
+    `${date.getDate()} ${MONTHS[date.getMonth()]}${years ? ` ${date.getFullYear()}` : ""}`;
+  return day(first) === day(last) ? day(first) : `${day(first)} – ${day(last)}`;
 }
 
 /** A share in percent, as short as it reads: "0%", "0.13%", "2.4%", "100%". */

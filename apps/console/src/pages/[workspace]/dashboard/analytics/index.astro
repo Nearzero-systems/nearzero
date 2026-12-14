@@ -1,7 +1,6 @@
 ---
 import {
   ANALYTICS_MESSAGES,
-  ANALYTICS_RANGE_LABELS,
   ANALYTICS_RANGES,
   COUNTRY_MESSAGES,
   COUNTRY_VALUE_PATTERN,
@@ -30,6 +29,7 @@ import {
   percentText,
   projectServiceIds,
   projectTotals,
+  rangeButtonText,
   scopedAnalytics,
   serverErrorSeries,
 } from "../../../../lib/analytics-views.ts";
@@ -46,10 +46,11 @@ import { dashboardPath, servicePath } from "../../../../lib/routes.ts";
 // services, and every number counts only those (spec 32.13). The sidebar item is hidden for
 // everyone else, and so are the install's settings (recording, cleanup, Delete all) for anyone
 // but instance administrators. One page scroll: the table is never trapped in an inner scroll
-// area. client/analytics.ts runs the drawer and the settings; client/charts.ts the crosshair.
-// "All projects" (`?project=<id>`, which a project's pages link here with) narrows everything to
-// that project's services, summed in the console (lib/analytics-views.ts). Three cards: requests,
-// server errors (5xx) and the 95th percentile; then By project, Busiest hosts and Top countries.
+// area. client/analytics.ts runs the toolbar, the drawer and the settings; client/charts.ts the
+// crosshair. The Filters panel's project (`?project=<id>`, which a project's pages link here
+// with) narrows everything to that project's services, summed in the console
+// (lib/analytics-views.ts). Three cards: requests, server errors (5xx) and the 95th percentile;
+// then By project, Busiest hosts and Top countries.
 const ctx = await dashboardContext(Astro);
 if (ctx instanceof Response) return ctx;
 const admin = ctx.access.can.analytics;
@@ -148,6 +149,7 @@ const href = (changes: Record<string, string | null>) => {
   const text = next.toString();
   return text ? `${base}?${text}` : base;
 };
+// "Clear filters" shows while anything differs from the page as it first opens (spec 35.3).
 const filtered =
   Boolean(search) ||
   statuses.length > 0 ||
@@ -155,16 +157,6 @@ const filtered =
   Boolean(country) ||
   Boolean(pickedServiceId) ||
   Boolean(project);
-// The filters in use, each a chip whose link drops just that one (spec 35.3).
-const withoutStatus = (value: string) => {
-  const next = new URLSearchParams(Astro.url.searchParams);
-  next.delete("status");
-  const rest = statuses.filter((item) => item !== value);
-  if (rest.length > 0) next.set("status", rest.join(","));
-  next.delete("page");
-  const text = next.toString();
-  return text ? `${base}?${text}` : base;
-};
 const STATUS_CLASS_TITLES: Record<string, string> = {
   "2xx": "Answered: 200 to 299",
   "3xx": "Redirected: 300 to 399",
@@ -257,37 +249,23 @@ const projectName = projectList.find((item) => item.id === project)?.name ?? "";
 // The two date fields always show the window's days (redrawn in the browser's own zone).
 const dayOf = (iso: string | undefined) => (iso ? iso.slice(0, 10) : "");
 const pickedService = serviceOptions.find((item) => item.value === pickedServiceId);
-const chips: { kind: string; label: string; href: string }[] = [
-  ...(search ? [{ kind: "Host or path", label: search, href: href({ q: null }) }] : []),
-  ...(range !== "24h"
-    ? [
-        {
-          kind: "Range",
-          label:
-            range === "custom"
-              ? "Custom days"
-              : ANALYTICS_RANGE_LABELS[range as keyof typeof ANALYTICS_RANGE_LABELS],
-          href: href({ range: null, from: null, to: null, tz: null }),
-        },
-      ]
-    : []),
-  ...(project
-    ? [{ kind: "Project", label: projectName, href: href({ project: null, service: null }) }]
-    : []),
-  ...(country
-    ? [{ kind: "Country", label: optionText(country), href: href({ country: null }) }]
-    : []),
+// The toolbar (spec 35.3): the time button says the range; the Filters button counts the filters
+// its panel holds (country, project, service, status) and names them on hover.
+const presets = ANALYTICS_RANGES.filter((value) => value !== "custom");
+const rangeLabel = rangeButtonText(range, page?.window.from, page?.window.to);
+const inPanel = [
+  ...(country ? [`Country: ${optionText(country)}`] : []),
+  ...(project ? [`Project: ${projectName}`] : []),
   ...(pickedServiceId
     ? [
-        {
-          kind: "Service",
-          label: pickedService ? serviceText(pickedService.service) : ANALYTICS_MESSAGES.noService,
-          href: href({ service: null }),
-        },
+        `Service: ${pickedService ? serviceText(pickedService.service) : ANALYTICS_MESSAGES.noService}`,
       ]
     : []),
-  ...statuses.map((value) => ({ kind: "Status", label: value, href: withoutStatus(value) })),
+  ...(statuses.length > 0
+    ? [`Status: ${STATUS_CLASSES.filter((value) => statuses.includes(value)).join(", ")}`]
+    : []),
 ];
+const refreshedText = page ? lastRefreshedText(new Date(page.readAt), new Date(page.readAt)) : "";
 ---
 
 <AppShell ctx={ctx} title="Analytics" active="analytics">
@@ -313,8 +291,8 @@ const chips: { kind: string; label: string; href: string }[] = [
             </span>
           </div>
           <div class="nz-analytics-actions">
-          <span class="nz-small nz-dim nz-analytics-refreshed" data-analytics-refreshed={page.readAt} title={page.readAt} aria-live="polite">{lastRefreshedText(new Date(page.readAt), new Date(page.readAt))}</span>
-          <Button variant="outline" icon="refresh" data-analytics-refresh>{ANALYTICS_MESSAGES.refresh}</Button>
+          <span class="nz-small nz-dim nz-analytics-refreshed" id="nz-analytics-refreshed" data-analytics-refreshed={page.readAt} title={page.readAt} aria-live="polite">{refreshedText}</span>
+          <Button variant="icon" icon="refresh" outlined label={ANALYTICS_MESSAGES.refresh} title={`${ANALYTICS_MESSAGES.refresh}\n${refreshedText}`} aria-describedby="nz-analytics-refreshed" data-analytics-refresh />
           {page.can.manage && (
           <>
           <Button variant="outline" popovertarget="nz-analytics-settings">Settings</Button>
@@ -340,92 +318,127 @@ const chips: { kind: string; label: string; href: string }[] = [
           )}
           </div>
         </div>
-        <form class="nz-analytics-filters nz-an-filters" method="get" action={base} data-analytics-filters>
-          <div class="nz-filter-row">
-            <div class="nz-filter-time">
-              <div class="nz-segmented nz-range-group" role="group" aria-label="Range">
-                {ANALYTICS_RANGES.map((value) => (
-                  <label class="nz-segment" data-active={value === range ? "true" : undefined} hidden={value === "custom" && range !== "custom" ? true : undefined}>
-                    <input type="radio" name="range" value={value} checked={value === range} class="nz-visually-hidden" data-analytics-auto />
-                    {ANALYTICS_RANGE_LABELS[value]}
-                  </label>
-                ))}
-              </div>
-              <div class="nz-analytics-dates" data-analytics-custom>
-                <label class="nz-visually-hidden" for="nz-analytics-from-day">From</label>
-                <input id="nz-analytics-from-day" type="date" class="nz-input nz-input--filled nz-analytics-date" value={dayOf(page.window.from)} data-analytics-day="from" data-day-utc={page.window.from} />
-                <span class="nz-dim" aria-hidden="true">–</span>
-                <label class="nz-visually-hidden" for="nz-analytics-to-day">To</label>
-                <input id="nz-analytics-to-day" type="date" class="nz-input nz-input--filled nz-analytics-date" value={dayOf(page.window.to)} data-analytics-day="to" data-day-utc={page.window.to} />
-                <input type="hidden" name="from" value="" data-utc={page.window.range === "custom" ? page.window.from : ""} data-local-time />
-                <input type="hidden" name="to" value="" data-utc={page.window.range === "custom" ? page.window.to : ""} data-local-time />
-                <input type="hidden" name="tz" value="0" data-analytics-tz />
-              </div>
-            </div>
-            <label class="nz-analytics-search">
-              <span class="nz-visually-hidden">Filter by host or path</span>
-              <input type="search" name="q" class="nz-input nz-input--filled" placeholder={ANALYTICS_MESSAGES.searchPlaceholder} value={search} autocomplete="off" />
-            </label>
-            <label class="nz-analytics-country" data-filter-on={country ? "true" : undefined}>
-              <span class="nz-visually-hidden">Country</span>
-              <span class="nz-select-wrap">
-                <select name="country" class="nz-select nz-select--toolbar" data-analytics-auto data-analytics-country>
-                  <option value="" selected={!country}>{COUNTRY_MESSAGES.all}</option>
-                  {countryOptions.map((item) => (
-                    <option value={item.country} selected={item.country === country}>{optionText(item.country)}</option>
-                  ))}
-                </select>
-                <Icon name="chevron-down" />
-              </span>
-            </label>
-          </div>
-          <div class="nz-filter-row">
-            <label class="nz-analytics-project" data-filter-on={project ? "true" : undefined}>
-              <span class="nz-visually-hidden">Project</span>
-              <span class="nz-select-wrap">
-                <select name="project" class="nz-select nz-select--toolbar" data-analytics-auto data-analytics-project>
-                  <option value="" selected={!project}>All projects</option>
-                  {projectList.map((item) => (
-                    <option value={item.id} selected={item.id === project}>{item.name}</option>
-                  ))}
-                </select>
-                <Icon name="chevron-down" />
-              </span>
-            </label>
-            <label class="nz-analytics-service" data-filter-on={pickedServiceId ? "true" : undefined}>
-              <span class="nz-visually-hidden">Service</span>
-              <span class="nz-select-wrap">
-                <select name="service" class="nz-select nz-select--toolbar" data-analytics-auto data-analytics-service>
-                  <option value="" selected={!pickedServiceId}>{ANALYTICS_MESSAGES.allServices}</option>
-                  {serviceOptions.map((item) => (
-                    <option value={item.value} selected={item.value === pickedServiceId}>{serviceText(item.service)}</option>
-                  ))}
-                </select>
-                <Icon name="chevron-down" />
-              </span>
-            </label>
-            <div class="nz-status-toggles" role="group" aria-label="Status">
-              {STATUS_CLASSES.map((value) => (
-                <label class="nz-status-chip" data-active={statuses.includes(value) ? "true" : undefined} title={STATUS_CLASS_TITLES[value]}>
-                  <input type="checkbox" name="status" value={value} checked={statuses.includes(value)} class="nz-visually-hidden" data-analytics-auto />
-                  <span class="nz-status-dot" data-status-class={value} aria-hidden="true"></span>
-                  {value}
+        {/* The toolbar (spec 35.3): one line under the title. The host or path search takes the
+            room left; the time button and the Filters button open their panels (they stay in the
+            form, so the address is built as before); Clear filters shows while anything filters.
+            client/analytics.ts applies each change at once. */}
+        <form class="nz-an-toolbar" method="get" action={base} data-analytics-filters>
+          <label class="nz-an-search">
+            <span class="nz-visually-hidden">Filter by host or path</span>
+            <input type="search" name="q" class="nz-input nz-input--filled" placeholder={ANALYTICS_MESSAGES.searchPlaceholder} value={search} autocomplete="off" />
+          </label>
+          <Button
+            variant="outline"
+            iconEnd="chevron-down"
+            class="nz-an-pick"
+            popovertarget="nz-analytics-time"
+            aria-haspopup="dialog"
+            aria-expanded="false"
+            data-filter-on={range !== "24h" ? "true" : undefined}
+          >
+            <span class="nz-visually-hidden">Time range: </span>
+            <span data-analytics-range-label data-from={range === "custom" ? page.window.from : undefined} data-to={range === "custom" ? page.window.to : undefined}>{rangeLabel}</span>
+          </Button>
+          <Menu id="nz-analytics-time" label="Time range" role="dialog" placement="bottom-end" moonlit class="nz-an-pop nz-an-time-pop" data-analytics-pop>
+            <div class="nz-an-presets" role="radiogroup" aria-label="Range">
+              {presets.map((value) => (
+                <label class="nz-menu-item nz-an-preset" data-analytics-preset>
+                  <input type="radio" name="range" value={value} checked={value === range} class="nz-visually-hidden" data-analytics-auto />
+                  <span class="nz-truncate">{rangeButtonText(value)}</span>
+                  <Icon name="check" class="nz-menu-check" />
                 </label>
               ))}
             </div>
-          </div>
-          {filtered && (
-            <div class="nz-filter-active" role="group" aria-label="Filters in use">
-              {chips.map((chip) => (
-                <a class="nz-filter-chip" href={chip.href} aria-label={`Remove the filter ${chip.label}`} title="Remove this filter">
-                  <span class="nz-filter-chip-kind">{chip.kind}</span>
-                  <span class="nz-filter-chip-value">{chip.label}</span>
-                  <Icon name="close" />
-                </a>
-              ))}
-              <a class="nz-text-link nz-small nz-filter-clear" href={base}>Clear filters</a>
+            <hr class="nz-menu-sep" />
+            <div class="nz-an-custom" role="group" aria-labelledby="nz-analytics-custom-title" data-analytics-custom>
+              <p class="nz-menu-eyebrow" id="nz-analytics-custom-title">Custom range</p>
+              <div class="nz-an-days">
+                <label class="nz-an-day">
+                  <span class="nz-label">From</span>
+                  <input type="date" class="nz-input nz-input--filled" value={dayOf(page.window.from)} data-analytics-day="from" data-day-utc={page.window.from} />
+                </label>
+                <label class="nz-an-day">
+                  <span class="nz-label">To</span>
+                  <input type="date" class="nz-input nz-input--filled" value={dayOf(page.window.to)} data-analytics-day="to" data-day-utc={page.window.to} />
+                </label>
+              </div>
+              <input type="hidden" name="range" value="custom" disabled={range !== "custom"} data-analytics-range-custom />
+              <input type="hidden" name="from" value="" data-utc={page.window.range === "custom" ? page.window.from : ""} data-local-time />
+              <input type="hidden" name="to" value="" data-utc={page.window.range === "custom" ? page.window.to : ""} data-local-time />
+              <input type="hidden" name="tz" value="0" data-analytics-tz />
+              <div class="nz-an-custom-foot">
+                <Button variant="primary" data-analytics-apply>Apply</Button>
+              </div>
             </div>
-          )}
+          </Menu>
+          <Button
+            variant="outline"
+            iconEnd="chevron-down"
+            class="nz-an-pick"
+            popovertarget="nz-analytics-filter-panel"
+            aria-haspopup="dialog"
+            aria-expanded="false"
+            title={inPanel.length > 0 ? inPanel.join("\n") : undefined}
+            data-filter-on={inPanel.length > 0 ? "true" : undefined}
+          >
+            Filters
+            {inPanel.length > 0 && (
+              <span class="nz-an-count" data-analytics-filter-count>{inPanel.length}<span class="nz-visually-hidden"> in use</span></span>
+            )}
+          </Button>
+          <Menu id="nz-analytics-filter-panel" label="Filters" role="dialog" placement="bottom-end" wide moonlit class="nz-an-pop nz-an-filter-pop" data-analytics-pop data-analytics-keep-open>
+            <div class="nz-an-fields">
+              <label class="nz-an-field" data-filter-on={country ? "true" : undefined}>
+                <span class="nz-label">Country</span>
+                <span class="nz-select-wrap">
+                  <select name="country" class="nz-select nz-select--filled" data-analytics-auto data-analytics-country>
+                    <option value="" selected={!country}>{COUNTRY_MESSAGES.all}</option>
+                    {countryOptions.map((item) => (
+                      <option value={item.country} selected={item.country === country}>{optionText(item.country)}</option>
+                    ))}
+                  </select>
+                  <Icon name="chevron-down" />
+                </span>
+              </label>
+              <label class="nz-an-field" data-filter-on={project ? "true" : undefined}>
+                <span class="nz-label">Project</span>
+                <span class="nz-select-wrap">
+                  <select name="project" class="nz-select nz-select--filled" data-analytics-auto data-analytics-project>
+                    <option value="" selected={!project}>All projects</option>
+                    {projectList.map((item) => (
+                      <option value={item.id} selected={item.id === project}>{item.name}</option>
+                    ))}
+                  </select>
+                  <Icon name="chevron-down" />
+                </span>
+              </label>
+              <label class="nz-an-field" data-filter-on={pickedServiceId ? "true" : undefined}>
+                <span class="nz-label">Service</span>
+                <span class="nz-select-wrap">
+                  <select name="service" class="nz-select nz-select--filled" data-analytics-auto data-analytics-service>
+                    <option value="" selected={!pickedServiceId}>{ANALYTICS_MESSAGES.allServices}</option>
+                    {serviceOptions.map((item) => (
+                      <option value={item.value} selected={item.value === pickedServiceId}>{serviceText(item.service)}</option>
+                    ))}
+                  </select>
+                  <Icon name="chevron-down" />
+                </span>
+              </label>
+              <div class="nz-an-field" role="group" aria-labelledby="nz-analytics-status-title">
+                <span class="nz-label" id="nz-analytics-status-title">Status</span>
+                <div class="nz-status-toggles">
+                  {STATUS_CLASSES.map((value) => (
+                    <label class="nz-status-chip" data-active={statuses.includes(value) ? "true" : undefined} title={STATUS_CLASS_TITLES[value]}>
+                      <input type="checkbox" name="status" value={value} checked={statuses.includes(value)} class="nz-visually-hidden" data-analytics-auto />
+                      <span class="nz-status-dot" data-status-class={value} aria-hidden="true"></span>
+                      {value}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </Menu>
+          {filtered && <Button variant="ghost" href={base} class="nz-an-clear">Clear filters</Button>}
         </form>
         {!page.recording.enabled && (
           <div class="nz-analytics-notice">

@@ -417,6 +417,50 @@ async function filterGeometry(page: Page) {
   });
 }
 
+/** Opens the toolbar's Filters panel (spec 35.3), unless it is open already. */
+async function openFilters(page: Page): Promise<void> {
+  const panel = page.locator("#nz-analytics-filter-panel");
+  if (!(await panel.isVisible())) {
+    await page.locator('[popovertarget="nz-analytics-filter-panel"]').click();
+  }
+  await panel.waitFor({ state: "visible" });
+}
+
+/**
+ * The toolbar (spec 35.3): what each control says (the search as "search"), whether they share
+ * one line, and on phones whether the search has a line of its own above the buttons.
+ */
+async function toolbarGeometry(page: Page) {
+  return page.evaluate(() => {
+    const form = document.querySelector<HTMLElement>(".nz-an-toolbar");
+    const search = form?.querySelector<HTMLElement>(".nz-an-search");
+    if (!form || !search) throw new Error("no toolbar");
+    const parts = [...form.children].filter(
+      (element): element is HTMLElement =>
+        element instanceof HTMLElement &&
+        !element.matches("[popover]") &&
+        element.getBoundingClientRect().width > 0,
+    );
+    const boxes = parts.map((element) => element.getBoundingClientRect());
+    const buttons = boxes.filter((_, index) => parts[index]?.matches(".nz-btn"));
+    const middle = (box: DOMRect) => box.top + box.height / 2;
+    const level = (list: DOMRect[]) =>
+      list.every((box) => Math.abs(middle(box) - middle(list[0] as DOMRect)) < 1);
+    const searchBox = search.getBoundingClientRect();
+    const heights = boxes.map((box) => box.height);
+    return {
+      names: parts.map((element) =>
+        element === search ? "search" : (element.textContent ?? "").replace(/\s+/g, " ").trim(),
+      ),
+      oneLine: level(boxes),
+      buttonsOneLine: level(buttons),
+      searchAbove: buttons.every((box) => box.top >= searchBox.bottom - 0.5),
+      sameHeight: Math.max(...heights) - Math.min(...heights) <= 1,
+      inside: boxes.every((box) => box.left >= -0.5 && box.right <= window.innerWidth + 0.5),
+    };
+  });
+}
+
 beforeAll(async () => {
   await mkdir(SHOTS, { recursive: true });
   if (process.env.E2E_CONSOLE !== "dev" && process.env.E2E_SKIP_BUILD !== "1") {
@@ -548,7 +592,22 @@ describe("countries in the request log (spec 32.20)", () => {
         if (width >= 640) expect(card.besideHosts, where).toBe(true);
         else expect(card.belowHosts, where).toBe(true);
         expect(card.besideChart, where).toBe(width >= 1280);
-        // The filter: every country in the range, compact like every other control.
+        // The toolbar (spec 35.3): the search, the time button and Filters on one line; on
+        // phones the search has a line of its own and the buttons share the next.
+        const toolbar = await toolbarGeometry(page);
+        expect(toolbar.names, where).toEqual([
+          "search",
+          expect.stringMatching(/^Time range: ?Last 24 hours$/),
+          "Filters",
+        ]);
+        expect(toolbar.inside && toolbar.sameHeight, where).toBe(true);
+        if (width >= 640) expect(toolbar.oneLine, where).toBe(true);
+        else expect(toolbar.searchAbove && toolbar.buttonsOneLine, where).toBe(true);
+        // The filter, in the Filters panel: every country in the range, compact like every
+        // other control.
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await openFilters(page);
+        await page.screenshot({ path: resolve(SHOTS, `filters-${theme}-${width}.png`) });
         const filter = await filterGeometry(page);
         expect(filter.label).toContain("Country");
         expect(filter.options[0]).toEqual(["", "All countries"]);
@@ -567,11 +626,14 @@ describe("countries in the request log (spec 32.20)", () => {
         );
         expect(filter, where).toMatchObject({ value: "", inside: true, radius: "6px" });
         expect(filter.padding.startsWith("4px"), where).toBe(true);
+        await page.keyboard.press("Escape");
+        await page.locator("#nz-analytics-filter-panel").waitFor({ state: "hidden" });
         await page.locator(".nz-requests-card").scrollIntoViewIfNeeded();
         await page.screenshot({ path: resolve(SHOTS, `countries-${theme}-${width}.png`) });
         await page.locator(".nz-analytics-grid").scrollIntoViewIfNeeded();
         await page.screenshot({ path: resolve(SHOTS, `cards-${theme}-${width}.png`) });
-        // Picking Japan narrows the table at once.
+        // Picking Japan narrows the table at once; the panel opens again for the next filter.
+        await openFilters(page);
         await Promise.all([
           page.waitForURL(/country=JP/),
           page.locator("[data-analytics-country]").selectOption("JP"),
@@ -583,7 +645,23 @@ describe("countries in the request log (spec 32.20)", () => {
           where,
         ).toEqual(["Japan"]);
         expect((await filterGeometry(page)).value).toBe("JP");
+        await page.locator("#nz-analytics-filter-panel").waitFor({ state: "visible" });
+        expect(await page.evaluate(() => document.activeElement?.getAttribute("name"))).toBe(
+          "country",
+        );
         expect(await page.locator("a", { hasText: "Clear filters" }).count()).toBe(1);
+        // The Filters button counts it, and Clear filters ends the line.
+        await page.keyboard.press("Escape");
+        const narrowedBar = await toolbarGeometry(page);
+        expect(narrowedBar.names, where).toEqual([
+          "search",
+          expect.stringMatching(/^Time range: ?Last 24 hours$/),
+          expect.stringMatching(/^Filters ?1 in use$/),
+          "Clear filters",
+        ]);
+        if (width >= 640) expect(narrowedBar.oneLine, where).toBe(true);
+        else expect(narrowedBar.searchAbove && narrowedBar.buttonsOneLine, where).toBe(true);
+        expect(narrowedBar.inside, where).toBe(true);
         const narrowed = await measureTable(page);
         expect(narrowed.spills, `${where} filtered`).toEqual([]);
         expect(await pageOverflow(page), `${where} filtered`).toBeLessThanOrEqual(0);
@@ -616,6 +694,99 @@ describe("countries in the request log (spec 32.20)", () => {
       await context.close();
     }
   }, 120_000);
+
+  test("the toolbar's time button: presets by pointer and keyboard, custom days with Apply, then Clear filters (spec 35.3)", async () => {
+    // A day as the date fields write it, in the browser's time zone. bun test runs in UTC, so the
+    // browser is asked rather than this process.
+    const localDay = (page: Page, offset: number) =>
+      page.evaluate((days) => {
+        const date = new Date(Date.now() + days * 86_400_000);
+        return new Date(date.getTime() - date.getTimezoneOffset() * 60_000)
+          .toISOString()
+          .slice(0, 10);
+      }, offset);
+    const focusedValue = (page: Page) =>
+      page.evaluate(() => (document.activeElement as HTMLInputElement | null)?.value);
+    for (const width of [375, 1024]) {
+      const { context, page } = await newPage(width, "light");
+      await openAnalytics(page);
+      const where = `${width}px`;
+      const time = page.locator('[popovertarget="nz-analytics-time"]');
+      const panel = page.locator("#nz-analytics-time");
+      const label = page.locator("[data-analytics-range-label]");
+      // The address changes before the new page is drawn: wait for the button to follow it.
+      const says = (text: string | RegExp) =>
+        page.locator("[data-analytics-range-label]", { hasText: text }).waitFor();
+      expect((await label.textContent())?.trim(), where).toBe("Last 24 hours");
+      expect(await page.locator("a", { hasText: "Clear filters" }).count(), where).toBe(0);
+
+      // The panel: the four presets, the one in use ticked and focused, then the custom days.
+      await time.click();
+      await panel.waitFor({ state: "visible" });
+      expect(
+        (await panel.locator(".nz-an-preset").allTextContents()).map((text) => text.trim()),
+        where,
+      ).toEqual(["Last 24 hours", "Last 3 days", "Last 7 days", "Last 30 days"]);
+      expect(await focusedValue(page), where).toBe("24h");
+      const box = await panel.boundingBox();
+      expect(box !== null && box.x >= 0 && box.x + box.width <= width, where).toBe(true);
+      await page.screenshot({ path: resolve(SHOTS, `time-panel-light-${width}.png`) });
+
+      // A preset applies at once; the button says it and is marked as filtering.
+      await Promise.all([
+        page.waitForURL(/range=7d/),
+        panel.locator(".nz-an-preset", { hasText: "Last 7 days" }).click(),
+      ]);
+      await says("Last 7 days");
+      expect(await time.getAttribute("data-filter-on"), where).toBe("true");
+      expect(await page.locator("a", { hasText: "Clear filters" }).count(), where).toBe(1);
+
+      // By keyboard: the arrows move without picking, Enter picks.
+      await time.focus();
+      await page.keyboard.press("Enter");
+      await panel.waitFor({ state: "visible" });
+      expect(await focusedValue(page), where).toBe("7d");
+      await page.keyboard.press("ArrowDown");
+      expect(await focusedValue(page), where).toBe("30d");
+      expect(page.url(), where).toContain("range=7d");
+      await Promise.all([page.waitForURL(/range=30d/), page.keyboard.press("Enter")]);
+      await says("Last 30 days");
+
+      // Custom days wait for Apply, then run from the first day's start to the last day's end,
+      // in the browser's own time.
+      await time.click();
+      await panel.waitFor({ state: "visible" });
+      await panel.locator('[data-analytics-day="from"]').fill(await localDay(page, -2));
+      await panel.locator('[data-analytics-day="to"]').fill(await localDay(page, 0));
+      expect(page.url(), where).toContain("range=30d");
+      await Promise.all([
+        page.waitForURL(/range=custom/),
+        panel.getByRole("button", { name: "Apply" }).click(),
+      ]);
+      await says(/ – /);
+      const address = new URL(page.url()).searchParams;
+      expect(address.getAll("range"), where).toEqual(["custom"]);
+      expect(address.get("from"), where).toBe(`${await localDay(page, -2)}T00:00:00.000`);
+      expect(address.get("to"), where).toBe(`${await localDay(page, 0)}T23:59:59.999`);
+      expect(address.get("tz"), where).toBe(
+        await page.evaluate(() => String(new Date().getTimezoneOffset())),
+      );
+      expect((await label.textContent())?.trim(), where).toMatch(
+        /^\d{1,2} [A-Z][a-z]{2}( \d{4})? – \d{1,2} [A-Z][a-z]{2}( \d{4})?$/,
+      );
+
+      // Clear filters goes back to the page as it first opens.
+      await Promise.all([
+        page.waitForURL((url) => url.search === ""),
+        page.locator("a", { hasText: "Clear filters" }).click(),
+      ]);
+      await says("Last 24 hours");
+      expect(await page.locator("a", { hasText: "Clear filters" }).count(), where).toBe(0);
+      expect(await pageOverflow(page), where).toBeLessThanOrEqual(0);
+      await context.close();
+    }
+    expect(problems).toEqual([]);
+  }, 300_000);
 
   test("a long country name shows whole on hover and on keyboard focus, at every width (32.19)", async () => {
     const long = ROWS[7];
@@ -885,7 +1056,8 @@ describe("Analytics by service (spec 32.33)", () => {
         const table = await measureTable(page);
         expect(table.spills, where).toEqual([]);
 
-        // The filter: only the service's requests.
+        // The filter, in the Filters panel: only the service's requests.
+        await openFilters(page);
         await Promise.all([
           page.waitForURL(new RegExp(`service=${serviceId}`)),
           page.locator("[data-analytics-service]").selectOption(serviceId),
@@ -909,13 +1081,23 @@ describe("Analytics by service (spec 32.33)", () => {
           );
         expect(new Set(services), where).toEqual(new Set([serviceId]));
         expect(await page.locator("[data-analytics-service]").inputValue(), where).toBe(serviceId);
+        // The panel opens again after the page comes back; Escape puts it away.
+        await page.locator("#nz-analytics-filter-panel").waitFor({ state: "visible" });
+        await page.keyboard.press("Escape");
+        await page.locator("#nz-analytics-filter-panel").waitFor({ state: "hidden" });
 
-        // Refresh reads requests that came in since, in place; "Last refreshed" moves on.
+        // Refresh, an icon button, reads requests that came in since, in place; "Last refreshed"
+        // moves on, and the button says it on hover.
         const before = await page
           .locator("[data-analytics-refreshed]")
           .getAttribute("data-analytics-refreshed");
         expect(await page.locator("[data-analytics-refreshed]").textContent(), where).toMatch(
           /^Last refreshed \d{2}:\d{2}:\d{2}$/,
+        );
+        const refresh = page.locator("[data-analytics-refresh]");
+        expect(await refresh.getAttribute("aria-label"), where).toBe("Refresh");
+        expect(await refresh.getAttribute("title"), where).toMatch(
+          /^Refresh\nLast refreshed \d{2}:\d{2}:\d{2}$/,
         );
         const path = `/paid-${theme}-${width}`;
         host.log += `${routed(path, 0)}\n`;

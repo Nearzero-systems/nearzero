@@ -485,10 +485,16 @@ describe("M10 through the console", () => {
     expect(await page.locator("#nz-analytics-logging").textContent()).toContain(
       "Requests already recorded stay until the next cleanup.",
     );
-    // A status chip filters at once.
+    // A status toggle in the toolbar's Filters panel filters at once (spec 35.3).
+    const filters = page.locator("#nz-analytics-filter-panel");
+    await page.locator('[popovertarget="nz-analytics-filter-panel"]').click();
+    await filters.waitFor({ state: "visible" });
     await page.locator(".nz-status-chip", { hasText: "5xx" }).click();
     await page.waitForURL(/status=5xx/);
     expect(Number((await page.locator(".nz-stat-value").first().textContent())?.trim())).toBe(12);
+    // The Filters button counts the one in use, and the panel opens again for the next filter.
+    expect(await page.locator("[data-analytics-filter-count]").textContent()).toBe("1 in use");
+    await filters.waitFor({ state: "visible" });
   }, 120_000);
 
   test("Clean up now on About Nearzero asks first, says what goes and what stays, and says what it freed (spec 32.41)", async () => {

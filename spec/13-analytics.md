@@ -17,7 +17,7 @@ Scope in 1.0: the Nearzero host's router. Requests to apps on other servers are 
 ## 13.2 Page
 
 - Header state: "Recording requests" or "Request logging is off" (with "Turn on").
-- Filters: ranges 24 hours (default), 3 days, 7 days, 30 days, or custom From–To; "Filter by host or path…"; status chips 2xx, 3xx, 4xx, 5xx (multi-select); "Clear filters".
+- Filters, on one line under the title (35.3, 2026-12-14): "Filter by host or path…"; a time button with the ranges Last 24 hours (default), 3 days, 7 days, 30 days, or custom From–To applied with Apply; a Filters button whose panel holds country, project, service and the status toggles 2xx, 3xx, 4xx, 5xx (multi-select), with a count of those in use; "Clear filters" while anything filters. Refresh is an icon button (32.33).
 - **Stats**: Requests; Errors (count, percentage, "N 4xx · N 5xx"); Median response; 95th percentile.
 - **Chart**: "Requests per hour" (or per N hours, or per day; at most 200 buckets), lines for Requests and Errors, zero-filled where there was no traffic. A crosshair tooltip shows the values under the pointer or under the arrow keys.
 - **Busiest hosts**: top 5; clicking one filters by it.

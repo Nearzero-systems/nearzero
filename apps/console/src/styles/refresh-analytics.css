@@ -5,31 +5,146 @@
  * phone widths stack (spec 21.8).
  */
 @layer components {
-  /* ---------- Analytics: filters ---------- */
-  /* What and when on top (range, days, host or path, country), which requests under it
-     (project, service, then the status toggles at the right). */
-  .nz-an-filters .nz-analytics-search {
-    flex: 1 1 14rem;
-  }
-
-  .nz-an-filters .nz-analytics-country,
-  .nz-analytics-project {
-    flex: 0 1 11rem;
+  /* ---------- Analytics: the toolbar (spec 35.3) ---------- */
+  /* One line under the title: the host or path search takes the room left, then the time
+     button, the Filters button and, while anything filters, Clear filters. Every control is a
+     26px field or button, so the line never wraps above phone widths. */
+  .nz-an-toolbar {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
     min-width: 0;
   }
 
-  .nz-an-filters .nz-analytics-service {
-    flex: 0 1 15rem;
+  .nz-an-toolbar > .nz-an-search {
+    flex: 1 1 12rem;
+    min-width: 0;
   }
 
-  .nz-an-filters .nz-status-toggles {
-    margin-left: auto;
+  .nz-an-toolbar > .nz-btn {
+    flex: none;
   }
 
-  .nz-analytics-project[data-filter-on="true"] .nz-select {
+  /* A button whose panel filters (a range other than 24 hours, anything in Filters) is outlined
+     and filled, as a filter in use is everywhere. */
+  .nz-an-toolbar > .nz-btn.nz-an-pick[data-filter-on="true"] {
     border-color: var(--nz-line-strong);
     background: var(--nz-active-fill);
     color: var(--nz-active-text);
+  }
+
+  .nz-an-toolbar > .nz-btn.nz-an-pick[aria-expanded="true"]:not([data-filter-on="true"]) {
+    background-color: var(--nz-hover);
+  }
+
+  /* How many filters the Filters panel holds: a small blue count. */
+  .nz-an-count {
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 4px;
+    background: var(--nz-primary);
+    color: var(--nz-primary-text);
+    font-size: 11px;
+    line-height: 16px;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+  }
+
+  /* Refresh in the title row is an icon button: its arrow turns while the page is read again. */
+  .nz-analytics-actions [data-analytics-refresh][aria-busy="true"] svg {
+    animation: nz-spin 800ms linear infinite;
+  }
+
+  /* ---------- Analytics: the time and Filters panels ---------- */
+  .nz-pop.nz-an-time-pop {
+    width: min(19rem, calc(100vw - 16px));
+  }
+
+  .nz-an-presets {
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* The presets read as a menu's items, the range in use ticked. */
+  .nz-an-preset {
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .nz-an-preset .nz-menu-check {
+    visibility: hidden;
+  }
+
+  .nz-an-preset:has(input:checked) {
+    font-weight: 500;
+  }
+
+  .nz-an-preset:has(input:checked) .nz-menu-check {
+    visibility: visible;
+  }
+
+  .nz-an-preset:has(input:focus-visible:not([data-quiet-focus])) {
+    background: var(--nz-hover);
+    outline: 2px solid var(--nz-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .nz-an-custom {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .nz-an-days {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding: 0 8px;
+  }
+
+  .nz-an-day {
+    display: block;
+    min-width: 0;
+  }
+
+  .nz-an-custom-foot {
+    display: flex;
+    justify-content: flex-end;
+    padding: 8px;
+  }
+
+  .nz-pop.nz-an-filter-pop {
+    padding: 12px;
+  }
+
+  .nz-an-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .nz-an-field {
+    display: block;
+    min-width: 0;
+  }
+
+  .nz-an-field[data-filter-on="true"] .nz-select {
+    border-color: var(--nz-line-strong);
+    background: var(--nz-active-fill);
+    color: var(--nz-active-text);
+  }
+
+  /* The four status toggles share the panel's width. */
+  .nz-an-filter-pop .nz-status-toggles {
+    display: flex;
+    width: 100%;
+  }
+
+  .nz-an-filter-pop .nz-status-chip {
+    flex: 1 1 0;
+    justify-content: center;
   }
 
   /* ---------- Analytics: the three cards ---------- */
@@ -127,19 +242,19 @@
     }
   }
 
+  /* Phones: the search on a line of its own, then the time, Filters and, at the right, Clear
+     filters. */
   @media (max-width: 639.98px) {
-    .nz-an-filters .nz-analytics-search {
+    .nz-an-toolbar {
+      flex-wrap: wrap;
+    }
+
+    .nz-an-toolbar > .nz-an-search {
       flex: 1 1 100%;
     }
 
-    .nz-an-filters .nz-analytics-country,
-    .nz-analytics-project,
-    .nz-an-filters .nz-analytics-service {
-      flex: 1 1 9rem;
-    }
-
-    .nz-an-filters .nz-status-toggles {
-      margin-left: 0;
+    .nz-an-toolbar > .nz-an-clear {
+      margin-left: auto;
     }
 
     .nz-an-cards,
