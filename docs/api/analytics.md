@@ -1,8 +1,14 @@
 # Analytics (M10)
 
-The requests the Nearzero host's router handled, for every workspace on the install. Implements spec 13 (all), 32.20 (countries, below), 32.13 (who sees which requests, below), 24 G8 (the sidebar item is hidden for whoever has nothing to see), 23.9 (nothing leaves the install).
+The requests the routers of the Nearzero host and of every server handled, for every workspace on the install. Implements spec 13 (all), 37.1 (every server, below), 32.20 (countries, below), 32.13 (who sees which requests, below), 24 G8 (the sidebar item is hidden for whoever has nothing to see), 23.9 (nothing leaves the install).
 
-Scope in 1.0: the host's router. Requests to apps on other servers aren't counted ("Requests to apps on other servers are not counted yet."); other routers don't log requests.
+## Every server (spec 37.1)
+
+- **Which logs**: the host's router and the router of every server whose setup finished (`server.setup_state = 'ready'`), in `analytics/sources.ts`. A server being set up or removed isn't read. Each log has a row in `request_log_source` (migration 0996, keyed by `"host"` or the server's id): when its router last took the recording setting (`applied_at`) or why it didn't (`apply_error`), where the countries job stopped in it (`country_file_id`, `country_offset`, which were `analytics_setting`'s before) and why its last cleanup didn't run (`cleanup_error`). A server's row goes when the server is deleted.
+- **Nothing new on the runner.** Every runner already writes and reads its router's log; the control plane sends each one the same `access-log.*` commands it sends the host's. The log on the server is the buffer: a server whose link was down is read from where Nearzero stopped once it is back.
+- **Reading**: each log has its own reader, read in parallel, so one that can't be read doesn't stop the others. Each entry carries its server; a server's entry ids start with the server's id. When nothing could be read, `source.error` is the host's old message (the host alone) or "No server's runner is connected, so the request logs can't be read right now. …"; otherwise `note` names the ones that couldn't be: "web-2 isn't connected, so its newest requests can't be read right now."
+- **The setting**: every runner gets it when it connects (`onLogRunnerReady`), every connected runner when it changes (an offline one when it reconnects), and a connected router that never took it (a server whose setup finished while its runner stayed connected) when the page next loads. `settings.applyError` and `settings.lastCleanupError` have one "name: reason" per log with a problem (just the reason with the host alone), and are null for anyone but instance administrators.
+- **Cleanup** trims each connected log; an offline one is named in `lastCleanupError` ("Its runner wasn't connected, so it is cleaned up next time.") and tried at the next run. **Delete all** empties every connected log (503 only when none is connected), audits once, and says which kept their requests: "Deleted every recorded request. web-2 isn't connected, so its requests stay until you delete them again."
 
 ## Recording (spec 13.1)
 
@@ -11,14 +17,14 @@ Scope in 1.0: the host's router. Requests to apps on other servers aren't counte
 - Turning it on or off answers at once ("Request logging is off. The router restarts in the background."); the console's confirm says "The router restarts to apply this, so sites can be unreachable for a few seconds."
 - **Cleanup schedule**: a cron in the host's time zone, default daily at midnight (`0 0 * * *`); each run (`analytics.cleanup`) keeps the newest 10,000 requests (`access-log.trim`).
 - **Delete all request logs** empties the file (`access-log.clear`) and is audited (`analytics.request-logs-deleted`).
-- **Reading**: the control plane reads the file through the runner in whole-line pieces of at most 2 MB (`access-log.read`), remembering where it stopped, so a page load reads only what is new. A first read starts at most 32 MB before the end; entries older than the last 32 MB are dropped. A replaced or shortened file is read again from its end.
+- **Reading**: the control plane reads each file through its runner in whole-line pieces of at most 2 MB (`access-log.read`), remembering where it stopped, so a page load reads only what is new. A first read starts at most 32 MB before the end; entries older than the last 32 MB are dropped. A replaced or shortened file is read again from its end.
 
 ## Countries (spec 32.20)
 
 - **No third party.** Each request's country comes from a table that ships inside Nearzero, at `/app/country-table/countries.bin` in the image (about 2.3 MB; the build refuses more than 8 MB). No address is ever sent anywhere and nothing needs an account or key. `SOURCES.txt` beside it names the files and their dates.
 - **The data**: built at release time from the five regional internet registries' public delegation files (AFRINIC, APNIC, ARIN, LACNIC, RIPE NCC, the extended "latest" files), IPv4 and IPv6, by `scripts/country-table/build.ts`. Only allocated or assigned blocks with a country count. The release (`.github/workflows/release.yml`, job "Country table") builds it once and both images carry it; a plain `docker build` builds it in the Dockerfile's `country-table` stage. The table records each file's date (its version line's end date). Sources and terms: `notices/country-table.txt` (for THIRD_PARTY_NOTICES, spec 32.16).
 - **Lookups**: a binary search over sorted runs of addresses (IPv4 by address, IPv6 by its first 64 bits). Addresses that are never public clients (private, loopback, link-local, carrier-grade NAT, documentation, multicast, reserved; IPv6 outside 2000::/3 and documentation) are `"private"`; an address in no registered block, or a value that isn't an address, is `"unknown"`. IPv4 carried in IPv6 (`::ffff:a.b.c.d`, `64:ff9b::/96`, 6to4) is looked up as IPv4. A copy of Nearzero without the table (a checkout that hasn't run the builder) looks nothing up: public addresses are `"unknown"`. `NEARZERO_COUNTRY_TABLE` points at another table file.
-- **Saved with the request.** The country is worked out when a request is recorded and saved in `request_country` (migration 0981): a 16-byte hash of the request's log line, the request's time and the country, never the address. A newer table never changes a saved country. "Recorded" is when Nearzero first reads the line: the `analytics.countries` job reads the host's log every minute from where it stopped (`analytics_setting.country_file_id`, `country_offset`), and a page load saves any line the job hasn't reached. Requests made before the upgrade (before `analytics_setting.countries_since`) have no country: `null`, shown "—". The newest 200,000 saved countries are kept; a cleanup moves the job's place with the cut; "Delete all request logs" deletes the saved countries too.
+- **Saved with the request.** The country is worked out when a request is recorded and saved in `request_country` (migration 0981): a 16-byte hash of the request's log line, the request's time and the country, never the address. A newer table never changes a saved country. "Recorded" is when Nearzero first reads the line: the `analytics.countries` job reads every connected server's log every minute from where it stopped in each (`request_log_source.country_file_id`, `country_offset`), and a page load saves any line the job hasn't reached. Requests made before the upgrade (before `analytics_setting.countries_since`) have no country: `null`, shown "—". The newest 200,000 saved countries are kept; a cleanup moves the job's place with the cut; "Delete all request logs" deletes the saved countries too.
 
 ## Who sees which requests (spec 32.13)
 
@@ -32,15 +38,15 @@ Scope in 1.0: the host's router. Requests to apps on other servers aren't counte
 
 | Endpoint | Request | Response |
 | --- | --- | --- |
-| `GET /analytics?range=24h\|3d\|7d\|30d\|custom&from=&to=&q=&status=2xx,4xx&country=DE\|private\|unknown&service=<service id>\|none&page=&sort=time-desc\|time-asc` | | below; 400 with `fields.country` "Pick a country from the list." for any other country value, and with `fields.service` "Pick a service from the list." for a service value that isn't an id or `none` |
+| `GET /analytics?range=24h\|3d\|7d\|30d\|custom&from=&to=&q=&status=2xx,4xx&country=DE\|private\|unknown&service=<service id>\|none&server=<server id>\|host&page=&sort=time-desc\|time-asc` | | below; 400 with `fields.country` "Pick a country from the list." for any other country value, with `fields.service` "Pick a service from the list." for a service value that isn't an id or `none`, and with `fields.server` "Pick a server from the list." for a server value that isn't an id or `host` |
 | `GET /analytics/settings` | | `{ settings }` |
 | `PATCH /analytics/settings` | `{ enabled?, cleanupCron? }` | `{ settings, message }` |
-| `POST /analytics/delete-all` | | `{ message: "Deleted every recorded request" }`; 503 when the host's runner is away |
+| `POST /analytics/delete-all` | | `{ message: "Deleted every recorded request" }`, naming the servers that kept theirs; 503 when no runner is connected |
 
 ```ts
 {
   readAt,                                           // when the log was read for this answer: "Last refreshed"
-  recording: { enabled, message: "Recording requests" | "Request logging is off", runnerOnline },
+  recording: { enabled, message: "Recording requests" | "Request logging is off", runnerOnline /* any log could be read */ },
   settings: { enabled, cleanupCron, cleanupText, timeZone, nextCleanupAt, lastCleanupAt, lastCleanupError, appliedAt, applyError },
   window: { range, from, to },
   stats: { requests, errors, errorRate /* 0–1 */, clientErrors /* 4xx */, serverErrors /* 5xx */, medianMs, p95Ms },
@@ -50,12 +56,16 @@ Scope in 1.0: the host's router. Requests to apps on other servers aren't counte
   countryChoices: { country, requests, errors }[],  // every country in the range under the other filters (what the filter offers)
   serviceChoices: { value /* service id | "none" */, service: Service | null, requests, errors }[], // every service in the range under the other filters, busiest first
   selectedService: Service | null,                  // the service filtered by, even with no requests in the range
+  serverChoices: { value /* server id | "host" */, server: Server, requests, errors }[], // every server in the range under the other filters, busiest first
+  selectedServer: Server | null,                    // the server filtered by
   countryTable: { available, builtAt, sources: { registry, name, date /* YYYY-MM-DD */ }[] },
-  table: { entries: { id, at, method, host, path, status, durationMs, client, country /* "DE" | "private" | "unknown" | null */, service: Service | null /* null: no route matched */, fields }[], page, pages, pageSize: 25, total, rangeText /* "1–25 of N" */, sort },
+  table: { entries: { id, at, method, host, path, status, durationMs, client, country /* "DE" | "private" | "unknown" | null */, service: Service | null /* null: no route matched */, server: Server, fields }[], page, pages, pageSize: 25, total, rangeText /* "1–25 of N" */, sort },
   source: { sizeBytes, limited /* the 32 MB limit cut older requests */, error },
-  note: "Requests to apps on other servers are not counted yet.",
+  note,                                             // the servers that couldn't be read; "" when none
 }
 ```
+
+`Server` is `{ id /* server id | "host" */, name }`: "Nearzero host" for the host, and "Another server" for a server someone who isn't an instance administrator may not see.
 
 `Service` is `{ id, name, project, environment, projectId, environmentId }`. Project and environment ids come only for services in the current workspace, so the console links only to pages that exist there. A service that no longer exists is named "Removed service". For someone who isn't an instance administrator, a service they can't see is "Another service", with no project or environment.
 

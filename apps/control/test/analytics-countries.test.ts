@@ -155,14 +155,10 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await h.reset();
-  await sql`truncate request_country, job`.execute(h.test.db);
+  await sql`truncate request_country, request_log_source, job`.execute(h.test.db);
   // This change happened a minute before the test's requests. (Truncating person empties the
   // settings row too, which refers to who changed it.)
-  const settings = {
-    countries_since: new Date(START - 60_000),
-    country_file_id: null,
-    country_offset: null,
-  };
+  const settings = { countries_since: new Date(START - 60_000) };
   await h.test.db
     .insertInto("analytics_setting")
     .values({ id: true, enabled: true, ...settings })
@@ -273,8 +269,9 @@ describe("saved when the request is recorded (spec 32.20)", () => {
     append(line("8.8.8.8", 0), line("1.1.1.1", 1));
     expect((await recordCountries(h.services)).lines).toBe(2);
     const state = await h.test.db
-      .selectFrom("analytics_setting")
+      .selectFrom("request_log_source")
       .select(["country_file_id", "country_offset"])
+      .where("target", "=", "host")
       .executeTakeFirstOrThrow();
     expect(state).toEqual({ country_file_id: "1:1", country_offset: log.length });
     expect((await recordCountries(h.services)).lines).toBe(0);
@@ -302,8 +299,9 @@ describe("saved when the request is recorded (spec 32.20)", () => {
     runner.extraHandlers.set("access-log.trim", keepTwo as never);
     // The recorder read the new line before the cut, and now sits at the end of what's left.
     const state = await h.test.db
-      .selectFrom("analytics_setting")
+      .selectFrom("request_log_source")
       .select("country_offset")
+      .where("target", "=", "host")
       .executeTakeFirstOrThrow();
     expect(state.country_offset).toBe(log.length);
     expect((await recordCountries(h.services)).lines).toBe(0);

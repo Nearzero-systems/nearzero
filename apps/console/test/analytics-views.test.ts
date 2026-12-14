@@ -42,6 +42,7 @@ function entry(id: string, at: number, serviceId = "s1"): AnalyticsEntryView {
     client: "203.0.113.1",
     country: null,
     service: service(serviceId, "p1"),
+    server: { id: "host", name: "Nearzero host" },
     fields: {},
   };
 }
@@ -81,6 +82,8 @@ function page(changes: Partial<AnalyticsPageView> = {}): AnalyticsPageView {
     countryChoices: [],
     serviceChoices: [],
     selectedService: null,
+    serverChoices: [],
+    selectedServer: null,
     countryTable: { available: false, builtAt: null, sources: [] },
     table: {
       entries: [],
@@ -213,6 +216,29 @@ describe("summing the answers for several services", () => {
     expect(empty.stats.requests).toBe(0);
     expect(empty.chart.buckets.map((bucket) => bucket.requests)).toEqual([0, 0, 0]);
     expect(empty.table.total).toBe(0);
+  });
+});
+
+describe("several services on several servers (spec 37.1)", () => {
+  test("the server filter's counts are summed, and a note from any answer is kept", () => {
+    const host = { id: "host", name: "Nearzero host" };
+    const web = { id: "6f1c2d3e-4a5b-4c6d-8e9f-0a1b2c3d4e5f", name: "web-2" };
+    const one = page({
+      serverChoices: [
+        { value: "host", server: host, requests: 2, errors: 1 },
+        { value: web.id, server: web, requests: 1, errors: 0 },
+      ],
+    });
+    const two = page({
+      serverChoices: [{ value: web.id, server: web, requests: 4, errors: 2 }],
+      note: "web-3 isn't connected, so its newest requests can't be read right now.",
+    });
+    const { page: sum } = sumAnalytics([one, two], "");
+    expect(sum.serverChoices).toEqual([
+      { value: web.id, server: web, requests: 5, errors: 2 },
+      { value: "host", server: host, requests: 2, errors: 1 },
+    ]);
+    expect(sum.note).toBe(two.note);
   });
 });
 

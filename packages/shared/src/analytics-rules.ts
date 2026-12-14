@@ -39,7 +39,6 @@ export const ANALYTICS_MESSAGES = {
   recording: "Recording requests",
   off: "Request logging is off",
   turnOn: "Turn on",
-  otherServers: "Requests to apps on other servers are not counted yet.",
   restartWarning:
     "The router restarts to apply this, so sites can be unreachable for a few seconds.",
   deleteWarning: "Every request recorded so far is deleted and can't be brought back.",
@@ -55,7 +54,7 @@ export const ANALYTICS_MESSAGES = {
   cleanupHint: "Each run keeps the newest 10,000 requests.",
   searchPlaceholder: "Filter by host or path…",
   noRequests: "No requests in this range",
-  noRequestsText: "Requests to apps on the Nearzero host show here as they arrive.",
+  noRequestsText: "Requests to your apps show here as they arrive.",
   adminsOnly: "Only Nearzero administrators can see Analytics.",
   /** The Service column and filter (spec 32.33). */
   allServices: "All services",
@@ -67,10 +66,43 @@ export const ANALYTICS_MESSAGES = {
   removedService: "Removed service",
   otherService: "Another service",
   unknownService: "That isn't a service the filter knows. Pick one from the list.",
+  /** The Server column and filter (spec 37.1). */
+  allServers: "All servers",
+  hostServer: "Nearzero host",
+  otherServer: "Another server",
+  unknownServer: "That isn't a server the filter knows. Pick one from the list.",
   refresh: "Refresh",
   runnerAway:
     "The Nearzero host's runner isn't connected, so the request log can't be read right now. On the host, check it with: sudo nearzero status",
+  /** No server's runner is connected (spec 37.1). */
+  noneConnected:
+    "No server's runner is connected, so the request logs can't be read right now. On the Nearzero host, check it with: sudo nearzero status",
 } as const;
+
+/**
+ * Under the requests table (spec 37.1): the servers whose request logs couldn't be read for
+ * this page, by name. Empty when every one was read.
+ */
+export function unreadServersNote(names: readonly string[]): string {
+  if (names.length === 0) return "";
+  const list =
+    names.length === 1
+      ? (names[0] as string)
+      : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return names.length === 1
+    ? `${list} isn't connected, so its newest requests can't be read right now.`
+    : `${list} aren't connected, so their newest requests can't be read right now.`;
+}
+
+/** The "Delete all request logs" toast when some servers weren't connected (spec 37.1). */
+export function deletedExceptNote(names: readonly string[]): string {
+  if (names.length === 0) return ANALYTICS_MESSAGES.deleted;
+  const list =
+    names.length === 1
+      ? (names[0] as string)
+      : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return `${ANALYTICS_MESSAGES.deleted}. ${list} ${names.length === 1 ? "isn't" : "aren't"} connected, so ${names.length === 1 ? "its" : "their"} requests stay until you delete them again.`;
+}
 
 /** The "Delete all request logs?" confirm, which says whether new requests keep coming (G3-16). */
 export function deleteLogsWarning(enabled: boolean): string {
@@ -86,6 +118,8 @@ export function loggingSwitchWarning(enabled: boolean): string {
 
 /** The service filter's value for requests that reached no service (spec 32.33). */
 export const NO_SERVICE = "none";
+/** The server filter's value for the Nearzero host's router (spec 37.1). */
+export const HOST_SERVER = "host";
 
 const ROUTE_SERVICE =
   /^nz-s-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})-[0-9a-f]{8}(?:[-@]|$)/i;
@@ -136,6 +170,11 @@ export interface RequestEntry {
   country?: string | null;
   /** The service the router sent it to; null when it reached none (spec 32.33). */
   serviceId: string | null;
+  /**
+   * The server whose router answered (spec 37.1): its id, or null for the Nearzero host. Set by
+   * whoever read the log; undefined until then.
+   */
+  serverId?: string | null;
   /** Every field the router wrote, for the drawer. */
   fields: Record<string, unknown>;
 }
@@ -269,6 +308,8 @@ export interface AnalyticsFilter {
   country?: string;
   /** One service's id, or NO_SERVICE; empty means every request (spec 32.33). */
   service?: string;
+  /** One server's id, or HOST_SERVER; empty means every server (spec 37.1). */
+  server?: string;
 }
 
 export interface AnalyticsStats {
@@ -290,6 +331,13 @@ export interface ChartBucket {
 
 export interface CountryCount {
   country: string;
+  requests: number;
+  errors: number;
+}
+
+export interface ServerCount {
+  /** Null: the Nearzero host. */
+  serverId: string | null;
   requests: number;
   errors: number;
 }
@@ -318,6 +366,11 @@ export interface AnalyticsSummary {
    * busiest first: what the service filter offers (spec 32.33).
    */
   serviceChoices: ServiceCount[];
+  /**
+   * Every server in the range with the other filters applied but not the server one, the
+   * busiest first: what the server filter offers (spec 37.1).
+   */
+  serverChoices: ServerCount[];
   /** The filtered entries, newest first. */
   entries: RequestEntry[];
 }
@@ -385,6 +438,32 @@ function countByService(entries: readonly RequestEntry[]): ServiceCount[] {
   );
 }
 
+/** Requests and errors per server, the busiest first, the host first among equals (37.1). */
+function countByServer(entries: readonly RequestEntry[]): ServerCount[] {
+  const counts = new Map<string | null, ServerCount>();
+  for (const entry of entries) {
+    const id = entry.serverId ?? null;
+    let count = counts.get(id);
+    if (!count) {
+      count = { serverId: id, requests: 0, errors: 0 };
+      counts.set(id, count);
+    }
+    count.requests++;
+    if (entry.status >= 400 && entry.status < 600) count.errors++;
+  }
+  return [...counts.values()].sort(
+    (a, b) =>
+      b.requests - a.requests ||
+      (a.serverId === null ? 0 : 1) - (b.serverId === null ? 0 : 1) ||
+      (a.serverId ?? "").localeCompare(b.serverId ?? ""),
+  );
+}
+
+function onServer(entry: RequestEntry, server: string | undefined): boolean {
+  if (!server) return true;
+  return server === HOST_SERVER ? !entry.serverId : entry.serverId === server;
+}
+
 function inService(entry: RequestEntry, service: string | undefined): boolean {
   if (!service) return true;
   return service === NO_SERVICE ? !entry.serviceId : entry.serviceId === service;
@@ -395,11 +474,15 @@ export function summarize(
   entries: readonly RequestEntry[],
   filter: AnalyticsFilter,
 ): AnalyticsSummary {
-  const { country, service, ...others } = filter;
+  const { country, service, server, ...others } = filter;
   const unfiltered = entries.filter((entry) => matchesFilter(entry, others));
   // Each filter offers what the others leave (the country list ignores the country picked).
-  const ofService = unfiltered.filter((entry) => inService(entry, service));
-  const ofCountry = country ? unfiltered.filter((entry) => entry.country === country) : unfiltered;
+  const ofCountryAny = country
+    ? unfiltered.filter((entry) => entry.country === country)
+    : unfiltered;
+  const ofServer = unfiltered.filter((entry) => onServer(entry, server));
+  const ofService = ofServer.filter((entry) => inService(entry, service));
+  const ofCountry = country ? ofServer.filter((entry) => entry.country === country) : ofServer;
   const matching = country
     ? ofService.filter((entry) => entry.country === country)
     : [...ofService];
@@ -455,6 +538,7 @@ export function summarize(
     countries: countByCountry(matching).slice(0, ANALYTICS_TOP_COUNTRIES),
     countryChoices: countByCountry(ofService),
     serviceChoices: countByService(ofCountry),
+    serverChoices: countByServer(ofCountryAny.filter((entry) => inService(entry, service))),
     entries: matching,
   };
 }

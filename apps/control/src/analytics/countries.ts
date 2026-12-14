@@ -16,8 +16,9 @@ import type { Db } from "../db/database.ts";
 import { defineJob } from "../jobs/definition.ts";
 import { JobQueue } from "../jobs/queue.ts";
 import type { Logger } from "../log.ts";
-import { HOST_TARGET, type RunnerHub } from "../runners/hub.ts";
+import type { RunnerHub } from "../runners/hub.ts";
 import type { ControlServices } from "../services.ts";
+import { logSources, saveSourceState, sourceStates } from "./sources.ts";
 
 /**
  * Countries for request traffic (spec 32.20). The country table ships inside Nearzero
@@ -27,8 +28,9 @@ import type { ControlServices } from "../services.ts";
  *
  * A request's country is worked out when it is recorded and saved with it (request_country,
  * migration 0981), so a newer table never changes an older request. "Recorded" is the moment
- * Nearzero first reads the request's log line: a recorder reads the host's request log every
- * minute, and the Analytics page records any line it reads that the recorder hasn't seen yet.
+ * Nearzero first reads the request's log line: a recorder reads every server's request log
+ * (spec 37.1) every minute, and the Analytics page records any line it reads that the recorder
+ * hasn't seen yet.
  * Requests made before this change have no country (they show "—").
  */
 
@@ -244,98 +246,133 @@ export interface RecordResult {
   saved: number;
 }
 
+type RecordServices = Pick<ControlServices, "db" | "log"> & {
+  runners: Pick<RunnerHub, "command" | "isOnline">;
+};
+
 /**
- * Reads the host's request log from where the recorder stopped and saves the country of every
- * new request. Its first run (and a run after the file was replaced) starts at most 32 MB from
- * the end, like the page; lines saved before are left as they are.
+ * Reads each connected server's request log (the host's included) from where the recorder
+ * stopped and saves the country of every new request. Its first run on a log (and a run after
+ * the file was replaced) starts at most 32 MB from the end, like the page; lines saved before
+ * are left as they are. `only` limits it to some logs (a cleanup's). A log that can't be read
+ * doesn't stop the others; the first such failure is thrown once all were tried.
  */
 export function recordCountries(
-  services: Pick<ControlServices, "db" | "log"> & {
-    runners: Pick<RunnerHub, "command" | "isOnline">;
-  },
+  services: RecordServices,
+  only?: readonly string[],
 ): Promise<RecordResult> {
   return exclusive(async () => {
     const result: RecordResult = { lines: 0, saved: 0 };
-    if (!services.runners.isOnline(HOST_TARGET)) return result;
     const { db } = services;
     const row = await db
       .selectFrom("analytics_setting")
-      .select(["countries_since", "country_file_id", "country_offset"])
+      .select(["countries_since"])
       .executeTakeFirst();
     if (!row) return result;
     const options = { since: new Date(row.countries_since), table: countryTable(services.log) };
-    let fileId = row.country_file_id;
-    let offset = fileId ? row.country_offset : null;
-    let budget = ACCESS_LOG_READ_LIMIT_BYTES + ACCESS_LOG_PIECE_BYTES;
-    let restarted = false;
-    for (;;) {
-      const piece = (await services.runners.command(
-        HOST_TARGET,
-        "access-log.read",
-        {
-          fromOffset: offset,
-          maxBytes: ACCESS_LOG_PIECE_BYTES,
-          tailBytes: ACCESS_LOG_READ_LIMIT_BYTES,
-        },
-        { timeoutMs: 60_000 },
-      )) as AccessLogPiece;
-      if (!piece.exists) {
-        fileId = null;
-        offset = null;
-        break;
+    const targets = (await logSources(db))
+      .map((source) => source.target)
+      .filter((target) => (!only || only.includes(target)) && services.runners.isOnline(target));
+    const states = await sourceStates(db, targets);
+    let failure: unknown = null;
+    for (const target of targets) {
+      try {
+        await recordOne(services, target, states.get(target), options, result);
+      } catch (error) {
+        failure ??= error;
       }
-      if (offset !== null && piece.fileId !== fileId && !restarted) {
-        // Another file now: read its end.
-        restarted = true;
-        offset = null;
-        continue;
-      }
-      const items: CountryItem[] = [];
-      for (const line of linesOf(piece)) {
-        const entry = parseAccessLine(line, "");
-        if (!entry) continue;
-        items.push({ key: lineKey(line), at: entry.at, client: entry.client });
-      }
-      result.lines += items.length;
-      if (items.length > 0) {
-        const saved = await saveCountries(db, items, options);
-        result.saved += [...saved.values()].filter((value) => value !== null).length;
-      }
-      fileId = piece.fileId;
-      offset = piece.end;
-      budget -= piece.end - piece.start;
-      if (piece.end >= piece.size || piece.end === piece.start || budget <= 0) break;
     }
-    await db
-      .updateTable("analytics_setting")
-      .set({ country_file_id: fileId, country_offset: offset })
-      .execute();
     if (result.lines > 0) await pruneCountries(db);
+    if (failure) throw failure;
     return result;
   });
 }
 
-/** After a cleanup cut `removedBytes` from the front of the log, the recorder's place moves too. */
-export function movedByCleanup(db: Db, removedBytes: number): Promise<void> {
+/** One log, from where the recorder stopped in it. */
+async function recordOne(
+  services: RecordServices,
+  target: string,
+  state: { country_file_id: string | null; country_offset: number | null } | undefined,
+  options: { since: Date; table: CountryTable | null },
+  result: RecordResult,
+): Promise<void> {
+  const { db } = services;
+  let fileId = state?.country_file_id ?? null;
+  let offset = fileId ? (state?.country_offset ?? null) : null;
+  let budget = ACCESS_LOG_READ_LIMIT_BYTES + ACCESS_LOG_PIECE_BYTES;
+  let restarted = false;
+  for (;;) {
+    const piece = (await services.runners.command(
+      target,
+      "access-log.read",
+      {
+        fromOffset: offset,
+        maxBytes: ACCESS_LOG_PIECE_BYTES,
+        tailBytes: ACCESS_LOG_READ_LIMIT_BYTES,
+      },
+      { timeoutMs: 60_000 },
+    )) as AccessLogPiece;
+    if (!piece.exists) {
+      fileId = null;
+      offset = null;
+      break;
+    }
+    if (offset !== null && piece.fileId !== fileId && !restarted) {
+      // Another file now: read its end.
+      restarted = true;
+      offset = null;
+      continue;
+    }
+    const items: CountryItem[] = [];
+    for (const line of linesOf(piece)) {
+      const entry = parseAccessLine(line, "");
+      if (!entry) continue;
+      items.push({ key: lineKey(line), at: entry.at, client: entry.client });
+    }
+    result.lines += items.length;
+    if (items.length > 0) {
+      const saved = await saveCountries(db, items, options);
+      result.saved += [...saved.values()].filter((value) => value !== null).length;
+    }
+    fileId = piece.fileId;
+    offset = piece.end;
+    budget -= piece.end - piece.start;
+    if (piece.end >= piece.size || piece.end === piece.start || budget <= 0) break;
+  }
+  await saveSourceState(db, target, { country_file_id: fileId, country_offset: offset });
+}
+
+/**
+ * After a cleanup cut `removedBytes` from the front of one server's log, the recorder's place
+ * in it moves too.
+ */
+export function movedByCleanup(db: Db, target: string, removedBytes: number): Promise<void> {
   return exclusive(async () => {
     if (removedBytes <= 0) return;
     await db
-      .updateTable("analytics_setting")
+      .updateTable("request_log_source")
       .set({
         country_offset: sql<number | null>`case when country_offset >= ${removedBytes}
           then country_offset - ${removedBytes} else null end`,
       })
+      .where("target", "=", target)
       .execute();
   });
 }
 
-/** "Delete all request logs": the saved countries go with the requests. */
-export function forgetCountries(db: Db): Promise<void> {
+/**
+ * "Delete all request logs": the saved countries go with the requests, and the recorder starts
+ * again in each log that was emptied (`targets`). A log that wasn't emptied (its server was
+ * offline) keeps its place; its requests get their countries again when next read.
+ */
+export function forgetCountries(db: Db, targets: readonly string[]): Promise<void> {
   return exclusive(async () => {
     await db.deleteFrom("request_country").execute();
+    if (targets.length === 0) return;
     await db
-      .updateTable("analytics_setting")
+      .updateTable("request_log_source")
       .set({ country_file_id: null, country_offset: null })
+      .where("target", "in", [...targets])
       .execute();
   });
 }

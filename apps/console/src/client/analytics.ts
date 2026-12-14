@@ -44,6 +44,8 @@ interface RequestRow {
     project: string | null;
     environment: string | null;
   } | null;
+  /** The server whose router answered (spec 37.1); missing in answers from before it. */
+  server?: { id: string; name: string };
   fields: Record<string, unknown>;
 }
 
@@ -154,6 +156,7 @@ function openDrawer(row: HTMLElement): void {
         ? `${service.name}${service.project && service.environment ? ` (${service.project} · ${service.environment})` : ""}`
         : ANALYTICS_MESSAGES.noService,
     ],
+    ["Server", entry.server?.name ?? ANALYTICS_MESSAGES.hostServer],
     ["Router", text(f.RouterName)],
     ["Router's service", text(f.ServiceName)],
     ["Upstream", text(f.ServiceURL ?? f.ServiceAddr)],

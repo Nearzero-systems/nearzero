@@ -214,6 +214,7 @@ export function emptyAnalytics(base: AnalyticsPageView): AnalyticsPageView {
     countries: [],
     countryChoices: [],
     selectedService: null,
+    serverChoices: [],
     table: { ...base.table, entries: [], page: 1, pages: 1, total: 0, rangeText: "0 of 0" },
   };
 }
@@ -230,6 +231,27 @@ function sumCountries(lists: readonly CountryCount[][]): CountryCount[] {
   }
   return [...counts.values()].sort(
     (a, b) => b.requests - a.requests || a.country.localeCompare(b.country),
+  );
+}
+
+/** The server filter's counts of several answers, summed (spec 37.1), the busiest first. */
+function sumServers(
+  lists: readonly AnalyticsPageView["serverChoices"][],
+): AnalyticsPageView["serverChoices"] {
+  const counts = new Map<string, AnalyticsPageView["serverChoices"][number]>();
+  for (const list of lists) {
+    for (const item of list ?? []) {
+      const count = counts.get(item.value) ?? { ...item, requests: 0, errors: 0 };
+      count.requests += item.requests;
+      count.errors += item.errors;
+      counts.set(item.value, count);
+    }
+  }
+  return [...counts.values()].sort(
+    (a, b) =>
+      b.requests - a.requests ||
+      (a.value === "host" ? 0 : 1) - (b.value === "host" ? 0 : 1) ||
+      a.server.name.localeCompare(b.server.name),
   );
 }
 
@@ -306,10 +328,12 @@ export function sumAnalytics(
       countries,
       countryChoices,
       selectedService: null,
+      serverChoices: sumServers(parts.map((part) => part.serverChoices)),
       source: {
         ...first.source,
         error: parts.find((part) => part.source.error)?.source.error ?? null,
       },
+      note: parts.find((part) => part.note)?.note ?? "",
     },
   };
 }

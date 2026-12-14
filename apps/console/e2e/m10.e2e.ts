@@ -459,9 +459,10 @@ describe("M10 through the console", () => {
     await settle();
     await page.locator(".nz-stat-value").first().waitFor();
     expect((await page.locator(".nz-stat-value").first().textContent())?.trim()).toBe("120");
-    expect(await page.locator(".nz-analytics-note").textContent()).toBe(
-      "Requests to apps on other servers are not counted yet.",
-    );
+    // web-1's runner is connected and its log is read too (spec 37.1): nothing unread, and no
+    // Server column while only the host has requests.
+    expect(await page.locator("[data-unread-servers]").count()).toBe(0);
+    expect(await page.locator(".nz-request-server").count()).toBe(0);
     expect(await page.locator(".nz-busy-hosts").textContent()).toContain("shop.example.com");
     await page.locator("[data-request]").first().click();
     const drawer = page.locator("#nz-request-drawer");

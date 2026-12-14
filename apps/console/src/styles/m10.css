@@ -709,6 +709,11 @@
     max-width: 12rem;
   }
 
+  /* The server whose router answered (spec 37.1), cut at 10rem. */
+  .nz-requests-table .nz-request-server .nz-cut {
+    max-width: 10rem;
+  }
+
   .nz-request-service-link {
     color: inherit;
     text-decoration: none;
@@ -747,6 +752,10 @@
        the hostname and the file name's end (spec 32.19): names cut at 5rem, and "—" (with
        "No service" on hover) for requests that reached none. */
     .nz-requests-table .nz-request-service .nz-cut {
+      max-width: 5rem;
+    }
+
+    .nz-requests-table .nz-request-server .nz-cut {
       max-width: 5rem;
     }
 
@@ -1164,6 +1173,22 @@
 
     .nz-requests-table .nz-request-service .nz-cut {
       max-width: 100%;
+    }
+
+    /* With requests from more than one server (spec 37.1), the server ends the third line. */
+    .nz-requests-table .nz-table tbody tr:has(> td.nz-request-server) {
+      grid-template-areas:
+        "method request request request status"
+        "time time client country ."
+        "service service service server server";
+    }
+
+    .nz-requests-table td.nz-request-server {
+      grid-area: server;
+      justify-self: end;
+      min-width: 0;
+      max-width: 100%;
+      color: var(--nz-text-dim);
     }
   }
 

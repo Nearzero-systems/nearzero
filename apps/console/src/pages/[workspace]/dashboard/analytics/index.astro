@@ -7,6 +7,7 @@ import {
   countryFlag,
   countryName,
   durationText,
+  HOST_SERVER,
   lastRefreshedText,
   NO_SERVICE,
   STATUS_CLASSES,
@@ -34,15 +35,19 @@ import {
   serverErrorSeries,
 } from "../../../../lib/analytics-views.ts";
 import { isApiError } from "../../../../lib/api-error.ts";
-import type { AnalyticsPageView, AnalyticsServiceView } from "../../../../lib/data/index.ts";
+import type {
+  AnalyticsPageView,
+  AnalyticsServerView,
+  AnalyticsServiceView,
+} from "../../../../lib/data/index.ts";
 import { chartHtml } from "../../../../lib/line-chart.ts";
 import { hostText, requestText, requestUrl, valueText } from "../../../../lib/long-text.ts";
 import { localTime, statusPill, utcOfLocalInput } from "../../../../lib/m10.ts";
 import { dashboardContext } from "../../../../lib/page.ts";
 import { dashboardPath, servicePath } from "../../../../lib/routes.ts";
 
-// Analytics (spec 13): the requests the Nearzero host's router handled. Instance administrators
-// see every workspace's; anyone else with "See Analytics" sees only the requests to their own
+// Analytics (spec 13): the requests the routers of the Nearzero host and every server handled
+// (spec 37.1). Instance administrators see every workspace's; anyone else with "See Analytics" sees only the requests to their own
 // services, and every number counts only those (spec 32.13). The sidebar item is hidden for
 // everyone else, and so are the install's settings (recording, cleanup, Delete all) for anyone
 // but instance administrators. One page scroll: the table is never trapped in an inner scroll
@@ -76,6 +81,15 @@ const service =
     : "";
 if (service) params.set("service", service);
 else params.delete("service");
+// One server (spec 37.1): its id, or "host" for the Nearzero host.
+const serverParam = (params.get("server") ?? "").trim().toLowerCase();
+const server =
+  serverParam === HOST_SERVER ||
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(serverParam)
+    ? serverParam
+    : "";
+if (server) params.set("server", server);
+else params.delete("server");
 const range = (ANALYTICS_RANGES as readonly string[]).includes(params.get("range") ?? "")
   ? (params.get("range") as string)
   : "24h";
@@ -156,6 +170,7 @@ const filtered =
   range !== "24h" ||
   Boolean(country) ||
   Boolean(pickedServiceId) ||
+  Boolean(server) ||
   Boolean(project);
 const STATUS_CLASS_TITLES: Record<string, string> = {
   "2xx": "Answered: 200 to 299",
@@ -249,8 +264,20 @@ const projectName = projectList.find((item) => item.id === project)?.name ?? "";
 // The two date fields always show the window's days (redrawn in the browser's own zone).
 const dayOf = (iso: string | undefined) => (iso ? iso.slice(0, 10) : "");
 const pickedService = serviceOptions.find((item) => item.value === pickedServiceId);
+// The server filter and column (spec 37.1) show once requests came from more than one server,
+// or a server is picked; the filter keeps the one picked even with no requests in the range.
+const serverOptions: { value: string; server: AnalyticsServerView }[] = page
+  ? [
+      ...(server && !page.serverChoices.some((item) => item.value === server)
+        ? [{ value: server, server: page.selectedServer ?? { id: server, name: server } }]
+        : []),
+      ...page.serverChoices,
+    ]
+  : [];
+const showServers = (page?.serverChoices.length ?? 0) > 1 || Boolean(server);
+const pickedServer = serverOptions.find((item) => item.value === server);
 // The toolbar (spec 35.3): the time button says the range; the Filters button counts the filters
-// its panel holds (country, project, service, status) and names them on hover.
+// its panel holds (country, project, service, server, status) and names them on hover.
 const presets = ANALYTICS_RANGES.filter((value) => value !== "custom");
 const rangeLabel = rangeButtonText(range, page?.window.from, page?.window.to);
 const inPanel = [
@@ -261,6 +288,7 @@ const inPanel = [
         `Service: ${pickedService ? serviceText(pickedService.service) : ANALYTICS_MESSAGES.noService}`,
       ]
     : []),
+  ...(server && pickedServer ? [`Server: ${pickedServer.server.name}`] : []),
   ...(statuses.length > 0
     ? [`Status: ${STATUS_CLASSES.filter((value) => statuses.includes(value)).join(", ")}`]
     : []),
@@ -424,6 +452,20 @@ const refreshedText = page ? lastRefreshedText(new Date(page.readAt), new Date(p
                   <Icon name="chevron-down" />
                 </span>
               </label>
+              {showServers && (
+                <label class="nz-an-field" data-filter-on={server ? "true" : undefined}>
+                  <span class="nz-label">Server</span>
+                  <span class="nz-select-wrap">
+                    <select name="server" class="nz-select nz-select--filled" data-analytics-auto data-analytics-server>
+                      <option value="" selected={!server}>{ANALYTICS_MESSAGES.allServers}</option>
+                      {serverOptions.map((item) => (
+                        <option value={item.value} selected={item.value === server}>{item.server.name}</option>
+                      ))}
+                    </select>
+                    <Icon name="chevron-down" />
+                  </span>
+                </label>
+              )}
               <div class="nz-an-field" role="group" aria-labelledby="nz-analytics-status-title">
                 <span class="nz-label" id="nz-analytics-status-title">Status</span>
                 <div class="nz-status-toggles">
@@ -447,6 +489,7 @@ const refreshedText = page ? lastRefreshedText(new Date(page.readAt), new Date(p
           </div>
         )}
         {page.source.error && <p class="nz-inline-note nz-warn-note">{page.source.error}</p>}
+        {page.note && <p class="nz-inline-note nz-warn-note" data-unread-servers>{page.note}</p>}
         {page.can.manage && page.settings.applyError && <p class="nz-inline-note nz-warn-note">The router hasn't taken the setting yet: {page.settings.applyError}</p>}
 
         <div class="nz-an-cards">
@@ -566,6 +609,7 @@ const refreshedText = page ? lastRefreshedText(new Date(page.readAt), new Date(p
                 <th>Project · service</th>
                 <th>Client</th>
                 <th>Country</th>
+                {showServers && <th>Server</th>}
               </tr>
             </thead>
             <tbody>
@@ -590,6 +634,7 @@ const refreshedText = page ? lastRefreshedText(new Date(page.readAt), new Date(p
                     </td>
                     <td class="nz-code nz-request-client"><CutText text={valueText(entry.client)} /></td>
                     <td class="nz-request-country"><CountryName country={entry.country} /></td>
+                    {showServers && <td class="nz-request-server" data-request-server={entry.server.id}><CutText text={valueText(entry.server.name)} /></td>}
                   </tr>
                 );
               })}
@@ -604,7 +649,6 @@ const refreshedText = page ? lastRefreshedText(new Date(page.readAt), new Date(p
             </span>
           </div>
         </div>
-        <p class="nz-analytics-note">{page.note}</p>
         <p class="nz-analytics-ipnote" data-ip-note>{ANALYTICS_MESSAGES.ipBlocked}</p>
         </div>
       </div>

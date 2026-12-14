@@ -453,6 +453,7 @@ export async function deleteServerRecords(
     await trx.deleteFrom("router_route").where("target", "=", serverId).execute();
     await trx.deleteFrom("server_metric").where("target", "=", serverId).execute();
     await trx.deleteFrom("docker_cleanup").where("target", "=", serverId).execute();
+    await trx.deleteFrom("request_log_source").where("target", "=", serverId).execute();
     await trx.deleteFrom("server").where("id", "=", serverId).execute();
     await recordAudit(
       trx,

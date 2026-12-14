@@ -1,5 +1,5 @@
 import type { RunnerChecks } from "@nearzero/shared";
-import { onHostRunnerReady } from "../analytics/area.ts";
+import { onLogRunnerReady } from "../analytics/area.ts";
 import type { Db } from "../db/database.ts";
 import { describeTarget } from "../domains/addresses.ts";
 import { onRunnerReady } from "../domains/background.ts";
@@ -51,12 +51,10 @@ export function createRunnerHub(db: Db, log: Logger, services: () => ControlServ
       await onRunnerReady(services(), target).catch((error: unknown) =>
         log.warn("couldn't give a runner its certificates and zones", { target, error }),
       );
-      // The host's router logs requests unless an administrator turned it off (spec 13.1).
-      if (target === HOST_TARGET) {
-        await onHostRunnerReady(services()).catch((error: unknown) =>
-          log.warn("couldn't give the host's runner its request log setting", { error }),
-        );
-      }
+      // Every router logs requests unless an administrator turned it off (spec 13.1, 37.1).
+      await onLogRunnerReady(services(), target).catch((error: unknown) =>
+        log.warn("couldn't give a runner its request log setting", { target, error }),
+      );
     },
     // Where remote runners should connect: they are moved there (spec 31, G3-01).
     preferredLink: () => services().runnerLink(),

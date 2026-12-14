@@ -265,6 +265,7 @@ const STATUS_TITLES: Record<string, string> = {
             <p class="nz-inline-note nz-warn-note">{ANALYTICS_MESSAGES.off}, so new requests are not recorded.</p>
           )}
           {page.source.error && <p class="nz-inline-note nz-warn-note">The request log can't be read right now. Try again in a moment.</p>}
+          {!page.source.error && page.note && <p class="nz-inline-note nz-warn-note" data-unread-servers>{page.note}</p>}
 
           <section class="nz-card nz-logs-summary" aria-label="Summary">
             <div class="nz-logs-stats">

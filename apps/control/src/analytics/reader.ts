@@ -5,12 +5,13 @@ import {
   parseAccessLine,
   type RequestEntry,
 } from "@nearzero/shared";
-import type { RunnerHub } from "../runners/hub.ts";
+import { HOST_TARGET, type RunnerHub } from "../runners/hub.ts";
 import { type CountryItem, lineKey } from "./countries.ts";
 
 /**
- * The host router's request log as this process holds it (spec 13.1): entries parsed from the
- * file the runner reads in pieces. A page load reads only what was added since the last one; the
+ * One router's request log as this process holds it (spec 13.1): the Nearzero host's, or a
+ * server's (spec 37.1), each read on its own. Entries are parsed from the file the runner reads
+ * in pieces, and each carries the server it came from. A page load reads only what was added since the last one; the
  * first read starts at most 32 MB before the end (the most ever read), and entries older than
  * the last 32 MB are dropped. A replaced or shortened file starts the reading over.
  */
@@ -29,6 +30,8 @@ interface Held {
 
 export class AccessLogReader {
   readonly #target: string;
+  /** Null for the Nearzero host. */
+  readonly #serverId: string | null;
   #fileId: string | null = null;
   #offset: number | null = null;
   #held: Held[] = [];
@@ -40,6 +43,7 @@ export class AccessLogReader {
 
   constructor(target: string) {
     this.#target = target;
+    this.#serverId = target === HOST_TARGET ? null : target;
   }
 
   /** Forgets everything (after a cleanup or "Delete all", which rewrite the file). */
@@ -145,12 +149,21 @@ export class AccessLogReader {
   #line(bytes: Buffer, from: number, to: number, offset: number, fileId: string): void {
     if (to <= from) return;
     const line = bytes.toString("utf8", from, to);
-    const entry = parseAccessLine(line, `${fileId.replace(/[^0-9]/g, "")}-${offset}`);
-    if (entry) this.#held.push({ entry, offset, key: lineKey(line) });
+    // The host's ids stay as they were; a server's start with its id, so no two logs share one.
+    const id = `${fileId.replace(/[^0-9]/g, "")}-${offset}`;
+    const entry = parseAccessLine(line, this.#serverId ? `${this.#serverId}-${id}` : id);
+    if (!entry) return;
+    entry.serverId = this.#serverId;
+    this.#held.push({ entry, offset, key: lineKey(line) });
   }
 }
 
 const readers = new Map<string, AccessLogReader>();
+
+/** Drops the readers of request logs that are no longer read (a server that was deleted). */
+export function keepReaders(targets: ReadonlySet<string>): void {
+  for (const target of readers.keys()) if (!targets.has(target)) readers.delete(target);
+}
 
 export function readerFor(target: string): AccessLogReader {
   let reader = readers.get(target);
