@@ -42,7 +42,15 @@ describe("addresses and ranges", () => {
     expect(canonicalNetwork("::ffff:192.0.2.10")).toBe("192.0.2.10/32");
     expect(canonicalNetwork("2001:DB8:0:0:1:0:0:1")).toBe("2001:db8::1:0:0:1/128");
     expect(canonicalNetwork("2001:db8::/32")).toBe("2001:db8::/32");
-    for (const bad of ["fe80::1%eth0", "1.2.3", "192.0.2.0/33", "192.0.02.1", "[::1]", "", "a/b/c"]) {
+    for (const bad of [
+      "fe80::1%eth0",
+      "1.2.3",
+      "192.0.2.0/33",
+      "192.0.02.1",
+      "[::1]",
+      "",
+      "a/b/c",
+    ]) {
       expect(parseNetwork(bad), bad).toBeNull();
     }
   });
