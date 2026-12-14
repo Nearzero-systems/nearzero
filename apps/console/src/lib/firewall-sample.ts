@@ -179,6 +179,7 @@ export function sampleState(serverId: string, options: StateOptions): FirewallSt
     defaults: { ...DEFAULTS },
     counts: sampleCounts(options.range ?? "24h", options.servers ?? [{ id: serverId }]),
     sample: true,
+    view: null,
   };
 }
 

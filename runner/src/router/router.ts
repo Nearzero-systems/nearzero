@@ -3,10 +3,12 @@ import { chown, mkdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import {
   ACCESS_LOG_FOLDER,
+  canonicalNetwork,
   type HoldReason,
   NEARZERO_LABELS,
   ROUTER_CERTIFICATES_VOLUME,
   ROUTER_CONTAINER,
+  type RouterFirewallSpec,
   type RouterHttp3,
   type RouterState,
   type RouteSpec,
@@ -19,6 +21,7 @@ import {
 } from "../docker/client.ts";
 import type { Log } from "../log.ts";
 import { type EffectiveCertificate, RouteFiles } from "./files.ts";
+import { firewallFileContents } from "./firewall.ts";
 import { holdReason, publicResolve4, publicResolve6, type Resolve4 } from "./holds.ts";
 import { mainSettingsText } from "./main-settings.ts";
 import { UNKNOWN_HOLDER, udpPortHolder } from "./udp-port.ts";
@@ -117,8 +120,9 @@ const HTTP3_RECHECK_MS = 5 * 60_000;
 /** The router's static options (its main settings, R3-23): entry points, resolvers, globals. */
 export function routerOptions(
   settings: RouterSettings,
-  options: { accessLog: boolean; http3: boolean },
+  options: { accessLog: boolean; http3: boolean; trustedProxies?: readonly string[] },
 ): string[] {
+  const trusted = options.trustedProxies ?? [];
   return [
     "--global.checknewversion=false",
     "--global.sendanonymoususage=false",
@@ -133,6 +137,14 @@ export function routerOptions(
           "--entrypoints.websecure.http3=true",
           `--entrypoints.websecure.http3.advertisedport=${settings.httpsPort}`,
         ]
+      : []),
+    // A proxy in front (the Firewall's settings, spec 37.3): X-Forwarded-For is kept only on
+    // requests from its ranges, so the Firewall's rules read the visitor it names.
+    ...(trusted.length > 0
+      ? ["web", "websecure"].map(
+          (entryPoint) =>
+            `--entrypoints.${entryPoint}.forwardedheaders.trustedips=${trusted.join(",")}`,
+        )
       : []),
     `--providers.file.directory=${CONTAINER_DIRECTORY}`,
     "--providers.file.watch=true",
@@ -211,6 +223,21 @@ export class Router {
    * changes the router's fingerprint, so the next ensure recreates it.
    */
   accessLogEnabled = false;
+  /**
+   * The ranges of a proxy in front, whose X-Forwarded-For the router believes (the Firewall,
+   * spec 37.3). Set by router/firewall-runtime.ts; changing it recreates the router.
+   */
+  trustedProxies: readonly string[] = [];
+  /** The published Firewall (spec 37.3); null until the control plane sent one. */
+  #firewall: RouterFirewallSpec | null = null;
+  /**
+   * Whether the control plane gave this runner its routes since it started. Until then the
+   * Firewall's file is left as it was, so a restart doesn't drop its rules for a moment.
+   */
+  #routesSynced = false;
+  #gateways: string[] = [];
+  /** Each route's certificates as its file was last written: the Firewall copies its routers. */
+  readonly #written = new Map<string, ReadonlyMap<string, EffectiveCertificate>>();
 
   readonly #lookup6: Resolve4;
 
@@ -283,6 +310,7 @@ export class Router {
         : routerOptions(this.settings, {
             accessLog: this.accessLogEnabled,
             http3: this.#http3?.enabled ?? true,
+            trustedProxies: this.trustedProxies,
           });
     const http3 = current ? { ...(this.#http3 ?? this.#http3Of(current)) } : this.#http3;
     return mainSettingsText(options, this.settings, http3);
@@ -323,6 +351,7 @@ export class Router {
       await this.files.prepare();
       if (this.accessLogEnabled) await this.#prepareAccessLog();
       await this.ensureNetwork(this.settings.network);
+      await this.#readGateways();
       if (!(await this.#docker.findVolume(ROUTER_CERTIFICATES_VOLUME))) {
         await this.#docker.createVolume(ROUTER_CERTIFICATES_VOLUME, {
           [NEARZERO_LABELS.managed]: "true",
@@ -362,6 +391,23 @@ export class Router {
   }
 
   /** Uses the network when it exists; never replaces one of the same name (spec 9.3 step 6). */
+  /**
+   * The router's network's gateway addresses. Docker hands the router a request that came in
+   * over IPv6 (the network has none) from the gateway's IPv4 address, through its proxy, so
+   * every such visitor looks like that one address: the Firewall leaves it out of its limits
+   * rather than count them all as one visitor (spec 37.3).
+   */
+  async #readGateways(): Promise<void> {
+    const network = await this.#docker.findNetwork(this.settings.network).catch(() => null);
+    const gateways = (network?.IPAM?.Config ?? []).flatMap((config) => {
+      const gateway = config.Gateway ? canonicalNetwork(config.Gateway) : null;
+      return gateway ? [gateway] : [];
+    });
+    if (gateways.join() === this.#gateways.join()) return;
+    this.#gateways = gateways;
+    await this.#writeFirewall();
+  }
+
   async ensureNetwork(name: string, labels: Record<string, string> = {}): Promise<void> {
     const existing = await this.#docker.findNetwork(name);
     if (existing) return;
@@ -383,7 +429,11 @@ export class Router {
     const s = this.settings;
     // On unless something else holds the UDP port (decided before each check, R3-22).
     const http3 = this.#http3?.enabled ?? true;
-    const command = routerOptions(s, { accessLog: this.accessLogEnabled, http3 });
+    const command = routerOptions(s, {
+      accessLog: this.accessLogEnabled,
+      http3,
+      trustedProxies: this.trustedProxies,
+    });
     const user = await this.#owner();
     const caFile = "/etc/nearzero/acme-ca.pem";
     // Under SELinux the router's own folders are relabelled so it may read them; nothing changes
@@ -724,9 +774,10 @@ export class Router {
     const wanted = new Set(hostnames);
     for (const route of this.#routes.values()) {
       if (route.hostnames.some((hostname) => wanted.has(hostname))) {
-        await this.files.write(route, await this.#certificatesFor(route));
+        await this.#writeRoute(route);
       }
     }
+    await this.#writeFirewall();
   }
 
   /**
@@ -756,10 +807,56 @@ export class Router {
         if (!route.hostnames.includes(hostname)) this.#holds.delete(hostname);
       }
       this.#routes.set(route.key, route);
-      if (await this.files.write(route, await this.#certificatesFor(route)))
-        written.push(route.key);
+      if (await this.#writeRoute(route)) written.push(route.key);
     }
+    await this.#writeFirewall();
     return { written };
+  }
+
+  /** Writes a route's file, keeping the certificates it was written with for the Firewall. */
+  async #writeRoute(route: RouteSpec): Promise<boolean> {
+    const certificates = await this.#certificatesFor(route);
+    this.#written.set(route.key, certificates);
+    return this.files.write(route, certificates);
+  }
+
+  /**
+   * Writes the Firewall's file for the routes as they are now (spec 37.3): after every change to
+   * a route or its certificate, since the Firewall copies the app's routers. Nothing before the
+   * control plane sent the rules and the routes.
+   */
+  async #writeFirewall(): Promise<void> {
+    if (!this.#firewall || !this.#routesSynced) return;
+    const routes = [...this.#routes.values()].map((route) => ({
+      route,
+      certificates: this.#written.get(route.key) ?? new Map<string, EffectiveCertificate>(),
+    }));
+    const extra = this.#gateways.filter((gateway) => !this.#firewall?.allowed.includes(gateway));
+    const spec =
+      extra.length > 0
+        ? { ...this.#firewall, allowed: [...this.#firewall.allowed, ...extra] }
+        : this.#firewall;
+    await this.files.writeFirewall(firewallFileContents(spec, routes, new Date()));
+  }
+
+  /** The published Firewall; written at once when the routes are known (or at their sync). */
+  async setFirewall(spec: RouterFirewallSpec): Promise<void> {
+    this.#firewall = spec;
+    await this.#writeFirewall();
+  }
+
+  /** Writes the Firewall's file again (strict mode ended). */
+  async refreshFirewall(): Promise<void> {
+    await this.#writeFirewall();
+  }
+
+  get firewall(): RouterFirewallSpec | null {
+    return this.#firewall;
+  }
+
+  /** Whether the control plane gave the routes since the runner started (the file waits). */
+  get routesSynced(): boolean {
+    return this.#routesSynced;
   }
 
   async remove(keys: readonly string[]): Promise<{ removed: string[] }> {
@@ -771,8 +868,10 @@ export class Router {
         this.#issuing.delete(hostname);
       }
       this.#routes.delete(key);
+      this.#written.delete(key);
       if (await this.files.remove(key)) removed.push(key);
     }
+    await this.#writeFirewall();
     return { removed };
   }
 
@@ -784,6 +883,10 @@ export class Router {
     );
     const { removed } = stale.length > 0 ? await this.remove(stale) : { removed: [] };
     const { written } = routes.length > 0 ? await this.write(routes) : { written: [] };
+    // Only now, with every route in place: after a restart the file the router has (the last
+    // one written) stays until then, instead of one with no app's routers in it.
+    this.#routesSynced = true;
+    await this.#writeFirewall();
     return { written, removed };
   }
 
@@ -799,8 +902,9 @@ export class Router {
         (options.addressChanged || route.hostnames.some((hostname) => before.has(hostname))),
     );
     for (const route of affected) {
-      await this.files.write(route, await this.#certificatesFor(route));
+      await this.#writeRoute(route);
     }
+    if (affected.length > 0) await this.#writeFirewall();
     const released = [...before].filter(
       (hostname) => !this.#holds.has(hostname) && !this.#gated.has(hostname),
     );

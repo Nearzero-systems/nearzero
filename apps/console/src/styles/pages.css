@@ -483,9 +483,10 @@
     opacity: 0;
   }
 
+  /* The accent bar at the left is part of the background, not a shadow. */
   [data-selecting] .nz-service-row:has(input:checked) {
-    background: var(--nz-accent-tint);
-    box-shadow: inset 2px 0 0 var(--nz-accent);
+    background:
+      linear-gradient(90deg, var(--nz-accent) 2px, transparent 2px), var(--nz-accent-tint);
   }
 
   /* In Dark and Dusk a picked row takes a neutral fill; its edge and ticked circle stay blue
@@ -524,9 +525,6 @@
     border: 1px solid var(--nz-line-strong);
     border-radius: 12px;
     background: var(--nz-raised);
-    box-shadow:
-      0 16px 40px -12px rgb(0 0 0 / 0.35),
-      0 2px 8px rgb(0 0 0 / 0.08);
     animation: nz-select-bar-in 0.18s ease-out;
   }
 

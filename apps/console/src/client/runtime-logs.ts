@@ -105,7 +105,8 @@ function open(panel: HTMLElement): void {
     tail: el<HTMLSelectElement>(panel, "[data-logs-tail]")?.value ?? "100",
     since: el<HTMLInputElement>(panel, "[data-logs-since]")?.value ?? "",
     search: el<HTMLInputElement>(panel, "[data-logs-search]")?.value ?? "",
-    follow: el<HTMLInputElement>(panel, "[data-logs-follow]")?.checked ?? true,
+    // Always live: the log keeps streaming new lines (Follow was taken out, 2026-12-15).
+    follow: true,
     container: el<HTMLSelectElement>(panel, "[data-logs-container]")?.value ?? "",
   });
   setStatus(panel, "Connecting…");

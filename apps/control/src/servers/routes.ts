@@ -5,6 +5,7 @@ import {
   isManagedRouterFile,
   ROUTER_FILE_MAX_BYTES,
   ROUTER_FILE_MESSAGES,
+  ROUTER_FIREWALL_FILE,
   ROUTER_MAIN_SETTINGS,
   RUNNER_CLOSE,
   routerFileNameProblem,
@@ -126,6 +127,9 @@ async function routerFilesFor<T extends { name: string }>(
     rows.filter((row) => actor.access.can("service.see", serviceTarget(row))).map((row) => row.id),
   );
   return files.filter((file) => {
+    // The Firewall's file copies the routers of every app it covers: their domains with it.
+    // The Firewall pages show its rules, named only by the domains this person can see.
+    if (file.name === ROUTER_FIREWALL_FILE) return false;
     if (!file.name.startsWith("route-")) return true;
     const id = SERVICE_ROUTE_FILE.exec(file.name)?.[1];
     return id !== undefined && seen.has(id);

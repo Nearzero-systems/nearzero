@@ -7,6 +7,7 @@ import { type NavKey, type NavShown, navGroups } from "./nav-items.ts";
  * group, then "Infrastructure" (a hairline in the rail). Documentation and Support live in the
  * user menu (spec 21.10). Each icon carries its name as a class, so its parts play their own
  * short animation while the link is hovered or has keyboard focus (styles/motion.css, spec 32.4).
+ * In the rail, where the names are hidden, hovering a link shows its name (client/hover-tips.ts).
  */
 interface Props {
   workspace: string;
@@ -26,7 +27,7 @@ const { main, infrastructure } = navGroups(workspace, shown);
         href={item.href}
         class="nz-nav-item"
         aria-current={item.key === active ? "page" : undefined}
-        title={item.label}
+        data-nav-tip={item.label}
       >
         <Icon name={item.icon} box={22} class={`nz-nav-icon nz-nav-icon--${item.icon}`} />
         <span class="nz-nav-label">{item.label}</span>
@@ -42,7 +43,7 @@ const { main, infrastructure } = navGroups(workspace, shown);
         href={item.href}
         class="nz-nav-item"
         aria-current={item.key === active ? "page" : undefined}
-        title={item.label}
+        data-nav-tip={item.label}
       >
         <Icon name={item.icon} box={22} class={`nz-nav-icon nz-nav-icon--${item.icon}`} />
         <span class="nz-nav-label">{item.label}</span>

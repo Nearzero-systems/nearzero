@@ -40,6 +40,7 @@ import { firewallHandlers } from "./firewall/handlers.ts";
 import type { Log } from "./log.ts";
 import { systemInfo } from "./metrics.ts";
 import { migrationHandlers } from "./migration/handlers.ts";
+import { routerFirewallFor } from "./router/firewall-runtime.ts";
 import type { Router } from "./router/router.ts";
 import { type ControlFetch, fetchArchive } from "./sources/archive.ts";
 import { fetchRepository, GitError } from "./sources/git.ts";
@@ -840,6 +841,25 @@ const handlers: { [K in CommandKind]: Handler<K> } = {
   ...migrationHandlers,
   // Published ports in a remote server's host firewall (30b R2-13).
   ...firewallHandlers,
+  // The Firewall's rules in the router (spec 37.3).
+  "router-firewall.apply": async (params, context) => {
+    const runtime = routerFirewallFor(context.router);
+    if (!runtime) {
+      throw new CommandError(
+        "unsupported",
+        "This runner can't apply Firewall rules. Update the runner.",
+      );
+    }
+    const applied = await runtime.apply(params.spec);
+    if (!context.router.routesSynced) {
+      // Kept, and written as soon as the routes arrive; until then the router has the last file.
+      throw new CommandError(
+        "failed",
+        "The server's router is waiting for its routes from Nearzero, so the rules apply once they arrive.",
+      );
+    }
+    return applied;
+  },
   // Removing Nearzero from this server (spec 32.10).
   ...uninstallHandlers,
 };

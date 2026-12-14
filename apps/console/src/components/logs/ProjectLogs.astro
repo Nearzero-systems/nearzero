@@ -42,8 +42,8 @@ import TableWrap from "../ui/TableWrap.astro";
  * A project's Logs (one environment): Requests, the request log narrowed to this project's
  * services here (the Analytics data, summed per service in lib/analytics-views.ts; for people
  * who see Analytics), and App output, a service's own live log (the service page's Logs panel).
- * Requests has a search over hosts and paths, the range, Follow (reads the log again every few
- * seconds while on its first page) and Refresh; a summary card with the requests, the share of
+ * Requests has a search over hosts and paths, the range, Filters and Refresh (no Follow: taken
+ * out 2026-12-15); a summary card with the requests, the share of
  * server errors and, when it can be told, the 95th percentile, with the requests per hour; then
  * Status, Service, Host and Country, and the table, whose rows open the request drawer Analytics
  * uses. Project pages name no servers, so nothing here does.
@@ -95,7 +95,6 @@ const country = /^[A-Za-z]{2}$|^(private|unknown)$/.test(countryParam)
   : "";
 const host = (query.get("host") ?? "").trim().toLowerCase().slice(0, 253);
 const search = (query.get("q") ?? "").trim().slice(0, 400);
-const follow = query.get("follow") === "1";
 const pageWanted = Math.max(1, Math.min(100_000, Number(query.get("page") ?? "1") || 1));
 
 // The search matches host and path together, so with a host picked it reads as that host with
@@ -206,8 +205,6 @@ const href = (changes: Record<string, string | null>) => {
 };
 const serviceName = (id: string | undefined) =>
   services.find((item) => item.id === id)?.name ?? null;
-// Follow reads the log again only on the newest page.
-const following = follow && (page?.table.page ?? 1) === 1;
 
 // ---- App output
 const outputService =
@@ -277,10 +274,6 @@ const inPanel = [
               Filters
               {inPanel.length > 0 && <span class="nz-an-count">{inPanel.length}<span class="nz-visually-hidden"> in use</span></span>}
             </Button>
-            <label class="nz-check nz-logs-follow">
-              <input type="checkbox" name="follow" value="1" checked={follow} data-analytics-auto data-logs-follow-requests={following ? "" : undefined} />
-              <span>Follow</span>
-            </label>
             <Button variant="icon" icon="refresh" label="Refresh" data-analytics-refresh />
             {(inPanel.length > 0 || search || range !== "24h") && (
               <a class="nz-text-link nz-small nz-filter-clear" href={base}>Clear filters</a>

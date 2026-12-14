@@ -18,6 +18,7 @@ import { attachDomains, DomainsRuntime, domainsSettings } from "./domains/runtim
 import { type ControlLink, linkFetch } from "./link/link.ts";
 import { createLog, type Log } from "./log.ts";
 import { systemInfo } from "./metrics.ts";
+import { attachRouterFirewall, RouterFirewallRuntime } from "./router/firewall-runtime.ts";
 import { Router } from "./router/router.ts";
 import { RunnerSession } from "./session.ts";
 import { runAs } from "./tasks/run-as.ts";
@@ -327,6 +328,14 @@ async function serve(options: {
   });
   await accessLog.load();
   attachAccessLog(router, accessLog);
+  // The Firewall's published rules and proxy setting (spec 37.3), also before the first check.
+  const routerFirewall = new RouterFirewallRuntime({
+    router,
+    log,
+    stateDirectory: config.stateDirectory,
+  });
+  await routerFirewall.load();
+  attachRouterFirewall(router, routerFirewall);
 
   const tokens = { joinToken: config.joinToken };
   if (options.mustEnroll) {

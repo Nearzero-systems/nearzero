@@ -7,11 +7,11 @@ import Icon from "../ui/Icon.astro";
 /**
  * The Logs tab (spec 06 6.7, 08 8.2) and the Compose page's Logs section (07 7.2), drawn in the
  * original's style (spec 21.10): live output of the running container in a terminal box, with a
- * line count (100, 500, 1,000, all since start), "Since", search, follow on or off, Copy and
+ * line count (100, 500, 1,000, all since start), "Since", search, Copy and
  * Download, and a container picker when there are several (client/runtime-logs.ts streams
- * GET /services/:id/logs). On a service page it is one open fold; on the Compose page
+ * GET /services/:id/logs, always live). On a service page it is one open fold; on the Compose page
  * (`containers`) it is a section with "Container", a full-width picker reading "Select a
- * container", and the box saying so until one is picked; the line count, since, search, follow,
+ * container", and the box saying so until one is picked; the line count, since, search,
  * Copy and Download then show along the top of the box, not in a toolbar row of their own.
  * A project's Logs page (App output) titles the fold with the service and keeps its status lines
  * free of server words (`plain`, client/runtime-logs.ts), as project pages name no servers.
@@ -85,10 +85,6 @@ const emptyText = `${service.name} hasn't been deployed, so it has no output. It
                   <span class="nz-visually-hidden">Search the log</span>
                   <input type="search" class="nz-input nz-input--search" placeholder="Search logs..." data-logs-search autocomplete="off" />
                 </label>
-                <label class="nz-check nz-logs-follow">
-                  <input type="checkbox" checked data-logs-follow />
-                  <span>Follow</span>
-                </label>
                 <Button variant="ghost" data-logs-copy>Copy</Button>
                 <Button variant="ghost" data-logs-download>Download</Button>
               </div>
@@ -145,10 +141,6 @@ const emptyText = `${service.name} hasn't been deployed, so it has no output. It
               <label class="nz-logs-tool nz-logs-search">
                 <span class="nz-visually-hidden">Search the log</span>
                 <input type="search" class="nz-input nz-input--search" placeholder="Search logs..." data-logs-search autocomplete="off" />
-              </label>
-              <label class="nz-check nz-logs-follow">
-                <input type="checkbox" checked data-logs-follow />
-                <span>Follow</span>
               </label>
               <Button variant="outline" data-logs-copy>Copy</Button>
               <Button variant="outline" data-logs-download>Download</Button>

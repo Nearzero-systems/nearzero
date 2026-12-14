@@ -1,5 +1,5 @@
 ---
-import { KIND_LABELS, NEW_RULE_KINDS, NOT_AVAILABLE } from "../../lib/firewall.ts";
+import { KIND_LABELS, NEW_RULE_KINDS, NO_EDIT } from "../../lib/firewall.ts";
 import Button from "../ui/Button.astro";
 import Field from "../ui/Field.astro";
 import Icon from "../ui/Icon.astro";
@@ -129,7 +129,7 @@ const { serverName, domains, addressesHref, editable } = Astro.props;
       <p class="nz-dim nz-fw-editor-note">Saving adds it to the unpublished changes.</p>
       <div class="nz-fw-editor-buttons">
         <Button variant="outline" data-fw-cancel>Cancel</Button>
-        <Button variant="primary" type="submit" disabled={!editable} title={editable ? undefined : NOT_AVAILABLE}>Save change</Button>
+        <Button variant="primary" type="submit" disabled={!editable} title={editable ? undefined : NO_EDIT}>Save change</Button>
       </div>
     </div>
   </form>

@@ -2,17 +2,17 @@
 import FirewallFrame from "../../../../components/firewall/FirewallFrame.astro";
 import Button from "../../../../components/ui/Button.astro";
 import Field from "../../../../components/ui/Field.astro";
-import { listText, NOT_AVAILABLE, STRICT_DURATIONS } from "../../../../lib/firewall.ts";
+import { listText, NO_EDIT, STRICT_DURATIONS } from "../../../../lib/firewall.ts";
 import { firewallPage } from "../../../../lib/firewall-page.ts";
 
 // Firewall → Settings: where the chosen server's router takes each visitor's address from (the
 // connection, or a proxy in front such as Cloudflare, trusted only from its address ranges), the
-// strict mode limits, and the defaults new rate limits start from. With no firewall in the
-// control plane yet, Save is not available outside the development sample.
+// strict mode limits, and the defaults new rate limits start from. Save keeps them in the
+// server's draft; they apply on Publish (spec 37.2).
 const page = await firewallPage(Astro, "settings");
 if (page instanceof Response) return page;
 const { server, state } = page;
-const editable = page.sample;
+const editable = page.sample || state?.view?.canEdit === true;
 const source = state?.source;
 const proxied = [...new Set(page.proxied.map((item) => item.by))];
 const behind = (by: string) =>
@@ -58,11 +58,15 @@ const behind = (by: string) =>
               ]}
             />
             <p class="nz-dim nz-fw-proxy-text" data-fw-proxy-for="cloudflare" hidden={source.kind === "proxy"}>
-              The visitor's address is read from <code>CF-Connecting-IP</code>, and only on requests
-              from Cloudflare's published address ranges. Anyone else is counted by their own address.
+              The visitor's address is the one Cloudflare adds last to <code>X-Forwarded-For</code>,
+              believed only on requests from Cloudflare's published address ranges. Anyone else is
+              counted by their own address.
             </p>
             <div class="nz-fw-proxy-other" data-fw-proxy-for="proxy" hidden={source.kind !== "proxy"}>
-              <Field id="nz-fw-proxy-header" name="header" label="Header" value={source.header} class="nz-code" autocomplete="off" spellcheck="false" hint="The last address in it is the visitor's." />
+              <p class="nz-dim nz-fw-proxy-text">
+                The visitor's address is the last one in <code>X-Forwarded-For</code>, which the proxy
+                must add. Anyone else is counted by their own address.
+              </p>
               <Field
                 id="nz-fw-proxy-ranges"
                 name="ranges"
@@ -115,8 +119,12 @@ const behind = (by: string) =>
           <p class="nz-dim nz-fw-foot">Over a limit, a request is answered 429 Too Many Requests.</p>
         </section>
 
+        <p class="nz-dim nz-fw-foot">
+          Settings apply on Publish. Publishing a change to where addresses come from restarts the
+          server's router, so its apps don't answer for a few seconds.
+        </p>
         <div class="nz-fw-save">
-          <Button variant="primary" type="submit" disabled={!editable} title={editable ? undefined : NOT_AVAILABLE}>Save settings</Button>
+          <Button variant="primary" type="submit" disabled={!editable} title={editable ? undefined : NO_EDIT}>Save settings</Button>
         </div>
       </form>
     </div>

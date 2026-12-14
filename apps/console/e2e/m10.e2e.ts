@@ -743,34 +743,68 @@ describe("M10 through the console", () => {
     });
   }, 120_000);
 
-  // A development server shows them on purpose.
-  test.skipIf(process.env.E2E_CONSOLE === "dev")(
-    "a production build leaves out the unfinished Firewall (spec 21.15)",
-    async () => {
-      await page.goto(`${stack.consoleUrl}/acme/dashboard/analytics`);
-      await settle();
-      const labels = (await page.locator(".nz-nav-item .nz-nav-label").allTextContents()).map(
-        (text) => text.trim(),
+  // Since 1.4.3 the Firewall's rules reach the routers (spec 37), so every build shows it.
+  test("the Firewall is in the menu and its pages open (spec 21.15, 37.2)", async () => {
+    await page.goto(`${stack.consoleUrl}/acme/dashboard/analytics`);
+    await settle();
+    const labels = (await page.locator(".nz-nav-item .nz-nav-label").allTextContents()).map(
+      (text) => text.trim(),
+    );
+    expect(labels).toContain("Analytics");
+    expect(labels).toContain("Firewall");
+    for (const path of ["firewall", "firewall/rules", "firewall/addresses", "firewall/settings"]) {
+      const response = await page.goto(`${stack.consoleUrl}/acme/dashboard/${path}`);
+      expect(response?.status(), path).toBe(200);
+      expect((await page.locator("h1.nz-title").first().textContent())?.trim(), path).toBe(
+        "Firewall",
       );
-      expect(labels).toContain("Analytics");
-      expect(labels).not.toContain("Firewall");
-      expect(await page.locator('a[href$="/dashboard/firewall"]').count()).toBe(0);
-      for (const path of ["firewall", "firewall/rules", "firewall/addresses"]) {
-        const response = await page.goto(`${stack.consoleUrl}/acme/dashboard/${path}`);
-        expect(response?.status(), path).toBe(404);
-        expect((await page.locator("h1.nz-title").first().textContent())?.trim(), path).toBe(
-          "Page not found",
-        );
-      }
-      expect(problems).toEqual([]);
-    },
-  );
+    }
+    expect(problems).toEqual([]);
+  });
+
+  test("a rule switched on is saved as a draft, published, and sent to the server (spec 37.2)", async () => {
+    await setTheme("dusk");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const rules = `${stack.consoleUrl}/acme/dashboard/firewall/rules?server=${serverId}`;
+    await page.goto(rules);
+    await settle();
+    const bar = page.locator("[data-fw-bar]");
+    expect(await bar.isHidden()).toBe(true);
+    expect(await page.locator("[data-fw-status]").textContent()).toContain("Not published yet");
+    const saved = page.waitForResponse((response) =>
+      response.url().endsWith(`/servers/${serverId}/firewall/draft`),
+    );
+    await page.locator('[data-fw-toggle="scanner-paths"]').click();
+    expect((await saved).status()).toBe(200);
+    await bar.waitFor({ state: "visible" });
+    expect(await bar.locator("[data-fw-bar-count]").textContent()).toBe("1 unpublished change:");
+    // The draft is the server's: another page and a reload still have it.
+    await page.goto(`${stack.consoleUrl}/acme/dashboard/firewall/addresses?server=${serverId}`);
+    await settle();
+    await bar.waitFor({ state: "visible" });
+    await page.screenshot({ path: resolve(SHOTS, "e2e-firewall-draft.png"), fullPage: true });
+
+    const sentBefore = server.commands.filter((kind) => kind === "router-firewall.apply").length;
+    await bar.locator("[data-fw-publish]").click();
+    await page.locator("[data-fw-status]", { hasText: "by Maya Lopez" }).waitFor();
+    expect(await bar.isHidden()).toBe(true);
+    expect(server.commands.filter((kind) => kind === "router-firewall.apply").length).toBe(
+      sentBefore + 1,
+    );
+    await page.goto(rules);
+    await settle();
+    expect(await page.locator('[data-fw-toggle="scanner-paths"]').isChecked()).toBe(true);
+    await page.screenshot({ path: resolve(SHOTS, "e2e-firewall-published.png"), fullPage: true });
+    expect(problems).toEqual([]);
+  }, 120_000);
 
   test("screenshots in Dusk and Light at 1440 and 375", async () => {
     await shoot("tasks", "/acme/dashboard/tasks");
     await shoot("analytics", "/acme/dashboard/analytics");
     await shoot("analytics-requests", "/acme/dashboard/analytics?view=requests");
     await shoot("channels", "/acme/dashboard/settings/channels");
+    await shoot("firewall-rules", `/acme/dashboard/firewall/rules?server=${serverId}`);
+    await shoot("firewall-settings", `/acme/dashboard/firewall/settings?server=${serverId}`);
     await shoot("about-monitoring", "/acme/dashboard/settings", async () => {
       await page
         .locator('[data-host-monitoring-mount] [data-metric="cpu"]', { hasText: "%" })

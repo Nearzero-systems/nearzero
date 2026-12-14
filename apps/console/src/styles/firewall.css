@@ -302,6 +302,27 @@
     }
   }
 
+  /* ---------- What the server runs, and the draft's bar (every tab) ---------- */
+  .nz-fw-frame-bar {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 12px 0;
+  }
+
+  .nz-fw-frame-bar:not(:has(> :not([hidden]))) {
+    display: none;
+  }
+
+  .nz-fw-status {
+    margin: 0;
+    font-size: 12px;
+  }
+
+  .nz-fw-applying {
+    color: var(--nz-warn);
+  }
+
   /* ---------- Rules ---------- */
   .nz-fw-unpublished {
     display: flex;

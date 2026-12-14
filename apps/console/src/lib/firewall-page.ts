@@ -1,3 +1,4 @@
+import type { FirewallView } from "@nearzero/shared";
 import type { AstroGlobal } from "astro";
 import { isApiError } from "./api-error.ts";
 import { connectionOf } from "./control-api.ts";
@@ -9,8 +10,7 @@ import {
   firewallState,
 } from "./firewall.ts";
 import { type DashboardContext, dashboardContext } from "./page.ts";
-import { dashboardPath, type FirewallSection, firewallPath } from "./routes.ts";
-import { SHOW_UNFINISHED } from "./unfinished.ts";
+import { type FirewallSection, firewallPath } from "./routes.ts";
 
 /**
  * What every Firewall page loads (Infrastructure → Firewall): who may see it (the people who see
@@ -60,8 +60,6 @@ export async function firewallPage(
 ): Promise<FirewallPage | Response> {
   const ctx = await dashboardContext(astro);
   if (ctx instanceof Response) return ctx;
-  // A production build has no Firewall yet (lib/unfinished.ts): the dashboard's "Page not found".
-  if (!SHOW_UNFINISHED) return astro.rewrite(dashboardPath(ctx.workspace.slug, "not-found"));
   const allowed = ctx.access.can.servers;
   if (!allowed) astro.response.status = 403;
   const params = astro.url.searchParams;
@@ -121,6 +119,19 @@ export async function firewallPage(
     viewerAddress = "";
   }
 
+  // The chosen server's firewall from the API (spec 37.2); the sample has its own.
+  let view: FirewallView | null = null;
+  if (server && !demo) {
+    try {
+      view = await ctx.data.firewall(server.id);
+    } catch (error) {
+      if (isApiError(error) && error.code === "control_unreachable") {
+        return astro.rewrite("/unavailable");
+      }
+      throw error;
+    }
+  }
+
   const keep = {
     server: server && server.id !== servers[0]?.id ? server.id : undefined,
     sample: sample ? "1" : undefined,
@@ -134,7 +145,9 @@ export async function firewallPage(
     state: server
       ? demo
         ? demo.sampleState(server.id, { range, servers })
-        : firewallState(server.id)
+        : view
+          ? firewallState(server.id, view)
+          : null
       : null,
     domains,
     domainsInWorkspace: server?.host === true,
