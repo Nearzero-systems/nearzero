@@ -17,11 +17,13 @@ import { initDeployButtons } from "./deploys.ts";
 import { initDialogs, openMarkedDialogs } from "./dialogs.ts";
 import { initAddDomain } from "./domains.ts";
 import { initEnvironmentDialogs } from "./environments.ts";
+import { initFirewall } from "./firewall.ts";
 import { initForms } from "./forms.ts";
 import { initGitImport } from "./git-import.ts";
 import { initGitProviders } from "./git-providers.ts";
 import { initGitSource } from "./git-source.ts";
 import { initPixelGlow } from "./glow.ts";
+import { initInfoTips } from "./infotip.ts";
 import { initLocalTimes } from "./local-times.ts";
 import { initMembers } from "./members.ts";
 import { initMenus } from "./menus.ts";
@@ -32,6 +34,7 @@ import { initNavigation } from "./navigation.ts";
 import { initNewApplication } from "./new-application.ts";
 import { initOperations } from "./operations.ts";
 import { initPrefetch } from "./prefetch.ts";
+import { initPreviews } from "./previews.ts";
 import { initProfile } from "./profile.ts";
 import { initProjectsList } from "./projects.ts";
 import { initRouterFiles } from "./router-files.ts";
@@ -96,6 +99,7 @@ function boot(): void {
   initMenus();
   initForms();
   initCopyButtons();
+  initInfoTips();
   initTabs();
   initTabGlider();
   initSidebarToggle();
@@ -130,6 +134,7 @@ function boot(): void {
   initGitSource();
   initBackups();
   initCompose();
+  initPreviews();
   // The server dialog and the one live state of every server on the page (spec 32.1).
   initServerDialog();
   initAppAddress();
@@ -139,6 +144,8 @@ function boot(): void {
   initAnalytics();
   initMonitoring();
   initChannels();
+  // Infrastructure → Firewall: the rule editor and the address lists, on the page only.
+  initFirewall();
 
   const routed = document.querySelector('meta[name="astro-view-transitions-enabled"]') !== null;
   if (routed) {

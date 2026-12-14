@@ -82,8 +82,8 @@
   }
 
   .nz-segmented label:has(input:checked) {
-    background: var(--nz-active-fill);
-    color: var(--nz-active-text);
+    background: var(--nz-switch-fill);
+    color: var(--nz-switch-text);
   }
 
   .nz-segmented label:has(input:focus-visible:not([data-quiet-focus])) {
@@ -127,9 +127,9 @@
     background: var(--nz-muted);
   }
 
+  /* Dusk marks the chosen one with a blue edge on the neutral fill (spec 21.13). */
   :root[data-theme="dusk"] .nz-choice:has(input:checked) {
-    border-color: rgb(167 139 250 / 0.45);
-    background: var(--nz-accent-tint);
+    border-color: rgb(123 155 255 / 0.45);
   }
 
   .nz-choice-extra {
@@ -629,7 +629,7 @@
   }
 
   :root[data-theme="dusk"] .nz-from {
-    border-color: rgb(167 139 250 / 0.35);
+    border-color: rgb(123 155 255 / 0.35);
     color: var(--nz-accent-soft);
   }
 
@@ -676,7 +676,7 @@
   }
 
   :root[data-theme="dusk"] .nz-inline-policy {
-    border-color: rgb(167 139 250 / 0.35);
+    border-color: rgb(123 155 255 / 0.35);
   }
 
   .nz-inline-policy-caps {

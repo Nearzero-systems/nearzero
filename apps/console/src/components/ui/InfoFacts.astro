@@ -1,0 +1,18 @@
+---
+/**
+ * Label and value pairs inside an InfoTip bubble: the label in grey, the value beside it. A value
+ * of null or "" is left out, so a bubble lists only what is known.
+ */
+interface Props {
+  facts: [string, string | null | undefined][];
+}
+
+const { facts } = Astro.props;
+const shown = facts.filter((fact): fact is [string, string] => Boolean(fact[1]));
+---
+
+<span class="nz-infotip-facts">
+  {shown.map(([label, value]) => (
+    <span class="nz-infotip-fact"><span class="nz-infotip-label">{label}</span><span class="nz-infotip-value">{value}</span></span>
+  ))}
+</span>

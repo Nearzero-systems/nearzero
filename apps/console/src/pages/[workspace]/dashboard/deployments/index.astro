@@ -6,6 +6,7 @@ import NoAccessShell from "../../../../components/settings/NoAccessShell.astro";
 import Button from "../../../../components/ui/Button.astro";
 import EmptyState from "../../../../components/ui/EmptyState.astro";
 import Icon from "../../../../components/ui/Icon.astro";
+import InfoTip from "../../../../components/ui/InfoTip.astro";
 import Menu from "../../../../components/ui/Menu.astro";
 import MenuItem from "../../../../components/ui/MenuItem.astro";
 import PageHead from "../../../../components/ui/PageHead.astro";
@@ -14,12 +15,16 @@ import TableWrap from "../../../../components/ui/TableWrap.astro";
 import Time from "../../../../components/ui/Time.astro";
 import AppShell from "../../../../layouts/AppShell.astro";
 import { isApiError } from "../../../../lib/api-error.ts";
-import type { DeploymentPage } from "../../../../lib/data/index.ts";
+import type { DeploymentView } from "../../../../lib/data/index.ts";
 import {
+  countText,
+  DEFAULT_PAGE_SIZE,
+  type DeploymentsResult,
   deploymentsQuery,
-  PAGE_SIZES,
+  environmentChoices,
+  loadDeployments,
   pageHref,
-  TYPE_FILTERS,
+  SCAN_LIMIT,
 } from "../../../../lib/deployments-page.ts";
 import {
   deploymentPill,
@@ -31,21 +36,28 @@ import {
 import { dashboardContext } from "../../../../lib/page.ts";
 import { dashboardPath } from "../../../../lib/routes.ts";
 
-// Deployments (spec 11.1): every deployment of the services the person can see, filtered and
-// paged on the server, with running and queued rows updating live (client/deployments.ts). An
+// Deployments (spec 11.1): every deployment of the services the person can see, filtered by
+// search, project, environment and status and paged on the server, with running and queued rows
+// updating live (client/deployments.ts). Type and page size still come from the address. An
 // earlier successful version of an app or Compose service has a row menu with Redeploy this
 // version for people with deploy rights (spec 33.2); its button is a cell of its own, outside the
-// row's link.
+// row's link. Global, but servers stay under Infrastructure: no Server column.
 const ctx = await dashboardContext(Astro);
 if (ctx instanceof Response) return ctx;
 // Hidden from the sidebar when nothing in it is theirs (spec 32.13).
 const allowed = ctx.access.can.deployments;
 if (!allowed) Astro.response.status = 403;
 const query = deploymentsQuery(Astro.url.searchParams);
-let page: DeploymentPage | null = null;
+// The project filter's choices, and the environment names they use.
+const projects = await ctx.data
+  .projects("name-asc")
+  .then((list) => list.projects)
+  .catch(() => []);
+const chosenProject = projects.find((project) => project.id === query.project) ?? null;
+let page: DeploymentsResult | null = null;
 let failure: string | null = null;
 try {
-  page = await ctx.data.deployments(query);
+  page = await loadDeployments((input) => ctx.data.deployments(input), query);
 } catch (error) {
   if (!isApiError(error) || error.code === "control_unreachable") throw error;
   failure = error.message;
@@ -58,140 +70,216 @@ const statusOptions = [
   { value: "all", label: "All statuses" },
   ...DEPLOYMENT_STATUSES.map((value) => ({ value, label: DEPLOYMENT_STATUS_LABELS[value] })),
 ];
+const projectOptions = [
+  { value: "all", label: "All projects" },
+  ...projects.map((project) => ({ value: project.id, label: project.name })),
+  // A project from the address the list doesn't have (gone, or out of sight) stays chosen.
+  ...(query.project && !chosenProject ? [{ value: query.project, label: "Another project" }] : []),
+];
+const environments = environmentChoices(projects);
+const environmentOptions = [
+  { value: "all", label: "All environments" },
+  ...environments.map((name) => ({ value: name, label: name })),
+  ...(query.environment && !environments.includes(query.environment)
+    ? [{ value: query.environment, label: query.environment }]
+    : []),
+];
+// The Filters button counts the filters its panel holds and names them on hover (spec 21.14).
+const inPanel = [
+  ...(query.project ? [`Project: ${chosenProject?.name ?? "Another project"}`] : []),
+  ...(query.environment ? [`Environment: ${query.environment}`] : []),
+  ...(query.status && query.status !== "all"
+    ? [
+        `Status: ${DEPLOYMENT_STATUS_LABELS[query.status as keyof typeof DEPLOYMENT_STATUS_LABELS] ?? query.status}`,
+      ]
+    : []),
+];
+// What a row's ⓘ holds (spec 21.14): where it ran, its source and how it was started.
+const rowFacts = (item: DeploymentView): [string, string][] =>
+  [
+    ["Environment", item.environment.name],
+    ["Branch", item.source.branch ?? null],
+    ["Commit", item.shortCommit],
+    ["Started by", listTrigger(item.trigger)],
+  ].filter((fact): fact is [string, string] => Boolean(fact[1]));
 ---
 
 {!allowed ? (
   <NoAccessShell ctx={ctx} title="Deployments" />
 ) : (
 <AppShell ctx={ctx} title="Deployments" active="deployments">
-  <div class="nz-fill" data-deployments-page data-base={base}>
+  <div class="nz-fill nz-deploys-page" data-deployments-page data-base={base}>
     <PageHead title="Deployments" />
-    <form class="nz-strip nz-toolbar" method="get" action={base} data-deployments-filters>
-      <label class="nz-toolbar-search">
-        <span class="nz-visually-hidden">Search deployments</span>
-        <input
-          type="search"
-          name="q"
-          class="nz-input nz-input--search"
-          placeholder="Search by service, project, environment, server..."
-          value={query.search ?? ""}
-          autocomplete="off"
-          data-deployments-search
-        />
-      </label>
-      <label class="nz-select-wrap nz-toolbar-filter">
-        <span class="nz-visually-hidden">Status</span>
-        <select class="nz-select nz-select--toolbar" name="status" aria-label="Status" data-deployments-filter>
-          {statusOptions.map((option) => <option value={option.value} selected={option.value === (query.status ?? "all")}>{option.label}</option>)}
-        </select>
-        <Icon name="chevron-down" />
-      </label>
-      <label class="nz-select-wrap nz-toolbar-filter">
-        <span class="nz-visually-hidden">Type</span>
-        <select class="nz-select nz-select--toolbar" name="type" aria-label="Type" data-deployments-filter>
-          {TYPE_FILTERS.map((option) => <option value={option.value} selected={option.value === (query.type ?? "all")}>{option.label}</option>)}
-        </select>
-        <Icon name="chevron-down" />
-      </label>
-      <label class="nz-select-wrap nz-toolbar-filter nz-toolbar-filter--narrow">
-        <span class="nz-visually-hidden">Page size</span>
-        <select class="nz-select nz-select--toolbar" name="pageSize" aria-label="Page size" data-deployments-filter>
-          {PAGE_SIZES.map((size) => <option value={String(size)} selected={size === (query.pageSize ?? 50)}>{size}</option>)}
-        </select>
-        <Icon name="chevron-down" />
-      </label>
-    </form>
-
-    {
-      failure ? (
-        <div class="nz-body"><EmptyState title="Could not load deployments" text={failure} /></div>
-      ) : !page || page.deployments.length === 0 ? (
-        <div class="nz-body"><EmptyState title="No deployments found" text="Deployment history and queued deployments appear here." /></div>
-      ) : (
-        <>
-          <TableWrap label="Deployments" class="nz-deployments-table nz-table-wrap--flush">
-            <thead>
-              <tr>
-                <th class="nz-deploy-service-cell">Service</th>
-                <th>Type</th>
-                <th>Project</th>
-                <th>Environment</th>
-                <th>Server</th>
-                <th>Deployed</th>
-                <th>Duration</th>
-                <th>Status</th>
-                <th class="nz-deploy-col-actions"><span class="nz-visually-hidden">Actions</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              {page.deployments.map((item) => (
-                <tr
-                  data-deployment-row={item.id}
-                  data-status={item.status}
-                  data-started={item.startedAt ?? item.createdAt}
-                  data-rollback={item.can.rollback ? "true" : "false"}
-                >
-                  <td class="nz-deploy-service-cell">
-                    <a class="nz-row-link nz-deploy-cell" href={`${base}/${encodeURIComponent(item.id)}`}>
-                      <span class="nz-truncate" title={item.service.name}>{item.service.name}</span>
-                      <DeployDescription title={item.title} shortCommit={item.shortCommit} trigger={listTrigger(item.trigger)} class="nz-dim" />
-                    </a>
-                  </td>
-                  <td class="nz-deploy-col-more"><span class="nz-type-pill">{item.service.kindLabel}</span></td>
-                  <td class="nz-cell-dim nz-deploy-col-more nz-deploy-name-cell"><span class="nz-truncate nz-deploy-name" title={item.project.name}>{item.project.name}</span></td>
-                  <td class="nz-cell-dim nz-deploy-col-more nz-deploy-name-cell"><span class="nz-truncate nz-deploy-name" title={item.environment.name}>{item.environment.name}</span></td>
-                  <td class="nz-cell-dim nz-deploy-col-more nz-deploy-name-cell"><span class="nz-truncate nz-deploy-name" title={item.server.name}>{item.server.name}</span></td>
-                  <td class="nz-cell-dim nz-deploy-col-time"><Time date={item.createdAt} now={now} /></td>
-                  <td class="nz-cell-dim nz-deploy-col-more nz-deploy-col-duration" data-duration={item.running ? "running" : undefined} data-duration-ms={item.durationMs ?? ""}>
-                    {durationLabel(item.durationMs, item.running)}
-                  </td>
-                  <td class="nz-deploy-col-status" data-status-cell>
-                    <StatusPill status={deploymentPill(item.status)} label={deploymentPillLabel(item.status, item.statusLabel)} kind="deploy" />
-                  </td>
-                  <td class="nz-deploy-col-actions">
-                    {item.can.rollback && (
-                      <>
-                        <Button
-                          variant="icon"
-                          icon="more"
-                          label={`Actions for ${item.service.name} ${item.shortCommit ?? item.title}`}
-                          popovertarget={`nz-deploy-menu-${item.id}`}
-                          aria-haspopup="menu"
-                          aria-expanded="false"
-                        />
-                        <Menu id={`nz-deploy-menu-${item.id}`} label={`Actions for ${item.service.name}`} placement="bottom-end">
-                          <MenuItem
-                            data-service-action="rollback"
-                            data-deployment-id={item.id}
-                            data-deployment-base={`${base}/`}
-                            data-confirm-text={rollbackConfirm(item)}
-                            data-confirm-label="Redeploy this version"
-                          >
-                            Redeploy this version
-                          </MenuItem>
-                        </Menu>
-                      </>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </TableWrap>
-          <div class="nz-strip nz-strip--foot">
-            <span data-deployments-total>{page.total} total</span>
-            <span class="flex items-center gap-2">
-              {pages > 1 && <span class="nz-dim nz-pager-at">Page {page.page} of {pages}</span>}
-              <Button variant="outline" href={pageHref(base, query, page.page - 1)} disabled={page.page <= 1}>
-                Previous
-              </Button>
-              <Button variant="outline" href={pageHref(base, query, page.page + 1)} disabled={page.page >= pages}>
-                Next
-              </Button>
-            </span>
+    <div class="nz-body nz-deploys-body">
+      <form class="nz-deploys-filters" method="get" action={base} data-deployments-filters>
+        <label class="nz-deploys-search">
+          <span class="nz-visually-hidden">Search deployments</span>
+          <input
+            type="search"
+            name="q"
+            class="nz-input nz-input--search"
+            placeholder="Search by commit, service or project"
+            value={query.search ?? ""}
+            autocomplete="off"
+            data-deployments-search
+          />
+        </label>
+        <Button
+          variant="outline"
+          iconEnd="chevron-down"
+          class="nz-deploys-pick"
+          popovertarget="nz-deploys-filter-panel"
+          aria-haspopup="dialog"
+          aria-expanded="false"
+          title={inPanel.length > 0 ? inPanel.join("\n") : undefined}
+          data-filter-on={inPanel.length > 0 ? "true" : undefined}
+        >
+          Filters
+          {inPanel.length > 0 && <span class="nz-an-count">{inPanel.length}<span class="nz-visually-hidden"> in use</span></span>}
+        </Button>
+        <Menu id="nz-deploys-filter-panel" label="Filters" role="dialog" placement="bottom-end" wide moonlit class="nz-deploys-pop">
+          <div class="nz-deploys-fields">
+            <label class="nz-deploys-field">
+              <span class="nz-label">Project</span>
+              <span class="nz-select-wrap">
+                <select class="nz-select nz-select--filled" name="project" data-deployments-filter>
+                  {projectOptions.map((option) => <option value={option.value} selected={option.value === (query.project ?? "all")}>{option.label}</option>)}
+                </select>
+                <Icon name="chevron-down" />
+              </span>
+            </label>
+            <label class="nz-deploys-field">
+              <span class="nz-label">Environment</span>
+              <span class="nz-select-wrap">
+                <select class="nz-select nz-select--filled" name="environment" data-deployments-filter>
+                  {environmentOptions.map((option) => <option value={option.value} selected={option.value === (query.environment ?? "all")}>{option.label}</option>)}
+                </select>
+                <Icon name="chevron-down" />
+              </span>
+            </label>
+            <label class="nz-deploys-field">
+              <span class="nz-label">Status</span>
+              <span class="nz-select-wrap">
+                <select class="nz-select nz-select--filled" name="status" data-deployments-filter>
+                  {statusOptions.map((option) => <option value={option.value} selected={option.value === (query.status ?? "all")}>{option.label}</option>)}
+                </select>
+                <Icon name="chevron-down" />
+              </span>
+            </label>
           </div>
-        </>
-      )
-    }
+        </Menu>
+        {inPanel.length > 0 && <Button variant="ghost" href={base} class="nz-deploys-clear">Clear filters</Button>}
+        {query.type && query.type !== "all" && <input type="hidden" name="type" value={query.type} />}
+        {query.pageSize && query.pageSize !== DEFAULT_PAGE_SIZE && <input type="hidden" name="pageSize" value={String(query.pageSize)} />}
+      </form>
+
+      {
+        failure ? (
+          <EmptyState title="Could not load deployments" text={failure} />
+        ) : !page || page.deployments.length === 0 ? (
+          <EmptyState title="No deployments found" text="Deployment history and queued deployments appear here." />
+        ) : (
+          <div class="nz-card nz-deploys-card">
+            <TableWrap label="Deployments" class="nz-deployments-table nz-table-wrap--flush">
+              <thead>
+                <tr>
+                  <th class="nz-deploy-service-cell">Service</th>
+                  <th class="nz-deploy-col-status">Status</th>
+                  <th class="nz-deploy-col-commit">Commit</th>
+                  <th class="nz-deploy-col-time">Deployed</th>
+                  <th class="nz-deploy-col-more"><span class="nz-visually-hidden">Details</span></th>
+                  <th class="nz-deploy-col-actions"><span class="nz-visually-hidden">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {page.deployments.map((item) => (
+                  <tr
+                    data-deployment-row={item.id}
+                    data-status={item.status}
+                    data-started={item.startedAt ?? item.createdAt}
+                    data-rollback={item.can.rollback ? "true" : "false"}
+                  >
+                    <td class="nz-deploy-service-cell">
+                      <a class="nz-row-link nz-deploy-cell" href={`${base}/${encodeURIComponent(item.id)}`}>
+                        <span class="nz-truncate nz-deploy-service" title={item.service.name}>{item.service.name}</span>
+                        <span class="nz-truncate nz-deploy-project" title={item.project.name}>{item.project.name}</span>
+                      </a>
+                    </td>
+                    <td class="nz-deploy-col-status" data-status-cell>
+                      <span class="nz-deploy-pills">
+                        <StatusPill status={deploymentPill(item.status)} label={deploymentPillLabel(item.status, item.statusLabel)} kind="deploy" />
+                        {item.status === "active" && <StatusPill status="idle" label="Current" class="nz-deploy-current" />}
+                      </span>
+                    </td>
+                    <td class="nz-deploy-col-commit">
+                      <DeployDescription title={item.title} class="nz-deploy-message" />
+                    </td>
+                    <td class="nz-deploy-col-time"><Time date={item.createdAt} now={now} /></td>
+                    <td class="nz-deploy-col-more">
+                      <InfoTip label={`More about ${item.service.name}'s deploy`}>
+                        <span class="nz-infotip-facts">
+                          {rowFacts(item).map(([label, value]) => (
+                            <span class="nz-infotip-fact"><span class="nz-infotip-label">{label}</span><span class="nz-infotip-value">{value}</span></span>
+                          ))}
+                          <span class="nz-infotip-fact" data-duration-fact hidden={!item.running && item.durationMs === null}>
+                            <span class="nz-infotip-label">Took</span>
+                            <span class="nz-infotip-value" data-duration={item.running ? "running" : undefined} data-duration-ms={item.durationMs ?? ""}>{durationLabel(item.durationMs, item.running)}</span>
+                          </span>
+                          {item.status === "failed" && item.error && (
+                            <span class="nz-infotip-fact"><span class="nz-infotip-label">Why it failed</span><span class="nz-infotip-value nz-danger-text" data-deploy-error>{item.error}</span></span>
+                          )}
+                        </span>
+                      </InfoTip>
+                    </td>
+                    <td class="nz-deploy-col-actions">
+                      {item.can.rollback && (
+                        <>
+                          <Button
+                            variant="icon"
+                            icon="more"
+                            label={`Actions for ${item.service.name} ${item.shortCommit ?? item.title}`}
+                            popovertarget={`nz-deploy-menu-${item.id}`}
+                            aria-haspopup="menu"
+                            aria-expanded="false"
+                          />
+                          <Menu id={`nz-deploy-menu-${item.id}`} label={`Actions for ${item.service.name}`} placement="bottom-end">
+                            <MenuItem
+                              data-service-action="rollback"
+                              data-deployment-id={item.id}
+                              data-deployment-base={`${base}/`}
+                              data-confirm-text={rollbackConfirm(item)}
+                              data-confirm-label="Redeploy this version"
+                            >
+                              Redeploy this version
+                            </MenuItem>
+                          </Menu>
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </TableWrap>
+            <div class="nz-deploys-foot">
+              <span data-deployments-total>{countText(page, page.deployments.length)}</span>
+              <span class="nz-deploys-pager">
+                <Button variant="outline" href={pageHref(base, query, page.page - 1)} disabled={page.page <= 1}>
+                  Previous
+                </Button>
+                <Button variant="outline" href={pageHref(base, query, page.page + 1)} disabled={page.page >= pages}>
+                  Next
+                </Button>
+              </span>
+            </div>
+          </div>
+        )
+      }
+      {page?.capped && (
+        <p class="nz-dim nz-deploys-note">
+          Showing matches among the newest {SCAN_LIMIT} deployments. Search to find older ones.
+        </p>
+      )}
+    </div>
   </div>
   <Fragment slot="dialogs">
     <ConfirmActionDialog />

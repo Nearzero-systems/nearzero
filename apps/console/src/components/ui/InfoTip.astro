@@ -1,0 +1,35 @@
+---
+import Icon from "./Icon.astro";
+
+/**
+ * An ⓘ that holds the details a page keeps out of sight (spec 21.14): its bubble opens on hover
+ * and on keyboard focus, and a tap or Enter keeps it open until the next tap, Escape or a tap
+ * elsewhere. The bubble is a manual popover in the top layer, so a table or a card never cuts it,
+ * and client/infotip.ts places it beside the ⓘ inside the window. The button carries no box
+ * (spec 21.13); screen readers read the bubble as the button's description.
+ *
+ * Give it `text` for one sentence, or put facts in the default slot (`InfoFacts` for label and
+ * value pairs).
+ */
+interface Props {
+  /** The button's name, like "More about this request". */
+  label: string;
+  /** One sentence, when the bubble holds only text. */
+  text?: string;
+  /** Icon size in pixels. */
+  size?: number;
+  class?: string;
+  [attribute: `data-${string}`]: string | boolean | undefined;
+}
+
+const { label, text, size = 14, class: className, ...rest } = Astro.props;
+// An id per bubble, for aria-describedby; unique within the page.
+const id = `nz-tip-${Math.random().toString(36).slice(2, 10)}`;
+---
+
+<span class:list={["nz-infotip", className]} data-infotip {...rest}>
+  <button type="button" class="nz-infotip-button" aria-label={label} aria-describedby={id} aria-expanded="false" data-infotip-button>
+    <Icon name="info" size={size} />
+  </button>
+  <span class="nz-infotip-bubble" id={id} role="tooltip" popover="manual" data-infotip-bubble>{text}<slot /></span>
+</span>

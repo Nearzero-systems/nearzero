@@ -340,7 +340,7 @@ export function canvasHostname(entry: HostnameEntry): HostnameView {
     return {
       host: entry.hostname,
       state: "needs-dns",
-      record: { name: entry.dns.record.name, value: entry.dns.record.value ?? "the server's IPv4" },
+      record: { name: entry.dns.record.name, value: entry.dns.record.value ?? null },
     };
   }
   return { host: entry.hostname, state: "checking" };

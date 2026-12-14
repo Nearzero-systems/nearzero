@@ -549,7 +549,7 @@ export function SessionsPanel({ variant }: { variant: "column" | "sheet" }) {
   return (
     <div className={`nz-sessions nz-sessions--${variant}`}>
       <div className="nz-sessions-new">
-        {/* Text only with a literal "+" (spec 21.10); Dusk draws it as the purple button. */}
+        {/* Text only with a literal "+" (spec 21.10); Dusk draws it as the blue button. */}
         <a
           href={`?`}
           className="nz-btn nz-btn--outline nz-btn--block nz-new-session"

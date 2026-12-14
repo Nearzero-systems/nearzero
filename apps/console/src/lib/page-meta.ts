@@ -30,6 +30,7 @@ export const SECTION_DESCRIPTIONS: Record<NavKey, string> = {
   analytics: "Requests to your apps through the router, with response times and errors.",
   servers: "The servers this workspace deploys to, and the SSH keys that reach them.",
   domains: "Domains, DNS records and certificates for the apps in this workspace.",
+  firewall: "The checks each server's router runs on requests before they reach your apps.",
   settings: "Settings for this workspace and this Nearzero install.",
   profile: "Your name, email, password and two-factor sign-in.",
 };

@@ -10,7 +10,7 @@
 export interface ChartSeries {
   label: string;
   values: number[];
-  /** "accent" (purple), "danger" (red) or "muted" (gray). */
+  /** "accent" (blue), "danger" (red) or "muted" (gray). */
   tone: "accent" | "danger" | "muted";
 }
 

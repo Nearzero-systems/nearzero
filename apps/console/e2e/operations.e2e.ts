@@ -506,9 +506,14 @@ describe("deploys, domains, servers and deployments, end to end", () => {
     );
     expect(await custom.isVisible()).toBe(true);
     expect(await automatic.isHidden()).toBe(true);
+    // Where its DNS is managed is in the row's ⓘ beside Details (spec 21.14).
     expect(
-      await custom.locator("[data-hostname-row]").first().locator("td").first().textContent(),
-    ).toContain("Nearzero DNS · e2e-zone.test");
+      await custom
+        .locator("[data-hostname-row]")
+        .first()
+        .locator(".nz-hn-more [data-infotip-bubble]")
+        .textContent(),
+    ).toContain("Managed atNearzero DNS · e2e-zone.test");
     // The card isn't above the tabs any more: it is the Automatic part's.
     expect(await page.locator("[data-automatic-card]").count()).toBe(1);
     expect(await automatic.locator("[data-automatic-card]").count()).toBe(1);
@@ -744,9 +749,12 @@ describe("deploys, domains, servers and deployments, end to end", () => {
               const row = document.querySelector(`[data-hostname-row="${id}"]`);
               const cell = (key: string) => row?.querySelector(`[data-hostname-cell="${key}"]`);
               const link = row?.querySelector<HTMLElement>('[data-hostname-cell="hostname"] a');
-              const note = row?.querySelector<HTMLElement>(
-                '[data-hostname-cell="dns"] .nz-hn-note',
-              );
+              // The DNS note is in the row's ⓘ beside Details (spec 21.14), whole.
+              const fact = (label: string) =>
+                [...(row?.querySelectorAll<HTMLElement>(".nz-hn-more .nz-infotip-fact") ?? [])]
+                  .find((item) => item.querySelector(".nz-infotip-label")?.textContent === label)
+                  ?.querySelector(".nz-infotip-value")?.textContent ?? null;
+              const note = fact("DNS");
               const service = row?.querySelector<HTMLElement>('[data-hostname-cell="service"] a');
               return {
                 scroll: wrap ? { width: wrap.scrollWidth, client: wrap.clientWidth } : null,
@@ -776,13 +784,10 @@ describe("deploys, domains, servers and deployments, end to end", () => {
                 service: service
                   ? { cut: service.scrollWidth > service.clientWidth, title: service.title }
                   : null,
-                note: note
-                  ? {
-                      length: (note.textContent ?? "").length,
-                      clamped: note.scrollHeight > note.clientHeight,
-                      title: note.title,
-                    }
-                  : null,
+                note: note ? { length: note.length } : null,
+                managedAt: fact("Managed at"),
+                // No line of the row repeats it.
+                inRow: row?.querySelectorAll(".nz-hn-note").length ?? -1,
               };
             }, added.hostname.id);
             // The table's box never scrolls sideways, and neither does the page.
@@ -799,7 +804,8 @@ describe("deploys, domains, servers and deployments, end to end", () => {
                   `${label}: the ${key} cell is outside the table (${JSON.stringify(cell)})`,
                 );
             }
-            // The long names are cut with an ellipsis, whole in their title; the note is clamped.
+            // The long names are cut with an ellipsis, whole in their title; the note is whole in
+            // the row's ⓘ, with where the DNS is managed.
             if (!measured.link?.cut || !measured.link.ellipsis || measured.link.title !== host)
               found.push(
                 `${label}: the hostname isn't cut with its title (${JSON.stringify(measured.link)})`,
@@ -808,10 +814,12 @@ describe("deploys, domains, servers and deployments, end to end", () => {
               found.push(
                 `${label}: the service isn't cut with its title (${JSON.stringify(measured.service)})`,
               );
-            if (!measured.note || measured.note.length < 100 || !measured.note.clamped)
+            if (!measured.note || measured.note.length < 100 || measured.inRow !== 0)
               found.push(
-                `${label}: the DNS note isn't long and clamped (${JSON.stringify(measured.note)})`,
+                `${label}: the DNS note isn't whole in the ⓘ (${JSON.stringify(measured.note)}, ${measured.inRow} in the row)`,
               );
+            if (!measured.managedAt)
+              found.push(`${label}: the ⓘ doesn't say where the DNS is managed`);
             // Each width's layout.
             const dns = cells.dns;
             const https = cells.https;
@@ -829,12 +837,14 @@ describe("deploys, domains, servers and deployments, end to end", () => {
               if (!(dns.left === https.left && dns.bottom <= https.top))
                 found.push(`${label}: DNS isn't over HTTPS in one column`);
             } else {
-              // The hostname, the service under it, then DNS and HTTPS; actions at the row's end.
+              // The hostname, the service under it, then DNS and HTTPS side by side on one line
+              // (spec 21.14); actions at the row's end.
               if (
                 !(
                   hostname.bottom <= service.top &&
                   service.bottom <= dns.top &&
-                  dns.bottom <= https.top &&
+                  dns.right <= https.left &&
+                  Math.abs(dns.top + dns.bottom - (https.top + https.bottom)) / 2 <= 4 &&
                   actions.left >= hostname.right &&
                   actions.top < hostname.bottom
                 )
@@ -987,7 +997,12 @@ describe("deploys, domains, servers and deployments, end to end", () => {
                       ellipsis: getComputedStyle(pill).textOverflow === "ellipsis",
                     }
                   : null,
-                note: box(dns?.querySelector(".nz-hn-note")),
+                // The DNS note is in the row's ⓘ (spec 21.14), not on a line of the row.
+                note:
+                  [...element.querySelectorAll<HTMLElement>(".nz-hn-more .nz-infotip-fact")]
+                    .find((item) => item.querySelector(".nz-infotip-label")?.textContent === "DNS")
+                    ?.querySelector(".nz-infotip-value")?.textContent ?? null,
+                inRow: element.querySelectorAll(".nz-hn-note").length,
               };
             });
             const { pill, note, dns } = measured;
@@ -1003,26 +1018,21 @@ describe("deploys, domains, servers and deployments, end to end", () => {
             // The whole label is in the pill and its title, whatever is shown of it.
             if (pill.text !== OTHER_SERVER_LABEL || pill.title !== OTHER_SERVER_LABEL)
               found.push(`${label}: the label isn't whole in the pill and its title`);
-            // The pill and the note stay inside the DNS cell, so nothing reaches the column on
-            // its right: HTTPS at 1280px, Actions where DNS and HTTPS share a column.
-            for (const [name, part] of [
-              ["label", pill],
-              ["note", note],
-            ] as const) {
-              if (part.left < dns.left - 0.5 || part.right > dns.right + 0.5)
-                found.push(
-                  `${label}: the ${name} spills out of its cell (${JSON.stringify(part)})`,
-                );
-            }
+            if (measured.inRow !== 0) found.push(`${label}: the DNS note is on a line of the row`);
+            // The pill stays inside the DNS cell, so nothing reaches the column on its right:
+            // HTTPS at 1280px, Actions where DNS and HTTPS share a column.
+            if (pill.left < dns.left - 0.5 || pill.right > dns.right + 0.5)
+              found.push(`${label}: the label spills out of its cell (${JSON.stringify(pill)})`);
             const next = width >= 1280 ? measured.https : width >= 640 ? measured.actions : null;
             if (next && pill.right > next.left + 0.5)
               found.push(`${label}: the label overlaps the next column`);
             // Where the column is narrower than the label, it ends with an ellipsis.
             if (width >= 640 && !(pill.cut && pill.ellipsis))
               found.push(`${label}: the label isn't cut with an ellipsis`);
-            // On phones the note has a line of its own under the label, not a sliver beside it.
-            if (width < 640 && !(note.top >= pill.bottom - 0.5 && note.right - note.left >= 200))
-              found.push(`${label}: the note isn't on its own line (${JSON.stringify(note)})`);
+            // On phones DNS and HTTPS share a line (spec 21.14); the label is still inside its
+            // cell, so it never reaches HTTPS.
+            if (width < 640 && measured.https && pill.right > measured.https.left + 0.5)
+              found.push(`${label}: the label overlaps HTTPS`);
             await target.screenshot({
               path: join(SHOTS_32_29D, `domains-hidden-server-${width}-${theme}.png`),
               fullPage: true,
@@ -1049,7 +1059,13 @@ describe("deploys, domains, servers and deployments, end to end", () => {
     await page.goto(`${base}/deployments`, { waitUntil: "load" });
     const row = page.locator("[data-deployment-row]", { hasText: "web" }).first();
     await row.waitFor();
-    expect(await row.locator("[data-status-cell] .nz-pill").textContent()).toBe("Active");
+    // The status pill, with "Current" beside it on the serving deployment (spec 21.14).
+    expect(
+      await row.locator("[data-status-cell] .nz-pill:not(.nz-deploy-current)").textContent(),
+    ).toBe("Active");
+    expect(await row.locator("[data-status-cell] .nz-deploy-current").textContent()).toBe(
+      "Current",
+    );
     expect(await page.locator("[data-deployments-total]").textContent()).toBe("1 total");
     await row.locator("a").first().click();
     await page.waitForURL(/\/deployments\/[^/]+$/, { waitUntil: "commit" });

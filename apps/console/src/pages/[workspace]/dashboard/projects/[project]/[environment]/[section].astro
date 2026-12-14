@@ -1,4 +1,6 @@
 ---
+import AnalyticsDialogs from "../../../../../../components/analytics/AnalyticsDialogs.astro";
+import ProjectLogs from "../../../../../../components/logs/ProjectLogs.astro";
 import AddDomainDialog from "../../../../../../components/projects/AddDomainDialog.astro";
 import Canvas from "../../../../../../components/projects/Canvas.astro";
 import ComposeDialog from "../../../../../../components/projects/ComposeDialog.astro";
@@ -29,13 +31,16 @@ import {
   dashboardPath,
   isProjectSection,
   newApplicationPath,
+  PROJECT_SECTION_LABELS,
+  projectLogsViews,
   projectPath,
   type ServiceTab,
   servicePath,
 } from "../../../../../../lib/routes.ts";
 import { variableCount } from "../../../../../../lib/variables-editor.ts";
 
-// A project's Overview, Services and Variables (spec 5.2, 5.5). Unknown sections go to Overview.
+// A project's Overview, Services, Logs and Variables (spec 5.2, 5.5). Unknown sections go to
+// Overview. Logs (components/logs/ProjectLogs.astro) name no servers, so they load none.
 const ctx = await dashboardContext(Astro);
 if (ctx instanceof Response) return ctx;
 const page = await loadProjectPage(Astro, ctx);
@@ -48,7 +53,7 @@ if (!isProjectSection(section))
 
 const [{ list: services, canCreate }, targets] = await Promise.all([
   ctx.data.services(environment.id),
-  section === "variables" ? Promise.resolve([]) : ctx.data.targets(),
+  section === "variables" || section === "logs" ? Promise.resolve([]) : ctx.data.targets(),
 ]);
 const variables: EnvironmentVariablesView | null =
   section === "variables" ? await ctx.data.environmentVariables(environment.id) : null;
@@ -79,12 +84,8 @@ const routable = services.filter(isRoutable);
 const servers = serverChoices(targets);
 const serviceBase = `${dashboardPath(slug, `projects/${encodeURIComponent(project.id)}/${encodeURIComponent(environment.id)}/services`)}/`;
 const servicesPath = projectPath(slug, project.id, environment.id, "services");
-const serverNames = Object.fromEntries(targets.map((target) => [target.id, target.name]));
-const titles = {
-  overview: "Overview",
-  services: "Services",
-  variables: "Shared variables",
-} as const;
+const titles = PROJECT_SECTION_LABELS;
+const logs = projectLogsViews(ctx.access);
 // Shown literally: how to use a shared variable inside another value.
 const envVar = ["$", "{{environment.NAME}}"].join("");
 ---
@@ -171,7 +172,15 @@ const envVar = ["$", "{{environment.NAME}}"].join("");
   {
     section === "services" && (
       <>
-        <PageHead title="Services" size="small" />
+        {services.some((service) => service.can.delete) ? (
+          <PageHead title="Services" size="small">
+            <Button variant="outline" data-select-toggle aria-controls="nz-services" aria-pressed="false">
+              <span data-select-label>Select</span>
+            </Button>
+          </PageHead>
+        ) : (
+          <PageHead title="Services" size="small" />
+        )}
         <div class:list={["nz-body", services.length > 0 && "nz-body--flush"]}>
         {services.length === 0 ? (
           <EmptyState title="No services yet" text={`Services you add to ${environment.name} appear here.`}>
@@ -183,6 +192,7 @@ const envVar = ["$", "{{environment.NAME}}"].join("");
           </EmptyState>
         ) : (
           <ServicesList
+            id="nz-services"
             services={services}
             hrefs={hrefs}
             environmentId={environment.id}
@@ -194,6 +204,9 @@ const envVar = ["$", "{{environment.NAME}}"].join("");
       </>
     )
   }
+  {section === "logs" && (
+    <ProjectLogs ctx={ctx} project={project} environment={environment} services={inServiceOrder(services)} url={Astro.url} />
+  )}
   {
     section === "variables" && variables && (
       <>
@@ -263,7 +276,8 @@ const envVar = ["$", "{{environment.NAME}}"].join("");
       )
     }
     {section === "overview" && routable.length > 0 && <AddDomainDialog workspace={slug} services={routable} />}
-    {section !== "variables" && <DeleteServiceDialog />}
-    {section === "services" && <TeardownDialog servers={serverNames} />}
+    {(section === "overview" || section === "services") && <DeleteServiceDialog />}
+    {section === "logs" && logs.requests && <AnalyticsDialogs enabled manage={false} />}
+    {section === "services" && <TeardownDialog />}
   </Fragment>
 </ProjectLayout>

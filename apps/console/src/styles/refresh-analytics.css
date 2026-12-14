@@ -1,0 +1,627 @@
+/*
+ * Analytics' cards and filters (the main menu's page) and a project's Logs (Requests and App
+ * output). Built on m10.css's Analytics pieces (filters, cards, busy-host rows, the requests
+ * table, the drawer); every color is a theme token, so Light, Dark and Dusk each render right;
+ * phone widths stack (spec 21.8).
+ */
+@layer components {
+  /* ---------- Analytics: the toolbar (spec 35.3) ---------- */
+  /* One line under the title: the host or path search takes the room left, then the time
+     button, the Filters button and, while anything filters, Clear filters. Every control is a
+     26px field or button, so the line never wraps above phone widths. */
+  .nz-an-toolbar {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .nz-an-toolbar > .nz-an-search {
+    flex: 1 1 12rem;
+    min-width: 0;
+  }
+
+  .nz-an-toolbar > .nz-btn {
+    flex: none;
+  }
+
+  /* A button whose panel filters (a range other than 24 hours, anything in Filters) is outlined
+     and filled, as a filter in use is everywhere. */
+  .nz-an-toolbar > .nz-btn.nz-an-pick[data-filter-on="true"] {
+    border-color: var(--nz-line-strong);
+    background: var(--nz-active-fill);
+    color: var(--nz-active-text);
+  }
+
+  .nz-an-toolbar > .nz-btn.nz-an-pick[aria-expanded="true"]:not([data-filter-on="true"]) {
+    background-color: var(--nz-hover);
+  }
+
+  /* How many filters the Filters panel holds: a small blue count. */
+  .nz-an-count {
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 4px;
+    background: var(--nz-primary);
+    color: var(--nz-primary-text);
+    font-size: 11px;
+    line-height: 16px;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+  }
+
+  /* Refresh in the title row is an icon button: its arrow turns while the page is read again. */
+  .nz-analytics-actions [data-analytics-refresh][aria-busy="true"] svg {
+    animation: nz-spin 800ms linear infinite;
+  }
+
+  /* ---------- Analytics: the time and Filters panels ---------- */
+  .nz-pop.nz-an-time-pop {
+    width: min(19rem, calc(100vw - 16px));
+  }
+
+  .nz-an-presets {
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* The presets read as a menu's items, the range in use ticked. */
+  .nz-an-preset {
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .nz-an-preset .nz-menu-check {
+    visibility: hidden;
+  }
+
+  .nz-an-preset:has(input:checked) {
+    font-weight: 500;
+  }
+
+  .nz-an-preset:has(input:checked) .nz-menu-check {
+    visibility: visible;
+  }
+
+  .nz-an-preset:has(input:focus-visible:not([data-quiet-focus])) {
+    background: var(--nz-hover);
+    outline: 2px solid var(--nz-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .nz-an-custom {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .nz-an-days {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding: 0 8px;
+  }
+
+  .nz-an-day {
+    display: block;
+    min-width: 0;
+  }
+
+  .nz-an-custom-foot {
+    display: flex;
+    justify-content: flex-end;
+    padding: 8px;
+  }
+
+  .nz-pop.nz-an-filter-pop {
+    padding: 12px;
+  }
+
+  .nz-an-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .nz-an-field {
+    display: block;
+    min-width: 0;
+  }
+
+  .nz-an-field[data-filter-on="true"] .nz-select {
+    border-color: var(--nz-line-strong);
+    background: var(--nz-active-fill);
+    color: var(--nz-active-text);
+  }
+
+  /* The four status toggles share the panel's width. */
+  .nz-an-filter-pop .nz-status-toggles {
+    display: flex;
+    width: 100%;
+  }
+
+  .nz-an-filter-pop .nz-status-chip {
+    flex: 1 1 0;
+    justify-content: center;
+  }
+
+  /* ---------- Analytics: the three cards ---------- */
+  /* Requests, server errors and the 95th percentile, each its number over its chart. */
+  .nz-an-cards {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .nz-an-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    margin: 0;
+    padding: 12px;
+  }
+
+  .nz-an-card .nz-an-value {
+    margin-top: 4px;
+  }
+
+  .nz-an-card .nz-chart {
+    margin-top: 12px;
+  }
+
+  /* The card says what its line is, so the legend stays out. */
+  .nz-an-card .nz-chart-legend {
+    display: none;
+  }
+
+  .nz-an-card .nz-chart-plot {
+    height: 136px;
+  }
+
+  .nz-an-card .nz-chart--accent {
+    stroke: var(--nz-text);
+    color: var(--nz-text);
+  }
+
+  /* The 95th percentile has no chart: a line at the card's foot says so. */
+  .nz-an-card-foot {
+    margin-top: auto;
+    padding-top: 12px;
+    color: var(--nz-text-faint);
+    font-size: 12px;
+    line-height: 18px;
+  }
+
+  /* ---------- Analytics: By project, Busiest hosts, Top countries ---------- */
+  .nz-analytics-grid.nz-an-lists {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: start;
+  }
+
+  .nz-analytics-projects {
+    position: relative;
+    padding: 12px;
+  }
+
+  .nz-analytics-projects > p {
+    margin-top: 2px;
+  }
+
+  .nz-an-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 8px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .nz-an-list .nz-busy-host[aria-current="true"] {
+    background: var(--nz-active-fill);
+    color: var(--nz-active-text);
+  }
+
+  @media (max-width: 1023.98px) {
+    .nz-an-cards {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .nz-an-cards > .nz-an-latency {
+      grid-column: 1 / -1;
+    }
+
+    .nz-analytics-grid.nz-an-lists {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .nz-analytics-grid.nz-an-lists > .nz-analytics-projects {
+      grid-column: 1 / -1;
+    }
+  }
+
+  /* Phones: the search on a line of its own, then the time, Filters and, at the right, Clear
+     filters. */
+  @media (max-width: 639.98px) {
+    .nz-an-toolbar {
+      flex-wrap: wrap;
+    }
+
+    .nz-an-toolbar > .nz-an-search {
+      flex: 1 1 100%;
+    }
+
+    .nz-an-toolbar > .nz-an-clear {
+      margin-left: auto;
+    }
+
+    .nz-an-cards,
+    .nz-analytics-grid.nz-an-lists {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .nz-an-card .nz-chart-plot {
+      height: 112px;
+    }
+  }
+
+  /* ---------- A project's Logs ---------- */
+  /* Requests / App output at the title's right. */
+  .nz-logs-head .nz-page-actions {
+    flex: none;
+  }
+
+  .nz-tabs.nz-segmented.nz-logs-views {
+    display: inline-grid;
+    width: auto;
+  }
+
+  /* Analytics: Overview and Requests (spec 21.14), under the title, as wide as its words. */
+  .nz-tabs.nz-segmented.nz-analytics-views {
+    display: inline-grid;
+    width: auto;
+    align-self: flex-start;
+  }
+
+  .nz-analytics-views > .nz-tab {
+    justify-content: center;
+  }
+
+  /* A card's label or title with its ⓘ beside it. */
+  .nz-an-label-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .nz-an-label-row > .nz-stat-label,
+  .nz-an-label-row > .nz-analytics-card-title {
+    margin: 0;
+  }
+
+  .nz-logs-views > .nz-tab {
+    justify-content: center;
+  }
+
+  .nz-logs {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .nz-logs-filters {
+    gap: 12px;
+  }
+
+  .nz-logs-toolbar .nz-logs-search {
+    flex: 1 1 16rem;
+  }
+
+  .nz-logs-select {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  .nz-logs-select .nz-select {
+    min-width: 6.5rem;
+    max-width: 14rem;
+  }
+
+  .nz-logs-range .nz-select {
+    min-width: 9rem;
+  }
+
+  /* Status, service, host and country are in the Filters panel (spec 21.14), as on Analytics. */
+  .nz-logs-toolbar > .nz-btn {
+    flex: none;
+  }
+
+  .nz-logs-toolbar > .nz-btn.nz-logs-pick[data-filter-on="true"] {
+    border-color: var(--nz-line-strong);
+    background: var(--nz-active-fill);
+    color: var(--nz-active-text);
+  }
+
+  .nz-logs-toolbar > .nz-btn.nz-logs-pick[aria-expanded="true"]:not([data-filter-on="true"]) {
+    background-color: var(--nz-hover);
+  }
+
+  .nz-logs-follow {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  /* The summary: the numbers at the left, the requests per hour at the right. */
+  .nz-logs-summary {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    margin: 0;
+    padding: 12px;
+  }
+
+  .nz-logs-stats {
+    display: flex;
+    flex: none;
+    gap: 24px;
+  }
+
+  .nz-logs-stat {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .nz-logs-chart {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .nz-logs-chart .nz-chart-legend {
+    display: none;
+  }
+
+  .nz-logs-chart .nz-chart-plot {
+    height: 64px;
+  }
+
+  .nz-logs-chart .nz-chart--accent {
+    stroke: var(--nz-text);
+    color: var(--nz-text);
+  }
+
+  /* The table: time, status, service, the request (method, host and path), country, duration. */
+  .nz-logs-table thead th {
+    height: 32px;
+  }
+
+  .nz-logs-table .nz-requests-wide {
+    width: 100%;
+  }
+
+  .nz-logs-table td.nz-request-cell {
+    max-width: 0;
+  }
+
+  .nz-logs-req {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .nz-logs-method {
+    flex: none;
+  }
+
+  .nz-logs-table .nz-logs-req .nz-cut {
+    flex: 1 1 auto;
+  }
+
+  .nz-logs-table .nz-logs-service {
+    max-width: 10rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .nz-logs-table .nz-logs-duration {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .nz-logs-table .nz-logs-time {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* App output: the service picker over its live log. */
+  .nz-logs-output {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .nz-logs-pick-service {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nz-logs-pick-label {
+    margin: 0;
+  }
+
+  @media (max-width: 1023.98px) {
+    .nz-logs-summary {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 12px;
+    }
+  }
+
+  /* Phones: Refresh and Settings stay beside the title (spec 21.15); whether it records and when
+     it was last refreshed share the line under it. */
+  @media (max-width: 639.98px) {
+    .nz-analytics-head {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto auto;
+      align-items: center;
+      gap: 4px 8px;
+    }
+
+    /* Without Settings (a member) Refresh ends at the edge, with no empty column's gap. */
+    .nz-analytics-head:not(:has(.nz-analytics-actions > .nz-btn:not([data-analytics-refresh]))) {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .nz-analytics-title,
+    .nz-analytics-actions {
+      display: contents;
+    }
+
+    .nz-analytics-title > .nz-title {
+      grid-column: 1;
+      grid-row: 1;
+      min-width: 0;
+    }
+
+    .nz-analytics-actions > [data-analytics-refresh] {
+      grid-column: 2;
+      grid-row: 1;
+      justify-self: end;
+    }
+
+    .nz-analytics-actions > .nz-btn:not([data-analytics-refresh]) {
+      grid-column: 3;
+      grid-row: 1;
+      justify-self: end;
+    }
+
+    .nz-analytics-state {
+      grid-column: 1;
+      grid-row: 2;
+    }
+
+    .nz-analytics-refreshed {
+      grid-column: 2 / -1;
+      grid-row: 2;
+      justify-self: end;
+    }
+  }
+
+  /* Phones: the numbers alone, side by side, so the requests start near the top (spec 21.14);
+     the chart per hour is on Analytics. */
+  @media (max-width: 639.98px) {
+    .nz-logs-chart {
+      display: none;
+    }
+
+    .nz-logs-stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .nz-logs-stat .nz-stat-value {
+      font-size: 20px;
+    }
+
+    .nz-logs-stat .nz-stat-note {
+      display: none;
+    }
+  }
+
+  /* Phones: the search on its own line, then the range, Filters, Follow and Refresh, and each request two
+     lines: time, status and the request, then the service, host, country and duration. */
+  @media (max-width: 639.98px) {
+    .nz-logs-toolbar .nz-logs-search {
+      flex: 1 1 100%;
+    }
+
+    .nz-logs-select {
+      flex: 1 1 6rem;
+    }
+
+    .nz-logs-select .nz-select,
+    .nz-logs-range .nz-select {
+      width: 100%;
+      min-width: 0;
+      max-width: none;
+    }
+
+    .nz-logs-table .nz-table,
+    .nz-logs-table .nz-table tbody {
+      display: block;
+    }
+
+    .nz-logs-table .nz-table thead {
+      display: none;
+    }
+
+    /* Two lines per request: a zero-height break (the row's ::before, between the two groups
+       by `order`) sends the service, country and duration to the second line. */
+    .nz-logs-table .nz-table tbody tr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      column-gap: 8px;
+      row-gap: 2px;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--nz-line);
+    }
+
+    .nz-logs-table .nz-table tbody tr::before {
+      content: "";
+      order: 1;
+      flex-basis: 100%;
+      height: 0;
+    }
+
+    .nz-logs-table .nz-table tbody tr:last-child {
+      border-bottom: 0;
+    }
+
+    .nz-table-wrap.nz-logs-table .nz-table tbody tr td {
+      display: block;
+      min-width: 0;
+      height: auto;
+      padding: 0;
+      border: 0;
+    }
+
+    .nz-logs-table td.nz-logs-time,
+    .nz-logs-table td.nz-logs-status {
+      flex: none;
+    }
+
+    .nz-logs-table td.nz-request-cell {
+      flex: 1 1 0;
+      max-width: none;
+    }
+
+    .nz-logs-table td.nz-logs-service,
+    .nz-logs-table td.nz-logs-country,
+    .nz-logs-table td.nz-logs-duration {
+      order: 2;
+      max-width: none;
+      color: var(--nz-text-dim);
+      text-align: left;
+    }
+
+    .nz-table-wrap.nz-logs-table .nz-table tbody tr td.nz-logs-country {
+      display: flex;
+      align-items: center;
+    }
+
+    .nz-table-wrap.nz-logs-table .nz-table tbody tr td.nz-logs-country::before,
+    .nz-table-wrap.nz-logs-table .nz-table tbody tr td.nz-logs-duration::before {
+      content: "·";
+      margin-right: 8px;
+      color: var(--nz-text-faint);
+    }
+  }
+}

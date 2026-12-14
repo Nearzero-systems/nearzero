@@ -279,7 +279,7 @@
   }
 
   :root[data-theme="dusk"] .nz-type-option:has(input:checked) {
-    border-color: rgb(167 139 250 / 0.6);
+    border-color: rgb(123 155 255 / 0.6);
   }
 
   :root[data-theme="dusk"] .nz-type-grid--buttons .nz-type-option:has(input:checked) {
@@ -673,6 +673,7 @@
     white-space: nowrap;
   }
 
+  /* The back arrow is an icon button: no fill, hover only brightens it (spec 21.13). */
   .nz-back {
     display: inline-grid;
     place-items: center;
@@ -684,7 +685,6 @@
   }
 
   .nz-back:hover {
-    background: var(--nz-hover);
     color: var(--nz-text);
   }
 
@@ -701,11 +701,29 @@
     flex: 0 1 auto;
   }
 
+  /* A page's actions sit in its title row, at the right (spec 21.15); the title gives way. */
   .nz-service-actions {
     display: flex;
-    flex-wrap: wrap;
+    flex: none;
+    flex-wrap: nowrap;
+    align-items: center;
     gap: 6px;
     margin-left: auto;
+  }
+
+  /* More holds the title row's extra actions, on phones only. */
+  .nz-service-actions > .nz-btn.nz-head-more {
+    display: none;
+  }
+
+  @media (max-width: 639.98px) {
+    .nz-service-actions > .nz-btn.nz-head-extra {
+      display: none;
+    }
+
+    .nz-service-actions > .nz-btn.nz-head-more {
+      display: inline-flex;
+    }
   }
 
   .nz-facts-grid {
@@ -755,10 +773,20 @@
     grid-template-columns: minmax(0, 2.2fr) repeat(4, minmax(0, 1fr));
   }
 
-  /* Container under Domain, then Server and Port two columns each (spec 32.39). */
-  .nz-fact--server,
+  /* Container under Domain, then Port to the end (a project's pages name no server). */
   .nz-fact--port {
-    grid-column: span 2;
+    grid-column: span 4;
+  }
+
+  /* An app's summary (spec 21.14): Domain, Status and Source; the rest is in Source's ⓘ. */
+  .nz-summary-row--lean {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.6fr);
+  }
+
+  .nz-fact-head {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
   }
 
   .nz-fact-status {
@@ -946,7 +974,6 @@
     width: 22px;
     height: 22px;
     min-width: 22px;
-    border-color: var(--nz-line);
   }
 
   .nz-conn .nz-btn--icon svg {
@@ -1060,12 +1087,7 @@
   }
 
   .nz-fold-info {
-    display: inline-grid;
-    place-items: center;
-    width: 16px;
-    height: 16px;
     margin-left: 2px;
-    color: var(--nz-text-dim);
   }
 
   .nz-fold-actions {
@@ -1088,15 +1110,53 @@
     color: var(--nz-text-dim);
   }
 
-  /* Deployment rows in a fold: 41px, edge to edge, the title at 20px. */
+  /* Deployment rows in a fold: two lines, edge to edge, the title at 20px. The description gets
+     the whole width beside the pill; the time and how long it took sit under it in grey. The
+     pill and the time never shrink or wrap, so a narrow window cuts only the title. */
   .nz-fold .nz-deploy-row {
-    gap: 12px;
-    min-height: 41px;
-    padding: 6px 14px 6px 20px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "desc pill"
+      "sub pill";
+    align-items: center;
+    column-gap: 16px;
+    row-gap: 3px;
+    min-height: 56px;
+    padding: 10px 16px 10px 20px;
     border: 0;
     border-radius: 0;
     font-size: 12px;
     line-height: 16px;
+  }
+
+  .nz-fold .nz-deploy-row-main {
+    display: contents;
+  }
+
+  .nz-fold .nz-deploy-row [data-deploy-desc] {
+    grid-area: desc;
+  }
+
+  .nz-fold .nz-deploy-row-sub {
+    grid-area: sub;
+    display: flex;
+    gap: 6px;
+    min-width: 0;
+    color: var(--nz-text-dim);
+    white-space: nowrap;
+  }
+
+  .nz-fold .nz-deploy-row-took::before {
+    content: "·";
+    margin-right: 6px;
+  }
+
+  .nz-fold .nz-deploy-row > .nz-pill {
+    grid-area: pill;
+    flex: none;
+    justify-self: end;
+    white-space: nowrap;
   }
 
   /* With row menus (spec 33.2) the menu's button takes the row's right padding. */
@@ -1177,7 +1237,7 @@
     color: var(--nz-text-dim);
   }
 
-  /* Phones: one fact per row; a deployment's pill drops under its title. */
+  /* Phones: one fact per row; a deployment's pill sits beside its time, under its title. */
   @media (max-width: 639.98px) {
     .nz-summary {
       padding: 16px 20px;
@@ -1190,21 +1250,27 @@
       gap: 16px;
     }
 
-    .nz-fact--server,
     .nz-fact--port {
       grid-column: auto;
     }
 
-    .nz-fold .nz-deploy-row {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      row-gap: 10px;
-      padding: 12px 20px 10px;
+    /* The Domain on its own line, then Status and Source side by side. */
+    .nz-summary-row.nz-summary-row--lean {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px 16px;
     }
 
-    .nz-fold .nz-deploy-row > .nz-pill {
-      grid-column: 1;
-      justify-self: start;
+    .nz-summary-row--lean > .nz-fact:first-child {
+      grid-column: 1 / -1;
+    }
+
+    /* Phones: the description takes the whole first line; the pill moves beside the time. */
+    .nz-fold .nz-deploy-row {
+      grid-template-areas:
+        "desc desc"
+        "sub pill";
+      row-gap: 6px;
+      padding: 12px 16px 12px 20px;
     }
   }
 

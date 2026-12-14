@@ -6,9 +6,8 @@ A **deployment** is one run of building and starting a service (app, Compose or 
 
 Sidebar → **Deployments** (people who can see deployments; members see only their services).
 
-- Search "Search by service, project, environment, server..." (applies after a short pause).
-- Filters: status (All statuses, Queued, Building, Active, Previous version, Not running, Failed, Cancelled, Removed); type (All types, Application, Compose, Database); page size 10, 25, 50 (default) or 100; Previous / Next with "N total". On phones, search on its own row and the filters in equal widths on the next.
-- Columns: **Service** (with the commit subject or title, the short commit hash, and the trigger: push, webhook, manual, Agent), Type, Project, Environment, Server ("Nearzero host" for the host), Deployed (time), Duration ("… so far" while building), Status.
+- Search "Search by commit, service or project" (applies after a short pause), with a **Filters** button beside it: project, environment and status (All statuses, Queued, Building, Active, Previous version, Not running, Failed, Cancelled, Removed). Previous / Next with "N total". There is no type or page size control and no Server column ([21-design-system.md](21-design-system.md) 21.14, 32.18).
+- Columns: **Service** (with its project), **Status** (with "Current" beside the live deploy), **Commit** (the message), **Deployed** (time), and an ⓘ with the environment, branch, short commit, trigger (push, webhook, manual, Agent), how long it took ("… so far" while building) and why it failed.
 - Status words: Queued (waiting), Building (running), Active (the version serving now), Previous version (an older successful deploy of the same service), Failed (today shown as "Error"; 1.0 says "Failed" everywhere, matching the bell), Cancelled, Not running, Removed (the service was deleted).
 - Running and queued rows update live (today the list does not refresh).
 - Empty: "No deployments found / Deployment history and queued deployments appear here."
@@ -35,8 +34,8 @@ Who may see a deployment's log follows who owns it: the service (people with acc
 
 ## 11.5 The notifications bell
 
-In the header, for everyone. Panel "Notifications", "Invitations and recent deployments.", with a "Channels" link.
-- Invitations: workspace, "Role: …", "Expires: <full date and time>" in the viewer's time zone, in the deployment cards' format (31a G1-09), "Accept invitation" (confirm "Join this workspace?").
+In the header, for everyone. Panel "Notifications" with a "Channels" link (21.15 drops the line under the title).
+- Invitations: workspace, "Role: …", "Expires: <date and time>" in the viewer's time zone, in the deployment rows' format ("Dec 21, 8:55 PM"; 31a G1-09, 21.15), "Accept invitation" (confirm "Join this workspace?").
 - Recent deployments: the latest 8 the person can see, each linking to its detail; statuses Deployed, Failed, Running, Cancelled. Empty: "You're all caught up. Deployments will show up here." / "No recent deployments." Error: "Recent deployments are not available right now."
 - Badge: pending invitations plus failed deployments since the person last opened the bell (on a first visit, failures from the last 24 hours), at most "9+". What was seen is remembered per browser and workspace.
 

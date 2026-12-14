@@ -364,7 +364,7 @@
     margin-bottom: 12px;
   }
 
-  .nz-service-bar + .nz-live-at {
+  :is(.nz-service-head, .nz-service-bar) + .nz-live-at {
     margin: 12px 12px 0;
   }
 
@@ -485,234 +485,12 @@
     overflow: visible;
   }
 
-  /* The Deployments page (spec 21.10, 32.18): a 36px header and 55px rows edge to edge. */
-  .nz-deployments-table thead th {
-    height: 36px;
-  }
-
-  .nz-deployments-table tbody td {
-    height: 55px;
-    padding-top: 0;
-    padding-bottom: 0;
-  }
-
-  .nz-deployments-table .nz-deploy-cell {
-    max-width: none;
-    min-width: 0;
-    line-height: 18px;
-  }
-
-  .nz-deployments-table .nz-deploy-name {
-    display: block;
-  }
-
-  /* Durations in equal-width digits, so a ticking one doesn't change width with each digit
-     (spec 32.40). */
-  .nz-deployments-table .nz-deploy-col-duration {
-    font-variant-numeric: tabular-nums;
-  }
-
-  /* The row menu's cell (spec 33.2): as wide as its button, after Status's own padding. Rows
-     without a menu leave it empty. */
-  .nz-deployments-table .nz-table :is(th, td).nz-deploy-col-actions {
-    padding-left: 0;
-    padding-right: 8px;
-  }
-
-  /* Desktops (spec 32.18): every column fits with no sideways scroll and Status is never cut.
-     The table is a grid whose rows share its columns. Type, Deployed, Duration and Status keep
-     their natural width, and so do Project, Environment and Server unless that would push the
-     table past the page: then each grows from its header's width by an even share of the room
-     left, so a short name keeps its width, a long one is cut and a header never is (a name
-     cell's content doesn't hold its column open; its header does). Service takes the rest, never less
-     than its description's short commit and trigger (never cut) after the first letter or so
-     of the message, so a cut message still ends in its ellipsis; the service's own name is cut
-     at whatever width that leaves. A cut name shows whole on hover (its title) and, wrapped,
-     while its row has keyboard focus. */
-  @media (min-width: 1024px) {
-    .nz-deployments-table .nz-table {
-      display: grid;
-      grid-template-columns:
-        minmax(auto, 1fr) max-content repeat(3, minmax(auto, max-content))
-        max-content max-content max-content max-content;
-    }
-
-    .nz-deployments-table .nz-table thead,
-    .nz-deployments-table .nz-table tbody,
-    .nz-deployments-table .nz-table tr {
-      display: grid;
-      grid-column: 1 / -1;
-      grid-template-columns: subgrid;
-    }
-
-    .nz-deployments-table .nz-table th,
-    .nz-deployments-table .nz-table td {
-      align-content: center;
-    }
-
-    .nz-deployments-table tbody td {
-      height: auto;
-      min-height: 55px;
-    }
-
-    .nz-deployments-table td.nz-deploy-name-cell {
-      overflow: hidden;
-    }
-
-    .nz-deployments-table .nz-deploy-cell > .nz-truncate {
-      contain: inline-size;
-    }
-
-    /* A ticking duration holds the room of the widest it gets within the hour, so its column,
-       and with it the whole table, stays still as it counts (spec 32.40). The tick rewrites the
-       cell's text, never this. */
-    .nz-deployments-table td.nz-deploy-col-duration[data-duration="running"]::after {
-      content: "00m 00s so far";
-      display: block;
-      height: 0;
-      overflow: hidden;
-      visibility: hidden;
-    }
-
-    .nz-deployments-table .nz-deploy-desc {
-      display: grid;
-      grid-template-columns: minmax(auto, max-content) max-content;
-    }
-
-    .nz-deployments-table .nz-deploy-desc-text {
-      min-width: 1em;
-    }
-
-    .nz-deployments-table tr:has(:focus-visible:not([data-quiet-focus])) .nz-deploy-name {
-      white-space: normal;
-      overflow-wrap: anywhere;
-    }
-  }
-
-  /* Narrow desktops (1024 to 1279px): the room is tight, so cells are padded 6px at the sides
-     (8px at the table's edges) and the time and duration may take two lines (the rows are two lines tall anyway). From
-     about 1130px that leaves ordinary names ("production", a 20-character project, "Nearzero
-     host") their natural width (1100px before the row menus' column, spec 33.2a); below it
-     they're cut evenly as above. */
-  @media (min-width: 1024px) and (max-width: 1279.98px) {
-    .nz-deployments-table .nz-table {
-      grid-template-columns:
-        minmax(auto, 1fr) max-content repeat(3, minmax(auto, max-content))
-        min-content min-content max-content max-content;
-    }
-
-    .nz-deployments-table .nz-table th,
-    .nz-deployments-table .nz-table td {
-      padding-left: 6px;
-      padding-right: 6px;
-    }
-
-    .nz-deployments-table .nz-table :is(th, td):first-child {
-      padding-left: 8px;
-    }
-
-    .nz-deployments-table .nz-table :is(th, td):last-child {
-      padding-right: 8px;
-    }
-
-    .nz-deployments-table .nz-table :is(th, td).nz-deploy-col-actions {
-      padding-left: 0;
-    }
-
-    .nz-deployments-table .nz-table td.nz-deploy-col-time,
-    .nz-deployments-table .nz-table td.nz-deploy-col-duration {
-      white-space: normal;
-    }
-  }
-
-  /* Tablets and phones (spec 21.8, 32.18): each deployment is a stacked row, the service and its
-     one-line description at the left, the status and time at the right. */
-  @media (max-width: 1023.98px) {
-    .nz-deployments-table .nz-table,
-    .nz-deployments-table .nz-table tbody {
-      display: block;
-    }
-
-    .nz-deployments-table .nz-table thead {
-      display: none;
-    }
-
-    .nz-deployments-table .nz-table tbody tr {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      grid-template-areas:
-        "main status"
-        "main time";
-      align-items: center;
-      gap: 2px 12px;
-      padding: 8px 12px;
-      border-bottom: 1px solid var(--nz-line);
-    }
-
-    .nz-table-wrap.nz-deployments-table .nz-table tbody tr td {
-      display: block;
-      height: auto;
-      padding: 0;
-      border: 0;
-    }
-
-    .nz-table-wrap.nz-deployments-table .nz-table tbody tr td.nz-deploy-col-more {
-      display: none;
-    }
-
-    .nz-deployments-table td.nz-deploy-service-cell {
-      grid-area: main;
-      max-width: none;
-      min-width: 0;
-    }
-
-    .nz-deployments-table td.nz-deploy-col-status {
-      grid-area: status;
-      justify-self: end;
-    }
-
-    .nz-deployments-table td.nz-deploy-col-time {
-      grid-area: time;
-      justify-self: end;
-    }
-
-    /* Row menus (spec 33.2) at the right of the status and time, every row keeping their room
-       once any row has one, so the pills line up. */
-    .nz-table-wrap.nz-deployments-table .nz-table tbody tr td.nz-deploy-col-actions {
-      display: none;
-      grid-area: actions;
-    }
-
-    .nz-deployments-table:has(td.nz-deploy-col-actions .nz-btn) .nz-table tbody tr {
-      grid-template-columns: minmax(0, 1fr) auto 26px;
-      grid-template-areas:
-        "main status actions"
-        "main time actions";
-    }
-
-    .nz-table-wrap.nz-deployments-table:has(td.nz-deploy-col-actions .nz-btn)
-      .nz-table
-      tbody
-      tr
-      td.nz-deploy-col-actions {
-      display: block;
-    }
-  }
+  /* The Deployments page's table is styled with the rest of that page in refresh-projects.css. */
 
   /* Deployment pills are 18px tall in lists and on a deployment's page. */
   .nz-deployments-table .nz-pill[data-kind="deploy"],
   .nz-deployment-page .nz-pill[data-kind="deploy"] {
     line-height: 14px;
-  }
-
-  .nz-deployments-table .nz-type-pill {
-    padding: 1px 8px;
-    line-height: 16px;
-    background: #f3f4f6;
-  }
-
-  :root[data-tone="dark"] .nz-deployments-table .nz-type-pill {
-    background: #27272a;
   }
 
   /* A deployment's page: collapsible sections stacked in one bordered box, each headed by a
@@ -1163,13 +941,13 @@
     }
 
     .nz-hostnames-table .nz-table tbody tr {
-      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-columns: minmax(0, max-content) minmax(0, 1fr) auto;
       grid-template-areas:
-        "host actions"
-        "service service"
-        "dns dns"
-        "https https";
-      gap: 8px;
+        "host host actions"
+        "service service service"
+        "dns https https";
+      column-gap: 16px;
+      row-gap: 8px;
       padding: 8px 12px;
       border-bottom: 1px solid var(--nz-line);
     }
@@ -1429,10 +1207,6 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-  }
-
-  .nz-hostnames-intro {
-    color: var(--nz-text-dim);
   }
 
   .nz-hostnames-tools {
@@ -1723,10 +1497,33 @@
       flex-direction: column;
     }
 
+    /* The buttons stay beside the title (spec 21.15); the description runs under both. */
     .nz-strip.nz-domains-head {
-      flex-direction: column;
-      align-items: flex-start;
-      gap: 8px;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 4px 8px;
+    }
+
+    .nz-domains-head > .min-w-0 {
+      display: contents;
+    }
+
+    .nz-domains-head .nz-title {
+      grid-column: 1;
+      grid-row: 1;
+      min-width: 0;
+    }
+
+    .nz-domains-head .nz-page-actions {
+      grid-column: 2;
+      grid-row: 1;
+    }
+
+    .nz-domains-head .nz-strip-desc {
+      grid-column: 1 / -1;
+      grid-row: 2;
+      margin-top: 0;
     }
   }
 
@@ -1978,7 +1775,7 @@
   }
 
   :root[data-tone="dark"] .nz-server-state {
-    background: #27272a;
+    background: #262626;
   }
 
   .nz-server-state[data-status="ok"] {
@@ -2161,10 +1958,6 @@
     border: 1px solid var(--nz-line);
     border-radius: 6px;
     background: var(--nz-surface);
-  }
-
-  :root[data-tone="dark"] .nz-terminal-screen {
-    background: #0a0a0c;
   }
 
   .nz-terminal-confirm {

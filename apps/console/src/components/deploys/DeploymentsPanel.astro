@@ -1,7 +1,12 @@
 ---
 import { DEPLOY_TRIGGER_LABELS } from "@nearzero/shared/browser";
 import type { DeploymentView } from "../../lib/data/index.ts";
-import { deploymentPill, deploymentPillLabel, rollbackConfirm } from "../../lib/deploys.ts";
+import {
+  deploymentPill,
+  deploymentPillLabel,
+  durationLabel,
+  rollbackConfirm,
+} from "../../lib/deploys.ts";
 import Button from "../ui/Button.astro";
 import Fold from "../ui/Fold.astro";
 import Menu from "../ui/Menu.astro";
@@ -11,11 +16,12 @@ import Time from "../ui/Time.astro";
 import DeployDescription from "./DeployDescription.astro";
 
 /**
- * A service's Deployments list (spec 6.3, 8.2, 21.10), a fold of the service page's box: title
- * (the commit subject), the short commit when there is one and what started it (Push, Tag,
- * Webhook, Agent, Redeploy) on one line cut with an ellipsis (spec 32.18), the calendar time and
- * a round status pill. A row opens "Deployment logs"
- * (DeploymentLogDialog) with Copy and Close.
+ * A service's Deployments list (spec 6.3, 8.2, 21.10), a fold of the service page's box. Each row
+ * has two lines and a round status pill at the right: first the title (the commit subject), the
+ * short commit when there is one and what started it (Push, Tag, Webhook, Agent, Redeploy), cut
+ * with an ellipsis (spec 32.18); under it, in grey, the calendar time and, once it has finished,
+ * how long it took. The time never wraps and the pill never shrinks, so a narrow window cuts
+ * only the title. A row opens "Deployment logs" (DeploymentLogDialog) with Copy and Close.
  *
  * An earlier successful version of an app or Compose service, for people with deploy rights, has
  * a row menu beside its row with Redeploy this version (spec 33.2), which asks first and then
@@ -64,8 +70,15 @@ const menus = deployments.some((item) => item.can.rollback);
                     shortCommit={item.shortCommit}
                     trigger={item.trigger !== "manual" || item.shortCommit ? (DEPLOY_TRIGGER_LABELS[item.trigger] ?? "Manual") : null}
                   />
+                  <span class="nz-deploy-row-sub">
+                    <Time date={item.createdAt} now={now} class="nz-deploy-row-time" />
+                    {!item.running && item.durationMs !== null && (
+                      <span class="nz-deploy-row-took" title="How long it took">
+                        {durationLabel(item.durationMs, false)}
+                      </span>
+                    )}
+                  </span>
                 </span>
-                <Time date={item.createdAt} now={now} class="nz-dim nz-deploy-row-time" />
                 <StatusPill status={deploymentPill(item.status)} label={deploymentPillLabel(item.status, item.statusLabel)} kind="deploy" />
               </button>
               {item.can.rollback && (

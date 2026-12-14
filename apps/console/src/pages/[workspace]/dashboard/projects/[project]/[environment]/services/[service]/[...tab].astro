@@ -2,6 +2,7 @@
 import DeployLive from "../../../../../../../../components/deploys/DeployLive.astro";
 import DeploymentLogDialog from "../../../../../../../../components/deploys/DeploymentLogDialog.astro";
 import TerminalDialog from "../../../../../../../../components/deploys/TerminalDialog.astro";
+import PreviewsPanel from "../../../../../../../../components/previews/PreviewsPanel.astro";
 import AddDomainDialog from "../../../../../../../../components/projects/AddDomainDialog.astro";
 import DeleteServiceDialog from "../../../../../../../../components/projects/DeleteServiceDialog.astro";
 import AdvancedPanel from "../../../../../../../../components/services/AdvancedPanel.astro";
@@ -17,6 +18,7 @@ import ServiceHeader from "../../../../../../../../components/services/ServiceHe
 import ServiceVariables from "../../../../../../../../components/services/ServiceVariables.astro";
 import ProjectLayout from "../../../../../../../../layouts/ProjectLayout.astro";
 import { dashboardContext } from "../../../../../../../../lib/page.ts";
+import { hasPreviews, previewsOf, usedSlots } from "../../../../../../../../lib/previews.ts";
 import { loadProjectPage, loadService } from "../../../../../../../../lib/project-page.ts";
 import { isDatabase, isRoutable } from "../../../../../../../../lib/projects.ts";
 import {
@@ -26,6 +28,7 @@ import {
   type ServiceTab,
   servicePath,
 } from "../../../../../../../../lib/routes.ts";
+import { SHOW_UNFINISHED } from "../../../../../../../../lib/unfinished.ts";
 
 // A service's page (spec 6.2–6.10 applications, 7.2 Compose, 8.2 databases, 21.10). Applications
 // and databases have the service strips and tabs; Compose is one page of sections with its own
@@ -44,10 +47,14 @@ const group =
     : service.kind === "compose"
       ? "compose"
       : "database";
-// The Backups tab only for people who may see this service's backups (spec 6.2, 8.3).
+// The Backups tab only for people who may see this service's backups (spec 6.2, 8.3); Previews
+// only for an app that builds from a Git repository, and on development servers only until
+// previews exist (lib/unfinished.ts).
 const canSeeBackups = service.can.backups !== false;
 const tabs: readonly ServiceTab[] = SERVICE_TABS[group].filter(
-  (key) => key !== "backups" || canSeeBackups,
+  (key) =>
+    (key !== "backups" || canSeeBackups) &&
+    (key !== "previews" || (SHOW_UNFINISHED && hasPreviews(service))),
 );
 const tab = (Astro.params.tab ?? "overview") as ServiceTab;
 if (!tabs.includes(tab)) {
@@ -62,9 +69,9 @@ const overview = tab === "overview";
 const [variables, server, hostnames, deployments, connection, webhook, sshKeys] = await Promise.all(
   [
     needsVariables ? ctx.data.serviceVariables(service.id) : Promise.resolve(null),
-    // Where it runs, on the Overview (32.39); the database's runtime server; and the server an
-    // app's or Compose service's kept images are on (spec 33.2a).
-    (overview || tab === "settings" || service.kind === "compose") && service.serverId
+    // The database's runtime server, in its Settings. A project's pages name no server
+    // anywhere else: not on the Overview, not beside the kept images (spec 33.2a).
+    database && tab === "settings" && service.serverId
       ? ctx.data.server(service.serverId)
       : Promise.resolve(null),
     routable ? ctx.data.serviceHostnames(service.id).catch(() => null) : Promise.resolve(null),
@@ -93,10 +100,13 @@ const suggestion =
 const manager = ctx.access.role === "owner" || ctx.access.role === "admin";
 const canManageDestinations =
   manager || ctx.access.capabilities.includes("backups.manage-destinations");
+// Previews: none yet (lib/previews.ts); the tab counts the open ones once there are some.
+const previews = tabs.includes("previews") ? previewsOf(service, Astro.url) : null;
 const items = tabs.map((key) => ({
   label: SERVICE_TAB_LABELS[key],
-  href: servicePath(slug, project.id, environment.id, service.id, key),
+  href: `${servicePath(slug, project.id, environment.id, service.id, key)}${key === "previews" && previews?.sample ? "?sample" : ""}`,
   current: key === tab,
+  count: key === "previews" && previews?.enabled ? usedSlots(previews) : undefined,
 }));
 const title = tab === "overview" ? service.name : `${SERVICE_TAB_LABELS[tab]} · ${service.name}`;
 ---
@@ -131,7 +141,6 @@ const title = tab === "overview" ? service.name : `${SERVICE_TAB_LABELS[tab]} ·
         webhook={webhook}
         canGenerate={suggestion?.available === true}
         sshKeys={sshKeys}
-        serverName={server?.name ?? null}
       />
     )
   }
@@ -144,7 +153,6 @@ const title = tab === "overview" ? service.name : `${SERVICE_TAB_LABELS[tab]} ·
         suggested={suggestion?.available ? (suggestion.hostname ?? null) : null}
         deployments={deployments}
         sshKeys={sshKeys}
-        server={server}
       />
     )
   }
@@ -154,7 +162,16 @@ const title = tab === "overview" ? service.name : `${SERVICE_TAB_LABELS[tab]} ·
         service={service}
         connection={connection}
         deployments={deployments}
-        server={server}
+      />
+    )
+  }
+  {
+    service.kind === "application" && tab === "previews" && previews && (
+      <PreviewsPanel
+        service={service}
+        view={previews}
+        workspace={slug}
+        variablesHref={servicePath(slug, project.id, environment.id, service.id, "variables")}
       />
     )
   }
@@ -172,7 +189,7 @@ const title = tab === "overview" ? service.name : `${SERVICE_TAB_LABELS[tab]} ·
   }
   {
     service.kind === "application" && tab === "settings" && (
-      <AppSettings service={service} afterDelete={servicesHref} workspace={slug} hostnames={hostnames} webhook={webhook} serverName={server?.name ?? null} />
+      <AppSettings service={service} afterDelete={servicesHref} workspace={slug} hostnames={hostnames} webhook={webhook} />
     )
   }
   {isDatabase(service) && tab === "settings" && <DatabaseSettings service={service} server={server} afterDelete={servicesHref} />}

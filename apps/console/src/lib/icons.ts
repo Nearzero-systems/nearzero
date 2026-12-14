@@ -21,6 +21,9 @@ const ICONS = {
     '<circle cx="12" cy="7" r="4.25"/><circle cx="7" cy="16" r="4.25"/><circle cx="17" cy="16" r="4.25"/>',
   domains:
     '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path d="M12 3.5c2.3 2.4 3.5 5.3 3.5 8.5s-1.2 6.1-3.5 8.5c-2.3-2.4-3.5-5.3-3.5-8.5s1.2-6.1 3.5-8.5z"/>',
+  // Firewall: a shield.
+  shield:
+    '<path d="M12 3.5 19.5 6.5v5.25c0 4.4-3.1 7.6-7.5 8.75-4.4-1.15-7.5-4.35-7.5-8.75V6.5z"/>',
   docs: '<path d="M5.5 5.5a2 2 0 0 1 2-2h10v14h-10a2 2 0 0 0-2 2z"/><path d="M5.5 19.5a2 2 0 0 0 2 1h10v-3.5"/>',
   support:
     '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5"/><path d="M6 6l3.5 3.5M14.5 14.5 18 18M18 6l-3.5 3.5M9.5 14.5 6 18"/>',
@@ -58,6 +61,11 @@ const ICONS = {
   "eye-off":
     '<path d="M4 4l16 16"/><path d="M10.6 6.1A9.8 9.8 0 0 1 12 6c6 0 9.5 6 9.5 6a16.6 16.6 0 0 1-3 3.6M6.6 7.6A16.4 16.4 0 0 0 2.5 12s3.5 6.5 9.5 6.5a9.5 9.5 0 0 0 4.4-1.1"/><path d="M9.9 10a2.75 2.75 0 0 0 3.9 3.9"/>',
   research: '<circle cx="12" cy="12" r="8.5"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
+  // A bolt: the message box's Standard response mode.
+  bolt: '<path d="M13 2.5 4.5 13.5H12l-1 8 8.5-11H12z"/>',
+  // A paperclip: the message box's "Upload a file".
+  paperclip:
+    '<path d="M20.5 11.4 12 19.9a5.25 5.25 0 0 1-7.4-7.4l8.5-8.5a3.5 3.5 0 0 1 5 5l-8.5 8.4a1.75 1.75 0 0 1-2.5-2.4l7.9-7.9"/>',
   // A single server: two stacked units with their lights (the Agent's "Set up a server").
   server:
     '<rect x="4" y="4" width="16" height="7" rx="1.75"/><rect x="4" y="13" width="16" height="7" rx="1.75"/><path d="M7.5 7.5h.01M7.5 16.5h.01"/>',

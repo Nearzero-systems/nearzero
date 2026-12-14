@@ -163,7 +163,6 @@ function Chat() {
       </div>
       <div className="nz-scene" aria-hidden="true">
         <div className="nz-moon" />
-        <div className="nz-sunrise" />
       </div>
       {loading ? (
         <div className="nz-chat-scroll" inert={behind}>

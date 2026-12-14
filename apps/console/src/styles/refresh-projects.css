@@ -1,0 +1,537 @@
+/* The Projects and Deployments pages as redesigned: project cards in two columns with the newest
+   production deployments beside them, and the Deployments table in a card. Neither names a
+   server (servers live under Infrastructure). */
+
+@layer components {
+  /* ---------- Projects ---------- */
+  /* Cards at the left, the Production (and Recent previews) cards in a 320px column. */
+  .nz-projects-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: 12px;
+  }
+
+  /* Beside the cards only where two cards still fit beside it; below, under them. */
+  @media (min-width: 1280px) {
+    .nz-projects-body:has(> .nz-projects-side) {
+      grid-template-columns: minmax(0, 1fr) 320px;
+    }
+  }
+
+  .nz-projects-main {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  .nz-projects-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nz-projects-toolbar .nz-projects-search {
+    flex: 1 1 16rem;
+    min-width: 0;
+  }
+
+  .nz-projects-toolbar .nz-projects-sort {
+    width: 140px;
+  }
+
+  .nz-projects-page .nz-project-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  /* A card: the letter, name and pill with the domain and count under them, the Analytics
+     button and menu at the right; then the newest deploy's message; then when and from where. */
+  .nz-projects-page .nz-project-card {
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .nz-projects-page .nz-project-top {
+    align-items: flex-start;
+    gap: 10px;
+    min-height: 0;
+    padding: 0;
+    border-bottom: 0;
+  }
+
+  .nz-project-letter.nz-avatar {
+    border: 1px solid var(--nz-line);
+    background: var(--nz-muted);
+    color: var(--nz-text);
+    font-family: var(--nz-font-brand);
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .nz-project-heading {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nz-project-titleline {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .nz-projects-page .nz-project-name {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  .nz-project-sub {
+    color: var(--nz-text-dim);
+    white-space: nowrap;
+  }
+
+  .nz-project-actions {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .nz-project-actions .nz-btn--icon svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  /* The side column's cards: a title with "All deployments", then rows of a letter, two lines
+     and a pill. */
+  .nz-projects-side {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .nz-projects-panel {
+    padding: 12px;
+  }
+
+  .nz-projects-panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  .nz-projects-panel-title {
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 600;
+  }
+
+  .nz-projects-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .nz-projects-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .nz-projects-row-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .nz-projects-row-text > * {
+    display: block;
+    white-space: nowrap;
+  }
+
+  .nz-projects-row-link {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .nz-projects-row-link:hover {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .nz-projects-row > .nz-pill {
+    flex: none;
+  }
+
+  @media (max-width: 767.98px) {
+    .nz-projects-page .nz-project-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  /* Phones: the cards become one list of rows from edge to edge, each its letter, name and pill
+     over the domain and when it last deployed; Production stays on wider screens. */
+  @media (max-width: 639.98px) {
+    /* Search and sort share one row. */
+    .nz-projects-toolbar {
+      flex-wrap: nowrap;
+    }
+
+    .nz-projects-toolbar .nz-projects-search {
+      flex: 1 1 auto;
+    }
+
+    .nz-projects-toolbar .nz-projects-sort {
+      flex: none;
+      width: 132px;
+    }
+
+    .nz-projects-page .nz-project-grid {
+      gap: 0;
+      margin: 0 -12px;
+      border-top: 1px solid var(--nz-line);
+    }
+
+    .nz-projects-page .nz-project-card {
+      padding: 10px 12px;
+      border: 0;
+      border-bottom: 1px solid var(--nz-line);
+      border-radius: 0;
+      background: transparent;
+    }
+
+    .nz-projects-page .nz-project-name a::after {
+      border-radius: 0;
+    }
+
+    .nz-projects-page .nz-project-top {
+      align-items: center;
+    }
+
+    .nz-project-analytics {
+      display: none;
+    }
+
+    .nz-projects-production {
+      display: none;
+    }
+  }
+
+  /* ---------- Deployments ---------- */
+  .nz-deploys-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  /* The search and a Filters button on one line (spec 21.14); the project, environment and
+     status are in the Filters panel, as on Analytics. */
+  .nz-deploys-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nz-deploys-filters .nz-deploys-search {
+    flex: 1 1 8rem;
+    min-width: 0;
+  }
+
+  .nz-deploys-filters > .nz-btn {
+    flex: none;
+  }
+
+  .nz-deploys-filters > .nz-btn.nz-deploys-pick[data-filter-on="true"] {
+    border-color: var(--nz-line-strong);
+    background: var(--nz-active-fill);
+    color: var(--nz-active-text);
+  }
+
+  .nz-deploys-filters > .nz-btn.nz-deploys-pick[aria-expanded="true"]:not([data-filter-on="true"]) {
+    background-color: var(--nz-hover);
+  }
+
+  .nz-pop.nz-deploys-pop {
+    padding: 12px;
+  }
+
+  .nz-deploys-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .nz-deploys-field {
+    display: block;
+    min-width: 0;
+  }
+
+  .nz-deploys-field .nz-select-wrap,
+  .nz-deploys-field .nz-select {
+    width: 100%;
+  }
+
+  .nz-deploys-card {
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .nz-deploys-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 42px;
+    padding: 8px 12px;
+    border-top: 1px solid var(--nz-line);
+  }
+
+  .nz-deploys-pager {
+    display: flex;
+    gap: 8px;
+  }
+
+  .nz-deploys-note {
+    margin-top: -4px;
+  }
+
+  .nz-deployments-table .nz-table {
+    table-layout: fixed;
+  }
+
+  .nz-deployments-table .nz-table td {
+    vertical-align: top;
+  }
+
+  .nz-deployments-table .nz-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  /* Service wide enough for an ordinary project name (20 letters) from 1280px; Commit takes
+     what is left. */
+  .nz-deployments-table th.nz-deploy-service-cell {
+    width: 16%;
+  }
+
+  /* Wide enough for the longest pill, "Previous version", beside "Current". A fixed width: a
+     column's calc() with a percentage counts as no width at all in a fixed table. */
+  .nz-deployments-table th.nz-deploy-col-status {
+    width: 196px;
+  }
+
+  .nz-deploy-pills {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+  }
+
+  /* The row's ⓘ: the environment, branch, commit, how it was started, the time taken and why
+     it failed (spec 21.14). */
+  .nz-deployments-table .nz-table :is(th, td).nz-deploy-col-more {
+    width: 36px;
+    padding-left: 4px;
+    padding-right: 4px;
+    text-align: center;
+  }
+
+  .nz-deployments-table th.nz-deploy-col-time {
+    width: 13%;
+  }
+
+  .nz-deployments-table .nz-table :is(th, td).nz-deploy-col-actions {
+    width: 40px;
+    padding-left: 0;
+    padding-right: 8px;
+    text-align: right;
+  }
+
+  .nz-deployments-table .nz-deploy-cell {
+    display: flex;
+    flex-direction: column;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .nz-deploy-service {
+    font-weight: 500;
+  }
+
+  .nz-deploy-project {
+    color: var(--nz-text-dim);
+  }
+
+  .nz-deploy-current {
+    flex: none;
+  }
+
+  .nz-deployments-table td.nz-deploy-col-status {
+    line-height: 18px;
+  }
+
+  .nz-deployments-table td.nz-deploy-col-status > .nz-pill {
+    display: inline-flex;
+  }
+
+  /* Commit: the message on one line, cut with an ellipsis, whole on hover or keyboard focus. */
+  .nz-deploy-col-commit > * {
+    display: block;
+    min-width: 0;
+  }
+
+  .nz-deployments-table .nz-deploy-message {
+    display: flex;
+  }
+
+  /* While a row has keyboard focus, its message and cut names show whole, wrapped in their own
+     columns (spec 32.18): only Service is inside the row's link. */
+  .nz-deployments-table tr:has(:focus-visible:not([data-quiet-focus])) .nz-deploy-desc {
+    display: block;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-deployments-table tr:has(:focus-visible:not([data-quiet-focus])) .nz-deploy-desc-text {
+    overflow: visible;
+  }
+
+  .nz-deployments-table
+    tr:has(:focus-visible:not([data-quiet-focus]))
+    :is(.nz-deploy-service, .nz-deploy-project) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-deployments-table td.nz-deploy-col-time {
+    color: var(--nz-text-dim);
+  }
+
+  /* Tablets: the time and duration may wrap, so nothing is pushed out of the card. */
+  @media (max-width: 1279.98px) {
+    .nz-deployments-table td.nz-deploy-col-time {
+      white-space: normal;
+    }
+  }
+
+  /* Phones and small tablets: each deployment is two lines, the service and project with the
+     status at the right, then the message with the time and the ⓘ. */
+  @media (max-width: 1023.98px) {
+    .nz-deployments-table .nz-table,
+    .nz-deployments-table .nz-table tbody {
+      display: block;
+    }
+
+    .nz-deployments-table .nz-table thead {
+      display: none;
+    }
+
+    .nz-deployments-table .nz-table tbody tr {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto 24px;
+      grid-template-areas:
+        "main status status"
+        "commit time more";
+      align-items: center;
+      gap: 4px 10px;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--nz-line);
+    }
+
+    .nz-deployments-table .nz-table tbody tr:last-child {
+      border-bottom: 0;
+    }
+
+    .nz-table-wrap.nz-deployments-table .nz-table tbody tr td {
+      display: block;
+      width: auto;
+      height: auto;
+      padding: 0;
+      border: 0;
+      white-space: nowrap;
+    }
+
+    .nz-deployments-table td.nz-deploy-service-cell {
+      grid-area: main;
+      min-width: 0;
+    }
+
+    .nz-deployments-table .nz-deploy-cell {
+      flex-direction: row;
+      gap: 0;
+    }
+
+    .nz-deployments-table .nz-deploy-service {
+      flex: 0 1 auto;
+    }
+
+    .nz-deployments-table .nz-deploy-project {
+      flex: 0 1 auto;
+    }
+
+    .nz-deployments-table .nz-deploy-project::before {
+      content: " · ";
+      white-space: pre;
+    }
+
+    .nz-deployments-table td.nz-deploy-col-status {
+      grid-area: status;
+      justify-self: end;
+    }
+
+    .nz-deployments-table td.nz-deploy-col-commit {
+      grid-area: commit;
+      min-width: 0;
+    }
+
+    .nz-deployments-table td.nz-deploy-col-time {
+      grid-area: time;
+      justify-self: end;
+      color: var(--nz-text-dim);
+    }
+
+    .nz-table-wrap.nz-deployments-table .nz-table tbody tr td.nz-deploy-col-more {
+      display: flex;
+      grid-area: more;
+      justify-content: center;
+    }
+
+    /* Row menus (spec 33.2) at the right of the status, every row keeping their room once any
+       row has one, so the pills line up. */
+    .nz-table-wrap.nz-deployments-table .nz-table tbody tr td.nz-deploy-col-actions {
+      display: none;
+      grid-area: actions;
+    }
+
+    .nz-deployments-table:has(td.nz-deploy-col-actions .nz-btn) .nz-table tbody tr {
+      grid-template-columns: minmax(0, 1fr) auto 24px;
+      grid-template-areas:
+        "main status actions"
+        "commit time more";
+    }
+
+    .nz-table-wrap.nz-deployments-table:has(td.nz-deploy-col-actions .nz-btn)
+      .nz-table
+      tbody
+      tr
+      td.nz-deploy-col-actions {
+      display: block;
+    }
+  }
+
+  @media (max-width: 639.98px) {
+    .nz-deploys-foot {
+      flex-wrap: wrap;
+    }
+  }
+}

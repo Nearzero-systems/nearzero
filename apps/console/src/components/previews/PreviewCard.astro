@@ -1,0 +1,141 @@
+---
+import { durationLabel } from "../../lib/deploys.ts";
+import { agoLabel, clock, PREVIEW_STATUS, type Preview, stepLabel } from "../../lib/previews.ts";
+import Button from "../ui/Button.astro";
+import StatusPill from "../ui/StatusPill.astro";
+
+/**
+ * One open pull request on the Previews tab (board Main, PhonePreviews): a picture of the page
+ * when Active; the step and a thin progress bar while Building; the failing line after an Error;
+ * and, when every slot is taken, why it waits with "Remove #n" and "Allow n+1". Under it the
+ * number, the status, the title, the preview's address and branch · author · time. On phones it is
+ * one row: a small picture, the title over branch · time, and the status.
+ */
+interface Props {
+  preview: Preview;
+  href: string;
+  limit: number;
+  /** The preview a waiting one could take the slot of. */
+  removable: Preview | null;
+  now: Date;
+}
+
+const { preview, href, limit, removable, now } = Astro.props;
+const status = PREVIEW_STATUS[preview.status];
+const author = preview.author.split(" ")[0] ?? preview.author;
+const ago = agoLabel(preview.createdAt, now);
+const meta = `${preview.branch} · ${author} · ${ago}`;
+// An address that answers: Active, or an earlier push still serving after an error.
+const live = preview.status === "active" || preview.failure?.previousLive === true;
+const search = [`#${preview.number}`, preview.title, preview.branch, preview.author]
+  .join(" ")
+  .toLowerCase();
+const progress = preview.progress;
+const failure = preview.failure;
+// The picture opens the preview's page; a waiting one's holds its two buttons instead.
+const Shot = preview.status === "waiting" ? "div" : "a";
+const shotLink =
+  preview.status === "waiting" ? {} : { href, tabindex: -1, "aria-hidden": "true" as const };
+---
+
+<article class="nz-pv-card" data-status={preview.status} data-preview-card data-search={search}>
+  <Shot class="nz-pv-shot" {...shotLink}>
+    {
+      preview.status === "active" &&
+        (preview.screenshot ? (
+          <img src={preview.screenshot.src} alt="" loading="lazy" decoding="async" />
+        ) : (
+          <span class="nz-pv-shot-none nz-code">{preview.hostname}</span>
+        ))
+    }
+    {
+      preview.status === "building" && (
+        <span class="nz-pv-panel">
+          <span class="nz-pv-panel-row">
+            <span class="nz-spinner" />
+            <span class="nz-pv-strong">Building</span>
+            {progress && <span class="nz-code nz-dim">{clock(progress.elapsedMs)}</span>}
+          </span>
+          <span class="nz-pv-bars">
+            {preview.steps.map((step) => <span data-state={step.state} />)}
+          </span>
+          <span class="nz-dim">
+            {stepLabel(preview)}
+            {progress && ` · usually ${durationLabel(progress.usuallyMs, false)}`}
+          </span>
+          {progress && <span class="nz-code nz-dim nz-truncate">› {progress.line}</span>}
+        </span>
+      )
+    }
+    {
+      preview.status === "error" && (
+        <span class="nz-pv-panel">
+          <span class="nz-pv-strong">
+            {failure ? `Build failed after ${clock(failure.afterMs)}` : "Build failed"}
+          </span>
+          {failure && (
+            <span class="nz-pv-fail nz-code">
+              {failure.where}
+              <br />
+              {failure.message}
+            </span>
+          )}
+          {failure?.previousLive && <span class="nz-dim">The previous push is still live.</span>}
+        </span>
+      )
+    }
+    {
+      preview.status === "waiting" && (
+        <span class="nz-pv-panel">
+          <span class="nz-pv-strong">No preview: this app already has {limit} open previews.</span>
+          <span class="nz-dim">It builds when a slot frees up.</span>
+          <span class="nz-pv-actions">
+            {removable && (
+              <Button variant="outline" disabled title="Not available yet">
+                Remove #{removable.number}
+              </Button>
+            )}
+            <Button variant="outline" disabled title="Not available yet">
+              Allow {limit + 1}
+            </Button>
+          </span>
+        </span>
+      )
+    }
+    <span class="nz-pv-mini" data-status={preview.status}>
+      {preview.status === "building" && <span class="nz-spinner" />}
+      {preview.status === "error" && <span class="nz-code">failed</span>}
+    </span>
+  </Shot>
+  <div class="nz-pv-body">
+    <span class="nz-pv-line">
+      <span class="nz-pv-num nz-code">#{preview.number}</span>
+      <StatusPill status={status.pill} label={status.label} kind="deploy" />
+    </span>
+    <a class="nz-pv-name" href={href} title={preview.title}>
+      <span class="nz-pv-num-inline nz-dim">#{preview.number} </span>{preview.title}
+    </a>
+    {
+      preview.status === "waiting" ? (
+        <span class="nz-pv-addr nz-dim">
+          {(preview.place ?? 1) === 1 ? "First in line" : `Number ${preview.place} in line`}
+        </span>
+      ) : live ? (
+        <a
+          class="nz-pv-addr nz-code nz-text-link"
+          href={`https://${preview.hostname}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={preview.hostname}
+        >
+          {preview.hostname}
+        </a>
+      ) : (
+        <span class="nz-pv-addr nz-code nz-dim" title={preview.hostname}>{preview.hostname}</span>
+      )
+    }
+    <span class="nz-pv-meta nz-dim" title={meta}>
+      {preview.branch}<span class="nz-pv-author"> · {author}</span> · {ago}
+    </span>
+  </div>
+</article>

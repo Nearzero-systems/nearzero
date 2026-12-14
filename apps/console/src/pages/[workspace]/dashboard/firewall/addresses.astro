@@ -1,0 +1,69 @@
+---
+import FirewallFrame from "../../../../components/firewall/FirewallFrame.astro";
+import Button from "../../../../components/ui/Button.astro";
+import { addressRowHtml, NOT_AVAILABLE, plural } from "../../../../lib/firewall.ts";
+import { firewallPage } from "../../../../lib/firewall-page.ts";
+
+// Firewall → Addresses: the chosen server's blocked addresses (refused by its router, spec 37.3) and
+// allowed ones (never slowed or blocked), each with a note, to add and remove. With no firewall
+// in the control plane yet, adding and removing are not available outside the development
+// sample, where they change the page (client/firewall.ts).
+const page = await firewallPage(Astro, "addresses");
+if (page instanceof Response) return page;
+const { server, state } = page;
+const editable = page.sample;
+const lists = state
+  ? [
+      {
+        id: "blocked",
+        title: "Blocked addresses",
+        text: "The router answers them 403 Forbidden before any other rule, so they never reach an app.",
+        empty: "No blocked addresses.",
+        button: "Block",
+        entries: state.blocked,
+      },
+      {
+        id: "allowed",
+        title: "Allowed addresses",
+        text: "Never slowed or blocked: rate limits, strict mode and blocked ranges leave them alone.",
+        empty: "No allowed addresses.",
+        button: "Allow",
+        entries: state.allowed,
+      },
+    ]
+  : [];
+---
+
+<FirewallFrame page={page}>
+  {server && state && (
+    <div class="nz-body nz-fw-body nz-fw-lists" data-fw-addresses data-fw-editable={editable ? "true" : undefined}>
+      {lists.map((list) => (
+        <section class="nz-card nz-fw-list" aria-labelledby={`nz-fw-${list.id}-title`} data-fw-list={list.id}>
+          <div class="nz-fw-list-head">
+            <h2 class="nz-fw-card-title" id={`nz-fw-${list.id}-title`}>
+              {list.title} <span class="nz-count" data-fw-list-count>{list.entries.length}</span>
+            </h2>
+            <p class="nz-dim">{list.text}</p>
+          </div>
+          <form class="nz-fw-address-add nz-fw-list-add" data-scripted data-fw-add-form={list.id} novalidate>
+            <label class="nz-visually-hidden" for={`nz-fw-${list.id}-value`}>Address or range</label>
+            <input id={`nz-fw-${list.id}-value`} class="nz-fw-bare-input nz-code" name="value" placeholder="An address or a range" autocomplete="off" spellcheck="false" />
+            <label class="nz-visually-hidden" for={`nz-fw-${list.id}-note`}>Note</label>
+            <input id={`nz-fw-${list.id}-note`} class="nz-fw-bare-input" name="note" placeholder="Note" autocomplete="off" maxlength={60} />
+            <Button variant="outline" type="submit" disabled={!editable} title={editable ? undefined : NOT_AVAILABLE}>{list.button}</Button>
+          </form>
+          <p class="nz-field-error nz-fw-list-error" data-fw-add-error hidden></p>
+          <ul class="nz-fw-addresses" data-fw-list-rows data-empty={list.empty} set:html={
+            list.entries.length > 0
+              ? list.entries.map((entry, index) => addressRowHtml(entry, { list: list.id, editable, index })).join("")
+              : `<li class="nz-fw-address nz-fw-address--empty nz-dim">${list.empty}</li>`
+          } />
+        </section>
+      ))}
+      <p class="nz-dim nz-fw-note">
+        Lists are kept per server. {plural(state.blocked.length + state.allowed.length, "address", "addresses")} on {server.name}.
+      </p>
+      <script type="application/json" data-fw-lists set:html={JSON.stringify({ blocked: state.blocked, allowed: state.allowed, editable }).replaceAll("<", "\\u003c")} />
+    </div>
+  )}
+</FirewallFrame>

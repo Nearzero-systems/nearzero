@@ -6,18 +6,21 @@ import type { ProjectPage } from "../lib/project-page.ts";
 import {
   dashboardPath,
   newApplicationPath,
+  PROJECT_SECTION_LABELS,
   type ProjectSection,
+  projectLogsViews,
   projectPath,
 } from "../lib/routes.ts";
 import AppShell from "./AppShell.astro";
 
 /**
  * A project's pages (spec 5.2, 21.10): the rail, a 272px project column titled with the
- * project's name (Overview, Services; the shared variables open from a service's Variables tab),
- * which becomes a row of tabs below 1024px, and the project / environment crumbs in the header
- * with the environment menu and its dialogs. The new-application page shows the rail only
- * (`menu={false}`): closed, with no button to open it (spec 32.37), and no project tabs on narrow
- * screens either.
+ * project's name (Overview, Services, Logs; the shared variables open from a service's Variables
+ * tab), which becomes a row of tabs below 1024px, and the project / environment crumbs in the header
+ * with the environment menu and its dialogs. A service's pages leave out that row of tabs: the
+ * service's own tabs and its back arrow are enough there (spec 21.15). The new-application page
+ * shows the rail only (`menu={false}`): closed, with no button to open it (spec 32.37), and no
+ * project tabs on narrow screens either.
  */
 interface Props {
   page: ProjectPage;
@@ -67,10 +70,11 @@ const crumbs: Crumbs = {
     canDelete: environment.can.delete && !environment.isDefault,
   },
 };
-const sections: { key: ProjectSection; label: string }[] = [
-  { key: "overview", label: "Overview" },
-  { key: "services", label: "Services" },
-];
+// Logs sit under Services, for anyone it shows something to (lib/routes.ts projectLogsViews).
+const logs = projectLogsViews(ctx.access);
+const sections: { key: ProjectSection; label: string }[] = (
+  ["overview", "services", ...(logs.requests || logs.output ? (["logs"] as const) : [])] as const
+).map((key) => ({ key, label: PROJECT_SECTION_LABELS[key] }));
 const current =
   section === "service" ? "services" : section === "new-application" ? "overview" : section;
 const items = sections.map((item) => ({
@@ -107,7 +111,7 @@ const items = sections.map((item) => ({
     )
   }
   {
-    menu && (
+    menu && section !== "service" && (
       <div slot="subnav" class="nz-subnav">
         <LinkTabs label="Project sections" items={items} class="w-full" />
       </div>

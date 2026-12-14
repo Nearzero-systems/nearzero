@@ -288,7 +288,8 @@ describe("projects, environments, services and variables, end to end", () => {
         .locator('[data-service-action="deploy"], [data-service-action="redeploy"]')
         .count(),
     ).toBe(0);
-    expect(await page.locator('[data-service-action="stop"]').count()).toBe(1);
+    // Stop is a button in the title row (and an item in its phone-only More menu).
+    expect(await page.locator('.nz-btn[data-service-action="stop"]').count()).toBe(1);
   }, 120_000);
 
   test("Show password reveals it in the rows and URLs, percent-encoded", async () => {
@@ -658,14 +659,13 @@ describe("projects, environments, services and variables, end to end", () => {
     await page.goto(back);
   }, 90_000);
 
-  test("the Overview says which server an app or database runs on, and the container name has no strip (spec 32.39)", async () => {
+  test("the Overview of an app or database names no server, and the container name has no strip (spec 32.39)", async () => {
     const shots = resolve(CONSOLE_ROOT, "test-artifacts", "32-39");
     await mkdir(shots, { recursive: true });
     const placed = await api.call<{ server: { name: string; address: string } }>(
       "GET",
       `/servers/${server?.id}`,
     );
-    const where = `${placed.server.name} · ${placed.server.address}`;
     const count = async () =>
       (await api.call<{ project: { serviceCount: number } }>("GET", `/projects/${project}`)).project
         .serviceCount;
@@ -697,29 +697,42 @@ describe("projects, environments, services and variables, end to end", () => {
         ]);
         const view = await themed.newPage();
         for (const service of [app.service, database.service]) {
-          // Not deployed yet: the server is already known.
+          // A project's pages name no server: servers live under Infrastructure.
           await db`UPDATE service SET status = 'idle' WHERE id = ${service.id}`;
           await view.goto(`${base}/${service.id}`);
           const summary = view.locator(".nz-summary");
-          const fact = summary.locator("[data-service-server]");
-          expect((await fact.textContent())?.trim()).toBe(where);
-          expect(await fact.getAttribute("title")).toBe(where);
-          // Running: the container's name in code type with no strip behind it.
+          expect(await summary.locator(".nz-fact", { hasText: "Server" }).count()).toBe(0);
+          expect(await summary.textContent()).not.toContain(placed.server.name);
+          expect(await summary.textContent()).not.toContain(placed.server.address);
+          // Running: the container's name with no strip behind it. An app's is in the Source ⓘ
+          // (spec 21.14), shown on a click; a database's is a fact of its own.
           await db`UPDATE service SET status = 'running' WHERE id = ${service.id}`;
           await view.reload();
-          const container = summary
+          let container = summary
             .locator(".nz-fact", { hasText: "Container" })
             .locator("span")
             .nth(1);
+          if (service === app.service) {
+            expect(await summary.locator(".nz-summary-row--lean > .nz-fact").count()).toBe(3);
+            const source = summary.locator(".nz-fact--source");
+            await source.locator("[data-infotip-button]").click();
+            await source.locator("[data-infotip-bubble]").waitFor({ state: "visible" });
+            container = source.locator("[data-container-fact] .nz-infotip-value");
+            expect(await container.isVisible()).toBe(true);
+          }
           expect((await container.textContent())?.trim()).toBe(service.appName);
           expect(
             await container.evaluate((element) => getComputedStyle(element).backgroundColor),
           ).toBe("rgba(0, 0, 0, 0)");
-          expect((await summary.locator("[data-service-server]").textContent())?.trim()).toBe(
-            where,
-          );
+          expect(await summary.textContent()).not.toContain(placed.server.name);
           const kind = service === app.service ? "app" : "database";
           await summary.screenshot({ path: resolve(shots, `${kind}-summary-1280-${theme}.png`) });
+          if (service === app.service) {
+            await view.keyboard.press("Escape");
+            await summary.locator(".nz-fact--source [data-infotip-bubble]").waitFor({
+              state: "hidden",
+            });
+          }
           if (theme === "dusk") {
             await view.setViewportSize({ width: 375, height: 800 });
             await summary.screenshot({ path: resolve(shots, `${kind}-summary-375-dusk.png`) });
@@ -803,12 +816,18 @@ describe("projects, environments, services and variables, end to end", () => {
     expect(await input.getAttribute("placeholder")).toBe("8080");
     await page.goto(base);
     expect((await fact.textContent())?.trim()).toBe("8080 · worked out at each deploy");
-    // On a phone the Port sits on its own line, whole.
+    // On a phone the Port is in the Source ⓘ (spec 21.14): a tap shows it whole, inside the
+    // window.
     await page.setViewportSize({ width: 375, height: 800 });
     await page.goto(base);
+    const source = page.locator(".nz-summary .nz-fact--source");
+    await source.locator("[data-infotip-button]").click();
+    await source.locator("[data-infotip-bubble]").waitFor({ state: "visible" });
     const box = await fact.boundingBox();
-    expect(box && box.x + box.width).toBeLessThanOrEqual(375);
+    expect(box !== null && box.x >= 0 && box.x + box.width <= 375).toBe(true);
     expect(await fact.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+    await page.keyboard.press("Escape");
+    await source.locator("[data-infotip-bubble]").waitFor({ state: "hidden" });
     await page.setViewportSize({ width: 1280, height: 900 });
 
     const plan = await api.call<{ plan: { copies: { id: string }[] } }>(

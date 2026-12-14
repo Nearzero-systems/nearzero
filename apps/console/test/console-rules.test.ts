@@ -6,7 +6,7 @@ import { badgeCount, bellRefreshDue } from "../src/client/bell.ts";
 import { isEmail, splitEmailList } from "../src/client/forms.ts";
 import { userButtonText } from "../src/client/user-button.ts";
 import type { ProjectView } from "../src/lib/data/index.ts";
-import { bellDeployments } from "../src/lib/deploys.ts";
+import { bellDeployments, bellRowTitle } from "../src/lib/deploys.ts";
 import { greetingLines, greetingName, looksEmailDerived } from "../src/lib/names.ts";
 import {
   countLabel,
@@ -100,6 +100,20 @@ describe("the bell's badge (spec 11.5)", () => {
       finishedAt: null,
     }));
     expect(bellDeployments(many)).toHaveLength(8);
+  });
+
+  test("a row's hover title holds what its two lines leave out (spec 21.15)", () => {
+    const item = {
+      shortCommit: "2b7e0d1",
+      trigger: "push",
+      service: { name: "site" },
+      project: { name: "Blog" },
+      environment: { name: "production" },
+    };
+    expect(bellRowTitle(item)).toBe("site in Blog / production · 2b7e0d1 · push");
+    expect(bellRowTitle({ ...item, shortCommit: null, trigger: "manual" })).toBe(
+      "site in Blog / production",
+    );
   });
 });
 

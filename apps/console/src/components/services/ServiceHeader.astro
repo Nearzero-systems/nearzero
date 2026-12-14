@@ -7,15 +7,18 @@ import PushDeploysPaused from "../deploys/PushDeploysPaused.astro";
 import Button from "../ui/Button.astro";
 import Icon from "../ui/Icon.astro";
 import LinkTabs from "../ui/LinkTabs.astro";
+import Menu from "../ui/Menu.astro";
+import MenuItem from "../ui/MenuItem.astro";
 import LiveAt from "./LiveAt.astro";
 import PendingChanges from "./PendingChanges.astro";
 
 /**
- * A service page's header (spec 6.2, 7.2, 8.2, 21.10), as two strips: a 48px title strip with a
- * back chevron and the name (Space Grotesk 600 14px in every theme), then one strip with the tabs
- * at the left and the actions at the right, all outlined and text only (a database's Deploy is
- * the filled grey button). On phones the tabs come first and the actions take the next row. Every
- * action asks "Confirm action" first (client/deploys.ts). Visit opens the first hostname; Create
+ * A service page's header (spec 6.2, 7.2, 8.2, 21.10, 21.15), as two strips: a 48px title strip
+ * with a back chevron, the name (Space Grotesk 600 14px in every theme) and the actions at the
+ * right, all outlined and text only (a database's Deploy is the filled grey button), then one strip
+ * with the tabs. On phones the title row keeps the main action, Cancel and Visit (or Create URL);
+ * Reload, Start, Stop and Terminal move under a More menu at its end. Every action asks "Confirm
+ * action" first (client/deploys.ts). Visit opens the first hostname; Create
  * URL gives the service a generated one when it has none and one can be generated. Below it, the
  * "Live at" banner shows once after the creation page or Create URL.
  *
@@ -30,8 +33,8 @@ interface Props {
   hostnames: ServiceHostnames | null;
   /** A generated hostname is available (GET …/hostnames/suggestion). */
   canGenerate: boolean;
-  /** The service's tabs (Overview, Settings, Variables…). */
-  tabs?: { label: string; href: string; current: boolean }[];
+  /** The service's tabs (Overview, Settings, Variables…); Previews may carry a count. */
+  tabs?: { label: string; href: string; current: boolean; count?: number }[];
 }
 
 const { service, backHref, hostnames, canGenerate, tabs = [] } = Astro.props;
@@ -51,6 +54,11 @@ const inProgress = service.deploy?.inProgress ?? null;
 const waiting = hasPendingChanges(service) && actions.primary !== null;
 const primaryLabel = database ? "Deploy" : actions.primary ? labels[actions.primary] : "";
 const primaryVariant = waiting ? "primary" : database ? "secondary" : "outline";
+const cancel = service.can.deploy ? inProgress : null;
+const terminalLabel = database ? "Open Terminal" : "Terminal";
+// On phones the title row keeps the main action, Cancel and Visit; the rest sit under More.
+const extras = actions.redeploy || actions.runtime.length > 0 || actions.terminal;
+const moreId = `nz-service-more-${service.id}`;
 ---
 
 <div class="nz-strip nz-strip--service nz-service-head nz-service-strip">
@@ -65,9 +73,6 @@ const primaryVariant = waiting ? "primary" : database ? "secondary" : "outline";
       )
     }
   </div>
-</div>
-<div class="nz-strip nz-strip--tabs nz-service-bar">
-  {tabs.length > 1 && <LinkTabs label={`${service.name} sections`} items={tabs} class="nz-service-tabs" />}
   <div class="nz-service-actions">
     {
       actions.primary && (
@@ -90,6 +95,7 @@ const primaryVariant = waiting ? "primary" : database ? "secondary" : "outline";
       actions.redeploy && (
         <Button
           variant="outline"
+          class="nz-head-extra"
           data-service-action="redeploy"
           data-service-id={service.id}
           data-confirm-text={confirmText("redeploy", service, environment)}
@@ -104,6 +110,7 @@ const primaryVariant = waiting ? "primary" : database ? "secondary" : "outline";
       actions.runtime.map((action) => (
         <Button
           variant="outline"
+          class="nz-head-extra"
           data-service-action={action}
           data-service-id={service.id}
           data-confirm-text={confirmText(action, service, environment)}
@@ -115,11 +122,11 @@ const primaryVariant = waiting ? "primary" : database ? "secondary" : "outline";
       ))
     }
     {
-      service.can.deploy && inProgress && (
+      cancel && (
         <Button
           variant="outline"
           data-service-action="cancel"
-          data-deployment-id={inProgress.id}
+          data-deployment-id={cancel.id}
           data-confirm-text={confirmText("cancel", service, environment)}
           data-confirm-label="Cancel deployment"
           data-confirm-danger="true"
@@ -130,8 +137,13 @@ const primaryVariant = waiting ? "primary" : database ? "secondary" : "outline";
     }
     {
       actions.terminal && (
-        <Button variant="outline" data-terminal-open={service.id} data-terminal-name={service.name}>
-          {database ? "Open Terminal" : "Terminal"}
+        <Button
+          variant="outline"
+          class="nz-head-extra"
+          data-terminal-open={service.id}
+          data-terminal-name={service.name}
+        >
+          {terminalLabel}
         </Button>
       )
     }
@@ -143,8 +155,60 @@ const primaryVariant = waiting ? "primary" : database ? "secondary" : "outline";
         </Button>
       )
     }
+    {
+      extras && (
+        <>
+          <Button
+            variant="icon"
+            icon="more"
+            label={`More actions for ${service.name}`}
+            popovertarget={moreId}
+            aria-haspopup="menu"
+            aria-expanded="false"
+            class="nz-head-more"
+          />
+          <Menu id={moreId} label={`More actions for ${service.name}`} placement="bottom-end">
+            {actions.redeploy && (
+              <MenuItem
+                data-service-action="redeploy"
+                data-service-id={service.id}
+                data-confirm-text={confirmText("redeploy", service, environment)}
+                data-confirm-label="Reload (redeploy)"
+                aria-disabled={actions.busy ? "true" : undefined}
+              >
+                Reload (redeploy)
+              </MenuItem>
+            )}
+            {actions.runtime.map((action) => (
+              <MenuItem
+                danger={action === "stop"}
+                data-service-action={action}
+                data-service-id={service.id}
+                data-confirm-text={confirmText(action, service, environment)}
+                data-confirm-label={runtimeLabels[action]}
+                data-confirm-danger={action === "stop" ? "true" : undefined}
+              >
+                {runtimeLabels[action]}
+              </MenuItem>
+            ))}
+            {actions.terminal && (
+              <MenuItem data-terminal-open={service.id} data-terminal-name={service.name}>
+                {terminalLabel}
+              </MenuItem>
+            )}
+          </Menu>
+        </>
+      )
+    }
   </div>
 </div>
+{
+  tabs.length > 1 && (
+    <div class="nz-strip nz-strip--tabs nz-service-bar">
+      <LinkTabs label={`${service.name} sections`} items={tabs} class="nz-service-tabs" />
+    </div>
+  )
+}
 <PendingChanges service={service} />
 {
   service.pushDeploysPaused && (

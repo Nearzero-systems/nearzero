@@ -8,8 +8,28 @@ import type { Capability } from "@nearzero/shared/browser";
 export const DOCS_URL = "https://nearzero.dev/docs";
 export const SUPPORT_URL = "mailto:support@nearzero.dev";
 
-export const PROJECT_SECTIONS = ["overview", "services", "variables"] as const;
+export const PROJECT_SECTIONS = ["overview", "services", "logs", "variables"] as const;
 export type ProjectSection = (typeof PROJECT_SECTIONS)[number];
+
+/** Each project section's name in its column, its tabs and its page title. */
+export const PROJECT_SECTION_LABELS: Record<ProjectSection, string> = {
+  overview: "Overview",
+  services: "Services",
+  logs: "Logs",
+  variables: "Shared variables",
+};
+
+/**
+ * What a project's Logs show a person: the requests to its services (the request log, for those
+ * who see Analytics) and their services' own output (everyone who can see a service may read its
+ * logs, spec 22.3 "see this service's deployments and logs"). The section shows when either does.
+ */
+export function projectLogsViews(access: { can: { analytics: boolean } }): {
+  requests: boolean;
+  output: boolean;
+} {
+  return { requests: access.can.analytics, output: true };
+}
 
 export const SETTINGS_ENTRIES = [
   { key: "about", label: "About Nearzero", path: "" },
@@ -64,14 +84,23 @@ export function newApplicationPath(
 /** Tabs of a service's page, per kind (spec 6.2, 8.2). Compose is one page of sections (7.2). */
 // The original's tabs first, in its order (spec 21.10), then the ones 1.0 adds.
 export const SERVICE_TABS = {
-  application: ["overview", "settings", "variables", "backups", "logs", "advanced"],
+  // Previews only for an app that builds from a Git repository (lib/previews.ts).
+  application: ["overview", "previews", "settings", "variables", "backups", "logs", "advanced"],
   database: ["overview", "settings", "variables", "backups", "logs"],
   compose: ["overview"],
 } as const;
-export type ServiceTab = "overview" | "logs" | "variables" | "advanced" | "backups" | "settings";
+export type ServiceTab =
+  | "overview"
+  | "previews"
+  | "logs"
+  | "variables"
+  | "advanced"
+  | "backups"
+  | "settings";
 
 export const SERVICE_TAB_LABELS: Record<ServiceTab, string> = {
   overview: "Overview",
+  previews: "Previews",
   logs: "Logs",
   variables: "Variables",
   advanced: "Advanced",
@@ -88,6 +117,27 @@ export function servicePath(
 ): string {
   const base = `projects/${encodeURIComponent(projectId)}/${encodeURIComponent(environmentId)}/services/${encodeURIComponent(serviceId)}`;
   return dashboardPath(workspace, tab === "overview" ? base : `${base}/${tab}`);
+}
+
+/** Infrastructure → Firewall: its four tabs, each for one server (?server=). */
+export const FIREWALL_SECTIONS = [
+  { key: "overview", label: "Overview", path: "" },
+  { key: "rules", label: "Rules", path: "rules" },
+  { key: "addresses", label: "Addresses", path: "addresses" },
+  { key: "settings", label: "Settings", path: "settings" },
+] as const;
+export type FirewallSection = (typeof FIREWALL_SECTIONS)[number]["key"];
+
+export function firewallPath(
+  workspace: string,
+  section: FirewallSection = "overview",
+  query: Record<string, string | undefined> = {},
+): string {
+  const entry = FIREWALL_SECTIONS.find((item) => item.key === section);
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) if (value) params.set(key, value);
+  const search = params.toString();
+  return `${dashboardPath(workspace, `firewall${entry?.path ? `/${entry.path}` : ""}`)}${search ? `?${search}` : ""}`;
 }
 
 export function settingsPath(workspace: string, key: SettingsKey = "about"): string {

@@ -533,7 +533,7 @@ html[data-navigating] [data-shell] {
     position: absolute;
     z-index: 0;
     border-radius: 6px;
-    background: var(--nz-active-fill);
+    background: var(--nz-switch-fill);
     transform-origin: 0 0;
     pointer-events: none;
     transition: transform 180ms ease-out;
@@ -566,6 +566,48 @@ html[data-navigating] [data-shell] {
   /* The segmented switcher's highlight is its 4px-cornered pill (spec 32.26). */
   .nz-segmented > .nz-tab-glider {
     border-radius: 4px;
+  }
+
+  /* Dark and Dusk: the white highlight passes under the labels as it slides, so while it moves
+     each label is drawn in difference, light over the page and dark over the highlight. The
+     chosen tab keeps a light label (and the plain count) until the slide ends, then takes its
+     own white fill and black label in the same frame, with no fade, so no label ever shows black
+     on black or white on white (spec 21.15). Underline tabs slide a line, not a fill. */
+  :root[data-tone="dark"] .nz-tabs[data-gliding]:not(.nz-tabs--underline) > .nz-tab {
+    mix-blend-mode: difference;
+    transition: none;
+  }
+
+  :root[data-tone="dark"]
+    .nz-tabs[data-gliding]:not(.nz-tabs--underline)
+    > .nz-tab:is([aria-selected="true"], [aria-current="page"]) {
+    color: var(--nz-text);
+  }
+
+  :root[data-tone="dark"]
+    .nz-tabs[data-gliding]:not(.nz-tabs--underline)
+    > .nz-tab:is([aria-selected="true"], [aria-current="page"])
+    .nz-count {
+    color: var(--nz-text-faint);
+  }
+
+  :root[data-tone="dark"]
+    .nz-segmented[data-gliding]:not(.nz-tabs--underline)
+    > .nz-tab:is([aria-selected="true"], [aria-current="page"])
+    .nz-count {
+    background: var(--nz-muted);
+    color: var(--nz-text-dim);
+  }
+
+  :root[data-tone="dark"]
+    .nz-tabs:not(.nz-tabs--underline)
+    > .nz-tab:is([aria-selected="true"], [aria-current="page"]) {
+    transition: none;
+  }
+
+  /* Compose's Source tabs are text tabs with no fill: nothing slides under them. */
+  .nz-cs-tabs .nz-tab-glider {
+    display: none;
   }
 
   /* Panels that fade as their tab changes (client/panel-fade.ts, spec 32.26): the old one goes at

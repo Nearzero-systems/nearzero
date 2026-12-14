@@ -42,18 +42,19 @@
     background-color: var(--nz-accent);
     background-image:
       radial-gradient(circle, rgb(255 255 255 / 0.16) 0.75px, transparent 0.8px),
-      linear-gradient(180deg, var(--nz-accent-light), var(--nz-accent-deep));
+      linear-gradient(180deg, #6b8dff, #3d63e6);
     background-size:
       3px 3px,
       100% 100%;
-    border-color: rgb(255 255 255 / 0.16);
+    border-color: #2c46a6;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22);
     color: #ffffff;
   }
 
   :root[data-theme="dusk"] .nz-new-session:hover {
     background-image:
       radial-gradient(circle, rgb(255 255 255 / 0.18) 0.75px, transparent 0.8px),
-      linear-gradient(180deg, #a78bfa, var(--nz-accent));
+      linear-gradient(180deg, #7b9bff, #4f74f0);
   }
 
   .nz-sessions-error {
@@ -420,124 +421,150 @@
     flex: 1 1 100%;
   }
 
-  /* ---------- Starters ---------- */
+  /* ---------- Starters (spec 19.2, 21.12) ---------- */
+  /* Four cards in two columns: a blue icon tile, the label with one line on what happens, and
+     an arrow that slides in on hover. The same in every theme; Dusk makes the cards glass. */
   .nz-starters {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+    gap: 10px;
     width: 100%;
   }
 
   .nz-starter {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 12px;
     min-width: 0;
-    min-height: 38px;
-    padding: 6px 8px;
+    min-height: 64px;
+    padding: 12px 14px;
     border: 1px solid var(--nz-card-line);
-    border-radius: 6px;
+    border-radius: 12px;
     background: var(--nz-card);
     color: var(--nz-text);
     font: inherit;
-    font-size: 13px;
-    line-height: 18px;
     text-align: left;
     cursor: pointer;
+    transition:
+      border-color 0.15s ease,
+      background-color 0.15s ease;
   }
 
-  .nz-starter:hover {
-    background: var(--nz-hover);
+  .nz-starter:hover,
+  .nz-starter:focus-visible {
+    border-color: color-mix(in srgb, var(--nz-accent) 45%, var(--nz-card-line));
+    background: color-mix(in srgb, var(--nz-accent-tint) 60%, var(--nz-card));
+    box-shadow: 0 6px 20px -12px rgb(62 100 230 / 0.45);
+    outline: none;
+  }
+
+  .nz-starter:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
 
   .nz-starter-icon {
     display: grid;
     place-items: center;
-    width: 24px;
-    height: 24px;
+    width: 32px;
+    height: 32px;
     flex: none;
-    border-radius: 6px;
-    background: var(--nz-muted);
-    color: var(--nz-text-dim);
+    border-radius: 9px;
+    background: var(--nz-accent-tint);
+    color: var(--nz-accent);
+    transition:
+      background-color 0.15s ease,
+      color 0.15s ease;
   }
 
-  .nz-starter-icon svg {
-    width: 14px;
-    height: 14px;
-  }
-
-  .nz-starter-text {
-    flex: 1;
-    min-width: 0;
-  }
-
-  .nz-starter-number {
-    display: none;
-  }
-
-  /* Dusk: one grid split by 1px hairlines, 8px outer corners, numbers that turn into arrows. */
-  :root[data-theme="dusk"] .nz-starters {
-    gap: 1px;
-    overflow: hidden;
-    border: 1px solid var(--nz-line);
-    border-radius: 8px;
-    background: var(--nz-line);
-  }
-
-  :root[data-theme="dusk"] .nz-starter {
-    min-height: 56px;
-    gap: 12px;
-    border: 0;
-    border-radius: 0;
-    background: var(--nz-cell);
-    padding: 15px 16px;
-    line-height: 20px;
-  }
-
-  :root[data-theme="dusk"] .nz-starter:hover {
-    background: linear-gradient(rgb(124 58 237 / 0.1), rgb(124 58 237 / 0.1)), var(--nz-cell);
-  }
-
-  :root[data-theme="dusk"] .nz-starter-icon {
-    width: 26px;
-    height: 26px;
-    border: 1px solid rgb(255 255 255 / 0.12);
-    background: rgb(255 255 255 / 0.04);
+  /* Black, not blue (spec 21.13): in Dark and Dusk the tile is a neutral fill and the blue
+     stays on the icon. */
+  :root[data-tone="dark"] .nz-starter-icon {
+    background: var(--nz-hover);
     color: var(--nz-accent-soft);
   }
 
-  :root[data-theme="dusk"] .nz-starter:hover .nz-starter-icon {
-    border-color: rgb(255 255 255 / 0.16);
-    background: linear-gradient(180deg, var(--nz-accent-light), var(--nz-accent-deep));
+  .nz-starter:hover .nz-starter-icon,
+  .nz-starter:focus-visible .nz-starter-icon {
+    background: var(--nz-accent);
     color: #ffffff;
   }
 
-  :root[data-theme="dusk"] .nz-starter-number {
+  .nz-starter-icon svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .nz-starter-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .nz-starter-text {
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 500;
+  }
+
+  .nz-starter-note {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--nz-text-dim);
+  }
+
+  .nz-starter-go {
     display: grid;
     flex: none;
-    font-family: var(--nz-font-small);
-    font-size: 11px;
+    place-items: center;
     color: var(--nz-text-faint);
-  }
-
-  .nz-starter-number > span {
-    grid-area: 1 / 1;
-    transition: opacity 120ms ease;
-  }
-
-  .nz-starter-number > span:last-child {
     opacity: 0;
+    transform: translateX(-4px);
+    transition:
+      opacity 0.15s ease,
+      transform 0.15s ease;
+  }
+
+  .nz-starter:hover .nz-starter-go,
+  .nz-starter:focus-visible .nz-starter-go {
+    color: var(--nz-accent);
+    opacity: 1;
+    transform: none;
+  }
+
+  :root[data-tone="dark"] .nz-starter:hover .nz-starter-go,
+  :root[data-tone="dark"] .nz-starter:focus-visible .nz-starter-go {
     color: var(--nz-accent-soft);
   }
 
-  .nz-starter:hover .nz-starter-number > span:first-child,
-  .nz-starter:focus-visible .nz-starter-number > span:first-child {
-    opacity: 0;
+  :root[data-theme="dusk"] .nz-starter {
+    border-color: var(--nz-line);
+    background: rgb(255 255 255 / 0.03);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
   }
 
-  .nz-starter:hover .nz-starter-number > span:last-child,
-  .nz-starter:focus-visible .nz-starter-number > span:last-child {
-    opacity: 1;
+  /* In Dark and Dusk the hovered card takes a neutral fill and no glow; its edge, tile and arrow
+     carry the blue (spec 21.13). */
+  :root[data-tone="dark"] .nz-starter:hover,
+  :root[data-tone="dark"] .nz-starter:focus-visible {
+    background: var(--nz-hover);
+    box-shadow: none;
+  }
+
+  :root[data-theme="dusk"] .nz-starter:hover,
+  :root[data-theme="dusk"] .nz-starter:focus-visible {
+    border-color: rgb(123 155 255 / 0.45);
+  }
+
+  /* Touch screens have no hover: the arrow shows all the time. */
+  @media (pointer: coarse) {
+    .nz-starter-go {
+      opacity: 1;
+      transform: none;
+    }
   }
 
   /* ---------- Message box ---------- */
@@ -637,13 +664,6 @@
     font-weight: 400;
   }
 
-  /* Dusk draws "+" as a small filled square. */
-  :root[data-theme="dusk"] .nz-composer-row > .nz-btn--icon.nz-btn--outline {
-    background: rgb(255 255 255 / 0.06);
-    border-color: rgb(255 255 255 / 0.2);
-    color: var(--nz-text);
-  }
-
   :root[data-theme="dusk"] .nz-composer-row > .nz-toggle {
     color: var(--nz-text);
   }
@@ -713,18 +733,200 @@
   }
 
   :root[data-theme="dusk"] .nz-composer:focus-within {
-    border-color: rgb(167 139 250 / 0.7);
+    border-color: rgb(123 155 255 / 0.7);
     box-shadow:
-      0 0 0 3px rgb(124 58 237 / 0.18),
+      0 0 0 3px rgb(62 100 230 / 0.18),
       0 10px 28px -16px rgb(0 0 0 / 0.5);
   }
 
-  /* The send button stays purple in Dusk, dimmed to 50% until there is something to send. */
+  /* The send button stays blue in Dusk, dimmed to 50% until there is something to send. */
   :root[data-theme="dusk"] .nz-send:disabled {
     opacity: 0.5;
   }
 
-  /* ---------- Dusk scene: moon and sunrise, only while the chat is empty ---------- */
+  /* ---------- The "+" menu and the Deep research chip (spec 19.3) ---------- */
+  .nz-plus-menu {
+    z-index: 60;
+    width: 296px;
+    padding: 6px;
+    border-color: var(--nz-line-strong);
+    border-radius: 12px;
+    box-shadow:
+      0 18px 48px -16px rgb(0 0 0 / 0.35),
+      0 2px 8px rgb(0 0 0 / 0.08);
+    animation: nz-pop-in 120ms ease-out;
+  }
+
+  .nz-plus-menu .nz-menu-sep {
+    margin: 6px -6px;
+  }
+
+  .nz-plus-item {
+    min-height: 34px;
+    gap: 10px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    font-size: 13px;
+    line-height: 18px;
+    text-decoration: none;
+  }
+
+  .nz-plus-item svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .nz-plus-item > svg:last-child:not(:first-child) {
+    width: 14px;
+    height: 14px;
+    margin-left: auto;
+    color: var(--nz-text-faint);
+  }
+
+  .nz-plus-label {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+  }
+
+  .nz-plus-name {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .nz-plus-hint {
+    flex: none;
+    font-size: 12px;
+    color: var(--nz-text-faint);
+  }
+
+  .nz-plus-tick {
+    display: grid;
+    place-items: center;
+    width: 14px;
+    flex: none;
+  }
+
+  .nz-plus-tick svg {
+    width: 14px;
+    height: 14px;
+    color: var(--nz-accent);
+  }
+
+  :root[data-tone="dark"] .nz-plus-tick svg {
+    color: var(--nz-accent-soft);
+  }
+
+  .nz-plus-item[aria-checked="true"] {
+    color: var(--nz-text);
+    font-weight: 500;
+  }
+
+  .nz-plus-group {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .nz-plus-section {
+    padding: 6px 10px 4px;
+    font-size: 11px;
+    line-height: 14px;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--nz-text-faint);
+  }
+
+  .nz-plus-note {
+    padding: 0 10px 6px 36px;
+    font-size: 11.5px;
+    line-height: 16px;
+    color: var(--nz-text-faint);
+  }
+
+  .nz-plus-list {
+    max-height: 264px;
+    overflow-y: auto;
+    border-top: 1px solid var(--nz-line);
+    margin: 0 -6px;
+    padding: 4px 6px 0;
+  }
+
+  :root[data-theme="dusk"] .nz-plus-menu {
+    background: rgb(0 0 0 / 0.92);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+  }
+
+  /* While its menu is open "+" turns blue; like every icon button it has no fill or border
+     (spec 21.13). */
+  .nz-plus[aria-expanded="true"],
+  .nz-plus[aria-expanded="true"]:hover {
+    color: var(--nz-active-text);
+  }
+
+  /* Deep research while it is on: a blue chip beside "+", with its own ×. */
+  .nz-mode-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 4px 0 10px;
+    border: 1px solid color-mix(in srgb, var(--nz-accent) 35%, transparent);
+    border-radius: 9999px;
+    background: var(--nz-accent-tint);
+    color: var(--nz-active-text);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  :root[data-tone="dark"] .nz-mode-chip {
+    background: var(--nz-hover);
+  }
+
+  .nz-mode-chip > svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  .nz-mode-chip-x {
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: 0;
+    border-radius: 9999px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  /* The chip's × is an icon button: no fill, only its colour changes (spec 21.13); keyboard
+     focus also shows the focus ring, as every control does. */
+  .nz-mode-chip-x:hover,
+  .nz-mode-chip-x:focus-visible {
+    color: var(--nz-text);
+  }
+
+  .nz-mode-chip-x:focus-visible:not([data-quiet-focus]) {
+    outline: 2px solid var(--nz-focus-ring);
+    outline-offset: 1px;
+    border-radius: 4px;
+  }
+
+  .nz-mode-chip-x svg {
+    width: 12px;
+    height: 12px;
+  }
+
+  /* ---------- Dusk scene: the moon, only while the chat is empty. The sky behind it is plain
+     black: the blue sunrise glow was retired (spec 21.13). ---------- */
   .nz-scene {
     display: none;
     position: absolute;
@@ -754,8 +956,8 @@
     border-radius: 9999px;
     background: radial-gradient(
       circle,
-      rgb(167 139 250 / 0.14) 0%,
-      rgb(124 58 237 / 0.06) 38%,
+      rgb(123 155 255 / 0.14) 0%,
+      rgb(62 100 230 / 0.06) 38%,
       transparent 68%
     );
   }
@@ -768,30 +970,13 @@
     /* Lit from the upper left, with its shadowed side to the lower right. */
     background: radial-gradient(
       ellipse 60% 60% at 38% 36%,
-      #efe9ff 0%,
-      #e6defe 40%,
-      #cdc2f2 60%,
-      #8f84b4 74%,
-      #463e5f 84%,
-      #2a2539 92%,
-      #15121f 100%
-    );
-  }
-
-  .nz-sunrise {
-    position: absolute;
-    left: 50%;
-    bottom: 0;
-    width: min(1100px, 130%);
-    height: 62%;
-    transform: translate(-50%, 38%);
-    border-radius: 50%;
-    background: radial-gradient(
-      ellipse at 50% 62%,
-      rgb(139 92 246 / 0.5) 0%,
-      rgb(124 58 237 / 0.26) 34%,
-      rgb(76 29 149 / 0.1) 58%,
-      transparent 72%
+      #e9eeff 0%,
+      #dee5fe 40%,
+      #c2cdf2 60%,
+      #848fb4 74%,
+      #3e455f 84%,
+      #252a39 92%,
+      #12151f 100%
     );
   }
 
@@ -868,7 +1053,7 @@
   border-radius: 9999px;
 }
 
-/* Nothing to send yet: a quiet grey square in Light and Dark; Dusk keeps it purple, dimmed. */
+/* Nothing to send yet: a quiet grey square in Light and Dark; Dusk keeps it blue, dimmed. */
 :root:not([data-theme="dusk"]) .nz-send:disabled {
   opacity: 1;
   background: var(--nz-hover);
@@ -883,14 +1068,10 @@
     --nz-pop-line: #18181b;
   }
 
+  /* Black with a white hairline in Dark and Dusk (spec 21.13). */
   :root[data-tone="dark"] {
-    --nz-pop-bg: #27272a;
-    --nz-pop-line: rgb(255 255 255 / 0.12);
-  }
-
-  :root[data-theme="dusk"] {
-    --nz-pop-bg: #221c31;
-    --nz-pop-line: rgb(167 139 250 / 0.28);
+    --nz-pop-bg: #000000;
+    --nz-pop-line: rgb(255 255 255 / 0.16);
   }
 }
 
@@ -1006,11 +1187,6 @@
 
   .nz-q-copy.nz-btn--icon:hover {
     color: var(--nz-text);
-  }
-
-  :root[data-theme="dusk"] .nz-bubble {
-    background: rgb(124 58 237 / 0.12);
-    border-color: rgb(167 139 250 / 0.22);
   }
 
   .nz-q-text {
@@ -1269,7 +1445,7 @@
 
   :root[data-theme="dusk"] .nz-md a {
     color: var(--nz-accent-soft);
-    text-decoration-color: rgb(167 139 250 / 0.5);
+    text-decoration-color: rgb(123 155 255 / 0.5);
   }
 
   .nz-md :not(pre) > code {
@@ -1317,6 +1493,11 @@
     font-weight: 600;
   }
 
+  /* Table headers are black in Dark and Dusk (spec 21.13). */
+  :root[data-tone="dark"] .nz-md-table th {
+    background: transparent;
+  }
+
   .nz-md-table tr:last-child td {
     border-bottom: 0;
   }
@@ -1337,6 +1518,10 @@
     padding: 3px 4px 3px 12px;
     border-bottom: 1px solid var(--nz-line);
     background: var(--nz-muted);
+  }
+
+  :root[data-tone="dark"] .nz-code-head {
+    background: transparent;
   }
 
   .nz-code-lang {
@@ -1979,7 +2164,7 @@
   }
 
   :root[data-theme="dusk"] .nz-jump {
-    background-color: rgb(12 11 17 / 0.92);
+    background-color: rgb(0 0 0 / 0.92);
   }
 
   /* The dark toolbar over selected text (spec 35.2): "Ask Agent" and Copy in one rounded bar,
@@ -2008,7 +2193,7 @@
     border: 0;
     border-radius: 8px;
     background: transparent;
-    color: inherit;
+    color: color-mix(in srgb, var(--nz-pop-text) 72%, transparent);
     font: inherit;
     font-size: 13px;
     font-weight: 500;
@@ -2016,8 +2201,9 @@
     cursor: pointer;
   }
 
+  /* An icon and a short word: no fill, only the colour brightens (spec 21.13). */
   .nz-ask-selection-button:hover {
-    background: rgb(255 255 255 / 0.1);
+    color: var(--nz-pop-text);
   }
 
   .nz-ask-selection-button:focus-visible {
@@ -2272,9 +2458,9 @@
     cursor: pointer;
   }
 
+  /* An icon button: no fill, only its colour changes (spec 21.13). */
   .nz-command-copy:hover,
   .nz-command-copy:focus-visible {
-    background: var(--nz-hover);
     color: var(--nz-text);
   }
 
@@ -2448,7 +2634,6 @@
 
   :root[data-theme="dusk"] .nz-quote-chip {
     border-left-color: var(--nz-accent-soft);
-    background: rgb(124 58 237 / 0.08);
   }
 
   .nz-quote-chip > svg {
@@ -2616,7 +2801,7 @@
   }
 
   :root[data-theme="dusk"] .nz-sheet-panel {
-    background: rgb(12 11 17 / 0.96);
+    background: rgb(0 0 0 / 0.96);
   }
 
   .nz-thread {

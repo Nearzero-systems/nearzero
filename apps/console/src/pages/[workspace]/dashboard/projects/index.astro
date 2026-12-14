@@ -3,6 +3,7 @@ import { DESCRIPTION_MAX, PROJECT_NAME_MAX } from "@nearzero/shared/browser";
 import ProjectCard from "../../../../components/projects/ProjectCard.astro";
 import TeardownDialog from "../../../../components/projects/TeardownDialog.astro";
 import NoAccessShell from "../../../../components/settings/NoAccessShell.astro";
+import Avatar from "../../../../components/ui/Avatar.astro";
 import Button from "../../../../components/ui/Button.astro";
 import Dialog from "../../../../components/ui/Dialog.astro";
 import EmptyState from "../../../../components/ui/EmptyState.astro";
@@ -10,22 +11,31 @@ import Field from "../../../../components/ui/Field.astro";
 import FormError from "../../../../components/ui/FormError.astro";
 import Icon from "../../../../components/ui/Icon.astro";
 import PageHead from "../../../../components/ui/PageHead.astro";
+import StatusPill from "../../../../components/ui/StatusPill.astro";
 import AppShell from "../../../../layouts/AppShell.astro";
 import { isApiError } from "../../../../lib/api-error.ts";
+import { deploymentPill, deploymentPillLabel } from "../../../../lib/deploys.ts";
 import { setFlash } from "../../../../lib/flash.ts";
 import { dashboardContext, formText } from "../../../../lib/page.ts";
 import {
-  countLabel,
+  agoText,
+  productionDeployments,
+  projectLetter,
+  RECENT_PAGE_SIZE,
+} from "../../../../lib/project-cards.ts";
+import { type PreviewStatus, recentPreviews } from "../../../../lib/project-previews.ts";
+import {
   matchesSearch,
   PROJECT_SORT_COOKIE,
   PROJECT_SORTS,
   parseProjectSort,
 } from "../../../../lib/projects.ts";
-import { projectPath, projectsPath } from "../../../../lib/routes.ts";
+import { dashboardPath, projectPath, projectsPath } from "../../../../lib/routes.ts";
 
-// Projects (spec 5.1): title with Create project beside it, search, sort, cards, empty states,
-// Update and Delete from each card's menu. The API sorts; the browser filters and re-sorts in
-// place (client/projects.ts) so search stays instant.
+// Projects (spec 5.1): title with Create project beside it, search (name or description), sort, two columns of cards, empty states, Update and Delete from each card's menu.
+// Beside them, the newest production deployments and, once there are any, recent previews.
+// The API sorts; the browser filters and re-sorts in place (client/projects.ts) so search stays
+// instant. No servers on this page: they live under Infrastructure.
 const ctx = await dashboardContext(Astro);
 if (ctx instanceof Response) return ctx;
 // Hidden from the sidebar when nothing in it is theirs (spec 32.13).
@@ -74,19 +84,46 @@ if (Astro.request.method === "POST") {
 
 const query = (Astro.url.searchParams.get("q") ?? "").slice(0, 200);
 const sort = parseProjectSort(Astro.cookies.get(PROJECT_SORT_COOKIE)?.value);
-const [list, targets] = await Promise.all([data.projects(sort), data.targets()]);
+const list = await data.projects(sort);
 const all = list.projects;
 const canCreate = list.can.create;
-const shown = all.filter((project) => matchesSearch(project, query));
 const now = new Date();
-const servers = Object.fromEntries(targets.map((target) => [target.id, target.name]));
+// The newest deployments, for the Production card.
+const newest = await data
+  .deployments({ pageSize: RECENT_PAGE_SIZE, page: 1 })
+  .then((page) => page.deployments)
+  .catch(() => []);
+const production = productionDeployments(newest, all);
+const previews = recentPreviews(Astro.url, now);
+const deploymentsBase = dashboardPath(workspace.slug, "deployments");
+const analyticsBase = dashboardPath(workspace.slug, "analytics");
+const analyticsHref = (projectId: string) =>
+  `${analyticsBase}?${new URLSearchParams({ project: projectId })}`;
+const canDeployments = ctx.access.can.deployments;
+const canAnalytics = ctx.access.can.analytics;
+// Search covers the name and the description, as in the browser.
+const matches = (project: (typeof all)[number]) =>
+  matchesSearch({ name: project.name, description: project.description }, query);
+const shown = all.filter(matches);
+const letterAvatar = (name: string) => ({
+  kind: "initials" as const,
+  color: "violet",
+  initials: projectLetter(name),
+  imageUrl: null,
+});
+const PREVIEW_LABELS: Record<PreviewStatus, string> = {
+  active: "Active",
+  building: "Building",
+  queued: "Queued",
+  failed: "Error",
+};
+const previewLabel = (status: PreviewStatus) => PREVIEW_LABELS[status];
 ---
-
 {!allowed ? (
   <NoAccessShell ctx={ctx} title="Projects" />
 ) : (
 <AppShell ctx={ctx} title="Projects" active="projects">
-  <div class="nz-fill" data-projects>
+  <div class="nz-fill nz-projects-page" data-projects>
     <PageHead title="Projects">
       {
         canCreate && (
@@ -96,69 +133,127 @@ const servers = Object.fromEntries(targets.map((target) => [target.id, target.na
         )
       }
     </PageHead>
-    <div class="nz-strip nz-toolbar">
-      <label class="nz-toolbar-search">
-        <span class="nz-visually-hidden">Search projects</span>
-        <input
-          type="search"
-          class="nz-input nz-input--search"
-          placeholder="Search by name or description..."
-          value={query}
-          data-project-search
-          autocomplete="off"
-        />
-      </label>
-      <label class="nz-select-wrap nz-toolbar-filter">
-        <span class="nz-visually-hidden">Sort projects</span>
-        <select class="nz-select nz-select--toolbar" data-project-sort>
+    <div class="nz-body nz-projects-body">
+      <div class="nz-projects-main">
+        <div class="nz-projects-toolbar">
+          <label class="nz-projects-search">
+            <span class="nz-visually-hidden">Search projects</span>
+            <input
+              type="search"
+              class="nz-input nz-input--search"
+              placeholder="Search projects"
+              value={query}
+              data-project-search
+              autocomplete="off"
+            />
+          </label>
+          <label class="nz-select-wrap nz-projects-sort">
+            <span class="nz-visually-hidden">Sort projects</span>
+            <select class="nz-select nz-select--toolbar" data-project-sort>
+              {
+                PROJECT_SORTS.map((option) => (
+                  <option value={option.value} selected={option.value === sort}>
+                    {option.label}
+                  </option>
+                ))
+              }
+            </select>
+            <Icon name="chevron-down" />
+          </label>
+        </div>
+        <div class="nz-projects-list">
           {
-            PROJECT_SORTS.map((option) => (
-              <option value={option.value} selected={option.value === sort}>
-                {option.label}
-              </option>
-            ))
+            all.length === 0 ? (
+              <EmptyState title="No projects found" text="Create a project to start deploying services.">
+                {canCreate && (
+                  <Button variant="primary" data-dialog-open="nz-create-project">
+                    Create project
+                  </Button>
+                )}
+              </EmptyState>
+            ) : (
+              <>
+                <div class="nz-project-grid" data-project-grid hidden={shown.length === 0}>
+                  {all.map((project) => (
+                    <ProjectCard
+                      workspace={workspace.slug}
+                      project={project}
+                      analyticsHref={canAnalytics ? analyticsHref(project.id) : null}
+                      hidden={!matches(project)}
+                    />
+                  ))}
+                </div>
+                <div data-project-no-match hidden={shown.length > 0}>
+                  <EmptyState title="No projects found" text="Try adjusting your search." />
+                </div>
+              </>
+            )
           }
-        </select>
-        <Icon name="chevron-down" />
-      </label>
-    </div>
-
-    <div class="nz-body">
+        </div>
+      </div>
       {
-        all.length === 0 ? (
-          <EmptyState title="No projects found" text="Create a project to start deploying services.">
-            {canCreate && (
-              <Button variant="primary" data-dialog-open="nz-create-project">
-                Create project
-              </Button>
+        all.length > 0 && (previews.length > 0 || production.length > 0) && (
+          <aside class="nz-projects-side" aria-label="Recent deployments">
+            {previews.length > 0 && (
+              <section class="nz-card nz-projects-panel" aria-labelledby="nz-projects-previews-title">
+                <div class="nz-projects-panel-head">
+                  <h2 class="nz-projects-panel-title" id="nz-projects-previews-title">Recent previews</h2>
+                  {canDeployments && <a class="nz-text-link" href={deploymentsBase}>All deployments</a>}
+                </div>
+                <ul class="nz-projects-rows">
+                  {previews.map((item) => (
+                    <li class="nz-projects-row">
+                      <Avatar avatar={letterAvatar(item.projectName)} class="nz-project-letter" />
+                      <span class="nz-projects-row-text">
+                        <span class="nz-truncate">
+                          {item.projectName} · {item.serviceName} <span class="nz-dim">#{item.number}</span>
+                        </span>
+                        <span class="nz-truncate nz-dim">
+                          <span class="nz-code">{item.shortCommit}</span> · {agoText(item.createdAt, now)}
+                        </span>
+                      </span>
+                      <StatusPill status={deploymentPill(item.status)} label={previewLabel(item.status)} kind="deploy" />
+                    </li>
+                  ))}
+                </ul>
+              </section>
             )}
-          </EmptyState>
-        ) : (
-          <>
-            <div class="nz-project-grid" data-project-grid hidden={shown.length === 0}>
-              {all.map((project) => (
-                <ProjectCard
-                  workspace={workspace.slug}
-                  project={project}
-                  now={now}
-                  hidden={!matchesSearch(project, query)}
-                />
-              ))}
-            </div>
-            <div data-project-no-match hidden={shown.length > 0}>
-              <EmptyState title="No projects found" text="Try adjusting your search." />
-            </div>
-          </>
+            {production.length > 0 && (
+              <section class="nz-card nz-projects-panel nz-projects-production" aria-labelledby="nz-projects-production-title">
+                <div class="nz-projects-panel-head">
+                  <h2 class="nz-projects-panel-title" id="nz-projects-production-title">Production</h2>
+                  {canDeployments && <a class="nz-text-link" href={deploymentsBase}>All deployments</a>}
+                </div>
+                <ul class="nz-projects-rows">
+                  {production.map((item) => (
+                    <li class="nz-projects-row">
+                      <Avatar avatar={letterAvatar(item.project.name)} class="nz-project-letter" />
+                      <span class="nz-projects-row-text">
+                        {canDeployments ? (
+                          <a class="nz-truncate nz-projects-row-link" href={`${deploymentsBase}/${encodeURIComponent(item.id)}`}>
+                            {item.project.name} · {item.service.name}
+                          </a>
+                        ) : (
+                          <span class="nz-truncate">{item.project.name} · {item.service.name}</span>
+                        )}
+                        <span class="nz-truncate nz-dim" title={item.title}>
+                          {item.title} · {agoText(new Date(item.createdAt), now)}
+                        </span>
+                      </span>
+                      <StatusPill
+                        status={deploymentPill(item.status)}
+                        label={deploymentPillLabel(item.status, item.statusLabel)}
+                        kind="deploy"
+                      />
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+          </aside>
         )
       }
     </div>
-    {
-      all.length > 0 && (
-        <div class="nz-strip nz-strip--foot">
-          <span data-project-count>{countLabel(shown.length, all.length)}</span>
-        </div>
-      )
-    }
   </div>
 
   <Fragment slot="dialogs">
@@ -231,7 +326,7 @@ const servers = Object.fromEntries(targets.map((target) => [target.id, target.na
         </div>
       </form>
     </Dialog>
-    <TeardownDialog servers={servers} />
+    <TeardownDialog />
   </Fragment>
 </AppShell>
 )}

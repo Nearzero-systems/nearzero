@@ -6,6 +6,7 @@ import {
   durationText,
   lastRefreshedText,
 } from "@nearzero/shared/browser";
+import { busiestText, logTime, rangeButtonText } from "../lib/analytics-views.ts";
 import {
   browserCopyEnvironment,
   COPIED_MESSAGE,
@@ -20,11 +21,12 @@ import { openDialog } from "./dialogs.ts";
 import { showToast } from "./toasts.ts";
 
 /**
- * Analytics in the browser (spec 13.2): range and status chips apply at once, custom ranges in
- * the browser's own time, times shown in local time, and the request drawer with Copy URL, Copy
- * JSON and Download JSON (all work over plain HTTP, spec 21.9). The drawer's first line shows the
- * request on one line, cut as the log's Request cell is (spec 32.19). Refresh reads the log
- * again in place, and "Last refreshed" keeps counting in the browser's clock (spec 32.33).
+ * Analytics in the browser (spec 13.2): the toolbar (spec 35.3), whose time presets and filters
+ * apply at once and whose custom days apply with Apply, in the browser's own time; times shown in
+ * local time; and the request drawer with Copy URL, Copy JSON and Download JSON (all work over
+ * plain HTTP, spec 21.9). The drawer's first line shows the request on one line, cut as the log's
+ * Request cell is (spec 32.19). Refresh reads the log again in place, and "Last refreshed" keeps
+ * counting in the browser's clock (spec 32.33).
  */
 
 interface RequestRow {
@@ -42,6 +44,8 @@ interface RequestRow {
     project: string | null;
     environment: string | null;
   } | null;
+  /** The server whose router answered (spec 37.1); missing in answers from before it. */
+  server?: { id: string; name: string };
   fields: Record<string, unknown>;
 }
 
@@ -145,6 +149,8 @@ function openDrawer(row: HTMLElement): void {
     ["Referer", text(f.request_Referer)],
   ]);
   const service = entry.service;
+  // A project's pages never name a server (spec 37.1): its Logs leave Server out.
+  const inProject = row.closest("[data-project-logs]") !== null;
   facts(slot("routing"), [
     [
       "Service",
@@ -152,6 +158,9 @@ function openDrawer(row: HTMLElement): void {
         ? `${service.name}${service.project && service.environment ? ` (${service.project} · ${service.environment})` : ""}`
         : ANALYTICS_MESSAGES.noService,
     ],
+    ...(inProject
+      ? []
+      : ([["Server", entry.server?.name ?? ANALYTICS_MESSAGES.hostServer]] as [string, string][])),
     ["Router", text(f.RouterName)],
     ["Router's service", text(f.ServiceName)],
     ["Upstream", text(f.ServiceURL ?? f.ServiceAddr)],
@@ -188,6 +197,13 @@ function showRefreshed(): void {
     const text = lastRefreshedText(at, new Date());
     if (slot.textContent !== text) slot.textContent = text;
     slot.title = at.toLocaleString();
+    // The icon-only Refresh button says it on hover too (it reads it as its description).
+    if (!slot.id) continue;
+    for (const button of document.querySelectorAll<HTMLElement>(
+      `[data-analytics-refresh][aria-describedby="${CSS.escape(slot.id)}"]`,
+    )) {
+      button.title = `${ANALYTICS_MESSAGES.refresh}\n${text}`;
+    }
   }
 }
 
@@ -196,6 +212,12 @@ function localize(): void {
   showRefreshed();
   for (const cell of document.querySelectorAll<HTMLElement>("[data-local-iso]")) {
     cell.textContent = localTime(cell.dataset.localIso ?? "", true);
+  }
+  // A project's Logs: the time alone today, with the day before.
+  const now = new Date();
+  for (const cell of document.querySelectorAll<HTMLElement>("[data-log-time]")) {
+    cell.textContent = logTime(cell.dataset.logTime ?? "", now);
+    cell.title = localTime(cell.dataset.logTime ?? "", true);
   }
   for (const input of document.querySelectorAll<HTMLInputElement>("[data-local-time][data-utc]")) {
     const iso = input.dataset.utc;
@@ -213,6 +235,22 @@ function localize(): void {
     input.value = new Date(date.getTime() - date.getTimezoneOffset() * 60_000)
       .toISOString()
       .slice(0, 10);
+  }
+  // The time button's custom days ("13 Dec – 14 Dec"), in the browser's zone.
+  for (const label of document.querySelectorAll<HTMLElement>(
+    "[data-analytics-range-label][data-from]",
+  )) {
+    label.textContent = rangeButtonText("custom", label.dataset.from, label.dataset.to);
+  }
+  // "Busiest at 17:00" on the Requests card, in the browser's zone.
+  for (const slot of document.querySelectorAll<HTMLElement>("[data-busiest]")) {
+    const start = Number(slot.dataset.busiest);
+    if (!Number.isFinite(start)) continue;
+    slot.textContent = busiestText(
+      start,
+      Number(slot.dataset.bucketMs ?? "0"),
+      Number(slot.dataset.spanMs ?? "0"),
+    );
   }
   for (const zone of document.querySelectorAll<HTMLInputElement>("[data-analytics-tz]")) {
     zone.value = String(new Date().getTimezoneOffset());
@@ -235,52 +273,188 @@ function localize(): void {
   }
 }
 
+/**
+ * A project's Logs with Follow on (`data-logs-follow-requests`, its newest page): the log is read
+ * again every few seconds, but not while a request is open, a field has focus or the tab is away.
+ */
+const FOLLOW_EVERY_MS = 5_000;
+let followTimer: number | undefined;
+
+function follow(): void {
+  window.clearTimeout(followTimer);
+  if (!document.querySelector("[data-logs-follow-requests]")) return;
+  followTimer = window.setTimeout(() => {
+    const active = document.activeElement;
+    const busy =
+      document.hidden ||
+      document.querySelector("dialog[open]") !== null ||
+      (active instanceof HTMLElement &&
+        active.matches("input:not([type=checkbox]), select, textarea"));
+    if (busy) {
+      follow();
+      return;
+    }
+    void refreshPage();
+  }, FOLLOW_EVERY_MS);
+}
+
+/**
+ * The toolbar's panels (spec 35.3). A change in the Filters panel applies at once, as every filter
+ * does, and the page that comes back opens the panel again with the same field focused, so several
+ * filters can be set in a row. What to open again is kept across the swap; closing the panel
+ * before the page comes back forgets it.
+ */
+let reopen: { panel: string; field: string } | null = null;
+/** The field to focus when a toolbar panel opens next (else its first one). */
+let focusOnOpen: string | null = null;
+
+/** A selector that finds the same field on the next page. */
+function fieldSelector(field: HTMLInputElement | HTMLSelectElement): string {
+  const name = `[name="${CSS.escape(field.name)}"]`;
+  return field instanceof HTMLInputElement && (field.type === "checkbox" || field.type === "radio")
+    ? `${name}[value="${CSS.escape(field.value)}"]`
+    : name;
+}
+
+/**
+ * Apply in the time panel: a custom range from the start of the first day to the end of the last
+ * (G3-13), in the browser's own time. A day left empty gets the focus instead.
+ */
+function applyDays(form: HTMLFormElement): void {
+  const from = form.querySelector<HTMLInputElement>('[data-analytics-day="from"]');
+  const to = form.querySelector<HTMLInputElement>('[data-analytics-day="to"]');
+  if (!from || !to) return;
+  const empty = [from, to].find((input) => !input.value);
+  if (empty) {
+    empty.focus();
+    return;
+  }
+  const range = customRangeOfDays(from.value, to.value);
+  for (const [name, value] of [
+    ["from", range.from],
+    ["to", range.to],
+  ] as const) {
+    const input = form.querySelector<HTMLInputElement>(`input[type="hidden"][name="${name}"]`);
+    if (!input) continue;
+    input.value = value;
+    input.disabled = false;
+  }
+  for (const preset of form.querySelectorAll<HTMLInputElement>(
+    'input[type="radio"][name="range"]',
+  )) {
+    preset.checked = false;
+  }
+  const custom = form.querySelector<HTMLInputElement>("[data-analytics-range-custom]");
+  if (custom) custom.disabled = false;
+  reopen = null;
+  form.requestSubmit();
+}
+
+/** After the swap: the Filters panel open again, once the page has risen into place. */
+function reopenPanel(): void {
+  const kept = reopen;
+  reopen = null;
+  if (!kept) return;
+  const panel = document.getElementById(kept.panel);
+  const button = document.querySelector<HTMLElement>(`[popovertarget="${CSS.escape(kept.panel)}"]`);
+  if (!panel?.matches("[data-analytics-keep-open]") || !button) return;
+  const content = panel.closest<HTMLElement>("[data-page-content]");
+  const settling = content?.getAnimations().map((animation) => animation.finished) ?? [];
+  void Promise.allSettled(settling).then(() => {
+    if (!panel.isConnected || panel.matches(":popover-open")) return;
+    focusOnOpen = kept.field;
+    // From its button, as a click opens it: closing it gives the focus back there, and the
+    // button (`source`) closes it rather than opening it again.
+    button.focus({ preventScroll: true });
+    const show = panel.showPopover as (options?: { source?: HTMLElement }) => void;
+    show.call(panel, { source: button });
+  });
+}
+
+const PRESET_STEPS: Readonly<Record<string, number>> = {
+  ArrowDown: 1,
+  ArrowRight: 1,
+  ArrowUp: -1,
+  ArrowLeft: -1,
+};
+
+/**
+ * Keys in the toolbar. The time presets move like a menu's items: the arrows, Home and End move
+ * without picking, Space or Enter picks (Enter on the range in use closes the panel). Enter in a
+ * custom day applies the days, and Enter in the search applies it. True when the key was handled.
+ */
+function toolbarKey(event: KeyboardEvent, input: HTMLInputElement): boolean {
+  const form = input.closest<HTMLFormElement>("[data-analytics-filters]");
+  if (!form || event.isComposing) return false;
+  if (input.type === "radio" && input.name === "range") {
+    const panel = input.closest<HTMLElement>("[data-analytics-pop]");
+    if (!panel) return false;
+    const presets = Array.from(
+      panel.querySelectorAll<HTMLInputElement>('input[type="radio"][name="range"]'),
+    );
+    const index = presets.indexOf(input);
+    const step = PRESET_STEPS[event.key];
+    let next: HTMLInputElement | undefined;
+    if (step) next = presets[(index + step + presets.length) % presets.length];
+    else if (event.key === "Home") next = presets[0];
+    else if (event.key === "End") next = presets[presets.length - 1];
+    else if (event.key === "Enter") {
+      event.preventDefault();
+      if (input.checked) panel.hidePopover();
+      else input.click();
+      return true;
+    } else return false;
+    event.preventDefault();
+    next?.focus();
+    return true;
+  }
+  if (event.key !== "Enter") return false;
+  if (input.matches("[data-analytics-day]")) {
+    event.preventDefault();
+    applyDays(form);
+    return true;
+  }
+  if (input.type === "search") {
+    event.preventDefault();
+    reopen = null;
+    form.requestSubmit();
+    return true;
+  }
+  return false;
+}
+
 export function initAnalytics(): void {
   document.addEventListener("change", (event) => {
     const target = event.target as HTMLInputElement | null;
     const form = target?.closest<HTMLFormElement>("[data-analytics-filters]");
-    if (form && target?.matches("[data-analytics-day]")) {
-      // Picking a day makes a custom range from the start of the first day to the end of
-      // the last, in the browser's own time.
-      const day = (name: string) =>
-        form.querySelector<HTMLInputElement>(`[data-analytics-day="${name}"]`)?.value ?? "";
-      const from = day("from");
-      const to = day("to");
-      if (!from || !to) return;
-      const set = (name: string, value: string) => {
-        const input = form.querySelector<HTMLInputElement>(`input[type="hidden"][name="${name}"]`);
-        if (input) input.value = value;
-      };
-      // Through the last millisecond of the last day (G3-13).
-      const range = customRangeOfDays(from, to);
-      set("from", range.from);
-      set("to", range.to);
-      const custom = form.querySelector<HTMLInputElement>('[name="range"][value="custom"]');
-      if (custom) custom.checked = true;
-      form.requestSubmit();
-      return;
-    }
     if (!form || !target?.matches("[data-analytics-auto]")) return;
+    // Another project: the service picked belongs to the old one.
+    if (target.matches("[data-analytics-project]")) {
+      const service = form.querySelector<HTMLSelectElement>("[data-analytics-service]");
+      if (service) service.value = "";
+    }
+    // A preset range: the custom days stay out of the address.
     if (target.name === "range") {
-      const custom = form.querySelector<HTMLElement>("[data-analytics-custom]");
-      for (const segment of form.querySelectorAll<HTMLElement>(".nz-segment")) {
-        segment.toggleAttribute("data-active", segment.contains(target) && target.checked);
-      }
-      if (target.value === "custom") {
-        if (custom) custom.hidden = false;
-        form.querySelector<HTMLInputElement>("[data-analytics-day]")?.focus();
-        return;
-      }
-      for (const input of form.querySelectorAll<HTMLInputElement>("[data-local-time]"))
+      for (const input of form.querySelectorAll<HTMLInputElement>(
+        "[data-analytics-range-custom], [data-local-time]",
+      ))
         input.disabled = true;
     }
+    const panel = target.closest<HTMLElement>("[data-analytics-keep-open]");
+    reopen = panel ? { panel: panel.id, field: fieldSelector(target) } : null;
     form.requestSubmit();
   });
 
   document.addEventListener("submit", (event) => {
     const form = event.target;
     if (!(form instanceof HTMLFormElement) || !form.matches("[data-analytics-filters]")) return;
-    const range = form.querySelector<HTMLInputElement>('[name="range"]:checked')?.value;
+    // Analytics' custom range is a hidden field, on only while it applies; a project's Logs pick
+    // theirs from a select.
+    const custom = form.querySelector<HTMLInputElement>("[data-analytics-range-custom]");
+    const range =
+      custom && !custom.disabled
+        ? custom.value
+        : form.querySelector<HTMLInputElement>('[name="range"]:checked')?.value;
     if (range !== "custom") {
       for (const input of form.querySelectorAll<HTMLInputElement>(
         "[data-local-time], [data-analytics-tz]",
@@ -289,8 +463,53 @@ export function initAnalytics(): void {
     }
   });
 
+  // A toolbar panel that opens puts the focus in it: on the range in use (else the first custom
+  // day), or on the Filters panel's first field; after a swap, on the field that changed.
+  document.addEventListener("nz:menu-open", (event) => {
+    const panel = event.target;
+    if (!(panel instanceof HTMLElement) || !panel.matches("[data-analytics-pop]")) return;
+    const wanted = focusOnOpen ? panel.querySelector<HTMLElement>(focusOnOpen) : null;
+    focusOnOpen = null;
+    const first = panel.querySelector<HTMLElement>(
+      'input[name="range"]:checked, [data-analytics-day="from"], select',
+    );
+    (wanted ?? first)?.focus({ preventScroll: true });
+  });
+
+  // The panel closed before the page came back: it stays closed.
+  document.addEventListener(
+    "toggle",
+    (event) => {
+      const panel = event.target;
+      if (
+        reopen &&
+        panel instanceof HTMLElement &&
+        panel.id === reopen.panel &&
+        (event as ToggleEvent).newState === "closed"
+      ) {
+        reopen = null;
+      }
+    },
+    true,
+  );
+
   document.addEventListener("click", async (event) => {
     const target = event.target as Element | null;
+    const apply = target?.closest<HTMLElement>("[data-analytics-apply]");
+    if (apply) {
+      const form = apply.closest<HTMLFormElement>("[data-analytics-filters]");
+      if (form) applyDays(form);
+      return;
+    }
+    // The range in use, picked again: nothing changes, so its panel just closes.
+    const preset = target?.closest<HTMLElement>("[data-analytics-preset]");
+    if (preset) {
+      const radio = preset.querySelector<HTMLInputElement>("input");
+      if (!(target instanceof HTMLInputElement) && radio?.checked) {
+        preset.closest<HTMLElement>("[popover]")?.hidePopover();
+      }
+      return;
+    }
     const refresh = target?.closest<HTMLElement>("[data-analytics-refresh]");
     if (refresh) {
       event.preventDefault();
@@ -326,6 +545,7 @@ export function initAnalytics(): void {
   });
 
   document.addEventListener("keydown", (event) => {
+    if (event.target instanceof HTMLInputElement && toolbarKey(event, event.target)) return;
     if ((event.target as Element | null)?.closest?.("a[href]")) return;
     const row = (event.target as Element | null)?.closest?.<HTMLElement>("[data-request]");
     if (row && (event.key === "Enter" || event.key === " ")) {
@@ -338,6 +558,9 @@ export function initAnalytics(): void {
   setInterval(showRefreshed, 15_000);
 
   const routed = document.querySelector('meta[name="astro-view-transitions-enabled"]') !== null;
+  document.addEventListener("astro:page-load", follow);
+  document.addEventListener("astro:page-load", reopenPanel);
+  document.addEventListener("astro:before-swap", () => window.clearTimeout(followTimer));
   if (routed) document.addEventListener("astro:page-load", localize);
   else if (document.readyState === "loading")
     document.addEventListener("DOMContentLoaded", localize);

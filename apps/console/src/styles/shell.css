@@ -148,7 +148,7 @@
     object-fit: cover;
   }
 
-  /* The phone menu button: 32 by 24. */
+  /* The phone menu button: 32 by 24, an icon button with no fill or border (spec 21.13). */
   .nz-menu-button {
     display: inline-grid;
     place-items: center;
@@ -164,7 +164,6 @@
   }
 
   .nz-menu-button:hover {
-    background: var(--nz-hover);
     color: var(--nz-text);
   }
 
@@ -504,8 +503,8 @@
     transform: rotate(180deg);
   }
 
-  /* The collapse control on rail pages: a 20px button with 6px corners on the sidebar's right
-     edge (spec 21.9a: no round controls). */
+  /* The collapse control on rail pages: a 20px icon button on the sidebar's right edge, with no
+     border or fill (spec 21.9a, 21.13). */
   .nz-nav-collapse {
     position: absolute;
     top: 50%;
@@ -516,9 +515,9 @@
     width: 20px;
     height: 20px;
     padding: 0;
-    border: 1px solid var(--nz-line);
+    border: 0;
     border-radius: 6px;
-    background: var(--nz-raised);
+    background: transparent;
     color: var(--nz-text-faint);
     transform: translateY(-50%);
     cursor: pointer;
@@ -583,14 +582,13 @@
     padding: 0;
   }
 
-  /* ---------- Theme picker: three equal segments, an icon and a word each ---------- */
+  /* ---------- Theme picker: three equal parts, an icon and a word each ---------- */
+  /* Its options are icon buttons (spec 21.13): no border and no fill around the group or any
+     option. Hover brightens the colour; the chosen theme is in the blue selected colour. */
   .nz-theme-picker {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     gap: 2px;
-    padding: 2px;
-    border: 1px solid var(--nz-line);
-    border-radius: 6px;
   }
 
   .nz-theme-option {
@@ -623,18 +621,11 @@
 
   .nz-theme-option:hover {
     color: var(--nz-text);
-    background: var(--nz-hover);
   }
 
   .nz-theme-option:has(input:checked) {
-    background: var(--nz-active-fill);
     color: var(--nz-active-text);
-  }
-
-  :root[data-tone="light"] .nz-theme-option:has(input:checked),
-  :root[data-theme="dark"] .nz-theme-option:has(input:checked) {
-    background: var(--nz-hover);
-    color: var(--nz-text);
+    font-weight: 500;
   }
 
   .nz-theme-option:has(input:focus-visible:not([data-quiet-focus])) {
@@ -890,7 +881,7 @@
     overflow-y: auto;
   }
 
-  /* In Dusk the settings menu's current entry is neutral, not purple. */
+  /* In Dusk the settings menu's current entry is neutral, not blue. */
   :root[data-theme="dusk"] .nz-settings-links .nz-nav-item[aria-current="page"] {
     background: var(--nz-hover);
     color: var(--nz-text);
@@ -1098,13 +1089,9 @@
     flex-wrap: wrap;
   }
 
-  /* A service page: its tabs on one row, the actions on the next. */
+  /* A service page: its tabs take the whole row. */
   .nz-service-bar > .nz-service-tabs {
     flex: 1 1 100%;
-  }
-
-  .nz-service-bar > .nz-service-actions {
-    margin-left: 0;
   }
 
   .nz-servers-filter .nz-toolbar-search {

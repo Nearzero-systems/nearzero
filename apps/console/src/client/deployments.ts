@@ -23,7 +23,7 @@ function submit(form: HTMLFormElement): void {
   for (const [key, value] of new FormData(form)) {
     const text = String(value).trim();
     if (!text) continue;
-    if ((key === "status" || key === "type") && text === "all") continue;
+    if (["status", "type", "project", "environment"].includes(key) && text === "all") continue;
     if (key === "pageSize" && text === "50") continue;
     params.set(key, text);
   }
@@ -47,8 +47,15 @@ function updateRow(row: HTMLElement, deployment: DeploymentView): void {
     if (deployment.running) duration.dataset.duration = "running";
     else delete duration.dataset.duration;
     duration.textContent = durationLabel(deployment.durationMs, deployment.running);
+    // The time taken is in the row's ⓘ, shown once there is one (spec 21.14).
+    duration
+      .closest<HTMLElement>("[data-duration-fact]")
+      ?.toggleAttribute("hidden", !deployment.running && deployment.durationMs === null);
   }
   if (deployment.startedAt) row.dataset.started = deployment.startedAt;
+  // "Current" marks the live deploy only: a newer one going live turns this one into
+  // "Previous version" (a deploy that goes live reloads the page, which adds its own).
+  if (deployment.status !== "active") row.querySelector(".nz-deploy-current")?.remove();
 }
 
 function tickDurations(page: HTMLElement): void {

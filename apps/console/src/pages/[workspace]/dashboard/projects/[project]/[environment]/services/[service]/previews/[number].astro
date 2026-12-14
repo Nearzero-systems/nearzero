@@ -1,0 +1,216 @@
+---
+import OpenOnPhoneDialog from "../../../../../../../../../components/previews/OpenOnPhoneDialog.astro";
+import PreviewDeployment from "../../../../../../../../../components/previews/PreviewDeployment.astro";
+import Button from "../../../../../../../../../components/ui/Button.astro";
+import EmptyState from "../../../../../../../../../components/ui/EmptyState.astro";
+import Icon from "../../../../../../../../../components/ui/Icon.astro";
+import Menu from "../../../../../../../../../components/ui/Menu.astro";
+import MenuItem from "../../../../../../../../../components/ui/MenuItem.astro";
+import PageHead from "../../../../../../../../../components/ui/PageHead.astro";
+import StatusPill from "../../../../../../../../../components/ui/StatusPill.astro";
+import AppShell from "../../../../../../../../../layouts/AppShell.astro";
+import ProjectLayout from "../../../../../../../../../layouts/ProjectLayout.astro";
+import { dashboardContext } from "../../../../../../../../../lib/page.ts";
+import {
+  agoLabel,
+  hasPreviews,
+  memoryLabel,
+  PREVIEW_STATUS,
+  previewOf,
+  tookLabel,
+  wantsSample,
+} from "../../../../../../../../../lib/previews.ts";
+import { loadProjectPage, loadService } from "../../../../../../../../../lib/project-page.ts";
+import { projectsPath, servicePath } from "../../../../../../../../../lib/routes.ts";
+import { fullDate } from "../../../../../../../../../lib/time.ts";
+import { SHOW_UNFINISHED } from "../../../../../../../../../lib/unfinished.ts";
+
+// A preview's own page (board PreviewDetail, PhonePreview): back to the app's Previews tab, the
+// preview's status, Open on phone (a QR code of its address), Redeploy and Visit; its facts; a
+// framed picture of its page; and its deployment's steps and build log. No servers here. Previews
+// aren't available yet, so every address here is the dashboard's "Page not found" (404), except
+// the development sample (?sample on a dev server, lib/previews.ts).
+const ctx = await dashboardContext(Astro);
+if (ctx instanceof Response) return ctx;
+const page = await loadProjectPage(Astro, ctx);
+if (page instanceof Response) return page;
+const service = await loadService(Astro, page);
+if (service instanceof Response) return service;
+const { project, environment } = page;
+const slug = ctx.workspace.slug;
+const number = Number(Astro.params.number);
+const preview =
+  SHOW_UNFINISHED && /^[1-9][0-9]{0,8}$/.test(Astro.params.number ?? "") && hasPreviews(service)
+    ? previewOf(service, number, Astro.url)
+    : null;
+if (!preview) Astro.response.status = 404;
+const sample = wantsSample(Astro.url);
+const previewsHref = `${servicePath(slug, project.id, environment.id, service.id, "previews")}${sample ? "?sample" : ""}`;
+const status = preview ? PREVIEW_STATUS[preview.status] : null;
+const url = preview ? `https://${preview.hostname}` : "";
+// The address answers when the preview is Active, or an earlier push still serves after an error.
+const live = preview?.status === "active" || preview?.failure?.previousLive === true;
+const now = new Date();
+const took = preview
+  ? preview.tookMs !== null
+    ? tookLabel(preview.tookMs)
+    : preview.status === "building"
+      ? "Running"
+      : preview.status === "waiting"
+        ? "Not started"
+        : "—"
+  : "";
+const waitTitle = preview
+  ? {
+      active: "No picture yet",
+      building: "Building",
+      error: "The build failed",
+      waiting: "Waiting for a free slot",
+    }[preview.status]
+  : "";
+const picture = preview?.screenshot ?? null;
+---
+
+{
+  !preview || !status ? (
+    <AppShell
+      ctx={ctx}
+      title="Page not found"
+      description="This address doesn't match a page in this Nearzero console."
+    >
+      <PageHead title="Page not found" />
+      <div class="nz-body">
+        <EmptyState
+          title="Nothing here"
+          text="This address doesn't match a page. Check the link, or go back to your projects."
+        >
+          <Button variant="outline" href={projectsPath(slug)}>Go to your projects</Button>
+        </EmptyState>
+      </div>
+    </AppShell>
+  ) : (
+    <ProjectLayout page={page} section="service" title={`Preview #${preview.number} · ${service.name}`}>
+      <div class="nz-strip nz-strip--service nz-service-head nz-service-strip nz-pv-detail-head">
+        <div class="nz-service-title">
+          <a href={previewsHref} class="nz-back" aria-label="Back to previews" title="Back to previews">
+            <Icon name="chevron-left" />
+          </a>
+          <h1 class="nz-title nz-title--service nz-pv-heading">
+            <a href={previewsHref} class="nz-pv-heading-app">{service.name}</a>
+            <span class="nz-pv-heading-sep" aria-hidden="true">/</span>
+            <span class="nz-pv-heading-name">Preview #{preview.number}</span>
+          </h1>
+          <StatusPill status={status.pill} label={status.label} kind="deploy" />
+        </div>
+        <div class="nz-service-actions">
+          <Button variant="outline" class="nz-head-extra" data-dialog-open="nz-preview-phone">Open on phone</Button>
+          <Button variant="outline" class="nz-head-extra" disabled title="Not available yet">Redeploy</Button>
+          {live ? (
+            <Button variant="primary" href={url} target="_blank">Visit</Button>
+          ) : (
+            <Button variant="primary" disabled title="Not live yet">Visit</Button>
+          )}
+          <Button
+            variant="icon"
+            icon="more"
+            label={`More actions for preview #${preview.number}`}
+            popovertarget="nz-preview-more"
+            aria-haspopup="menu"
+            aria-expanded="false"
+            class="nz-head-more"
+          />
+          <Menu id="nz-preview-more" label={`More actions for preview #${preview.number}`} placement="bottom-end">
+            <MenuItem data-dialog-open="nz-preview-phone">Open on phone</MenuItem>
+            <MenuItem aria-disabled="true" title="Not available yet">Redeploy</MenuItem>
+          </Menu>
+        </div>
+      </div>
+
+      <div class="nz-body nz-service-body">
+        <div class="nz-stack">
+          <section class="nz-card nz-summary" aria-labelledby="nz-preview-facts">
+            <h2 class="nz-visually-hidden" id="nz-preview-facts">Preview #{preview.number}</h2>
+            <dl class="nz-pv-facts nz-pv-facts--detail">
+              <div class="nz-fact">
+                <dt class="nz-eyebrow">Address</dt>
+                <dd>
+                  {live ? (
+                    <a class="nz-text-link nz-code" href={url} target="_blank" rel="noopener noreferrer" title={preview.hostname}>{preview.hostname}</a>
+                  ) : (
+                    <span class="nz-code nz-dim" title={preview.hostname}>{preview.hostname}</span>
+                  )}
+                </dd>
+              </div>
+              <div class="nz-fact">
+                <dt class="nz-eyebrow">Status</dt>
+                <dd><span class="nz-fact-status" data-status={status.pill}>{status.label}</span></dd>
+              </div>
+              <div class="nz-fact">
+                <dt class="nz-eyebrow">Pull request</dt>
+                <dd title={`#${preview.number} ${preview.title}`}>#{preview.number} {preview.title}</dd>
+              </div>
+              <div class="nz-fact">
+                <dt class="nz-eyebrow">Branch</dt>
+                <dd class="nz-code" title={`${preview.branch} → ${preview.base}`}>{preview.branch} → {preview.base}</dd>
+              </div>
+              <div class="nz-fact">
+                <dt class="nz-eyebrow">Commit</dt>
+                <dd class="nz-code">{preview.commit}</dd>
+              </div>
+            </dl>
+            <dl class="nz-pv-facts nz-pv-facts--detail nz-pv-facts--below">
+              <div class="nz-fact">
+                <dt class="nz-eyebrow">Created</dt>
+                <dd title={fullDate(preview.createdAt)}>{preview.author} · {agoLabel(preview.createdAt, now)}</dd>
+              </div>
+              <div class="nz-fact">
+                <dt class="nz-eyebrow">Took</dt>
+                <dd>{took}</dd>
+              </div>
+              <div class="nz-fact">
+                <dt class="nz-eyebrow">Memory</dt>
+                <dd>{memoryLabel(preview.memoryMb)}</dd>
+              </div>
+              <div class="nz-fact">
+                <dt class="nz-eyebrow">Database</dt>
+                <dd>Its own, empty at start</dd>
+              </div>
+              <div class="nz-fact">
+                <dt class="nz-eyebrow">Removed</dt>
+                <dd>When #{preview.number} closes</dd>
+              </div>
+            </dl>
+          </section>
+
+          <div class="nz-pv-split">
+            <section class="nz-card nz-pv-frame" aria-label={`Picture of preview #${preview.number}`}>
+              <div class="nz-pv-frame-bar">
+                <span class="nz-pv-frame-dots" aria-hidden="true"><span /><span /><span /></span>
+                <span class="nz-code nz-dim nz-truncate">{preview.hostname}{picture?.path ?? ""}</span>
+              </div>
+              {picture ? (
+                <img
+                  class="nz-pv-frame-img"
+                  src={picture.src}
+                  alt={`The preview's page at ${picture.path}`}
+                  decoding="async"
+                />
+              ) : (
+                <div class="nz-pv-frame-wait">
+                  {(preview.status === "building" || preview.status === "waiting") && <span class="nz-spinner" />}
+                  <span class="nz-pv-strong">{waitTitle}</span>
+                  <span class="nz-dim">The picture shows here when the preview is Active.</span>
+                </div>
+              )}
+            </section>
+            <PreviewDeployment preview={preview} />
+          </div>
+        </div>
+      </div>
+
+      <Fragment slot="dialogs">
+        <OpenOnPhoneDialog url={url} />
+      </Fragment>
+    </ProjectLayout>
+  )
+}

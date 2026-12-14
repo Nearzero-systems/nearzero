@@ -57,6 +57,17 @@ export interface ComposerFile {
   url: string | null;
 }
 
+/**
+ * What the "+" menu can name in a message (spec 19.3): the workspace's projects and servers, and
+ * where Agent policies live with whether this person may change them.
+ */
+export interface AgentPlaces {
+  projects: { id: string; name: string }[];
+  servers: { id: string; name: string; host: boolean }[];
+  policiesHref: string;
+  canManagePolicies: boolean;
+}
+
 export interface Initial {
   workspace: string;
   viewerId: string;
@@ -80,6 +91,8 @@ export interface Initial {
    * and in the browser's first render alike; the browser then uses its own zone.
    */
   timeZone?: string;
+  /** For the "+" menu; absent in previews, where it lists nothing. */
+  places?: AgentPlaces;
 }
 
 export interface Conversation {
@@ -100,6 +113,7 @@ export interface AgentState {
   viewerId: string;
   viewerName: string;
   home: HomeView;
+  places: AgentPlaces;
   greeting: [string, string | null];
   sessions: SessionView[];
   shared: SessionView[];
@@ -164,6 +178,12 @@ export class AgentStore {
       viewerId: initial.viewerId,
       viewerName: initial.viewerName,
       home: initial.home,
+      places: initial.places ?? {
+        projects: [],
+        servers: [],
+        policiesHref: "",
+        canManagePolicies: false,
+      },
       greeting: greetingFor(initial.home, initial.hour, initial.greetingVariant),
       sessions: initial.list.sessions,
       shared: initial.list.shared,

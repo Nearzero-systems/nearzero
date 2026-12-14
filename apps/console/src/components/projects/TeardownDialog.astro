@@ -5,22 +5,17 @@ import FormError from "../ui/FormError.astro";
 
 /**
  * The background teardown dialog (spec 05 5.1, 5.2) for deleting a project, or several services
- * of one environment. It loads the plan (every service with its server, marked "Production" or
- * "No access"), asks for the project name, then follows the delete service by service. Opened by
- * any element with `data-teardown-open` (client/teardown.ts):
+ * of one environment. It loads the plan (every service with its kind and environment, marked
+ * "Production" or "No access"; no server names, it is under a project), asks for the project
+ * name, then follows the delete service by service. Opened by any element with
+ * `data-teardown-open` (client/teardown.ts):
  *   data-teardown-open="project" data-project-id data-project-name
  *   data-teardown-open="services" data-environment-id (the ticked rows give the services)
  */
-interface Props {
-  /** Server id → name, for the plan's rows. */
-  servers: Record<string, string>;
-}
-
-const { servers } = Astro.props;
 ---
 
 <Dialog id="nz-teardown" title="Delete project" wide>
-  <div class="nz-teardown" data-teardown data-servers={JSON.stringify(servers)}>
+  <div class="nz-teardown" data-teardown>
     <div class="nz-teardown-loading" data-teardown-loading>
       <span class="nz-spinner" aria-hidden="true"></span>
       <span>Loading what will be deleted…</span>

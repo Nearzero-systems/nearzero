@@ -1,0 +1,201 @@
+---
+import type { ServiceDetail } from "../../lib/data/index.ts";
+import {
+  CLOSED_STATUS,
+  memoryLabel,
+  type PreviewsView,
+  previewPath,
+  removable,
+  usedSlots,
+} from "../../lib/previews.ts";
+import Button from "../ui/Button.astro";
+import EmptyState from "../ui/EmptyState.astro";
+import StatusPill from "../ui/StatusPill.astro";
+import TableWrap from "../ui/TableWrap.astro";
+import PreviewCard from "./PreviewCard.astro";
+
+/**
+ * An application's Previews tab (board Main, PhonePreviews). Previews aren't available yet, so
+ * today it explains what they do, with "Turn on previews" waiting and a line saying so under it
+ * (a disabled button can't show its title). With previews (the development
+ * sample for now): the facts (on for which branch, open slots, memory, forks, variables that
+ * aren't shared), the open pull requests with a search over number, title, branch and author
+ * (client/previews.ts), and the closed ones with what happened to them. No servers here.
+ */
+interface Props {
+  service: ServiceDetail;
+  view: PreviewsView;
+  workspace: string;
+  variablesHref: string;
+}
+
+const { service, view, workspace, variablesHref } = Astro.props;
+const branch = view.branch ?? "main";
+const used = usedSlots(view);
+const spare = removable(view);
+const now = new Date();
+---
+
+{
+  !view.available ? (
+    <section class="nz-card nz-pv-intro" aria-label="Previews">
+      <EmptyState
+        title="A preview for every pull request"
+        text={`Each pull request to ${branch} gets its own copy of ${service.name}, at its own address with its own empty database. It is removed when the pull request closes.`}
+      >
+        <Button variant="primary" disabled aria-describedby="nz-pv-soon">
+          Turn on previews
+        </Button>
+        <p class="nz-small nz-dim nz-pv-soon" id="nz-pv-soon">Previews aren't available yet.</p>
+      </EmptyState>
+    </section>
+  ) : (
+    <div class="nz-stack nz-previews" data-previews>
+      <section class="nz-card nz-summary" aria-labelledby="nz-previews-facts">
+        <h2 class="nz-visually-hidden" id="nz-previews-facts">
+          Previews
+        </h2>
+        <div class="nz-pv-facts">
+          <div class="nz-fact">
+            <span class="nz-eyebrow">Previews</span>
+            {view.enabled ? (
+              <span class="nz-fact-status" data-status="ok">
+                <span>
+                  On for <span class="nz-code">{branch}</span>
+                </span>
+              </span>
+            ) : (
+              <span class="nz-fact-status" data-status="idle">
+                Off
+              </span>
+            )}
+          </div>
+          <div class="nz-fact">
+            <span class="nz-eyebrow">Open</span>
+            <span class="nz-pv-open">
+              {used} of {view.limit}
+              <span class="nz-pv-slots" aria-hidden="true">
+                {Array.from({ length: view.limit }, (_, i) => (
+                  <span data-used={i < used ? "true" : undefined} />
+                ))}
+              </span>
+            </span>
+          </div>
+          <div class="nz-fact">
+            <span class="nz-eyebrow">Memory</span>
+            <span>{view.memoryMb > 0 ? memoryLabel(view.memoryMb) : "None used"}</span>
+          </div>
+          <div class="nz-fact">
+            <span class="nz-eyebrow">Forks</span>
+            <span>{view.forks ? "Built" : "Not built"}</span>
+          </div>
+          <div class="nz-fact">
+            <span class="nz-eyebrow">Not shared</span>
+            {view.notShared > 0 ? (
+              <a class="nz-text-link" href={variablesHref}>
+                {view.notShared} {view.notShared === 1 ? "variable" : "variables"}
+              </a>
+            ) : (
+              <span>None</span>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {view.enabled ? (
+        <section class="nz-pv-section" aria-labelledby="nz-previews-open">
+          <div class="nz-pv-head">
+            <h2 class="nz-pv-title" id="nz-previews-open">
+              Open pull requests
+            </h2>
+            <span class="nz-pv-count nz-code" data-preview-count>
+              {view.open.length}
+            </span>
+            {view.open.length > 0 && (
+              <label class="nz-pv-search">
+                <span class="nz-visually-hidden">Search previews</span>
+                <input
+                  type="search"
+                  class="nz-input nz-input--search"
+                  placeholder="Search by number, branch or author…"
+                  autocomplete="off"
+                  data-preview-search
+                />
+              </label>
+            )}
+          </div>
+          {view.open.length > 0 ? (
+            <>
+              <div class="nz-pv-grid" data-preview-grid>
+                {view.open.map((preview) => (
+                  <PreviewCard
+                    preview={preview}
+                    href={previewPath(workspace, service, preview.number, view.sample)}
+                    limit={view.limit}
+                    removable={spare}
+                    now={now}
+                  />
+                ))}
+              </div>
+              <p class="nz-pv-none nz-dim" data-preview-no-match hidden>
+                No open pull request matches.
+              </p>
+            </>
+          ) : (
+            <div class="nz-card">
+              <EmptyState
+                title="No open pull requests"
+                text={`A pull request to ${branch} gets its preview here.`}
+              />
+            </div>
+          )}
+        </section>
+      ) : (
+        <div class="nz-card">
+          <EmptyState
+            title="Previews are off"
+            text={`Turned on, each pull request to ${branch} gets its own copy of ${service.name}.`}
+          >
+            <Button variant="outline" disabled aria-describedby="nz-pv-soon-off">
+              Turn on previews
+            </Button>
+            <p class="nz-small nz-dim nz-pv-soon" id="nz-pv-soon-off">Previews aren't available yet.</p>
+          </EmptyState>
+        </div>
+      )}
+
+      {view.closed.length > 0 && (
+        <section class="nz-pv-section" aria-labelledby="nz-previews-closed">
+          <div class="nz-pv-head">
+            <h2 class="nz-pv-title" id="nz-previews-closed">
+              Closed
+            </h2>
+            <span class="nz-pv-count nz-code">{view.closed.length}</span>
+          </div>
+          <TableWrap label="Closed pull requests" class="nz-pv-closed">
+            <thead>
+              <tr>
+                <th scope="col">Pull request</th>
+                <th scope="col">Status</th>
+                <th scope="col">What happened</th>
+              </tr>
+            </thead>
+            <tbody>
+              {view.closed.map((item) => (
+                <tr>
+                  <td>
+                    <span class="nz-pv-num nz-code">#{item.number}</span> {item.title}
+                  </td>
+                  <td>
+                    <StatusPill status="idle" label={CLOSED_STATUS[item.status]} kind="deploy" />
+                  </td>
+                  <td class="nz-pv-note nz-cell-dim">{item.note}</td>
+                </tr>
+              ))}
+            </tbody>
+          </TableWrap>
+        </section>
+      )}
+    </div>
+  )
+}

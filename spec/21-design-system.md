@@ -1,6 +1,6 @@
 # 21. Design system
 
-The console has one look in three themes. It must be rebuilt so that someone who knows today's console sees the same product: flat, dense, monochrome in Light and Dark, and a starry night with one purple accent in Dusk.
+The console has one look in three themes. It must be rebuilt so that someone who knows today's console sees the same product: flat, dense, monochrome in Light and Dark, and a starry night with one blue accent in Dusk.
 
 ## 21.1 Principles
 
@@ -8,7 +8,7 @@ The console has one look in three themes. It must be rebuilt so that someone who
 2. **Small corners.** Every box, control, bubble, chip, toast and error uses a 6px radius ("rounded-md", 0.375rem). Only things that are meant to be round stay round: status dots, spinner rings, avatars, stars and the moon. No pills, no large radii. The one exception is listed in 21.5 (two Agent home elements in Dusk use 8px).
 3. **Compact controls.** Buttons, inputs, selects, link-buttons, chips, bubbles, toasts and inline errors use 4px vertical and 8px horizontal padding ("px-2 py-1", 0.25rem by 0.5rem) and 12px text. Icon-only buttons may be square with no padding.
 4. **Dense text.** Body copy inside dashboard pages is 12px on a 16px line. Headings keep their own sizes.
-5. **One accent at most.** Light and Dark are black, white and greys. Dusk adds one purple. No other hues except status colors (success green, running blue or amber, failure red) and the destructive red.
+5. **One accent at most.** The accent is blue in every theme (21.11). Light and Dark are otherwise black, white and greys. No other hues except status colors (success green, running blue or amber, failure red) and the destructive red.
 6. **Nothing grays out while loading.** The page being left stays at full brightness until the next one is ready (see 21.7).
 7. **Every URL gets Copy and Visit.** Wherever the console shows a service address, a Copy button and a Visit button (opens in a new tab) sit beside it.
 
@@ -17,7 +17,7 @@ The console has one look in three themes. It must be rebuilt so that someone who
 | Behavior | Rule |
 | --- | --- |
 | Choices | Light, Dark, Dusk. |
-| Where | The user menu shows a three-way radio group with a sun (Light), a moon (Dark) and a sunset (Dusk) icon. The chosen option is highlighted; in Dusk the highlight is purple. |
+| Where | The user menu shows a three-way radio group with a sun (Light), a moon (Dark) and a sunset (Dusk) icon. The chosen option is highlighted; in Dusk the highlight is blue. |
 | Default | Anyone who has never picked a theme gets **Light** (owner's decision, 2026-11-27; Dusk and Dark stay one click away in the user menu). |
 | Storage | The choice is kept in the browser, per browser. It is not part of the account. |
 | No flash | The theme is applied before the first paint of every page, including pages swapped in by in-app navigation. |
@@ -49,27 +49,27 @@ Token names below are the 1.0 names; values are exact.
 | `text` | #111827 | #fafafa | #fafaf9 |
 | `text-dim` | #6b7280 | #a1a1aa | white at 66% |
 | `text-faint` | #9ca3af | #71717a | white at 42% |
-| `primary` (main button fill) | #111827 | #fafafa | #7c3aed |
-| `primary-text` | #ffffff | #18181b | #ffffff |
-| `primary-hover` | #1f2937 | #e4e4e7 | #8b5cf6 |
+| `primary` (main button fill) | #3e64e6 | #3e64e6 | #3e64e6 |
+| `primary-text` | #ffffff | #ffffff | #ffffff |
+| `primary-hover` | #2f4fc4 | #4f74f0 | #4f74f0 |
 | `composer` (Agent message box) | #ffffff | #18181b | rgba(10,10,12,0.82) |
 | `code` (code block fill) | #f3f4f6 | #27272a | #13121a |
 | `danger` | hsl(0 84% 50%) | hsl(0 84% 50%) | hsl(0 84% 50%) |
 
-Dusk-only tokens:
+Accent and Dusk-only tokens (the accent row values are Dusk's; Light and Dark differ as 21.11 lists):
 
 | Token | Value |
 | --- | --- |
-| `accent` | #7c3aed |
-| `accent-deep` | #6d28d9 |
-| `accent-light` | #8b5cf6 |
-| `accent-soft` (purple text on dark) | #a78bfa |
-| `accent-tint` (active item fill) | rgba(124,58,237,0.16) |
+| `accent` | #3e64e6 |
+| `accent-deep` | #2f4fc4 |
+| `accent-light` | #5a80f8 |
+| `accent-soft` (blue text on dark) | #7b9bff |
+| `accent-tint` (active item fill) | rgba(62,100,230,0.16) |
 | `glass` (sidebars, panels) | rgba(9,9,12,0.62) with 12px background blur |
 | `cell` (grid cells) | rgba(9,9,12,0.88) |
-| `focus` | rgba(167,139,250,0.6) |
-| `selection` | rgba(124,58,237,0.4) with white text |
-| `moonlight` | a 1px line, transparent → rgba(196,181,253,0.75) → transparent |
+| `focus` | rgba(123,155,255,0.6) |
+| `selection` | rgba(62,100,230,0.4) with white text |
+| `moonlight` | a 1px line, transparent → rgba(169,190,255,0.75) → transparent |
 
 ## 21.4 Typography
 
@@ -88,13 +88,13 @@ Rule: serif only for big headlines. Body and small text stay in Geist.
 **Buttons**
 - All: 12px text, 4px by 8px padding, 6px corners, pointer cursor, 1px border.
 - Primary in Light: `primary` fill with white text; Dark: near-white fill with dark text.
-- Primary in Dusk is a **pixel button**: a vertical gradient from `accent-light` to `accent-deep`, overlaid with a 3px grid of fine dots (0.75px white dots at 16%), a 1px border of white at 16%, white text. Hover shifts the gradient lighter.
+- Primary in Dusk is a **pixel button**: a vertical gradient from #6b8dff to #3d63e6, overlaid with a 3px grid of fine dots (0.75px white dots at 16%), a 1px #2c46a6 border, a 1px white highlight at 22% along the inside top, white text. Hover shifts the gradient lighter (#7b9bff to #4f74f0).
 - Pixel glow (Dusk only): while the pointer is over a primary or outlined button, the dots within 30px of the pointer light up; a click sends a ripple out from the click point over 650ms. The glow is drawn as an overlay above the button and never changes the button's own markup. It also works on buttons inside open dialogs. It is off when the person asks for reduced motion and does no work when nothing is hovered.
-- Outlined (ghost) buttons in Dusk: border white at 18%, fill white at 4% with a faint purple dot texture; the border warms to purple on hover.
-- The Agent's send button stays purple but dimmed to 50% until there is something to send.
+- Outlined (ghost) buttons in Dusk: border white at 18%, fill white at 4% with a faint blue dot texture; the border warms to blue on hover.
+- The Agent's send button stays blue but dimmed to 50% until there is something to send.
 - Disabled buttons are visibly dimmed and take no clicks.
 
-**Fields**: 1px `line` border, 6px corners, 4px by 8px padding, 12px text. Focus shows a visible ring; in Dusk the border and ring turn `focus` purple. Text areas size by their row count.
+**Fields**: 1px `line` border, 6px corners, 4px by 8px padding, 12px text. Focus shows a visible ring; in Dusk the border and ring turn `focus` blue. Text areas size by their row count.
 
 **Menus, popovers, dialogs**: `raised` fill, 1px `line` border, no shadow. In Dusk, dialogs and the user menu carry the `moonlight` line across the middle 72% of their top edge. Dialogs close on Escape and on a click on the backdrop, but never because their own content was re-rendered under the pointer.
 
@@ -109,12 +109,12 @@ Rule: serif only for big headlines. Body and small text stay in Geist.
 **Icons**: line icons, 2px stroke, round caps and joins, 16px in navigation.
 
 **Agent home in Dusk**
-- The moon: a 60px to 120px disc near the top right (5% from the top, 4% from the right), lit from the upper left (#f4f0ff to lavender, fading out), with a soft purple glow; it floats 12px up and down over 9 seconds.
-- The sunrise: a wide purple glow rising from below the bottom center (up to 1100px wide and 62% of the chat's height).
+- The moon: a 60px to 120px disc near the top right (5% from the top, 4% from the right), lit from the upper left (#e9eeff to pale blue, fading out), with a soft blue glow; it floats 12px up and down over 9 seconds.
+- The sunrise: a wide blue glow rising from below the bottom center (up to 1100px wide and 62% of the chat's height).
 - Both show only while the chat is empty.
-- The message box: `composer` glass with 10px blur, 8px corners, the `moonlight` line along its top, and a purple border on focus.
-- The four starters sit in one grid split by 1px hairlines, 8px outer corners. Each cell shows an icon tile and text, with its number (01 to 04) in mono at the right. On hover the number becomes an arrow (→), the cell takes a light purple tint, and the icon tile fills with the purple gradient.
-- The person's question bubbles: purple at 12% with a hairline border. The Agent's mark is `accent-soft`.
+- The message box: `composer` glass with 10px blur, 8px corners, the `moonlight` line along its top, and a blue border on focus.
+- The four starters are the same cards as in Light and Dark (21.12), made glass: a 3% white fill with a 10px blur and the hairline border; on hover a blue edge and a light blue tint. (The numbered grid was retired on 2026-12-14.)
+- The person's question bubbles: blue at 12% with a hairline border. The Agent's mark is `accent-soft`.
 
 ## 21.6 Shell layout
 
@@ -129,7 +129,7 @@ Rule: serif only for big headlines. Body and small text stay in Geist.
 ## 21.7 Motion and loading
 
 - In-app navigation swaps page content without a full reload.
-- While the next page loads, the current page stays exactly as it is, takes no clicks, and a 2px bar runs along the top of the window (to 85% over 2.4 seconds, then fills and fades). In Dusk the bar is a purple gradient; otherwise it is the `text` color.
+- While the next page loads, the current page stays exactly as it is, takes no clicks, and a 2px bar runs along the top of the window (to 85% over 2.4 seconds, then fills and fades). In Dusk the bar is a blue gradient; otherwise it is the `text` color.
 - New content fades in over 180ms with a 4px rise.
 - Loading placeholders stay invisible for their first 150ms, so fast pages never flash a spinner.
 - Hovering, pressing or focusing a link starts fetching that page's data; a prefetched result is used once, lives 15 seconds, and is dropped after any change the person makes.
@@ -240,8 +240,146 @@ A side-by-side capture of every 0.1.79 page against 1.0 showed where the section
 - **Page structure**: list and settings pages are hairline-separated strips: a 42px title strip (service pages 48px; settings 65px with a 16px Space Grotesk title), a full-width toolbar strip whose search field grows to fill the row (no magnifier) with filters on the right, and a footer pinned to the bottom with "N total" and Previous/Next.
 - **Sidebar**: 272px, items 28px tall with 6px gaps, 12px/20px weight 400 (active 500), icon 16px with 12px before the label; no Documentation or Support links (they stay in the user menu), no top toggle, no separators; collapses with a 20px round button on its right edge. User button: 28px rounded-square avatar with initials, name, email, chevron.
 - **Project pages**: a 52px icon rail and a 272px project menu with only **Overview** and **Services** (the shared Variables page opens from a service's Variables tab, "Edit shared"). The Compose page and the new-application page show the rail only.
-- **Components**: buttons are text only (no leading icons); outlined buttons have a transparent fill and a #eceef3 border; table row actions are plain grey text buttons; a few secondary actions are filled grey and Compose Stop is filled red. Fields are grey-filled (#f7f7f8) in forms. Table headers are filled #f7f7f8, 32px, with an "Actions" header. Members & access uses underline tabs with counts. Empty states are plain centred text (no icon tile, no dashed box). Avatars are rounded squares, never purple circles. Uppercase labels are 12px weight 500 with 0.6px tracking.
+- **Components**: buttons are text only (no leading icons); outlined buttons have a transparent fill and a #eceef3 border; table row actions are plain grey text buttons; a few secondary actions are filled grey and Compose Stop is filled red. Fields are grey-filled (#f7f7f8) in forms. Table headers are filled #f7f7f8, 32px, with an "Actions" header. Members & access uses underline tabs with counts. Empty states are plain centred text (no icon tile, no dashed box). Avatars are rounded squares, never blue circles. Uppercase labels are 12px weight 500 with 0.6px tracking.
 - **Times**: tables and service pages show calendar times ("Today, 8:23 PM"); the bell shows full dates; Projects cards and SSH keys show relative times.
 - **Wording**: 1.0 uses the original's words where this spec had renamed them: Organization(s) in the switcher and its dialogs, "Traefik" for the router files page, "Error" on deployment pills, "Create Server", "Add Notification", "External port", "Scheduled backups", "Restore…", "Open Terminal" on database pages, "My Account" heading, "Create" on dialog submits, and the original's database type names (Postgres, Mysql, Mongo, Mariadb, LibSQL).
 - **Phone**: header with menu button and full crumbs (no brand, no truncation); the navigation sheet is 232px, has no header or close button and no Documentation/Support, and blurs (not darkens) the page; service pages show project tabs, then the back strip, the service tabs, then the action row; the Agent home has a 34px row with icon-only history and new-session buttons, a left-aligned greeting with the box under it and the starters below; phone tables drop less important columns instead of scrolling.
 - **Features 1.0 adds stay, drawn in the original's style** (owner's decision, 2026-11-26): the app Logs and Advanced (ports and mounts) tabs; the database Logs tab; Deployments, Domains and Delete sections on the Compose page; service and server tasks with a "Runs on" column on Tasks; host, monitoring and alert cards on About Nearzero; image and data-volume rows on database Settings; Router files editing. Visual comparisons treat these as intended, not as differences.
+
+## 21.11 Blue in every theme, and deploy rows with room (owner's decision, 2026-12-14)
+
+The owner moved the brand from purple to blue (the website's scale) and asked for it in the console's Light and Dark themes too, after finding the service page's Deployments list cramped at a 1000px window.
+
+- **Blue accent in Light and Dark.** The same scale as Dusk: `accent` #3e64e6, `accent-deep` #2f4fc4, `accent-light` #5a80f8.
+  - Main buttons are `primary` #3e64e6 with white text, a soft white shade from the top (14% to none), a 1px #2c46a6 edge and a 1px white highlight at 20% along the inside top. Hover is #2f4fc4 in Light and #4f74f0 in Dark. The half-strength button is the same blue at half strength.
+  - Selected tabs and menu items: `active-fill` blue at 10% (Light) or 16% (Dark), with `active-text` #2f4fc4 (Light) or #a9beff (Dark).
+  - Focus rings, field focus borders, text selection, checkboxes, switches, upload bars and the page-load bar are blue.
+  - Status colors, outlined buttons and everything else stay as they were.
+- **Deploy rows have two lines.** On a service's Deployments list each row is at least 56px tall:
+  - first line: the description as 32.18 says (message cut with an ellipsis, then the short commit and trigger, never cut);
+  - second line, in grey: the calendar time and, for a finished deploy, how long it took ("Today, 12:25 PM · 1m 42s");
+  - the status pill at the right, centered on both lines.
+  - The time never wraps and the pill never shrinks, so a narrow window cuts only the message. On phones the pill sits at the right of the second line.
+
+## 21.12 Service rows, Select mode, the "+" menu and starters (owner's decisions, 2026-12-14)
+
+The owner asked for the Services list without checkboxes, the Agent's "+" to open a menu with every option the box has, no keyboard hint in the box, and better starters.
+
+**Service rows** (the Services page and the Overview's "All services" card):
+- Each row opens the service anywhere you click it. Left to right:
+  - a 32px type tile (application, Compose or database glyph, 8px corners; databases keep their tinted edge);
+  - the name (13px, weight 500) with the type and framework or runtime under it ("Application · Docker"; an unknown framework is left out);
+  - the last deploy: its message, cut with an ellipsis, with the short commit in mono, then "Deployed Today, 1:24 AM" (or the deploy's state, such as "Failed …"). A running deploy says "Deploying now" or "Waiting to deploy". A service never deployed says "Not deployed yet";
+  - the status pill (Running, Not running, Deploying, Error);
+  - on the Services page, the row menu (Open service, Delete service).
+- Rows are at least 64px tall. On phones the last deploy is hidden and the pill and menu stay at the right.
+
+**Select mode** (the Services page, for people who can delete services):
+- No checkboxes show until the page header's **Select** button is pressed; it then reads **Cancel**.
+- In Select mode a tap anywhere on a row picks it. The type tile becomes a 22px ring, and a picked row fills with the blue tint, a 2px blue edge at the left and a blue ticked circle. Rows the person can't delete are faded and can't be picked. Row menus hide.
+- A floating bar holds at the bottom of the window: "Pick services to delete" or "N selected", **Select all** (or **Clear** when all are picked), **Cancel**, and the red **Delete N services**. Delete opens the teardown dialog of 5.1 for the picked services.
+- Cancel, Escape (when no dialog or menu is open) or the header button leave Select mode and clear the picks. Keyboard and screen readers still use a real checkbox under each row.
+
+**The "+" menu** (19.3): a 296px menu with 12px corners above the "+" (below when there is no room). Items are 34px with 16px icons and labels on one line. A section label "Response mode" sits over the two modes, with a blue tick on the current one. Lists of projects and servers open in place under a back row. In Dusk the menu is glass. While the menu is open, "+" takes the blue tint.
+
+**Starters** (19.2): four cards in two columns with a 10px gap (one column on phones). Each card has 12px corners, a 32px blue-tinted icon tile, the label (13px, weight 500), one line in grey on what happens, and an arrow at the right. On hover or keyboard focus: a blue edge, a light blue tint, the icon tile filled blue with a white icon, and the arrow slides in. On touch screens the arrow always shows.
+
+## 21.13 Black, not blue, and icon buttons without a box (owner's decision, 2026-12-14)
+
+The owner asked for the console to match the website's new look: pure black behind everything in Dark and Dusk, with blue kept for the things you act on, and icon buttons drawn as bare icons. Where 21.2, 21.3, 21.5, 21.10, 21.11 or 21.12 disagree with this section, it wins.
+
+**Dark and Dusk are black, not blue.**
+- `page`, `raised`, `surface`, `composer` and `code` are #000000 in both themes, so the header, sidebars, panels, menus, popovers, dialogs, drawers, cards, code and terminal areas and table headers are black. Translucent layers are black at their old strength: in Dusk the glass is black at 62%, grid cells at 88%, the header at 92% and panels at 97%; the sheet backdrop is black at 50% in both themes.
+- `muted` (quiet fills such as footer strips, tiles and inline code) is a neutral grey: #141414 in Dark, #111111 in Dusk. Dark's `hover` is white at 8% (Dusk keeps white at 6%), and Dark's filled grey buttons are white at 10% (14% on hover).
+- No background in Dark or Dusk is blue, navy or violet, however faint. Dusk loses the blue wash behind its stars and the sunrise glow on the Agent home; the stars and the moon stay. The `moonlight` line is white at 50%. Popovers, question bubbles, the quote chip, the "+" menu and the Deep research chip are black or neutral, and the dot texture of outlined buttons in Dusk is white at 8%.
+- Selected, active and hovered items take the neutral `hover` fill instead of the blue tint: the current sidebar item, tab and menu item, picked service rows, chosen options, the Deep research chip and hovered starters. `active-fill` equals `hover` in both themes.
+- Blue stays on the thing itself: the text of the current item, indicator bars and underlines, the left edge and tick of a picked row, focus rings and field focus borders, switches, checkboxes, progress, links, primary buttons (and Dusk's pixel buttons), the send button, a hovered starter's icon tile, chart lines and text selection.
+- Lines keep their values: Dark's greys and Dusk's white at 8% to 20%.
+- The browser bar color follows `page`, so it is #000000 in Dark and Dusk.
+
+**Icon buttons have no box, in every theme.**
+- A button that shows only an icon, or an icon with a short word such as "Copy", has no border and no fill, at rest, on hover and while its menu is open. Hover only brightens the icon from grey to the text color; the 26px button keeps the hit area.
+- This covers the menu and sidebar toggles, the bell, the theme picker's options (the chosen one shows blue text, with no frame), the close buttons of dialogs and drawers, back arrows, row action icons, copy and reveal buttons, refresh icons and the Agent's "+".
+- Marking an icon button as outlined no longer draws a box, and the Dusk pixel glow never lights an icon button.
+- Labelled buttons (primary, secondary, outlined or ghost with text), fields, search boxes, selects, segmented controls, tabs, filter chips, avatars and status pills keep their boxes.
+- Light keeps its backgrounds; this is the only rule here that changes it.
+
+**Acceptance**
+- In Dark and Dusk, no element on a dashboard page has a blue, navy or violet background, apart from primary buttons, status pills, unread badges, switches, checkboxes, progress bars, the moon and chart marks.
+- In Light, Dark and Dusk every icon button has a transparent background and border at rest, on hover and with its menu open.
+- The Agent home in Dusk is black with stars and the moon, and no blue glow rises from the bottom.
+
+## 21.14 Less on screen: details behind an ⓘ (owner's decision, 2026-12-14)
+
+The owner found Analytics, Deployments, Domains and a service's Overview too crowded for an ordinary user, especially on a phone, and had to scroll far to reach the requests themselves. The rule: each list shows what most people need to tell its rows apart, and the rest of a row is one tap or hover away behind an ⓘ. Where 13, 32.18, 32.33, 37.1 or other sections disagree with this one, this section wins.
+
+**The ⓘ button.**
+- A bare 12px or 14px info icon in grey, with a 24px hit area and no box (21.13). Hover brightens it to the text color.
+- With a mouse, hovering it opens a small bubble after a moment; moving into the bubble keeps it open, so its text can be selected. Keyboard focus opens it too.
+- A click or tap pins it open, and a second click, a click elsewhere, Escape or leaving the page closes it. On touch screens a tap is the only way to open it.
+- The bubble is 12px text on the raised color, with a strong line, 6px corners and a shadow, at most 20rem wide and always 8px inside the window. It sits under the icon, or above it when there is no room below, and follows the icon while the page scrolls.
+- A list's bubble is a two-column list of labels in grey and values. Labels with no value are left out.
+- Clicking or pressing Enter on a row's ⓘ never opens that row's drawer or link.
+- Screen readers hear the button by name ("More about this request") and the bubble as its description.
+
+**Analytics.**
+- Two views under the title, as a segmented control: **Overview** (the numbers, charts and top lists) and **Requests** (the request log, with its count). The choice is kept in the address (`?view=requests`), and the filters apply to both. Clear filters keeps the view.
+- The request log's columns are Time, Request (the method in small grey type before the host and path), Status, Project · service, Country and an ⓘ with the client, the country's full name, the server and how long it took. The header reads "Project · service" at every width.
+- On phones each request is two lines: the request with its status, then the time, the service, the country and the ⓘ.
+- The note on where countries come from and the note under the 95th percentile are ⓘ buttons beside their titles.
+
+**A project's Logs.**
+- The search sits on its own line on phones, then the range, a **Filters** button, Follow and Refresh on one line. Status, service, host and country are in the Filters panel, which stays open while you pick, as on Analytics. The button counts the filters in use and names them on hover.
+- On phones the summary shows only the three numbers side by side; the chart per hour is left out.
+
+**Deployments.**
+- The search and a **Filters** button on one line, with project, environment and status in the Filters panel and a Clear filters button while any is in use.
+- The columns are Service (with its project), Status (with "Current" beside it), Commit (the message only), Deployed and an ⓘ with the environment, branch, short commit, how it was started, how long it took (kept up to date while it runs) and, for a failed deploy, why it failed.
+- Below 1024px each deployment is two lines: the service and project with the status pills at the right, then the message, the time and the ⓘ.
+
+**Domains.**
+- Each hostname row shows the hostname with copy and visit, the service, and the DNS and HTTPS pills. Where its DNS is managed ("Your DNS provider", a zone), the project and environment, and the DNS and HTTPS notes are in the ⓘ beside Details.
+- On phones DNS and HTTPS share one line. The line repeating the page's description above the list is gone.
+
+**A service's Overview.**
+- The summary card shows Domain, Status and Source ("Docker · nginx:alpine", "GitHub · acme/shop"). The Source ⓘ holds the kind of source, the repository or image, the branch, the container and the port with where it came from (32.27b).
+- On phones the Domain takes the first line, and Status and Source share the second.
+- The ⓘ beside each section title (Source, Build, Deployments) is the same button.
+
+**Acceptance**
+- At 375px, the first request on Analytics' Requests view and on a project's Logs is above the middle of the first screen.
+- At 375px, no deployment row, hostname row or request row is more than three lines tall.
+- Every fact moved behind an ⓘ is still on the page, reachable by hover, keyboard focus and tap, and read out by screen readers.
+
+## 21.15 Buttons in the title row, one row of tabs, white switchers (owner's decision, 2026-12-14)
+
+The owner found a service page on a phone hard to use: the service's buttons sat on a row of their own under its tabs, and the project's Overview, Services and Logs tabs stayed above the service's own tabs. The rule: a page's buttons belong in its title row, beside the back arrow and the name, and a page never stacks two rows of tabs. Where 6.2, 21.10 or other sections disagree with this one, this section wins.
+
+**Title rows.**
+- A service page's title row holds the back arrow, the name and every action at the right. The strip under it holds only the service's tabs.
+- On phones (below 640px) the title row keeps the main action (Deploy or Redeploy), Cancel while a deploy runs, and Visit or Create URL. Reload (redeploy), Start, Stop, Reload and Terminal move under a **More** button (an icon button, 21.13) at the row's end. More is left out when there is nothing to put in it.
+- A deployment's page and a preview's page work the same way. On phones the deployment's Open service and Redeploy this version, and the preview's Open on phone and Redeploy, move under More.
+- Firewall keeps its **Server** dropdown and Strict mode in its title row; its tabs sit in the strip under it.
+- On phones, Domains keeps Add domain and More beside its title, with the description on the line under both. Analytics keeps Refresh and Settings beside its title, with "Recording requests" and "Last refreshed" on the line under it.
+
+**One row of tabs.**
+- While a service is open (its tabs, or one of its previews), the project's row of tabs (Overview, Services, Logs, shown below 1024px) is left out. The back arrow returns to Services. On wider screens the project's column stays beside the page.
+
+**Switchers.**
+- In Dark and Dusk, the chosen part of every switcher is white (#fafafa) with black text: tabs, segmented controls (Analytics' Overview and Requests, Logs' Requests and App output, the Members switches), the time range and the status choices in Filters panels. A count inside the chosen part is dark grey on a faint grey box. Light is unchanged. Lists in menus and the navigation keep their own highlight.
+- A switcher with only one choice isn't shown. The Projects page has no "All" switcher: search and sort share one line, also on phones.
+
+**Project Overview on phones.**
+- For now the canvas is left out on phones. Overview opens on All services, and the Domains page has the DNS records.
+- On the canvas, a domain card whose server's address isn't known says "pointing to the server's public IPv4 address" in plain words, not as code.
+
+**Notifications.**
+- The bell's panel is the title and Channels over a hairline, then rows with no boxes: each deployment is two lines, the service with its project and the status in colored text, then the message alone and when it finished ("Today, 8:55 PM"). The environment, short commit and how it started are the row's hover title; the full date is the time's. The unread dot sits in the row's left margin. An invitation keeps "Role: …" and "Expires: …", its time in the same short form.
+
+**Not built yet.**
+- Infrastructure → Firewall (37.2, 37.3) and an app's pull request previews (33.1) have no control-plane side yet. A development server shows them so they can be worked on. A production build leaves them out: no Firewall menu item, no Previews tab, and their addresses answer "Page not found". They come back once their backends exist (`lib/unfinished.ts`).
+
+**Acceptance**
+- At 375px, on every page with a title row, every visible button in that row is on the same line as the title.
+- At 375px, a service page shows exactly one row of tabs.
+- In Dark and Dusk, every chosen tab or segment has a white fill and black text.

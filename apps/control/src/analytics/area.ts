@@ -7,7 +7,9 @@ import {
   type AnalyticsSettingsRequest,
   AppError,
   COUNTRY_VALUE_PATTERN,
+  deletedExceptNote,
   describeTaskSchedule,
+  HOST_SERVER,
   NO_SERVICE,
   nextRunAfter,
   pageRangeText,
@@ -16,6 +18,7 @@ import {
   STATUS_CLASSES,
   type StatusClass,
   summarize,
+  unreadServersNote,
 } from "@nearzero/shared";
 import { sql } from "kysely";
 import { z } from "zod";
@@ -37,19 +40,21 @@ import {
   movedByCleanup,
   recordCountries,
 } from "./countries.ts";
-import { readerFor } from "./reader.ts";
+import { keepReaders, readerFor } from "./reader.ts";
+import { type LogSource, logSources, saveSourceState, sourceStates } from "./sources.ts";
 // The table types this area adds to the database type.
 import type {} from "./tables.ts";
 
 /**
- * Analytics (spec 13): the requests the Nearzero host's router handled. Instance administrators
- * see every workspace's; anyone else who may see Analytics (owners and admins, and members with
- * "See Analytics") sees only the requests to their own services' hostnames, and every total,
- * chart, busiest host and country counts only those (spec 32.13). Recording is on by default;
- * turning it on or off recreates the router in the background; a cleanup schedule keeps the
- * newest 10,000 requests; "Delete all request logs" empties the log and is audited: those three
- * are the install's, so for instance administrators only. Requests to apps on other servers are
- * not counted yet.
+ * Analytics (spec 13): the requests the routers of the Nearzero host and of every server whose
+ * setup finished handled (spec 37.1), each router's log read on its own (sources.ts). Instance
+ * administrators see every workspace's; anyone else who may see Analytics (owners and admins,
+ * and members with "See Analytics") sees only the requests to their own services' hostnames,
+ * from any server, and every total, chart, busiest host and country counts only those (spec
+ * 32.13). Recording is on by default and applies to every router; turning it on or off
+ * recreates each router in the background; a cleanup schedule keeps each log's newest 10,000
+ * requests; "Delete all request logs" empties every connected server's log and is audited:
+ * those three are the install's, so for instance administrators only.
  */
 
 export const CLEANUP_JOB = "analytics.cleanup";
@@ -77,8 +82,34 @@ async function settingsRow(db: Db) {
   return db.selectFrom("analytics_setting").selectAll().executeTakeFirstOrThrow();
 }
 
-async function settingsView(db: Db): Promise<AnalyticsSettings> {
+/**
+ * One line from each request log's note ("web-2: …"), or just the note when the host is the
+ * only one, as before servers were read (spec 37.1). Null when none has a note.
+ */
+function notesText(
+  sources: readonly LogSource[],
+  noteOf: (source: LogSource) => string | null,
+): string | null {
+  const notes = sources.flatMap((source) => {
+    const note = noteOf(source);
+    return note ? [sources.length > 1 ? `${source.name}: ${note}` : note] : [];
+  });
+  return notes.length > 0 ? notes.join(" ") : null;
+}
+
+/** What a router that isn't connected and hasn't taken the setting shows (spec 37.1). */
+const NOT_CONNECTED_NOTE = "not connected; it takes the setting when its runner connects.";
+
+async function settingsView(
+  db: Db,
+  online?: (target: string) => boolean,
+): Promise<AnalyticsSettings> {
   const row = await settingsRow(db);
+  const sources = await logSources(db);
+  const states = await sourceStates(
+    db,
+    sources.map((source) => source.target),
+  );
   const iso = (value: Date | null) => (value ? new Date(value).toISOString() : null);
   return {
     enabled: row.enabled,
@@ -88,8 +119,15 @@ async function settingsView(db: Db): Promise<AnalyticsSettings> {
     nextCleanupAt: iso(row.next_cleanup_at),
     lastCleanupAt: iso(row.last_cleanup_at),
     lastCleanupError: row.last_cleanup_error,
-    appliedAt: iso(row.applied_at),
-    applyError: row.apply_error,
+    // The host's, as before (spec 13.1); each router's problem is in applyError.
+    appliedAt: iso(states.get(HOST_TARGET)?.applied_at ?? null),
+    // Each router's problem, and (when it's known who is connected) each router that isn't
+    // and so hasn't taken the setting yet.
+    applyError: notesText(sources, (source) => {
+      const state = states.get(source.target);
+      if (state?.apply_error) return state.apply_error;
+      return online && !online(source.target) && !state?.applied_at ? NOT_CONNECTED_NOTE : null;
+    }),
   };
 }
 
@@ -130,11 +168,88 @@ export const analyticsQuerySchema = z.object({
     .refine((value) => !value || value === NO_SERVICE || SERVICE_ID.test(value), {
       message: "Pick a service from the list.",
     }),
+  /** One server's id, or "host" for the Nearzero host (spec 37.1). */
+  server: z
+    .string()
+    .trim()
+    .max(64)
+    .optional()
+    .transform((value) => value?.toLowerCase() || undefined)
+    .refine((value) => !value || value === HOST_SERVER || SERVICE_ID.test(value), {
+      message: "Pick a server from the list.",
+    }),
+  /** One hostname, matched whole (a project's Logs, spec 37.1). */
+  host: z
+    .string()
+    .trim()
+    .max(253)
+    .optional()
+    .transform((value) => value?.toLowerCase() || undefined)
+    .refine((value) => !value || HOSTNAME.test(value), {
+      message: "Pick a host from the list.",
+    }),
   page: z.coerce.number().int().min(1).max(100_000).default(1),
   sort: z.enum(["time-desc", "time-asc"]).default("time-desc"),
 });
 
+const HOSTNAME = /^[a-z0-9_.\-[\]:]+$/;
+
 const SERVICE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * A server the table and the filter name (spec 37.1): "host" or the server's id. Someone who
+ * isn't an instance administrator gets the name only of servers they may see.
+ */
+export interface AnalyticsServerView {
+  id: string;
+  name: string;
+}
+
+function serverViews(
+  sources: readonly LogSource[],
+  actor: WorkspaceActor,
+): Map<string | null, AnalyticsServerView> {
+  const views = new Map<string | null, AnalyticsServerView>();
+  for (const source of sources) {
+    const visible =
+      source.serverId === null ||
+      actor.isInstanceAdmin ||
+      (source.workspaceId === actor.workspace.id &&
+        actor.access.can("server.see", { kind: "server", id: source.serverId }));
+    views.set(source.serverId, {
+      id: source.serverId ?? HOST_SERVER,
+      name: visible ? source.name : ANALYTICS_MESSAGES.otherServer,
+    });
+  }
+  return views;
+}
+
+/**
+ * Reads every request log (spec 37.1), each on its own, so one that can't be read doesn't stop
+ * the others. Says which weren't connected and which couldn't be read, in the sources' order.
+ */
+async function readSources(
+  services: ControlServices,
+  sources: readonly LogSource[],
+): Promise<{ offline: LogSource[]; failed: { source: LogSource; reason: string }[] }> {
+  const outcome = await Promise.all(
+    sources.map(async (source) => {
+      if (!services.runners.isOnline(source.target)) return { source, state: "offline" as const };
+      try {
+        await readerFor(source.target).sync(services.runners);
+        return { source, state: "read" as const };
+      } catch (error) {
+        return { source, state: "failed" as const, reason: reasonOf(error) };
+      }
+    }),
+  );
+  return {
+    offline: outcome.filter((item) => item.state === "offline").map((item) => item.source),
+    failed: outcome.flatMap((item) =>
+      item.state === "failed" ? [{ source: item.source, reason: item.reason }] : [],
+    ),
+  };
+}
 
 /**
  * A service the table and the filter name (spec 32.33). Project and environment ids come only
@@ -147,6 +262,8 @@ export interface AnalyticsServiceView {
   environment: string | null;
   projectId: string | null;
   environmentId: string | null;
+  /** The project's id for grouping only, also for another workspace's service; never linked. */
+  projectKey: string | null;
 }
 
 /**
@@ -198,6 +315,9 @@ async function serviceViews(
             environment: row.environment,
             projectId: here ? row.project_id : null,
             environmentId: here ? row.environment_id : null,
+            // Groups another workspace's services by their own project, for instance
+            // administrators who see them, without linking to it from this workspace.
+            projectKey: row.project_id,
           }
         : {
             id: row.id,
@@ -206,6 +326,7 @@ async function serviceViews(
             environment: null,
             projectId: null,
             environmentId: null,
+            projectKey: null,
           },
     );
   }
@@ -218,6 +339,7 @@ async function serviceViews(
         environment: null,
         projectId: null,
         environmentId: null,
+        projectKey: null,
       });
     }
   }
@@ -275,18 +397,23 @@ export async function analyticsPage(
   if (!parsed.success) {
     const country = parsed.error.issues.some((issue) => issue.path[0] === "country");
     const service = parsed.error.issues.some((issue) => issue.path[0] === "service");
+    const server = parsed.error.issues.some((issue) => issue.path[0] === "server");
     throw new AppError(
       "invalid_request",
       country
         ? "That isn't a country the filter knows. Pick one from the list."
         : service
           ? ANALYTICS_MESSAGES.unknownService
-          : "Check the filters and try again.",
+          : server
+            ? ANALYTICS_MESSAGES.unknownServer
+            : "Check the filters and try again.",
       country
         ? { fields: { country: "Pick a country from the list." } }
         : service
           ? { fields: { service: "Pick a service from the list." } }
-          : undefined,
+          : server
+            ? { fields: { server: "Pick a server from the list." } }
+            : undefined,
     );
   }
   const query = parsed.data;
@@ -301,22 +428,31 @@ export async function analyticsPage(
     });
   }
   const window = rangeWindow(query.range as AnalyticsRange, now, custom);
-  const settings = await settingsView(services.db);
-  const reader = readerFor(HOST_TARGET);
+  const settings = await settingsView(services.db, (target) => services.runners.isOnline(target));
+  const sources = await logSources(services.db);
+  keepReaders(new Set(sources.map((source) => source.target)));
+  // A router that never got the recording setting (a server set up while its runner stayed
+  // connected) gets it now (spec 37.1).
+  void applyWhereMissing(services, sources, settings.enabled);
+  const { offline, failed } = await readSources(services, sources);
+  const readers = sources.map((source) => readerFor(source.target));
+  // The page's error is for when nothing could be read; otherwise the note names the servers
+  // that couldn't be (spec 37.1). With the host alone, it reads as it did before servers were.
+  const unread = offline.length + failed.length;
   let readError: string | null = null;
-  if (services.runners.isOnline(HOST_TARGET)) {
-    try {
-      await reader.sync(services.runners);
-    } catch (error) {
-      readError = reasonOf(error);
-    }
-  } else {
-    readError = ANALYTICS_MESSAGES.runnerAway;
+  if (unread === sources.length) {
+    readError =
+      offline.length === sources.length
+        ? sources.length === 1
+          ? ANALYTICS_MESSAGES.runnerAway
+          : ANALYTICS_MESSAGES.noneConnected
+        : ((failed[0] as { reason: string }).reason ?? null);
   }
   // Each request's country, saved when it was recorded; any the recorder hasn't reached yet
   // are recorded now (spec 32.20).
   try {
-    await reader.fillCountries(countryResolver(services));
+    const resolve = countryResolver(services);
+    for (const reader of readers) await reader.fillCountries(resolve);
   } catch (error) {
     services.log.warn("couldn't read the countries of requests", { error });
   }
@@ -324,10 +460,28 @@ export async function analyticsPage(
   // instance administrator sees only the requests to their own services (32.13).
   const consoleHost = await consoleHostname(services);
   const hosts = await analyticsHosts(services, actor);
-  const entries = hosts
-    ? reader.entries().filter((entry) => hosts.has(entry.host.toLowerCase()))
-    : reader.entries();
+  const all = readers.flatMap((reader) => reader.entries());
+  const entries = hosts ? all.filter((entry) => hosts.has(entry.host.toLowerCase())) : all;
   const manage = actor.access.can("analytics.manage");
+  const servers = serverViews(sources, actor);
+  // Only servers this person may see are named in the note; the host always is.
+  const noteNames = (list: readonly LogSource[]) =>
+    list
+      .map((source) => servers.get(source.serverId)?.name ?? source.name)
+      .filter((name) => name !== ANALYTICS_MESSAGES.otherServer);
+  // Nothing read and not all offline, from more than one server: name what went wrong where,
+  // only with names this person may see; failing that, the read's own reason stays.
+  if (readError !== null && unread === sources.length && failed.length > 0 && sources.length > 1) {
+    const named = unreadServersNote(
+      noteNames(offline),
+      noteNames(failed.map((item) => item.source)),
+    );
+    if (named) readError = named;
+  }
+  const note =
+    readError === null && unread > 0
+      ? unreadServersNote(noteNames(offline), noteNames(failed.map((item) => item.source)))
+      : "";
   const summary = summarize(entries, {
     from: window.from,
     to: window.to,
@@ -335,6 +489,8 @@ export async function analyticsPage(
     statuses: query.status,
     ...(query.country ? { country: query.country } : {}),
     ...(query.service ? { service: query.service } : {}),
+    ...(query.server ? { server: query.server } : {}),
+    ...(query.host ? { host: query.host } : {}),
     excludeHosts: consoleHost ? [consoleHost.toLowerCase()] : [],
   });
   const ordered = query.sort === "time-asc" ? [...summary.entries].reverse() : summary.entries;
@@ -349,15 +505,23 @@ export async function analyticsPage(
     ...(query.service && query.service !== NO_SERVICE ? [query.service] : []),
   ]);
   const serviceOf = (id: string | null) => (id ? (named.get(id) ?? null) : null);
+  // Every entry's server is a source read above; one deleted meanwhile is "Another server".
+  const serverOf = (id: string | null | undefined): AnalyticsServerView =>
+    servers.get(id ?? null) ?? { id: id ?? HOST_SERVER, name: ANALYTICS_MESSAGES.otherServer };
+  const pickedServer = query.server
+    ? serverOf(query.server === HOST_SERVER ? null : query.server)
+    : null;
   return {
-    /** When the log was read for this answer: the page's "Last refreshed" (spec 32.33). */
+    /** When the logs were read for this answer: the page's "Last refreshed" (spec 32.33). */
     readAt: new Date(now).toISOString(),
     recording: {
       enabled: settings.enabled,
       message: settings.enabled ? ANALYTICS_MESSAGES.recording : ANALYTICS_MESSAGES.off,
-      runnerOnline: services.runners.isOnline(HOST_TARGET),
+      /** Whether any router's log could be read (spec 37.1). */
+      runnerOnline: offline.length < sources.length,
     },
-    settings,
+    // Which router hasn't taken the setting, and why a cleanup didn't run, are the install's.
+    settings: manage ? settings : { ...settings, applyError: null, lastCleanupError: null },
     /** Recording, cleanup and "Delete all" are for instance administrators (spec 13). */
     can: { manage },
     window: {
@@ -379,6 +543,14 @@ export async function analyticsPage(
     })),
     selectedService:
       query.service && query.service !== NO_SERVICE ? serviceOf(query.service) : null,
+    /** What the server filter offers, the busiest first (spec 37.1). */
+    serverChoices: summary.serverChoices.map((item) => ({
+      value: item.serverId ?? HOST_SERVER,
+      server: serverOf(item.serverId),
+      requests: item.requests,
+      errors: item.errors,
+    })),
+    selectedServer: pickedServer,
     countryTable: countryTableInfo(services.log),
     table: {
       entries: rows.map((entry) => ({
@@ -393,6 +565,8 @@ export async function analyticsPage(
         country: entry.country ?? null,
         /** Null: the request reached no service (spec 32.33). */
         service: serviceOf(entry.serviceId),
+        /** The server whose router answered (spec 37.1). */
+        server: serverOf(entry.serverId),
         fields: entry.fields,
       })),
       page,
@@ -402,13 +576,15 @@ export async function analyticsPage(
       rangeText: pageRangeText(page, ANALYTICS_PAGE_SIZE, total),
       sort: query.sort,
     },
-    // The log file itself is the install's: its size is told only to those who manage it.
+    // The log files themselves are the install's: their size is told only to those who manage
+    // them.
     source: {
-      sizeBytes: manage ? reader.sizeBytes : null,
-      limited: reader.limited,
+      sizeBytes: manage ? readers.reduce((sum, reader) => sum + reader.sizeBytes, 0) : null,
+      limited: readers.some((reader) => reader.limited),
       error: readError,
     },
-    note: ANALYTICS_MESSAGES.otherServers,
+    /** The servers whose newest requests couldn't be read (spec 37.1); empty when none. */
+    note,
   };
 }
 
@@ -417,38 +593,74 @@ export async function analyticsSettings(
   actor: WorkspaceActor,
 ): Promise<AnalyticsSettings> {
   await requireAnalyticsSettings(actor);
-  return settingsView(services.db);
+  return settingsView(services.db, (target) => services.runners.isOnline(target));
 }
 
-/** Tells the host's runner whether its router logs requests. */
-export async function applyLogging(services: ControlServices, enabled: boolean): Promise<boolean> {
-  if (!services.runners.isOnline(HOST_TARGET)) return false;
+/** Tells one runner (the host's or a server's) whether its router logs requests. */
+export async function applyLogging(
+  services: ControlServices,
+  target: string,
+  enabled: boolean,
+): Promise<boolean> {
+  if (!services.runners.isOnline(target)) return false;
   try {
-    await services.runners.command(
-      HOST_TARGET,
-      "access-log.configure",
-      { enabled },
-      { timeoutMs: 30_000 },
-    );
-    await services.db
-      .updateTable("analytics_setting")
-      .set({ applied_at: sql<Date>`now()`, apply_error: null })
-      .execute();
+    // The setting can change while a command is on its way (a page load giving a router the
+    // setting it read, as someone turns logging off): after each command the setting is read
+    // again, and sent again if it moved, so the router ends with the setting as it is now.
+    let value = enabled;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await services.runners.command(
+        target,
+        "access-log.configure",
+        { enabled: value },
+        { timeoutMs: 30_000 },
+      );
+      const now = (await settingsRow(services.db)).enabled;
+      if (now === value) break;
+      value = now;
+    }
+    await saveSourceState(services.db, target, { applied_at: new Date(), apply_error: null });
     return true;
   } catch (error) {
-    await services.db
-      .updateTable("analytics_setting")
-      .set({ apply_error: reasonOf(error) })
-      .execute();
+    await saveSourceState(services.db, target, { apply_error: reasonOf(error) });
     return false;
   }
 }
 
-/** When the host's runner connects it gets the setting (that is how "on by default" applies). */
-export async function onHostRunnerReady(services: ControlServices): Promise<void> {
+/** Gives the setting to every connected router that hasn't taken it yet and hasn't refused it. */
+async function applyWhereMissing(
+  services: ControlServices,
+  sources: readonly LogSource[],
+  enabled: boolean,
+): Promise<void> {
+  try {
+    const states = await sourceStates(
+      services.db,
+      sources.map((source) => source.target),
+    );
+    await Promise.all(
+      sources
+        .filter((source) => {
+          const state = states.get(source.target);
+          return (
+            services.runners.isOnline(source.target) && !state?.applied_at && !state?.apply_error
+          );
+        })
+        .map((source) => applyLogging(services, source.target, enabled)),
+    );
+  } catch (error) {
+    services.log.warn("couldn't give a router its request log setting", { error });
+  }
+}
+
+/**
+ * When a runner connects, the host's or a server's, it gets the setting: that is how "on by
+ * default" applies, and how a server that was offline catches up (spec 13.1, 37.1).
+ */
+export async function onLogRunnerReady(services: ControlServices, target: string): Promise<void> {
   const row = await settingsRow(services.db);
-  await applyLogging(services, row.enabled);
-  await scheduleCleanup(services.db).catch(() => {});
+  await applyLogging(services, target, row.enabled);
+  if (target === HOST_TARGET) await scheduleCleanup(services.db).catch(() => {});
 }
 
 export async function updateAnalyticsSettings(
@@ -479,38 +691,75 @@ export async function updateAnalyticsSettings(
         enabled: request.enabled,
         changed_by: actor.personId,
         changed_at: sql<Date>`now()`,
-        applied_at: null,
       })
+      .execute();
+    // Every router takes it again; one that is offline gets it when its runner connects.
+    await services.db
+      .updateTable("request_log_source")
+      .set({ applied_at: null, apply_error: null })
       .execute();
     await recordAudit(services.db, services.log, auditActor(actor), {
       action: request.enabled ? "analytics.logging-on" : "analytics.logging-off",
       workspaceId: null,
       target: { kind: "host", id: HOST_TARGET },
     });
-    // The router restarts in the background (spec 13.1); the runner answers at once.
-    void applyLogging(services, request.enabled);
+    // Each router restarts in the background (spec 13.1); the runners answer at once.
+    const enabled = request.enabled;
+    void logSources(services.db)
+      .then((sources) =>
+        Promise.all(sources.map((source) => applyLogging(services, source.target, enabled))),
+      )
+      .catch((error: unknown) =>
+        services.log.warn("couldn't give the routers the request log setting", { error }),
+      );
     message = request.enabled ? ANALYTICS_MESSAGES.turnedOn : ANALYTICS_MESSAGES.turnedOff;
   }
-  return { settings: await settingsView(services.db), message };
+  return {
+    settings: await settingsView(services.db, (target) => services.runners.isOnline(target)),
+    message,
+  };
 }
 
-/** "Delete all request logs" (spec 13.1): audited. */
+/**
+ * "Delete all request logs" (spec 13.1): empties every connected server's log (37.1), and is
+ * audited once. A server that isn't connected keeps its requests, and the answer says so.
+ */
 export async function deleteAllRequests(
   services: ControlServices,
   actor: WorkspaceActor,
 ): Promise<{ message: string }> {
   await requireAnalyticsSettings(actor);
-  if (!services.runners.isOnline(HOST_TARGET))
-    throw new AppError("unavailable", ANALYTICS_MESSAGES.runnerAway);
-  await services.runners.command(HOST_TARGET, "access-log.clear", {}, { timeoutMs: 60_000 });
-  readerFor(HOST_TARGET).reset();
-  await forgetCountries(services.db);
+  const sources = await logSources(services.db);
+  const online = sources.filter((source) => services.runners.isOnline(source.target));
+  if (online.length === 0) {
+    throw new AppError(
+      "unavailable",
+      sources.length === 1 ? ANALYTICS_MESSAGES.runnerAway : ANALYTICS_MESSAGES.noneConnected,
+    );
+  }
+  const cleared: string[] = [];
+  const kept = sources.filter((source) => !services.runners.isOnline(source.target));
+  let failure: unknown = null;
+  for (const source of online) {
+    try {
+      await services.runners.command(source.target, "access-log.clear", {}, { timeoutMs: 60_000 });
+      readerFor(source.target).reset();
+      cleared.push(source.target);
+    } catch (error) {
+      failure ??= error;
+      kept.push(source);
+    }
+  }
+  if (cleared.length === 0) throw failure;
+  await forgetCountries(services.db, cleared);
   await recordAudit(services.db, services.log, auditActor(actor), {
     action: "analytics.request-logs-deleted",
     workspaceId: null,
     target: { kind: "host", id: HOST_TARGET },
   });
-  return { message: ANALYTICS_MESSAGES.deleted };
+  const order = sources.map((source) => source.target);
+  kept.sort((a, b) => order.indexOf(a.target) - order.indexOf(b.target));
+  return { message: deletedExceptNote(kept.map((source) => source.name)) };
 }
 
 // ---- The cleanup schedule
@@ -544,21 +793,47 @@ export async function runCleanup(
   // A schedule changed since this job was booked: the newer booking does the work.
   if (!row.next_cleanup_at || new Date(row.next_cleanup_at).toISOString() !== dueAt) return;
   try {
+    // Every server's log, each on its own (spec 37.1); one that is offline is tried at the next
+    // run.
+    const sources = await logSources(services.db);
+    const online = sources.filter((source) => services.runners.isOnline(source.target));
     // The recorder reads to the end first, so its place moves with the cut (spec 32.20).
-    await recordCountries(services).catch(() => {});
-    const result = (await services.runners.command(
-      HOST_TARGET,
-      "access-log.trim",
-      { keepLines: ACCESS_LOG_KEEP_LINES },
-      { timeoutMs: 5 * 60_000 },
-    )) as { kept: number; removedBytes: number };
-    readerFor(HOST_TARGET).reset();
-    await movedByCleanup(services.db, result.removedBytes);
+    await recordCountries(
+      services,
+      online.map((source) => source.target),
+    ).catch(() => {});
+    const problems = new Map<string, string>();
+    for (const source of sources) {
+      if (!services.runners.isOnline(source.target)) {
+        problems.set(source.target, "Its runner wasn't connected, so it is cleaned up next time.");
+        continue;
+      }
+      try {
+        const result = (await services.runners.command(
+          source.target,
+          "access-log.trim",
+          { keepLines: ACCESS_LOG_KEEP_LINES },
+          { timeoutMs: 5 * 60_000 },
+        )) as { kept: number; removedBytes: number };
+        readerFor(source.target).reset();
+        await movedByCleanup(services.db, source.target, result.removedBytes);
+        log.info("request log cleaned up", { target: source.target, ...result });
+      } catch (error) {
+        problems.set(source.target, reasonOf(error));
+      }
+    }
+    for (const source of sources) {
+      await saveSourceState(services.db, source.target, {
+        cleanup_error: problems.get(source.target) ?? null,
+      });
+    }
     await services.db
       .updateTable("analytics_setting")
-      .set({ last_cleanup_at: sql<Date>`now()`, last_cleanup_error: null })
+      .set({
+        last_cleanup_at: sql<Date>`now()`,
+        last_cleanup_error: notesText(sources, (source) => problems.get(source.target) ?? null),
+      })
       .execute();
-    log.info("request log cleaned up", result);
   } catch (error) {
     await services.db
       .updateTable("analytics_setting")

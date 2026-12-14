@@ -43,7 +43,7 @@
   }
 
   ::selection {
-    background: color-mix(in srgb, var(--nz-text) 18%, transparent);
+    background: color-mix(in srgb, var(--nz-accent) 22%, transparent);
   }
 
   :root[data-theme="dusk"] ::selection {
@@ -181,7 +181,8 @@
   }
 }
 
-/* The Dusk sky: fixed stars behind everything, only in Dusk. */
+/* The Dusk sky: fixed stars on plain black behind everything, only in Dusk. No blue wash
+   (spec 21.13). */
 .nz-sky {
   display: none;
   position: fixed;
@@ -189,8 +190,7 @@
   z-index: 0;
   pointer-events: none;
   overflow: hidden;
-  background:
-    radial-gradient(120% 80% at 50% 120%, rgb(76 29 149 / 0.18), transparent 60%), var(--nz-page);
+  background: var(--nz-page);
 }
 
 :root[data-theme="dusk"] .nz-sky {

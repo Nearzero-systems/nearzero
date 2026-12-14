@@ -75,14 +75,29 @@ These change the look in 19.4 and 21.10 for the chat only. The rest of the conso
   - "+", Deep research, Send and Stop are round.
 - **Wording:** the row of a server command waiting for you reads "Asked you to run the command or not" (it read "Asked for you to…").
 
-## 35.3 The Analytics filters
+## 35.3 The Analytics filters (rewritten 2026-12-14)
 
-- **First line:** the host or path search, then the range ("24 hours", "3 days", "7 days", "30 days", "Custom"). The two day fields show only once Custom is picked.
-- **Second line:**
-  - The country and service filters. A filter in use is outlined and filled.
-  - Status is one group of four toggles, each with its colour's dot: 2xx green, 3xx blue, 4xx amber, 5xx red.
-- **Filters in use:** one chip each ("Country 🇮🇳 India ×"). A chip's link drops only that filter, and "Clear filters" drops them all.
-- Every control is 28px tall.
-- **On phones:** the range and the status toggles fill the width, and the two filters share a line.
+The owner found the filters wrapping over three lines at a 1000px window and asked for one line: the time and dates under one dropdown with a custom choice, Refresh as an icon, the rest under a Filters dropdown, and a way to clear the filters.
 
-The page's address and what it filters are unchanged.
+- **Title row:** "Analytics" with "Recording requests" (or "Request logging is off") on the left; on the right "Last refreshed 13:42:27" in small grey text (32.33), Refresh and Settings.
+  - Refresh is an outlined icon-only button with the refresh arrow. Its name is "Refresh"; "Last refreshed …" is its description and its hover text ("Refresh", then "Last refreshed 13:42:27 · 3 min ago" on a second line), kept current with the text. The arrow turns while the page is read again.
+- **One line under it**, left to right; it never wraps from 640px up:
+  - **The host or path search** ("Filter by host or path…"), taking the room left. Enter applies it (`q`).
+  - **The time button**, saying the range: "Last 24 hours", "Last 3 days", "Last 7 days" or "Last 30 days", or a custom range's days in the browser's time zone, "13 Dec – 14 Dec" ("13 Dec" for one day; with the years when a day isn't in this year). Its panel:
+    - the four presets as a menu, the one in use ticked. Picking one applies it at once (`range=24h|3d|7d|30d`). The arrow keys, Home and End move between them without picking; Space or Enter picks; picking the one in use only closes the panel.
+    - "Custom range": From and To date fields (they show the current range's days) and Apply. Apply sends the first day's start to the last day's end in the browser's own time (`range=custom&from=…T00:00:00.000&to=…T23:59:59.999&tz=<offset>`); a day left empty gets the focus instead. Enter in a day field applies too. Changing a day alone sends nothing.
+  - **Filters**, a button whose panel holds Country ("All countries", `country`), Project ("All projects", `project`), Service ("All services", `service`) and Status, the four toggles each with its colour's dot: 2xx green, 3xx blue, 4xx amber, 5xx red (multi-select, `status`). Each change applies at once, as before (a new project clears the service). The page that comes back opens the panel again with the same field focused, so several filters can be set in a row; Escape or a click elsewhere closes it.
+    - The button shows how many of the four are in use as a small blue count ("Filters 2"; screen readers hear "Filters 2 in use"), and names them on hover ("Country: 🇯🇵 Japan", "Status: 4xx, 5xx").
+  - **Clear filters**, a grey text button at the end, only while anything differs from the page as it first opens: the search, a range other than 24 hours, a country, project, service or status. It drops them all (and the sort), back to the page's plain address.
+- A button whose panel filters (a range other than 24 hours, any filter in Filters) is outlined and filled, as a filter in use is everywhere. A select in use in the Filters panel is too.
+- The chips of filters in use are gone: the time button, the count and the panel's fields show them.
+- Every control on the line is a 26px button or field (21.9a), and both panels are the console's menus and popovers (21.5), in Dusk with the moonlit top edge. Every colour is a theme token, so Light, Dark and Dusk each render right.
+- **On phones (under 640px):** the search fills a line of its own; the time button and Filters follow on the next, with Clear filters at its right. Nothing scrolls sideways, and the panels stay inside the screen.
+- Keyboard and screen readers: the buttons say they open a dialog and whether it is open; the time button reads "Time range: Last 24 hours"; opening a panel puts the focus on the range in use (or the first day of a custom range) or on the first filter, and Escape closes it and gives the focus back to its button.
+
+The page's address and what it filters are unchanged: the same parameters, sent as a GET form the console's router follows.
+
+**Acceptance (35.3, 2026-12-14)**
+
+- Unit tests: what the time button says for each preset, a custom range, one day, days in another year and days that can't be read; the toolbar's markup (one form, the panels' fields, the icon-only Refresh) and its one-line and phone styles.
+- Browser tests, in Light, Dark and Dusk at 375, 768, 1024, 1280 and 1440px: the search, the time button and Filters share one line from 768px up and wrap as above at 375px, inside the screen; the country filter in the Filters panel narrows the table, the panel opens again, and the button counts it with Clear filters at the end of the line; a preset by pointer and by keyboard, custom days with Apply, and Clear filters back to the plain address; a status toggle in the panel filters at once.

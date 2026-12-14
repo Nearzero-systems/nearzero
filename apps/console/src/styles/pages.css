@@ -1,15 +1,13 @@
 /* Page-level pieces: projects (spec 5.1, 5.2), sign-in and onboarding (spec 4.1, 4.3). */
 
 @layer components {
-  /* ---------- Projects list (spec 21.10) ---------- */
-  /* Three 373px cards to a row at 1440, 12px apart. */
+  /* ---------- Projects list (spec 21.10; the layout is in refresh-projects.css) ---------- */
   .nz-project-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
     gap: 12px;
   }
 
-  /* Two parts split by a hairline: the name with its menu, then created and the count. */
   .nz-project-card {
     position: relative;
     display: flex;
@@ -22,7 +20,7 @@
   }
 
   :root[data-theme="dusk"] .nz-project-card[data-openable="true"]:hover {
-    border-color: rgb(167 139 250 / 0.35);
+    border-color: rgb(123 155 255 / 0.35);
   }
 
   .nz-project-top {
@@ -61,42 +59,6 @@
     outline-offset: 2px;
   }
 
-  .nz-project-desc {
-    margin-top: 2px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: var(--nz-text-dim);
-  }
-
-  .nz-project-meta {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 4px 12px;
-    padding: 8px 12px;
-    color: var(--nz-text-dim);
-  }
-
-  .nz-project-meta > span {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .nz-project-menu {
-    position: relative;
-    z-index: 1;
-    flex: none;
-    margin: 0 -6px -4px 0;
-  }
-
-  .nz-project-menu .nz-btn--icon svg {
-    width: 14px;
-    height: 14px;
-  }
-
   .nz-list-foot {
     margin-top: 12px;
     color: var(--nz-text-dim);
@@ -123,13 +85,13 @@
     background-position: 0 0;
   }
 
+  /* Neutral grey dots on black in Dark and Dusk (spec 21.13). */
   :root[data-tone="dark"] .nz-canvas {
-    --nz-canvas-dot: #28282c;
+    --nz-canvas-dot: #282828;
     --nz-database-line: #1b3f53;
   }
 
   :root[data-theme="dusk"] .nz-canvas {
-    --nz-canvas-dot: #28282b;
     --nz-database-line: #23465a;
   }
 
@@ -326,8 +288,9 @@
     min-width: 156px;
   }
 
-  /* Service lists (spec 21.10): the Overview's "All services" card and the Services page's
-     edge-to-edge rows. A row is the name with its type under it and the status in grey. */
+  /* Service lists (spec 05 5.2, 21.12): the Overview's "All services" card and the Services
+     page's edge-to-edge rows. A row is a type tile, the name with its type under it, the last
+     deploy, the status pill and (on the Services page) a menu; the whole row opens the service. */
   .nz-services-head {
     display: flex;
     align-items: center;
@@ -354,86 +317,264 @@
 
   .nz-service-row {
     position: relative;
-    display: flex;
+    display: grid;
+    grid-template-columns: 32px minmax(0, 1fr) minmax(0, 1fr) auto auto;
     align-items: center;
-    gap: 12px;
-    min-width: 0;
-    min-height: 58px;
-    padding: 10px 12px;
+    column-gap: 14px;
+    min-height: 64px;
+    padding: 12px 12px 12px 16px;
     border-top: 1px solid var(--nz-line);
+    transition: background-color 0.12s ease;
+  }
+
+  .nz-services--card .nz-service-row {
+    grid-template-columns: 32px minmax(0, 1fr) minmax(0, 1fr) auto;
+    padding-right: 16px;
   }
 
   .nz-service-row:first-child {
     border-top: 0;
   }
 
-  .nz-services--page .nz-service-row .nz-row-check {
-    margin-right: 4px;
+  .nz-service-row:hover {
+    background: color-mix(in srgb, var(--nz-hover) 55%, transparent);
   }
 
-  .nz-service-main {
+  /* The type tile: the service's kind, in a 32px rounded square (databases keep their tint). */
+  .nz-service-tile {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border: 1px solid var(--nz-line-strong);
+    border-radius: 8px;
+    background: var(--nz-muted);
+    color: var(--nz-text-dim);
+    transition:
+      border-color 0.15s ease,
+      background-color 0.15s ease,
+      border-radius 0.15s ease;
+  }
+
+  .nz-service-tile[data-glyph="database"] {
+    border-color: var(--nz-database-line);
+  }
+
+  .nz-service-glyph {
+    transition: opacity 0.12s ease;
+  }
+
+  .nz-service-tick {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    color: #ffffff;
+    opacity: 0;
+    transition: opacity 0.12s ease;
+  }
+
+  .nz-service-main,
+  .nz-service-deploy {
     display: flex;
-    flex: 1;
     flex-direction: column;
-    gap: 6px;
+    gap: 3px;
     min-width: 0;
   }
 
   .nz-service-name {
     overflow: hidden;
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 500;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  /* On the Overview card the whole row opens the service. */
-  .nz-services--card .nz-service-name::after {
+  /* The whole row opens the service; the menu sits above the link. */
+  .nz-service-name::after {
     content: "";
     position: absolute;
     inset: 0;
   }
 
-  .nz-services--card .nz-service-row:hover {
-    background: color-mix(in srgb, var(--nz-hover) 50%, transparent);
+  .nz-service-name.nz-row-link:hover {
+    text-decoration: none;
   }
 
-  .nz-service-kind {
-    font-size: 11px;
+  .nz-service-kind,
+  .nz-service-deploy-when {
+    overflow: hidden;
+    font-size: 12px;
     line-height: 16px;
     color: var(--nz-text-dim);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .nz-service-deploy-title {
+    display: flex;
+    gap: 6px;
+    min-width: 0;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--nz-text);
+  }
+
+  .nz-service-deploy-message {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .nz-service-deploy-commit {
+    flex: none;
+    font-family: var(--nz-font-code);
+    font-size: 11px;
+    color: var(--nz-text-faint);
   }
 
   .nz-service-status {
-    flex: none;
-    font-size: 11px;
+    justify-self: end;
+    white-space: nowrap;
+  }
+
+  .nz-service-more {
+    position: relative;
+    z-index: 1;
+  }
+
+  /* Select mode: no checkboxes on screen; the row itself is the target. */
+  .nz-service-pick {
+    display: none;
+  }
+
+  [data-selecting] .nz-service-pick {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    display: block;
+    cursor: pointer;
+  }
+
+  [data-selecting] .nz-service-pick:has(input:disabled) {
+    cursor: not-allowed;
+  }
+
+  [data-selecting] .nz-service-row:has(input:disabled) {
+    opacity: 0.45;
+  }
+
+  [data-selecting] .nz-service-more {
+    visibility: hidden;
+  }
+
+  [data-selecting] .nz-service-tile {
+    width: 22px;
+    height: 22px;
+    justify-self: center;
+    border-color: var(--nz-text-faint);
+    border-radius: 999px;
+    background: transparent;
+  }
+
+  [data-selecting] .nz-service-glyph {
+    opacity: 0;
+  }
+
+  [data-selecting] .nz-service-row:has(input:checked) {
+    background: var(--nz-accent-tint);
+    box-shadow: inset 2px 0 0 var(--nz-accent);
+  }
+
+  /* In Dark and Dusk a picked row takes a neutral fill; its edge and ticked circle stay blue
+     (spec 21.13). */
+  :root[data-tone="dark"] [data-selecting] .nz-service-row:has(input:checked) {
+    background: var(--nz-hover);
+  }
+
+  [data-selecting] .nz-service-row:has(input:checked) .nz-service-tile {
+    border-color: var(--nz-accent);
+    background: var(--nz-accent);
+  }
+
+  [data-selecting] .nz-service-row:has(input:checked) .nz-service-tick {
+    opacity: 1;
+  }
+
+  [data-selecting] .nz-service-row:has(input:focus-visible) {
+    outline: 2px solid var(--nz-focus-ring);
+    outline-offset: -2px;
+  }
+
+  /* The floating bar for the picked services, held at the bottom of the window while the list
+     scrolls. */
+  .nz-select-bar {
+    position: sticky;
+    bottom: 20px;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    width: max-content;
+    max-width: calc(100% - 32px);
+    margin: 20px auto;
+    padding: 6px 6px 6px 14px;
+    border: 1px solid var(--nz-line-strong);
+    border-radius: 12px;
+    background: var(--nz-raised);
+    box-shadow:
+      0 16px 40px -12px rgb(0 0 0 / 0.35),
+      0 2px 8px rgb(0 0 0 / 0.08);
+    animation: nz-select-bar-in 0.18s ease-out;
+  }
+
+  .nz-select-bar[hidden] {
+    display: none;
+  }
+
+  .nz-select-count {
+    margin-right: 10px;
+    font-size: 12px;
     line-height: 16px;
-    color: var(--nz-text-dim);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
 
-  .nz-service-status[data-status="fail"] {
-    color: var(--nz-danger-text);
+  @keyframes nz-select-bar-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
   }
 
-  .nz-services--page .nz-service-status {
-    margin-right: 16px;
-  }
+  /* Phones: the last deploy moves under the type line, and the pill and menu stay at the right. */
+  @media (max-width: 639.98px) {
+    .nz-service-row,
+    .nz-services--card .nz-service-row {
+      grid-template-columns: 32px minmax(0, 1fr) auto auto;
+      row-gap: 6px;
+    }
 
-  .nz-bulk-bar {
-    gap: 8px;
-    min-height: 39px;
-    padding: 6px 12px;
-  }
+    .nz-services--card .nz-service-row {
+      grid-template-columns: 32px minmax(0, 1fr) auto;
+    }
 
-  .nz-bulk-bar [data-selected-count] {
-    flex: 1;
-  }
+    .nz-service-deploy {
+      display: none;
+    }
 
-  /* "Delete selected": red text on a hairline outline, faded until something is ticked. */
-  .nz-btn.nz-bulk-delete {
-    color: var(--nz-danger-text);
-  }
+    .nz-select-bar {
+      width: auto;
+      max-width: none;
+      margin: 16px 12px;
+    }
 
-  .nz-btn.nz-bulk-delete:disabled {
-    opacity: 0.55;
+    .nz-select-count {
+      flex: 1;
+    }
   }
 
   /* Sign-in, invitation and onboarding are drawn in auth.css; forms and facts are shared. */
@@ -476,12 +617,19 @@
 }
 
 /* At 640px and below the canvas becomes a list: no lines, no dragging, swipes scroll the page.
-   Each app is followed by its domain cards, indented 16px, then the databases. */
+   Each app is followed by its domain cards, indented 16px, then the databases. For now phones
+   leave the canvas out (spec 21.15): Overview opens on All services, and Domains has the DNS
+   records. The list rules stay for when it comes back. */
 @media (max-width: 640px) {
   .nz-canvas {
+    display: none;
     min-height: 0;
     overflow: visible;
     padding: 12px;
+  }
+
+  .nz-canvas + .mt-3 {
+    margin-top: 0;
   }
 
   .nz-canvas-stage {

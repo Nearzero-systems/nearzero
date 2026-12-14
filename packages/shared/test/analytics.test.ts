@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   ANALYTICS_MAX_BUCKETS,
+  deletedExceptNote,
   deleteLogsWarning,
   durationText,
   lastRefreshedText,
@@ -14,6 +15,7 @@ import {
   rangeWindow,
   serviceIdOfRequest,
   summarize,
+  unreadServersNote,
 } from "../src/index.ts";
 
 /** Analytics aggregation (spec 13.2): parsing, stats, chart buckets, busiest hosts. */
@@ -232,6 +234,25 @@ describe("summarize (spec 13.2 stats, chart, hosts, table)", () => {
     expect(summary.hosts.map((host) => host.host)).toEqual(["app.example.com"]);
     expect(summary.entries).toHaveLength(100);
   });
+
+  test("a picked host is matched whole: never a longer name that holds it (spec 37.1)", () => {
+    const mixed = [
+      entry(T0 + 1000, 200, 1, "shop.example.com", "/checkout"),
+      entry(T0 + 2000, 200, 1, "Shop.example.com:443", "/cart"),
+      entry(T0 + 3000, 200, 1, "admin.shop.example.com", "/checkout"),
+      entry(T0 + 4000, 200, 1, "old-shop.example.com", "/checkout"),
+    ];
+    const picked = summarize(mixed, { ...window, host: "shop.example.com" });
+    expect(picked.stats.requests).toBe(2);
+    expect(picked.entries.map((item) => item.path).sort()).toEqual(["/cart", "/checkout"]);
+    // With a search too, both must match.
+    const searched = summarize(mixed, {
+      ...window,
+      host: "shop.example.com",
+      search: "shop.example.com/check",
+    });
+    expect(searched.entries.map((item) => item.host)).toEqual(["shop.example.com"]);
+  });
 });
 
 describe("words", () => {
@@ -341,6 +362,61 @@ describe("which service each request went to (spec 32.33)", () => {
     );
     expect(lastRefreshedText(at, new Date(2026, 11, 11, 15, 50, 0))).toBe(
       "Last refreshed 13:42:07 · 2 hours ago",
+    );
+  });
+});
+
+describe("which server answered each request (spec 37.1)", () => {
+  const SERVER = "6f1c2d3e-4a5b-4c6d-8e9f-0a1b2c3d4e5f";
+  const onServer = (at: number, status: number, serverId: string | null) => ({
+    ...entry(at, status, 10),
+    serverId,
+  });
+  const entries = [
+    onServer(T0 + 1_000, 200, null),
+    onServer(T0 + 2_000, 500, null),
+    onServer(T0 + 3_000, 200, SERVER),
+    onServer(T0 + 4_000, 404, SERVER),
+    onServer(T0 + 5_000, 200, SERVER),
+  ];
+  const window = { from: T0, to: T0 + HOUR };
+
+  test('the server filter keeps one server\'s requests; the host is "host"', () => {
+    expect(summarize(entries, { ...window, server: SERVER }).stats.requests).toBe(3);
+    expect(summarize(entries, { ...window, server: "host" }).stats.requests).toBe(2);
+    expect(summarize(entries, window).stats.requests).toBe(5);
+  });
+
+  test("the server filter offers every server whatever is picked, the busiest first", () => {
+    const choices = summarize(entries, { ...window, server: "host" }).serverChoices;
+    expect(choices).toEqual([
+      { serverId: SERVER, requests: 3, errors: 1 },
+      { serverId: null, requests: 2, errors: 1 },
+    ]);
+    // The other filters narrow it.
+    expect(summarize(entries, { ...window, statuses: ["5xx"] }).serverChoices).toEqual([
+      { serverId: null, requests: 1, errors: 1 },
+    ]);
+  });
+
+  test("the note names the servers that couldn't be read, and Delete all the ones it missed", () => {
+    expect(unreadServersNote([])).toBe("");
+    expect(unreadServersNote(["web-2"])).toBe(
+      "web-2 isn't connected, so its newest requests can't be read right now.",
+    );
+    expect(unreadServersNote(["web-2", "web-3", "db-1"])).toBe(
+      "web-2, web-3 and db-1 aren't connected, so their newest requests can't be read right now.",
+    );
+    // A connected server whose read failed is never called "not connected".
+    expect(unreadServersNote([], ["web-2"])).toBe(
+      "web-2 couldn't be read just now, so its newest requests aren't shown. Try again in a moment.",
+    );
+    expect(unreadServersNote(["db-1"], ["web-2", "web-3"])).toBe(
+      "db-1 isn't connected, so its newest requests can't be read right now. web-2 and web-3 couldn't be read just now, so their newest requests aren't shown. Try again in a moment.",
+    );
+    expect(deletedExceptNote([])).toBe("Deleted every recorded request");
+    expect(deletedExceptNote(["web-2", "web-3"])).toBe(
+      "Deleted every recorded request. web-2 and web-3 aren't connected, so their requests stay until you delete them again.",
     );
   });
 });

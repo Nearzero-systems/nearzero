@@ -1,0 +1,41 @@
+---
+import { qrSvg } from "../../lib/qr.ts";
+import Button from "../ui/Button.astro";
+import CopyButton from "../ui/CopyButton.astro";
+import Dialog from "../ui/Dialog.astro";
+
+/**
+ * "Open on your phone" for a preview (board PreviewDetail): a QR code of its address, drawn on
+ * the server (lib/qr.ts), and the address with Copy. Opened by `data-dialog-open="nz-preview-phone"`.
+ */
+interface Props {
+  url: string;
+}
+
+const { url } = Astro.props;
+const svg = qrSvg(url);
+const src = svg ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}` : null;
+---
+
+<Dialog
+  id="nz-preview-phone"
+  title="Open on your phone"
+  description="Scan with the camera. Anyone with the link can open this preview."
+>
+  <div class="nz-pv-phone">
+    {
+      src && (
+        <div class="nz-qr">
+          <img src={src} alt={`QR code of ${url}`} width="160" height="160" />
+        </div>
+      )
+    }
+    <div class="nz-pv-phone-url">
+      <span class="nz-code nz-truncate" title={url}>{url}</span>
+      <CopyButton text={url} what="address" />
+    </div>
+  </div>
+  <div class="nz-dialog-foot">
+    <Button variant="outline" data-dialog-close>Close</Button>
+  </div>
+</Dialog>

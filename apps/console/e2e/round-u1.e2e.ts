@@ -805,8 +805,13 @@ describe("spec 32.26: Domains → Hostnames in two parts", () => {
       expect(await part("automatic").isHidden()).toBe(true);
       const hosts = (id: "custom" | "automatic") =>
         part(id).locator("[data-hostname-row] .nz-host-cell .nz-text-link").allTextContents();
+      // Where each one's DNS is managed: in the row's ⓘ beside Details (spec 21.14).
       const sources = (id: "custom" | "automatic") =>
-        part(id).locator("[data-hostname-row] td:first-child .nz-block").allTextContents();
+        part(id)
+          .locator("[data-hostname-row] .nz-hn-more .nz-infotip-fact")
+          .filter({ has: page.locator(".nz-infotip-label", { hasText: "Managed at" }) })
+          .locator(".nz-infotip-value")
+          .allTextContents();
       expect(await hosts("custom")).toEqual(["shop.example.org"]);
       expect(await sources("custom")).toEqual(["Your DNS provider"]);
       expect(await hosts("automatic")).toEqual([`a3f9c2b1.${labels.edge}.${DOMAIN}`]);

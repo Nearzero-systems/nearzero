@@ -1,11 +1,11 @@
 import {
   bellDeployments,
+  bellRowTitle,
   bellStatus,
   bellTime,
   deployDescription,
-  listTrigger,
 } from "../lib/deploys.ts";
-import { dateTime, fullDate } from "../lib/time.ts";
+import { calendarTime, fullDate } from "../lib/time.ts";
 
 /**
  * The notifications bell's badge (spec 11.5): pending invitations plus failed deployments since
@@ -166,19 +166,13 @@ function element<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-/** A card's one-line description, as DeployDescription.astro draws it (spec 32.18). */
+/** A row's message alone, as DeployDescription.astro draws it with no commit or trigger. */
 function descriptionElement(item: RecentAnswer["deployments"][number]): HTMLElement {
-  const text = deployDescription(item.title, item.shortCommit, listTrigger(item.trigger));
+  const text = deployDescription(item.title, null, null);
   const line = element("span", "nz-deploy-desc nz-bell-card-title");
   line.title = text.full;
   line.dataset.deployDesc = "";
   line.append(element("span", "nz-deploy-desc-text", text.message));
-  if (text.commit || text.trigger) {
-    const meta = element("span", "nz-deploy-desc-meta");
-    if (text.commit) meta.append(" · ", element("span", "nz-code", text.commit));
-    if (text.trigger) meta.append(` · ${text.trigger}`);
-    line.append(meta);
-  }
   return line;
 }
 
@@ -215,25 +209,24 @@ function drawDeployments(bell: HTMLElement, answer: RecentAnswer | null): void {
     const status = bellStatus(item.status);
     const card = element("a", "nz-bell-card");
     card.href = `/${encodeURIComponent(workspace)}/dashboard/deployments/${encodeURIComponent(item.id)}`;
-    card.title = `${item.service.name} in ${item.project.name} / ${item.environment.name}`;
+    card.title = bellRowTitle(item);
     if (item.status === "failed") card.dataset.bellFailure = String(at.getTime());
-    const pill = element("span", "", status.label);
-    pill.dataset.status = status.pill;
-    const time = element("time", "nz-dim", dateTime(at));
-    time.dateTime = at.toISOString();
-    time.dataset.timeFormat = "full";
-    time.title = fullDate(at);
-    const line = element("span", "nz-bell-card-status");
-    line.append(pill, time);
     const dot = element("span", "nz-bell-unread");
     dot.setAttribute("aria-label", "Unread");
     dot.hidden = true;
-    card.append(
-      element("span", "nz-bell-card-name nz-truncate", item.service.name),
-      descriptionElement(item),
-      line,
-      dot,
-    );
+    const name = element("span", "nz-bell-card-name nz-truncate", item.service.name);
+    name.append(element("span", "nz-bell-card-project", ` · ${item.project.name}`));
+    const state = element("span", "nz-bell-card-state", status.label);
+    state.dataset.status = status.pill;
+    const top = element("span", "nz-bell-card-top");
+    top.append(name, state);
+    const time = element("time", "nz-bell-card-time", calendarTime(at));
+    time.dateTime = at.toISOString();
+    time.dataset.timeFormat = "calendar";
+    time.title = fullDate(at);
+    const bottom = element("span", "nz-bell-card-bottom");
+    bottom.append(descriptionElement(item), time);
+    card.append(dot, top, bottom);
     wrap.append(card);
   }
   slot.replaceChildren(wrap);

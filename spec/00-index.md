@@ -50,8 +50,9 @@ Status: draft for the owner's review, written 2026-11-25 against the behavior of
 | 32 | [32-owner-requests-1-1.md](32-owner-requests-1-1.md) | The owner's requests for 1.1.0-dev (2026-11-29): server dialog tabs, plain hostnames, animated sidebar icons, Settings → Domain, policies in Add user, Resend key, removing 0.1.x, phone width |
 | 33 | [33-owner-requests-1-2.md](33-owner-requests-1-2.md) | The owner's requests for 1.2.0-dev (2026-12-04): pull request previews, rollbacks, app copies and several servers per app on the runner (no Swarm), and Analytics for every server (added 2026-12-05) |
 | 34 | [34-agent-on-servers.md](34-agent-on-servers.md) | An Agent that works on servers (2026-12-12): commands over SSH with each change approved, checks from the outside, secrets hidden in output |
-| 35 | [35-ip-block-chat-filters.md](35-ip-block-chat-filters.md) | After 1.3.0 (2026-12-12): requests to a server's IP address refused and not recorded, a friendlier Agent chat, tidier Analytics filters |
+| 35 | [35-ip-block-chat-filters.md](35-ip-block-chat-filters.md) | After 1.3.0 (2026-12-12): requests to a server's IP address refused and not recorded, a friendlier Agent chat, tidier Analytics filters (one line since 2026-12-14) |
 | 36 | [36-server-cleanup-now.md](36-server-cleanup-now.md) | After 1.4.0 (2026-12-13): Clean up now on every server, removing stopped containers Nearzero doesn't manage after listing them |
+| 37 | [37-firewall-and-request-logs.md](37-firewall-and-request-logs.md) | After 1.4.1 (2026-12-14): request logs on every server, then Firewall rules that save and publish, then the router applying them |
 
 ## Changes from today's product at a glance
 

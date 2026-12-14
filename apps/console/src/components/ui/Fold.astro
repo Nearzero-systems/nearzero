@@ -1,9 +1,11 @@
 ---
 import Icon from "./Icon.astro";
+import InfoTip from "./InfoTip.astro";
 
 /**
  * One collapsible row of a service page's body (spec 21.10): a 28px header with a 14px chevron,
- * the bold 12px label and an ⓘ with what the section holds, then its content. Folds stack inside
+ * the bold 12px label and an ⓘ with what the section holds (spec 21.14: on hover, focus or a
+ * tap), then its content. Folds stack inside
  * one bordered box (`.nz-folds`), split by hairlines. `danger` draws the label in red (Danger
  * zone). Anything in the `actions` slot sits at the right of the header.
  */
@@ -28,9 +30,7 @@ const headingId = id ? `${id}-title` : undefined;
     <h2 class="nz-fold-title" id={headingId}>{title}</h2>
     {
       info && (
-        <span class="nz-fold-info" title={info} aria-label={info} role="img">
-          <Icon name="info" size={12} />
-        </span>
+        <InfoTip label={`About ${title}`} text={info} size={12} class="nz-fold-info" />
       )
     }
     {Astro.slots.has("actions") && <span class="nz-fold-actions"><slot name="actions" /></span>}

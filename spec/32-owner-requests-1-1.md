@@ -803,13 +803,14 @@ The owner asked to see which service each request went to (in place of the Durat
   - Someone who isn't an instance administrator only ever sees requests to their own services (32.13), so only those names.
   - Duration stays in the request's detail and in the median and 95th percentile. The detail's Routing section starts with Service (with its project and environment); the router's own names follow as "Router" and "Router's service".
   - Phones: the service has a third line of its own under the time, so it never narrows the request on the first line.
-- **Service filter.** A select beside Country:
+  - Since Analytics covers every project, the column is headed "Project · service" and each name reads that way ("Checkout · checkout-api"), at every width. From 640 to 1279px names are cut at 7rem, so the Request cell stays wide enough for the hostname and the file name's end (32.19). (In 21.14 the method moved into the Request cell, and Client and Server into the row's ⓘ.)
+- **Service filter.** A select beside Country (in the toolbar's Filters panel since 35.3, 2026-12-14):
   - "All services", then every service with requests in the range under the other filters, the busiest first, each as "name (project · environment)". "No service" comes last among equals.
   - The service picked stays in the list even with no requests in the range.
   - Every number on the page follows it (stats, chart, busiest hosts, countries, table), and "Clear filters" clears it.
   - The API takes `service=<id>` or `service=none`. Anything else is a 400: "That isn't a service the filter knows. Pick one from the list."
 - **Refresh and Last refreshed.**
-  - Refresh reads the log again in place, keeping the filters, page and scroll position.
+  - Refresh reads the log again in place, keeping the filters, page and scroll position. Since 35.3 (2026-12-14) it is an icon-only button named "Refresh", with "Last refreshed …" as its description and hover text.
   - Beside it, "Last refreshed 13:42:27", in the browser's clock, from the time the control plane read the log. After a minute it adds "· 3 min ago" (then hours), updated every 15 seconds.
   - On phones they wrap under the title.
 

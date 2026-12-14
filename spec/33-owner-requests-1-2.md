@@ -241,6 +241,8 @@ What building the console settled (2026-12-11):
 
 ## 33.4 Analytics counts every server (added 2026-12-05)
 
+Built differently in 37.1 (2026-12-14): Nearzero reads each server's request log instead of each runner sending requests in batches.
+
 Since 32.21, nothing new is deployed on the Nearzero host. Analytics (13) reads only the host's router, so apps deployed after that change aren't counted. The owner chose to fix this in 1.2.0-dev rather than delay 1.1.0-dev.
 
 - **Every server's requests.** Each server's runner reads its own router's request log and sends the requests to Nearzero over the runner link (D1), in batches. Analytics shows them with the host's, with the same columns, filters, long-text cuts (32.19) and countries (32.20).

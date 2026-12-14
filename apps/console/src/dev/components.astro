@@ -189,7 +189,7 @@ const guideServices: ServiceView[] = [
         <Button variant="ghost">Ghost</Button>
         <Button variant="danger" icon="trash">Delete</Button>
         <Button variant="icon" icon="more" label="More actions" />
-        <Button variant="icon" outlined icon="refresh" label="Refresh" />
+        <Button variant="icon" icon="refresh" label="Refresh" />
         <Button variant="outline" href="#guide-buttons">Link button</Button>
       </div>
       <p class="nz-eyebrow mt-4 mb-2">Disabled</p>
@@ -413,8 +413,8 @@ const guideServices: ServiceView[] = [
     <section class="nz-card nz-section" aria-labelledby="guide-projects">
       <h2 id="guide-projects" class="nz-subtitle mb-3">Projects and canvas cards</h2>
       <div class="nz-project-grid">
-        <ProjectCard workspace={workspace.slug} project={sampleProject} now={now} />
-        <ProjectCard workspace={workspace.slug} project={lockedProject} now={now} />
+        <ProjectCard workspace={workspace.slug} project={sampleProject} />
+        <ProjectCard workspace={workspace.slug} project={lockedProject} />
       </div>
       <div class="nz-guide-grid mt-4">
         {

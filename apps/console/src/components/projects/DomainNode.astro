@@ -45,7 +45,8 @@ const state =
     {
       hostname.state === "needs-dns" && hostname.record && (
         <p class="nz-dim">
-          Add an A record <code>{hostname.record.name}</code> pointing to <code>{hostname.record.value}</code>.
+          Add an A record <code>{hostname.record.name}</code> pointing to{" "}
+          {hostname.record.value ? <code>{hostname.record.value}</code> : "the server's public IPv4 address"}.
         </p>
       )
     }

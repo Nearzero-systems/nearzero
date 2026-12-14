@@ -4,6 +4,8 @@ import { dnsPill, httpsPill, serviceLine } from "../../lib/domains.ts";
 import { servicePath } from "../../lib/routes.ts";
 import Button from "../ui/Button.astro";
 import CopyButton from "../ui/CopyButton.astro";
+import InfoFacts from "../ui/InfoFacts.astro";
+import InfoTip from "../ui/InfoTip.astro";
 import Menu from "../ui/Menu.astro";
 import MenuItem from "../ui/MenuItem.astro";
 import StatusPill from "../ui/StatusPill.astro";
@@ -18,7 +20,8 @@ import VisitButton from "../ui/VisitButton.astro";
  * with an ellipsis (whole in their title, and while their cell has keyboard focus), and so is a
  * long state such as "Waiting for another server's DNS record" (whole in its title, 32.29d);
  * from 640 to 1279px DNS and HTTPS share one column, headed "Status" on screen, each line
- * labelled; on phones each row stacks, each note on a line of its own. Its cells stay in their
+ * labelled; on phones each row stacks. Where its DNS is managed, the project and environment, and
+ * the DNS and HTTPS notes are in the row's ⓘ beside Details (spec 21.14). Its cells stay in their
  * own columns at every width, so a screen reader hears DNS and HTTPS as their headers; the labels
  * on screen are hidden from it, and the table names its roles outright since the grid changes
  * its display.
@@ -63,7 +66,6 @@ const { rows, workspace } = Astro.props;
               <CopyButton text={item.url} what="URL" />
               <VisitButton href={item.url} />
             </span>
-            <span class="nz-small nz-dim nz-block nz-truncate nz-hn-cut" title={item.sourceLabel}>{item.sourceLabel}</span>
           </td>
           <td role="cell" class="nz-hn-service" data-hostname-cell="service">
             {item.service ? (
@@ -73,7 +75,6 @@ const { rows, workspace } = Astro.props;
                 ) : (
                   <span class="nz-truncate nz-hn-cut" title={serviceName}>{serviceName}</span>
                 )}
-                <span class="nz-small nz-dim nz-truncate nz-hn-cut" title={line}>{line}</span>
               </span>
             ) : (
               <span class="nz-stack-sm">
@@ -91,13 +92,18 @@ const { rows, workspace } = Astro.props;
             <td role="cell" class:list={["nz-hn-state", `nz-hn-${column.key}`]} data-hostname-cell={column.key}>
               <span class="nz-hn-state-label nz-small nz-dim" aria-hidden="true">{column.label}</span>
               <StatusPill status={column.pill} label={column.state.label} title={column.state.label} />
-              {column.state.note && (
-                <span class="nz-small nz-dim nz-clamp-2 nz-hn-note" title={column.state.note}>{column.state.note}</span>
-              )}
             </td>
           ))}
           <td role="cell" class="nz-col-actions" data-hostname-cell="actions">
             <span class="flex gap-1 nz-hn-actions">
+              <InfoTip label={`More about ${item.hostname}`} class="nz-hn-more">
+                <InfoFacts facts={[
+                  ["Managed at", item.sourceLabel],
+                  ["Runs in", item.service ? line : null],
+                  ["DNS", item.dns.note],
+                  ["HTTPS", item.https.note],
+                ]} />
+              </InfoTip>
               <Button variant="ghost" data-hostname-details={item.id}>Details</Button>
               <Button variant="icon" icon="more" label={`Actions for ${item.hostname}`} popovertarget={menu} aria-haspopup="menu" aria-expanded="false" />
             </span>

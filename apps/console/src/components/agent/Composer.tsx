@@ -1,16 +1,19 @@
 import { AGENT_MESSAGES } from "@nearzero/shared/browser";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { composerHeight, enterSends, sendState } from "../../lib/agent/composer-rules.ts";
 import { fileSize } from "../../lib/agent/folding.ts";
 import { isWorking } from "../../lib/agent/turn-model.ts";
 import { Icon, useAgent, useStore } from "./context.tsx";
 import { ResearchKeyFields } from "./forms.tsx";
+import { PlusMenu } from "./PlusMenu.tsx";
 import type { ComposerFile } from "./store.ts";
 
 /**
  * The message box (spec 19.3, 21.10): it grows to about 8 lines; Enter sends on a computer and
- * Return adds a line on a phone (Ctrl/Cmd+Enter sends everywhere); files come from "+", a drop
- * or a paste and upload three at a time with progress; Deep research; one Send / Stop button.
+ * Return adds a line on a phone (Ctrl/Cmd+Enter sends everywhere), with no hint written out;
+ * "+" opens a menu (PlusMenu.tsx) with Upload a file, Projects, Servers, the response mode and
+ * Agent policies; files also come from a drop or a paste and upload three at a time with
+ * progress; Deep research shows as a chip while it is on; one Send / Stop button.
  * On the empty home it sits under the greeting (the home puts the disclaimer under the
  * starters); in a conversation it docks at the bottom with the disclaimer under it.
  */
@@ -98,6 +101,8 @@ export function Composer({
   const away = useAgent((state) => state.away && state.chat.turns.length > 0);
   const box = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const plus = useRef<HTMLButtonElement>(null);
+  const [menuAt, setMenuAt] = useState<DOMRect | null>(null);
   const [phone, setPhone] = useState(false);
   const [dragging, setDragging] = useState(false);
 
@@ -149,6 +154,29 @@ export function Composer({
   const placeholder = composer.quote
     ? AGENT_MESSAGES.placeholderWithQuote
     : AGENT_MESSAGES.placeholder;
+
+  const closeMenu = useCallback((refocus: boolean) => {
+    setMenuAt(null);
+    if (refocus) plus.current?.focus();
+  }, []);
+
+  // A name picked in the "+" menu goes in at the cursor, with spaces around it as needed.
+  const mention = (phrase: string) => {
+    const element = box.current;
+    const text = composer.text;
+    const start = element?.selectionStart ?? text.length;
+    const end = element?.selectionEnd ?? text.length;
+    const before = text.slice(0, start);
+    const after = text.slice(end);
+    const lead = before !== "" && !/\s$/.test(before) ? " " : "";
+    const trail = /^\s/.test(after) ? "" : " ";
+    const caret = before.length + lead.length + phrase.length + trail.length;
+    store.setText(`${before}${lead}${phrase}${trail}${after}`);
+    requestAnimationFrame(() => {
+      element?.focus();
+      element?.setSelectionRange(caret, caret);
+    });
+  };
 
   const submit = () => {
     if (action === "stop") return;
@@ -262,15 +290,31 @@ export function Composer({
         />
         <div className="nz-composer-row">
           <button
+            ref={plus}
             type="button"
-            className="nz-btn nz-btn--icon nz-btn--outline"
-            aria-label="Attach files"
-            title="Attach files"
+            className="nz-btn nz-btn--icon nz-plus"
+            aria-label="Add files and more"
+            title="Add files and more"
+            aria-haspopup="menu"
+            aria-expanded={menuAt !== null}
+            data-plus
             disabled={readOnly}
-            onClick={() => fileInput.current?.click()}
+            onClick={(event) => {
+              if (menuAt) closeMenu(false);
+              else setMenuAt(event.currentTarget.getBoundingClientRect());
+            }}
           >
             <Icon name="plus" />
           </button>
+          {menuAt && (
+            <PlusMenu
+              anchor={menuAt}
+              button={plus}
+              onClose={closeMenu}
+              onUpload={() => fileInput.current?.click()}
+              onMention={mention}
+            />
+          )}
           <input
             ref={fileInput}
             type="file"
@@ -284,18 +328,24 @@ export function Composer({
               if (files.length > 0) store.addFiles(files);
             }}
           />
-          <button
-            type="button"
-            className="nz-btn nz-btn--outline nz-toggle"
-            aria-pressed={composer.deepResearch}
-            disabled={readOnly}
-            onClick={() => store.toggleResearch()}
-          >
-            <Icon name="domains" />
-            Deep research
-          </button>
-          <span className="nz-composer-hint nz-small">
-            {composer.queued ? "Sends when the uploads finish" : AGENT_MESSAGES.sendHint}
+          {composer.deepResearch && (
+            <span className="nz-mode-chip" data-mode-chip>
+              <Icon name="research" size={14} />
+              Deep research
+              <button
+                type="button"
+                className="nz-mode-chip-x"
+                aria-label="Turn off Deep research"
+                title="Turn off Deep research"
+                disabled={readOnly}
+                onClick={() => store.toggleResearch()}
+              >
+                <Icon name="close" size={12} />
+              </button>
+            </span>
+          )}
+          <span className="nz-composer-hint nz-small" aria-live="polite">
+            {composer.queued ? "Sends when the uploads finish" : ""}
           </span>
           {action === "stop" ? (
             <button

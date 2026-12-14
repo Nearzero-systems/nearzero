@@ -72,9 +72,7 @@ const switcher = "nz-hostname-views";
         selected={view}
         data-hostname-views
       />
-    ) : (
-      <p class="nz-hostnames-intro">Every hostname Nearzero routes, the service behind it, and whether DNS and HTTPS are ready.</p>
-    )
+    ) : null
   }
   <form class="nz-toolbar nz-hostnames-tools" method="get" action={base} data-filter-form hidden={bare}>
     <input type="hidden" name="tab" value="hostnames" data-default="hostnames" />

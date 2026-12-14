@@ -1,0 +1,612 @@
+/*
+ * Pull request previews (board Main, PreviewDetail, PhonePreviews, PhonePreview): an application's
+ * Previews tab and a preview's own page. Flat, 1px lines, 6px corners (spec 21.1); colours only
+ * from the tokens, so Light, Dark and Dusk all follow. No servers on these pages.
+ */
+
+@layer components {
+  /* ---------- The Previews tab ---------- */
+  .nz-pv-intro .nz-empty {
+    padding: 48px 16px;
+  }
+
+  .nz-pv-intro .nz-empty-text {
+    max-width: 30rem;
+  }
+
+  /* Five facts in a row: on for which branch, open slots, memory, forks, not shared. */
+  .nz-pv-facts {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 12px 16px;
+    margin: 0;
+  }
+
+  .nz-pv-facts--below {
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--nz-line);
+  }
+
+  .nz-pv-open {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  /* One short bar per slot; the used ones are filled. */
+  .nz-pv-slots {
+    display: inline-flex;
+    gap: 3px;
+  }
+
+  .nz-pv-slots > span {
+    width: 14px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--nz-line-strong);
+  }
+
+  .nz-pv-slots > [data-used="true"] {
+    background: var(--nz-text);
+  }
+
+  .nz-pv-section {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .nz-pv-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+    min-height: 28px;
+  }
+
+  .nz-pv-title {
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 600;
+  }
+
+  .nz-pv-count {
+    color: var(--nz-text-dim);
+  }
+
+  .nz-pv-search {
+    flex: 0 1 18.75rem;
+    min-width: 0;
+    margin-left: auto;
+  }
+
+  .nz-pv-search > .nz-input {
+    width: 100%;
+  }
+
+  .nz-pv-none {
+    padding: 16px 0;
+    text-align: center;
+  }
+
+  /* ---------- An open pull request's card ---------- */
+  .nz-pv-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+    gap: 12px;
+  }
+
+  .nz-pv-card {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid var(--nz-card-line);
+    border-radius: 6px;
+    background: var(--nz-card);
+  }
+
+  .nz-pv-card[data-status="waiting"] {
+    border-style: dashed;
+    border-color: var(--nz-line-strong);
+    background: transparent;
+  }
+
+  /* The picture, or a panel saying what is happening, 16:9 like the page it stands for. */
+  .nz-pv-shot {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-width: 0;
+    margin: 6px 6px 0;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    border-radius: 4px;
+    background: var(--nz-code);
+    color: var(--nz-text-dim);
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  /* On a black card the picture's place keeps a quiet grey fill (spec 21.13). */
+  :root[data-tone="dark"] .nz-pv-shot {
+    background: var(--nz-muted);
+  }
+
+  .nz-pv-card[data-status="waiting"] .nz-pv-shot {
+    background: transparent;
+  }
+
+  .nz-pv-shot > img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: top left;
+  }
+
+  .nz-pv-shot-none {
+    margin: auto;
+    max-width: 100%;
+    padding: 0 12px;
+    overflow: hidden;
+    color: var(--nz-text-faint);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .nz-pv-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    padding: 0 14px;
+  }
+
+  .nz-pv-panel-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nz-pv-strong {
+    color: var(--nz-text);
+    font-weight: 500;
+  }
+
+  /* The four steps as thin bars: done, running, failed, still to come. */
+  .nz-pv-bars {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 3px;
+  }
+
+  .nz-pv-bars > span {
+    height: 3px;
+    border-radius: 2px;
+    background: var(--nz-line-strong);
+  }
+
+  .nz-pv-bars > [data-state="done"] {
+    background: var(--nz-text);
+  }
+
+  .nz-pv-bars > [data-state="running"] {
+    background: var(--nz-run-dot);
+  }
+
+  :root[data-theme="dusk"] .nz-pv-bars > [data-state="running"] {
+    background: var(--nz-progress);
+  }
+
+  .nz-pv-bars > [data-state="failed"] {
+    background: var(--nz-fail-dot);
+  }
+
+  .nz-pv-fail {
+    color: var(--nz-fail);
+    line-height: 18px;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-pv-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  /* The phone row's small marker in place of the panel. */
+  .nz-pv-mini {
+    display: none;
+  }
+
+  .nz-pv-body {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    padding: 10px 12px 12px;
+  }
+
+  .nz-pv-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .nz-pv-num {
+    color: var(--nz-text-dim);
+  }
+
+  .nz-pv-name,
+  .nz-pv-addr,
+  .nz-pv-meta {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .nz-pv-name {
+    font-weight: 500;
+  }
+
+  .nz-pv-name:hover {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .nz-pv-num-inline {
+    display: none;
+    font-weight: 400;
+  }
+
+  /* Closed pull requests: what happened wraps instead of widening the table. */
+  .nz-pv-closed .nz-pv-num {
+    margin-right: 4px;
+  }
+
+  .nz-pv-closed td.nz-pv-note {
+    min-width: 16rem;
+    white-space: normal;
+  }
+
+  /* ---------- A preview's page ---------- */
+  .nz-pv-heading.nz-title {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+  }
+
+  .nz-pv-heading-app:hover {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .nz-pv-heading-sep {
+    flex: none;
+    color: var(--nz-text-faint);
+    font-weight: 400;
+  }
+
+  .nz-pv-heading-name {
+    min-width: 0;
+    overflow: hidden;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .nz-pv-detail-head .nz-service-title > .nz-pill {
+    flex: none;
+  }
+
+  .nz-pv-split {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  /* The picture in a browser frame: three dots and the address over the page. */
+  .nz-pv-frame {
+    flex: 3 1 30rem;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .nz-pv-frame-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 30px;
+    padding: 0 10px;
+    border-bottom: 1px solid var(--nz-line);
+  }
+
+  .nz-pv-frame-bar > .nz-truncate {
+    flex: 1;
+    min-width: 0;
+    padding-right: 34px;
+    text-align: center;
+  }
+
+  .nz-pv-frame-dots {
+    display: flex;
+    flex: none;
+    gap: 5px;
+  }
+
+  .nz-pv-frame-dots > span {
+    width: 8px;
+    height: 8px;
+    border-radius: 9999px;
+    background: var(--nz-line-strong);
+  }
+
+  .nz-pv-frame-img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    object-position: top left;
+  }
+
+  .nz-pv-frame-wait {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    aspect-ratio: 16 / 9;
+    padding: 16px;
+    background: var(--nz-code);
+    text-align: center;
+  }
+
+  /* Deployment: the four steps, each a 38px row, with the build log under its step. */
+  .nz-pv-deploy {
+    flex: 2 1 21rem;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .nz-pv-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 37px;
+    padding: 0 14px;
+    border-bottom: 1px solid var(--nz-line);
+  }
+
+  .nz-pv-steps {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .nz-pv-step {
+    border-bottom: 1px solid var(--nz-line);
+  }
+
+  .nz-pv-step-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 38px;
+    padding: 0 14px;
+  }
+
+  .nz-pv-step-mark {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 14px;
+    height: 14px;
+  }
+
+  .nz-pv-step[data-state="done"] .nz-pv-step-mark {
+    color: var(--nz-ok-dot);
+  }
+
+  .nz-pv-step[data-state="failed"] .nz-pv-step-mark {
+    color: var(--nz-fail-dot);
+  }
+
+  .nz-pv-step[data-state="waiting"] .nz-pv-step-name {
+    color: var(--nz-text-faint);
+  }
+
+  .nz-pv-step-dot {
+    width: 12px;
+    height: 12px;
+    border: 1.5px dashed var(--nz-text-faint);
+    border-radius: 9999px;
+  }
+
+  .nz-pv-step-name {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nz-pv-step-time {
+    flex: none;
+  }
+
+  .nz-log.nz-pv-log {
+    min-height: 0;
+    max-height: 16rem;
+    margin: 0 14px 12px;
+  }
+
+  .nz-pv-deploy-note {
+    margin: 0;
+    padding: 10px 14px;
+  }
+
+  /* Open on your phone: the QR code over the address and Copy. */
+  .nz-pv-phone {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    margin-top: 12px;
+  }
+
+  .nz-pv-phone-url {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+    padding: 3px 3px 3px 10px;
+    border: 1px solid var(--nz-line);
+    border-radius: 6px;
+  }
+
+  .nz-pv-phone-url > .nz-truncate {
+    flex: 1;
+    min-width: 0;
+  }
+
+  /* ---------- Narrower screens ---------- */
+  @media (max-width: 1023.98px) {
+    .nz-pv-facts {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  /* Phones: two facts a row (one on a preview's page); each open pull request is one row of a
+     list: a small picture, the title over branch · author · time, and the status at the end. */
+  @media (max-width: 639.98px) {
+    .nz-pv-facts {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    /* A preview's facts read as label and value rows. */
+    .nz-pv-facts--detail {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 12px;
+    }
+
+    .nz-pv-facts--detail > .nz-fact {
+      flex-direction: row;
+      align-items: baseline;
+      gap: 12px;
+    }
+
+    .nz-pv-facts--detail > .nz-fact > dt {
+      flex: 0 0 6.5rem;
+    }
+
+    .nz-pv-facts--detail > .nz-fact > dd {
+      flex: 1;
+    }
+
+    .nz-pv-author {
+      display: none;
+    }
+
+    .nz-pv-search {
+      flex: 1 1 100%;
+      margin-left: 0;
+    }
+
+    .nz-pv-grid {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0;
+      overflow: hidden;
+      border: 1px solid var(--nz-card-line);
+      border-radius: 6px;
+      background: var(--nz-card);
+    }
+
+    .nz-pv-card,
+    .nz-pv-card[data-status="waiting"] {
+      display: grid;
+      grid-template-columns: 72px minmax(0, 1fr) auto;
+      grid-template-rows: auto auto;
+      align-items: center;
+      column-gap: 12px;
+      row-gap: 2px;
+      padding: 12px;
+      border: 0;
+      border-bottom: 1px solid var(--nz-line);
+      border-radius: 0;
+      background: transparent;
+    }
+
+    .nz-pv-card:last-child {
+      border-bottom: 0;
+    }
+
+    .nz-pv-shot {
+      grid-column: 1;
+      grid-row: 1 / span 2;
+      align-items: center;
+      width: 72px;
+      margin: 0;
+      border: 1px solid var(--nz-line);
+    }
+
+    .nz-pv-card[data-status="waiting"] .nz-pv-shot {
+      border-style: dashed;
+      border-color: var(--nz-line-strong);
+    }
+
+    .nz-pv-panel,
+    .nz-pv-shot-none {
+      display: none;
+    }
+
+    .nz-pv-mini {
+      display: grid;
+      place-items: center;
+    }
+
+    .nz-pv-mini > .nz-code {
+      color: var(--nz-fail);
+      font-size: 11px;
+    }
+
+    .nz-pv-body,
+    .nz-pv-line {
+      display: contents;
+    }
+
+    .nz-pv-card .nz-pv-num,
+    .nz-pv-card .nz-pv-addr {
+      display: none;
+    }
+
+    .nz-pv-num-inline {
+      display: inline;
+    }
+
+    .nz-pv-name {
+      grid-column: 2;
+      grid-row: 1;
+    }
+
+    .nz-pv-meta {
+      grid-column: 2;
+      grid-row: 2;
+    }
+
+    .nz-pv-card .nz-pill {
+      grid-column: 3;
+      grid-row: 1 / span 2;
+    }
+
+    .nz-pv-frame,
+    .nz-pv-deploy {
+      flex-basis: 100%;
+    }
+  }
+}

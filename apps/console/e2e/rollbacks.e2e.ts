@@ -268,12 +268,14 @@ describe("Redeploy this version (spec 33.2)", () => {
 
     await open(page, deploymentPath(web.a));
     const actions = page.locator(".nz-service-actions");
-    const buttons = await actions.locator(".nz-btn").allTextContents();
+    // On a desktop every action is a button in the title row; More is for phones only.
+    const buttons = await actions.locator(".nz-btn:visible").allTextContents();
     expect(buttons.map((text) => text.trim())).toEqual([
       "Open service",
       "Redeploy",
       "Redeploy this version",
     ]);
+    expect(await actions.locator(".nz-head-more").isHidden()).toBe(true);
     const dialog = page.locator("#nz-confirm-action");
     await actions.getByRole("button", { name: "Redeploy this version" }).click();
     await dialog.waitFor({ state: "visible" });
@@ -450,7 +452,8 @@ describe("Versions kept for rollback (spec 33.2, 33.2a)", () => {
     expect(await line.locator(".nz-kept-images-wait").count()).toBe(1);
     await fold.locator("summary").click();
     await line.filter({ hasText: "Kept images use" }).waitFor({ timeout: 30_000 });
-    expect((await line.textContent())?.trim()).toBe("Kept images use 1.25 GB on web-1.");
+    // A project's pages name no server (servers live under Infrastructure).
+    expect((await line.textContent())?.trim()).toBe("Kept images use 1.25 GB on its server.");
 
     const field = fold.getByRole("spinbutton", { name: KEEP_VERSIONS_LABEL });
     expect(await field.inputValue()).toBe("5");
@@ -592,6 +595,23 @@ describe("phone width (spec 21.8, 32.9)", () => {
       await shot(small, `phone-list-${theme}.png`);
       await small.keyboard.press("Escape");
 
+      // An earlier version's page on a phone: Redeploy in the title row, and Open service and
+      // Redeploy this version under More, inside the screen.
+      await open(small, deploymentPath(web.a));
+      const head = small.locator(".nz-service-actions");
+      expect(
+        (await head.locator(".nz-btn:visible").allTextContents()).map((text) => text.trim()),
+      ).toEqual(["Redeploy", ""]);
+      await head.getByRole("button", { name: "More actions for this deployment" }).tap();
+      const headMenu = small.locator("#nz-deployment-more");
+      await headMenu.waitFor({ state: "visible" });
+      expect(
+        (await headMenu.getByRole("menuitem").allTextContents()).map((text) => text.trim()),
+      ).toEqual(["Open service", "Redeploy this version"]);
+      const headBox = await headMenu.boundingBox();
+      expect(headBox && headBox.x >= 0 && headBox.x + headBox.width <= 375).toBe(true);
+      await small.keyboard.press("Escape");
+
       // The panel's menu, beside its row.
       await open(small, servicePath(web.id));
       const item = small.locator(`[data-deploy-item="${web.a}"]`);
@@ -611,7 +631,8 @@ describe("phone width (spec 21.8, 32.9)", () => {
       await dialog.getByRole("button", { name: "Cancel" }).tap();
 
       await open(small, servicePath(web.id, "settings"));
-      await small.locator("#nz-deploy-settings summary").tap();
+      // A tap on the title opens the fold; its ⓘ (spec 21.14) sits near the middle on a phone.
+      await small.locator("#nz-deploy-settings summary .nz-fold-title").tap();
       await small
         .locator("[data-kept-images]")
         .filter({ hasText: "Kept images use" })

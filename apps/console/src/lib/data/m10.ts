@@ -93,6 +93,15 @@ export interface AnalyticsServiceView {
   environment: string | null;
   projectId: string | null;
   environmentId: string | null;
+  /** The project's id for grouping only, also for another workspace's service; never linked. */
+  projectKey?: string | null;
+}
+
+/** A server whose router answered (spec 37.1): "host" or its id, and its name. */
+export interface AnalyticsServerView {
+  id: string;
+  /** "Another server" for a server the viewer wasn't given. */
+  name: string;
 }
 
 export interface AnalyticsEntryView {
@@ -108,6 +117,8 @@ export interface AnalyticsEntryView {
   country: string | null;
   /** Null: the request reached no service (spec 32.33). */
   service: AnalyticsServiceView | null;
+  /** The server whose router answered (spec 37.1). */
+  server: AnalyticsServerView;
   fields: Record<string, unknown>;
 }
 
@@ -146,6 +157,14 @@ export interface AnalyticsPageView {
     errors: number;
   }[];
   selectedService: AnalyticsServiceView | null;
+  /** What the server filter offers (spec 37.1): `value` is "host" or the server's id. */
+  serverChoices: {
+    value: string;
+    server: AnalyticsServerView;
+    requests: number;
+    errors: number;
+  }[];
+  selectedServer: AnalyticsServerView | null;
   countryTable: {
     available: boolean;
     builtAt: string | null;
@@ -162,6 +181,7 @@ export interface AnalyticsPageView {
   };
   /** The log's size is told only to instance administrators (spec 32.13). */
   source: { sizeBytes: number | null; limited: boolean; error: string | null };
+  /** The servers whose newest requests couldn't be read (spec 37.1); empty when none. */
   note: string;
   /** Recording, cleanup and "Delete all" are for instance administrators (spec 13, 32.13). */
   can: { manage: boolean };
@@ -228,6 +248,8 @@ export function m10Data(ctx: DataContext): M10Data {
         "status",
         "country",
         "service",
+        "server",
+        "host",
         "page",
         "sort",
       ]) {

@@ -222,7 +222,8 @@ describe("the rules that make it (spec 32.19)", () => {
 
   test("the page, the drawer and the busy hosts use the one-line rule", () => {
     expect(page).toContain("<CutText text={requestText(entry.host, entry.path, url)} />");
-    expect(page).toContain("<CutText text={valueText(entry.client)} />");
+    // The client is in the row's ⓘ (spec 21.14), whole.
+    expect(page).toContain('["Client", entry.client]');
     expect(page).toContain("<CutText text={hostText(host.host)} />");
     expect(drawer).toContain("data-request-copy-url");
     expect(client).toContain("copyText(requestUrl(current)");

@@ -185,10 +185,12 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
     restart: () => createApp({ db: test.db, log: silentLogger, services }),
     browser: (browserOptions) => linkBrowser(new Browser(harness.app, browserOptions), harness),
     async reset() {
-      await sql`
-        truncate person, workspace, install_state, attempt_record, audit_event,
-          workspace_old_slug, sign_in_challenge restart identity cascade
-      `.execute(test.db);
+      await truncating(() =>
+        sql`
+          truncate person, workspace, install_state, attempt_record, audit_event,
+            workspace_old_slug, sign_in_challenge restart identity cascade
+        `.execute(test.db),
+      );
       outside.emails.length = 0;
       outside.resendStatus = 200;
       outside.firecrawl = 200;
@@ -218,6 +220,23 @@ export interface Reply {
 const browserHarness = new WeakMap<Browser, Harness>();
 
 /** Remembers which harness a browser talks to, for helpers that also write to its database. */
+/**
+ * Runs a test's truncate again when Postgres picks it as a deadlock's victim. A runner from the
+ * test before can still be finishing its connect work (giving its router the request log
+ * setting, spec 37.1), which writes a row the truncate empties; that work gives up on its own.
+ * Only tests truncate, so only they need this.
+ */
+export async function truncating(run: () => Promise<unknown>): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await run();
+      return;
+    } catch (error) {
+      if (attempt >= 5 || (error as { code?: string }).code !== "40P01") throw error;
+    }
+  }
+}
+
 export function linkBrowser(browser: Browser, harness: Harness): Browser {
   browserHarness.set(browser, harness);
   return browser;

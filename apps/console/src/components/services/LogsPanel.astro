@@ -1,5 +1,5 @@
 ---
-import type { ServiceDetail } from "../../lib/data/index.ts";
+import type { ServiceView } from "../../lib/data/index.ts";
 import Button from "../ui/Button.astro";
 import Fold from "../ui/Fold.astro";
 import Icon from "../ui/Icon.astro";
@@ -13,14 +13,20 @@ import Icon from "../ui/Icon.astro";
  * (`containers`) it is a section with "Container", a full-width picker reading "Select a
  * container", and the box saying so until one is picked; the line count, since, search, follow,
  * Copy and Download then show along the top of the box, not in a toolbar row of their own.
+ * A project's Logs page (App output) titles the fold with the service and keeps its status lines
+ * free of server words (`plain`, client/runtime-logs.ts), as project pages name no servers.
  */
 interface Props {
-  service: ServiceDetail;
+  service: Pick<ServiceView, "id" | "name" | "appName" | "status">;
   /** Compose: the section, whose picker lists the stack's containers. */
   containers?: boolean;
+  /** The fold's title (default "Logs"). */
+  title?: string;
+  /** Status lines without server words. */
+  plain?: boolean;
 }
 
-const { service, containers = false } = Astro.props;
+const { service, containers = false, title = "Logs", plain = false } = Astro.props;
 const never = service.status === "idle";
 const id = service.id;
 const emptyText = `${service.name} hasn't been deployed, so it has no output. Its live log shows here once it runs.`;
@@ -34,11 +40,12 @@ const emptyText = `${service.name} hasn't been deployed, so it has no output. It
       aria-labelledby={`nz-logs-${id}`}
       data-runtime-logs={never ? undefined : id}
       data-logs-pick
+      data-logs-plain={plain ? "" : undefined}
       data-service-name={service.appName}
     >
       <div class="nz-cs-section-head">
         <div class="min-w-0">
-          <h2 class="nz-cs-title" id={`nz-logs-${id}`}>Logs</h2>
+          <h2 class="nz-cs-title" id={`nz-logs-${id}`}>{title}</h2>
           <p class="nz-cs-desc">Watch the logs of the application in real time</p>
         </div>
       </div>
@@ -102,10 +109,11 @@ const emptyText = `${service.name} hasn't been deployed, so it has no output. It
   ) : (
     <div class="nz-folds">
       <Fold
-        title="Logs"
+        title={title}
         info="Live output of the running container."
         open
         data-runtime-logs={never ? undefined : id}
+        data-logs-plain={plain ? "" : undefined}
         data-service-name={service.appName}
       >
         {never ? (
