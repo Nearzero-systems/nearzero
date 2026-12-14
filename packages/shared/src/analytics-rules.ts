@@ -83,15 +83,29 @@ export const ANALYTICS_MESSAGES = {
  * Under the requests table (spec 37.1): the servers whose request logs couldn't be read for
  * this page, by name. Empty when every one was read.
  */
-export function unreadServersNote(names: readonly string[]): string {
-  if (names.length === 0) return "";
-  const list =
-    names.length === 1
-      ? (names[0] as string)
-      : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-  return names.length === 1
-    ? `${list} isn't connected, so its newest requests can't be read right now.`
-    : `${list} aren't connected, so their newest requests can't be read right now.`;
+export function unreadServersNote(
+  names: readonly string[],
+  failedNames: readonly string[] = [],
+): string {
+  const join = (list: readonly string[]) =>
+    list.length === 1
+      ? (list[0] as string)
+      : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
+  // Not connected: no runner to ask. Failed: connected, but the read itself didn't work, so it
+  // never says "isn't connected" for a server that is.
+  const away =
+    names.length === 0
+      ? ""
+      : names.length === 1
+        ? `${join(names)} isn't connected, so its newest requests can't be read right now.`
+        : `${join(names)} aren't connected, so their newest requests can't be read right now.`;
+  const failed =
+    failedNames.length === 0
+      ? ""
+      : failedNames.length === 1
+        ? `${join(failedNames)} couldn't be read just now, so its newest requests aren't shown. Try again in a moment.`
+        : `${join(failedNames)} couldn't be read just now, so their newest requests aren't shown. Try again in a moment.`;
+  return [away, failed].filter(Boolean).join(" ");
 }
 
 /** The "Delete all request logs" toast when some servers weren't connected (spec 37.1). */
@@ -310,6 +324,11 @@ export interface AnalyticsFilter {
   service?: string;
   /** One server's id, or HOST_SERVER; empty means every server (spec 37.1). */
   server?: string;
+  /**
+   * One hostname, matched whole and without its port ("shop.example.com" never counts
+   * "admin.shop.example.com"); empty means every host. A project's Logs picks one (spec 37.1).
+   */
+  host?: string;
 }
 
 export interface AnalyticsStats {
@@ -385,6 +404,7 @@ export function matchesFilter(entry: RequestEntry, filter: AnalyticsFilter): boo
   if (filter.excludeHosts?.length && filter.excludeHosts.includes(bareHost(entry.host))) {
     return false;
   }
+  if (filter.host && bareHost(entry.host) !== bareHost(filter.host)) return false;
   const statuses = filter.statuses ?? [];
   if (statuses.length > 0) {
     const kind = statusClassOf(entry.status);

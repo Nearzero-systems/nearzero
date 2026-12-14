@@ -234,6 +234,25 @@ describe("summarize (spec 13.2 stats, chart, hosts, table)", () => {
     expect(summary.hosts.map((host) => host.host)).toEqual(["app.example.com"]);
     expect(summary.entries).toHaveLength(100);
   });
+
+  test("a picked host is matched whole: never a longer name that holds it (spec 37.1)", () => {
+    const mixed = [
+      entry(T0 + 1000, 200, 1, "shop.example.com", "/checkout"),
+      entry(T0 + 2000, 200, 1, "Shop.example.com:443", "/cart"),
+      entry(T0 + 3000, 200, 1, "admin.shop.example.com", "/checkout"),
+      entry(T0 + 4000, 200, 1, "old-shop.example.com", "/checkout"),
+    ];
+    const picked = summarize(mixed, { ...window, host: "shop.example.com" });
+    expect(picked.stats.requests).toBe(2);
+    expect(picked.entries.map((item) => item.path).sort()).toEqual(["/cart", "/checkout"]);
+    // With a search too, both must match.
+    const searched = summarize(mixed, {
+      ...window,
+      host: "shop.example.com",
+      search: "shop.example.com/check",
+    });
+    expect(searched.entries.map((item) => item.host)).toEqual(["shop.example.com"]);
+  });
 });
 
 describe("words", () => {
@@ -387,6 +406,13 @@ describe("which server answered each request (spec 37.1)", () => {
     );
     expect(unreadServersNote(["web-2", "web-3", "db-1"])).toBe(
       "web-2, web-3 and db-1 aren't connected, so their newest requests can't be read right now.",
+    );
+    // A connected server whose read failed is never called "not connected".
+    expect(unreadServersNote([], ["web-2"])).toBe(
+      "web-2 couldn't be read just now, so its newest requests aren't shown. Try again in a moment.",
+    );
+    expect(unreadServersNote(["db-1"], ["web-2", "web-3"])).toBe(
+      "db-1 isn't connected, so its newest requests can't be read right now. web-2 and web-3 couldn't be read just now, so their newest requests aren't shown. Try again in a moment.",
     );
     expect(deletedExceptNote([])).toBe("Deleted every recorded request");
     expect(deletedExceptNote(["web-2", "web-3"])).toBe(

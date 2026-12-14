@@ -155,6 +155,8 @@ describe("which service each request went to (spec 32.33)", () => {
       environment: "production",
       projectId,
       environmentId,
+      // Groups the "By project" card (spec 32.33); never linked.
+      projectKey: projectId,
     });
     expect((byPath.get("/v1") as { name: string }).name).toBe("api-internal");
     expect(byPath.get("/Bin/ScreenConnect.ClientSetup.msi")).toBeNull();
@@ -181,6 +183,18 @@ describe("which service each request went to (spec 32.33)", () => {
     expect(
       Object.fromEntries(choices.map((item) => [item.value, [item.requests, item.errors]])),
     ).toEqual({ none: [2, 2], [web]: [2, 1], [api]: [1, 0], [GONE]: [1, 0] });
+  });
+
+  test("a host is matched whole, never as part of a longer name (spec 37.1)", async () => {
+    const web = (await owner.get("/analytics?range=24h&host=WEB.example.org")).body;
+    expect(web.stats.requests).toBe(2);
+    expect(
+      web.table.entries.every((entry: { host: string }) => entry.host === "web.example.org"),
+    ).toBe(true);
+    // "example.org" is in every host's name, but is none of them.
+    const part = (await owner.get("/analytics?range=24h&host=example.org")).body;
+    expect(part.stats.requests).toBe(0);
+    expect((await owner.get("/analytics?range=24h&host=a%20b")).status).toBe(400);
   });
 
   test("filtered by a service, or by requests that reached none; an unknown value is refused", async () => {

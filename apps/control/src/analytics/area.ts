@@ -97,7 +97,13 @@ function notesText(
   return notes.length > 0 ? notes.join(" ") : null;
 }
 
-async function settingsView(db: Db): Promise<AnalyticsSettings> {
+/** What a router that isn't connected and hasn't taken the setting shows (spec 37.1). */
+const NOT_CONNECTED_NOTE = "not connected; it takes the setting when its runner connects.";
+
+async function settingsView(
+  db: Db,
+  online?: (target: string) => boolean,
+): Promise<AnalyticsSettings> {
   const row = await settingsRow(db);
   const sources = await logSources(db);
   const states = await sourceStates(
@@ -115,7 +121,13 @@ async function settingsView(db: Db): Promise<AnalyticsSettings> {
     lastCleanupError: row.last_cleanup_error,
     // The host's, as before (spec 13.1); each router's problem is in applyError.
     appliedAt: iso(states.get(HOST_TARGET)?.applied_at ?? null),
-    applyError: notesText(sources, (source) => states.get(source.target)?.apply_error ?? null),
+    // Each router's problem, and (when it's known who is connected) each router that isn't
+    // and so hasn't taken the setting yet.
+    applyError: notesText(sources, (source) => {
+      const state = states.get(source.target);
+      if (state?.apply_error) return state.apply_error;
+      return online && !online(source.target) && !state?.applied_at ? NOT_CONNECTED_NOTE : null;
+    }),
   };
 }
 
@@ -166,9 +178,21 @@ export const analyticsQuerySchema = z.object({
     .refine((value) => !value || value === HOST_SERVER || SERVICE_ID.test(value), {
       message: "Pick a server from the list.",
     }),
+  /** One hostname, matched whole (a project's Logs, spec 37.1). */
+  host: z
+    .string()
+    .trim()
+    .max(253)
+    .optional()
+    .transform((value) => value?.toLowerCase() || undefined)
+    .refine((value) => !value || HOSTNAME.test(value), {
+      message: "Pick a host from the list.",
+    }),
   page: z.coerce.number().int().min(1).max(100_000).default(1),
   sort: z.enum(["time-desc", "time-asc"]).default("time-desc"),
 });
+
+const HOSTNAME = /^[a-z0-9_.\-[\]:]+$/;
 
 const SERVICE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -238,6 +262,8 @@ export interface AnalyticsServiceView {
   environment: string | null;
   projectId: string | null;
   environmentId: string | null;
+  /** The project's id for grouping only, also for another workspace's service; never linked. */
+  projectKey: string | null;
 }
 
 /**
@@ -289,6 +315,9 @@ async function serviceViews(
             environment: row.environment,
             projectId: here ? row.project_id : null,
             environmentId: here ? row.environment_id : null,
+            // Groups another workspace's services by their own project, for instance
+            // administrators who see them, without linking to it from this workspace.
+            projectKey: row.project_id,
           }
         : {
             id: row.id,
@@ -297,6 +326,7 @@ async function serviceViews(
             environment: null,
             projectId: null,
             environmentId: null,
+            projectKey: null,
           },
     );
   }
@@ -309,6 +339,7 @@ async function serviceViews(
         environment: null,
         projectId: null,
         environmentId: null,
+        projectKey: null,
       });
     }
   }
@@ -397,7 +428,7 @@ export async function analyticsPage(
     });
   }
   const window = rangeWindow(query.range as AnalyticsRange, now, custom);
-  const settings = await settingsView(services.db);
+  const settings = await settingsView(services.db, (target) => services.runners.isOnline(target));
   const sources = await logSources(services.db);
   keepReaders(new Set(sources.map((source) => source.target)));
   // A router that never got the recording setting (a server set up while its runner stayed
@@ -438,9 +469,18 @@ export async function analyticsPage(
     list
       .map((source) => servers.get(source.serverId)?.name ?? source.name)
       .filter((name) => name !== ANALYTICS_MESSAGES.otherServer);
+  // Nothing read and not all offline, from more than one server: name what went wrong where,
+  // only with names this person may see; failing that, the read's own reason stays.
+  if (readError !== null && unread === sources.length && failed.length > 0 && sources.length > 1) {
+    const named = unreadServersNote(
+      noteNames(offline),
+      noteNames(failed.map((item) => item.source)),
+    );
+    if (named) readError = named;
+  }
   const note =
     readError === null && unread > 0
-      ? unreadServersNote(noteNames([...offline, ...failed.map((item) => item.source)]))
+      ? unreadServersNote(noteNames(offline), noteNames(failed.map((item) => item.source)))
       : "";
   const summary = summarize(entries, {
     from: window.from,
@@ -450,6 +490,7 @@ export async function analyticsPage(
     ...(query.country ? { country: query.country } : {}),
     ...(query.service ? { service: query.service } : {}),
     ...(query.server ? { server: query.server } : {}),
+    ...(query.host ? { host: query.host } : {}),
     excludeHosts: consoleHost ? [consoleHost.toLowerCase()] : [],
   });
   const ordered = query.sort === "time-asc" ? [...summary.entries].reverse() : summary.entries;
@@ -552,7 +593,7 @@ export async function analyticsSettings(
   actor: WorkspaceActor,
 ): Promise<AnalyticsSettings> {
   await requireAnalyticsSettings(actor);
-  return settingsView(services.db);
+  return settingsView(services.db, (target) => services.runners.isOnline(target));
 }
 
 /** Tells one runner (the host's or a server's) whether its router logs requests. */
@@ -563,12 +604,21 @@ export async function applyLogging(
 ): Promise<boolean> {
   if (!services.runners.isOnline(target)) return false;
   try {
-    await services.runners.command(
-      target,
-      "access-log.configure",
-      { enabled },
-      { timeoutMs: 30_000 },
-    );
+    // The setting can change while a command is on its way (a page load giving a router the
+    // setting it read, as someone turns logging off): after each command the setting is read
+    // again, and sent again if it moved, so the router ends with the setting as it is now.
+    let value = enabled;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await services.runners.command(
+        target,
+        "access-log.configure",
+        { enabled: value },
+        { timeoutMs: 30_000 },
+      );
+      const now = (await settingsRow(services.db)).enabled;
+      if (now === value) break;
+      value = now;
+    }
     await saveSourceState(services.db, target, { applied_at: new Date(), apply_error: null });
     return true;
   } catch (error) {
@@ -664,7 +714,10 @@ export async function updateAnalyticsSettings(
       );
     message = request.enabled ? ANALYTICS_MESSAGES.turnedOn : ANALYTICS_MESSAGES.turnedOff;
   }
-  return { settings: await settingsView(services.db), message };
+  return {
+    settings: await settingsView(services.db, (target) => services.runners.isOnline(target)),
+    message,
+  };
 }
 
 /**
