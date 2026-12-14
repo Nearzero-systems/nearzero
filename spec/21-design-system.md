@@ -228,6 +228,7 @@ Principle 3 (compact controls) applies everywhere. Where 21.10's visual referenc
   - Color and file inputs are left out.
 - Corners: every one of those controls has **6px corners** (`rounded-md`, 0.375rem) in every theme. No pill, circle or larger radius. Icon-only buttons too, unless they are status dots, which stay round.
 - **No shadows**, as principle 1 says. No control, and no other element on any page, has a box shadow or drop-shadow filter in any theme or state (hover, focus, active, open). Focus is shown with an outline ring, not a shadow. Dusk's pixel glow and sunrise stay, because they are overlays and gradients, not shadows.
+- **Hover tips** (owner's request, 2026-12-15: "get rid of them entirely"). The browser draws an element's title as its own tooltip, with a shadow, so the console draws titles itself: the same text in a flat bubble with a 1px line, under the element or above it, after a short rest of the pointer. The sidebar's links show their names this way only in the rail, where the names are hidden. A unit test fails on any shadow in the console's styles and components.
 - Text sizes, colors and borders stay as they are.
 - **Acceptance**: the console sweep reads the computed padding of every visible control on every page, in every theme and width, and fails on any control outside the exceptions that isn't 4px 8px, doesn't have 6px corners, or has a fixed or minimum height above its natural one. It also fails on any element with a box shadow or drop-shadow filter, in any state it can reach (hover and focus included).
 
@@ -329,7 +330,7 @@ The owner found Analytics, Deployments, Domains and a service's Overview too cro
 - The note on where countries come from and the note under the 95th percentile are ⓘ buttons beside their titles.
 
 **A project's Logs.**
-- The search sits on its own line on phones, then the range, a **Filters** button, Follow and Refresh on one line. Status, service, host and country are in the Filters panel, which stays open while you pick, as on Analytics. The button counts the filters in use and names them on hover.
+- The search sits on its own line on phones, then the range, a **Filters** button and Refresh on one line. There is no Follow in Logs, here or in App output (owner's request, 2026-12-15): the requests stay put until Refresh, and App output stays live. Status, service, host and country are in the Filters panel, which stays open while you pick, as on Analytics. The button counts the filters in use and names them on hover.
 - On phones the summary shows only the three numbers side by side; the chart per hour is left out.
 
 **Deployments.**

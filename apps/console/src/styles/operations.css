@@ -356,10 +356,6 @@
     flex: 0 1 13rem;
   }
 
-  .nz-logs-follow {
-    flex: none;
-  }
-
   .nz-service-body > .nz-deploy-live {
     margin-bottom: 12px;
   }

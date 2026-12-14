@@ -274,31 +274,6 @@ function localize(): void {
 }
 
 /**
- * A project's Logs with Follow on (`data-logs-follow-requests`, its newest page): the log is read
- * again every few seconds, but not while a request is open, a field has focus or the tab is away.
- */
-const FOLLOW_EVERY_MS = 5_000;
-let followTimer: number | undefined;
-
-function follow(): void {
-  window.clearTimeout(followTimer);
-  if (!document.querySelector("[data-logs-follow-requests]")) return;
-  followTimer = window.setTimeout(() => {
-    const active = document.activeElement;
-    const busy =
-      document.hidden ||
-      document.querySelector("dialog[open]") !== null ||
-      (active instanceof HTMLElement &&
-        active.matches("input:not([type=checkbox]), select, textarea"));
-    if (busy) {
-      follow();
-      return;
-    }
-    void refreshPage();
-  }, FOLLOW_EVERY_MS);
-}
-
-/**
  * The toolbar's panels (spec 35.3). A change in the Filters panel applies at once, as every filter
  * does, and the page that comes back opens the panel again with the same field focused, so several
  * filters can be set in a row. What to open again is kept across the swap; closing the panel
@@ -558,9 +533,7 @@ export function initAnalytics(): void {
   setInterval(showRefreshed, 15_000);
 
   const routed = document.querySelector('meta[name="astro-view-transitions-enabled"]') !== null;
-  document.addEventListener("astro:page-load", follow);
   document.addEventListener("astro:page-load", reopenPanel);
-  document.addEventListener("astro:before-swap", () => window.clearTimeout(followTimer));
   if (routed) document.addEventListener("astro:page-load", localize);
   else if (document.readyState === "loading")
     document.addEventListener("DOMContentLoaded", localize);

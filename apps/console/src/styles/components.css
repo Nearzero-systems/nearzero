@@ -57,13 +57,12 @@
     pointer-events: none;
   }
 
-  /* Primary is blue in every theme: a soft light-to-blue shade from the top, a darker blue
-     edge and a fine highlight along its top (the website's button). Dusk adds its dots below. */
+  /* Primary is blue in every theme: a soft light-to-blue shade from the top and a darker blue
+     edge (the website's button), with no shadow or highlight. Dusk adds its dots below. */
   .nz-btn--primary {
     background-color: var(--nz-primary);
     background-image: linear-gradient(180deg, rgb(255 255 255 / 0.14), rgb(255 255 255 / 0));
     border-color: #2c46a6;
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2);
     color: var(--nz-primary-text);
   }
 
@@ -180,7 +179,6 @@
       3px 3px,
       100% 100%;
     border-color: #2c46a6;
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22);
     color: #ffffff;
   }
 
@@ -479,6 +477,27 @@
     color: var(--nz-text);
   }
 
+  /* A hover tip (client/hover-tips.ts): an element's title, drawn flat in place of the browser's
+     tooltip, which has a shadow. A manual popover in the top layer, placed by the script. */
+  .nz-hover-tip {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    padding: 4px 8px;
+    width: max-content;
+    max-width: min(20rem, calc(100vw - 16px));
+    border: 1px solid var(--nz-line-strong);
+    border-radius: 6px;
+    background: var(--nz-raised);
+    color: var(--nz-text);
+    font-family: var(--nz-font-ui);
+    font-size: 12px;
+    line-height: 16px;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+    pointer-events: none;
+  }
+
   /* The bubble: the menus' surface (.nz-pop), placed by client/infotip.ts. Hidden until opened,
      also where popovers aren't supported. */
   .nz-infotip-bubble {
@@ -503,7 +522,6 @@
     text-transform: none;
     white-space: normal;
     overflow-wrap: anywhere;
-    box-shadow: 0 8px 24px rgb(0 0 0 / 0.28);
   }
 
   .nz-infotip-bubble[data-open] {

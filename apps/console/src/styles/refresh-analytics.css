@@ -349,11 +349,6 @@
     background-color: var(--nz-hover);
   }
 
-  .nz-logs-follow {
-    flex: none;
-    white-space: nowrap;
-  }
-
   /* The summary: the numbers at the left, the requests per hour at the right. */
   .nz-logs-summary {
     display: flex;
@@ -535,7 +530,7 @@
     }
   }
 
-  /* Phones: the search on its own line, then the range, Filters, Follow and Refresh, and each request two
+  /* Phones: the search on its own line, then the range, Filters and Refresh, and each request two
      lines: time, status and the request, then the service, host, country and duration. */
   @media (max-width: 639.98px) {
     .nz-logs-toolbar .nz-logs-search {
