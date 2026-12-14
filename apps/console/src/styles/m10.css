@@ -719,7 +719,8 @@
     text-decoration: none;
   }
 
-  .nz-no-service-short {
+  .nz-no-service-short,
+  .nz-service-head-short {
     display: none;
   }
 
@@ -748,9 +749,9 @@
       max-width: 6rem;
     }
 
-    /* The Service column stays about as narrow as Duration was, so the Request cell keeps
-       the hostname and the file name's end (spec 32.19): names cut at 5rem, and "—" (with
-       "No service" on hover) for requests that reached none. */
+    /* The Project · service column stays about as narrow as Duration was, so the Request cell
+       keeps the hostname and the file name's end (spec 32.19): names cut at 5rem, "—" (with
+       "No service" on hover) for requests that reached none, and the header reads "Service". */
     .nz-requests-table .nz-request-service .nz-cut {
       max-width: 5rem;
     }
@@ -764,6 +765,15 @@
     }
 
     .nz-requests-table .nz-no-service-short {
+      display: inline;
+    }
+
+    /* Its header reads "Service" here, so the header is no wider than the names under it. */
+    .nz-requests-table .nz-service-head-long {
+      display: none;
+    }
+
+    .nz-requests-table .nz-service-head-short {
       display: inline;
     }
   }
@@ -1029,8 +1039,8 @@
     }
   }
 
-  /* Narrow desktops (1280 to 1439px): the name, cut at 6.5rem, and the client cut at 9rem,
-     for the same reason. */
+  /* Narrow desktops (1280 to 1439px): the name, cut at 6.5rem, the client cut at 9rem and the
+     project and service cut at 8rem, for the same reason. */
   @media (min-width: 1280px) and (max-width: 1439.98px) {
     .nz-requests-table .nz-request-country .nz-country {
       max-width: 6.5rem;
@@ -1038,6 +1048,10 @@
 
     .nz-requests-table .nz-request-client .nz-cut {
       max-width: 9rem;
+    }
+
+    .nz-requests-table .nz-request-service .nz-cut {
+      max-width: 8rem;
     }
   }
 

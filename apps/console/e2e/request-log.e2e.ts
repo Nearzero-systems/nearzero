@@ -217,7 +217,8 @@ async function measureTable(page: Page): Promise<TableMeasure> {
     const heads = [...wrap.querySelectorAll<HTMLElement>("thead th")].map((th) => {
       const edge = th.getBoundingClientRect();
       return {
-        text: th.textContent?.trim() ?? "",
+        // biome-ignore lint/performance/useDomNodeTextContent: the header as drawn, not hidden forms.
+        text: th.innerText.trim(),
         shown:
           getComputedStyle(th).display !== "none" &&
           edge.width > 0 &&
@@ -324,7 +325,7 @@ describe("the request log (spec 32.19)", () => {
             "Method",
             "Request",
             "Status",
-            "Project · service",
+            width < 1280 ? "Service" : "Project · service",
             "Client",
             "Country",
           ]);

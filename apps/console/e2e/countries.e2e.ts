@@ -244,7 +244,8 @@ async function measureTable(page: Page) {
     const heads = [...wrap.querySelectorAll<HTMLElement>("thead th")].map((th) => {
       const edge = th.getBoundingClientRect();
       return {
-        text: th.textContent?.trim() ?? "",
+        // biome-ignore lint/performance/useDomNodeTextContent: the header as drawn, not hidden forms.
+        text: th.innerText.trim(),
         shown:
           getComputedStyle(th).display !== "none" &&
           edge.width > 0 &&
@@ -529,7 +530,7 @@ describe("countries in the request log (spec 32.20)", () => {
             "Method",
             "Request",
             "Status",
-            "Service",
+            width < 1280 ? "Service" : "Project · service",
             "Client",
             "Country",
           ]);
@@ -1033,15 +1034,23 @@ describe("Analytics by service (spec 32.33)", () => {
         const { context, page } = await newPage(width, theme);
         await openAnalytics(page);
         if (width >= 640) {
-          const heads = await page.locator(".nz-requests-table thead th").allTextContents();
+          const heads = await page.locator(".nz-requests-table thead th").allInnerTexts();
           expect(
             heads.map((head) => head.trim()),
             where,
-          ).toEqual(["Time", "Method", "Request", "Status", "Service", "Client", "Country"]);
+          ).toEqual([
+            "Time",
+            "Method",
+            "Request",
+            "Status",
+            width < 1280 ? "Service" : "Project · service",
+            "Client",
+            "Country",
+          ]);
         }
         // A request to the service names it, linking to its page; one no route matched says so.
         const link = page.locator(`[data-request-service="${serviceId}"] a`).first();
-        expect((await link.textContent())?.trim(), where).toBe("checkout-api");
+        expect((await link.textContent())?.trim(), where).toBe("Checkout · checkout-api");
         expect(await link.getAttribute("href"), where).toContain(`/services/${serviceId}`);
         // "No service" is "—" from 640 to 1279px, with the words on hover.
         const none = page.locator('[data-request-service="none"]').first();
