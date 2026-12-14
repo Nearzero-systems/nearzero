@@ -22,9 +22,17 @@
   --nz-text: #111827;
   --nz-text-dim: #6b7280;
   --nz-text-faint: #9ca3af;
-  --nz-primary: #111827;
+  --nz-primary: #3e64e6;
   --nz-primary-text: #ffffff;
-  --nz-primary-hover: #1f2937;
+  --nz-primary-hover: #2f4fc4;
+
+  /* The one accent, blue, in every theme (the website's scale). On light pages the soft accent
+     is the deep blue, so text in it stays readable. */
+  --nz-accent: #3e64e6;
+  --nz-accent-deep: #2f4fc4;
+  --nz-accent-light: #5a80f8;
+  --nz-accent-soft: #2f4fc4;
+  --nz-accent-tint: rgb(62 100 230 / 0.1);
   --nz-composer: #ffffff;
   --nz-code: #f3f4f6;
 
@@ -83,11 +91,11 @@
   --nz-secondary: #f4f4f5;
   --nz-secondary-hover: #e4e4e7;
   --nz-dialog-foot: color-mix(in srgb, var(--nz-muted) 55%, var(--nz-raised));
-  --nz-active-fill: var(--nz-hover);
-  --nz-active-text: var(--nz-text);
-  --nz-focus-ring: rgb(17 24 39 / 0.5);
-  --nz-field-ring: rgb(156 163 175 / 0.45);
-  --nz-focus-border: #9ca3af;
+  --nz-active-fill: var(--nz-accent-tint);
+  --nz-active-text: var(--nz-accent-deep);
+  --nz-focus-ring: rgb(62 100 230 / 0.5);
+  --nz-field-ring: rgb(62 100 230 / 0.22);
+  --nz-focus-border: #7b9bff;
   --nz-backdrop: rgb(0 0 0 / 0.5);
   --nz-backdrop-blur: 4px;
   --nz-sheet-backdrop: rgb(255 255 255 / 0.45);
@@ -104,7 +112,7 @@
   --nz-idle: #4b5563;
   --nz-idle-dot: #9ca3af;
   --nz-pill-fill: var(--nz-muted);
-  --nz-progress: var(--nz-text);
+  --nz-progress: linear-gradient(90deg, #2f4fc4, #5a80f8 60%, #a9beff);
 
   /* Light and Dark: the system UI stack, Space Grotesk titles and IBM Plex Mono (spec 21.10). */
   --nz-font-system:
@@ -135,9 +143,13 @@
   --nz-text: #fafafa;
   --nz-text-dim: #a1a1aa;
   --nz-text-faint: #71717a;
-  --nz-primary: #fafafa;
-  --nz-primary-text: #18181b;
-  --nz-primary-hover: #e4e4e7;
+  --nz-primary: #3e64e6;
+  --nz-primary-text: #ffffff;
+  --nz-primary-hover: #4f74f0;
+  --nz-accent-soft: #7b9bff;
+  --nz-accent-tint: rgb(90 128 248 / 0.16);
+  --nz-active-fill: var(--nz-accent-tint);
+  --nz-active-text: #a9beff;
   --nz-composer: #18181b;
   --nz-code: #27272a;
 
@@ -171,9 +183,9 @@
   --nz-pending-line: rgb(245 158 11 / 0.35);
   --nz-pending-text: #fbbf24;
   --nz-sheet-backdrop: rgb(10 10 12 / 0.5);
-  --nz-focus-ring: rgb(250 250 250 / 0.55);
-  --nz-field-ring: rgb(161 161 170 / 0.35);
-  --nz-focus-border: #52525b;
+  --nz-focus-ring: rgb(123 155 255 / 0.55);
+  --nz-field-ring: rgb(90 128 248 / 0.3);
+  --nz-focus-border: #5a80f8;
   --nz-backdrop: rgb(0 0 0 / 0.35);
   --nz-danger-text: #f87171;
   --nz-ok: #4ade80;

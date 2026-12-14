@@ -43,7 +43,7 @@
   }
 
   ::selection {
-    background: color-mix(in srgb, var(--nz-text) 18%, transparent);
+    background: color-mix(in srgb, var(--nz-accent) 22%, transparent);
   }
 
   :root[data-theme="dusk"] ::selection {

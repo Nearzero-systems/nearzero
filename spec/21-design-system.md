@@ -8,7 +8,7 @@ The console has one look in three themes. It must be rebuilt so that someone who
 2. **Small corners.** Every box, control, bubble, chip, toast and error uses a 6px radius ("rounded-md", 0.375rem). Only things that are meant to be round stay round: status dots, spinner rings, avatars, stars and the moon. No pills, no large radii. The one exception is listed in 21.5 (two Agent home elements in Dusk use 8px).
 3. **Compact controls.** Buttons, inputs, selects, link-buttons, chips, bubbles, toasts and inline errors use 4px vertical and 8px horizontal padding ("px-2 py-1", 0.25rem by 0.5rem) and 12px text. Icon-only buttons may be square with no padding.
 4. **Dense text.** Body copy inside dashboard pages is 12px on a 16px line. Headings keep their own sizes.
-5. **One accent at most.** Light and Dark are black, white and greys. Dusk adds one blue accent. No other hues except status colors (success green, running blue or amber, failure red) and the destructive red.
+5. **One accent at most.** The accent is blue in every theme (21.11). Light and Dark are otherwise black, white and greys. No other hues except status colors (success green, running blue or amber, failure red) and the destructive red.
 6. **Nothing grays out while loading.** The page being left stays at full brightness until the next one is ready (see 21.7).
 7. **Every URL gets Copy and Visit.** Wherever the console shows a service address, a Copy button and a Visit button (opens in a new tab) sit beside it.
 
@@ -49,14 +49,14 @@ Token names below are the 1.0 names; values are exact.
 | `text` | #111827 | #fafafa | #fafaf9 |
 | `text-dim` | #6b7280 | #a1a1aa | white at 66% |
 | `text-faint` | #9ca3af | #71717a | white at 42% |
-| `primary` (main button fill) | #111827 | #fafafa | #3e64e6 |
-| `primary-text` | #ffffff | #18181b | #ffffff |
-| `primary-hover` | #1f2937 | #e4e4e7 | #4f74f0 |
+| `primary` (main button fill) | #3e64e6 | #3e64e6 | #3e64e6 |
+| `primary-text` | #ffffff | #ffffff | #ffffff |
+| `primary-hover` | #2f4fc4 | #4f74f0 | #4f74f0 |
 | `composer` (Agent message box) | #ffffff | #18181b | rgba(10,10,12,0.82) |
 | `code` (code block fill) | #f3f4f6 | #27272a | #13121a |
 | `danger` | hsl(0 84% 50%) | hsl(0 84% 50%) | hsl(0 84% 50%) |
 
-Dusk-only tokens:
+Accent and Dusk-only tokens (the accent row values are Dusk's; Light and Dark differ as 21.11 lists):
 
 | Token | Value |
 | --- | --- |
@@ -67,9 +67,9 @@ Dusk-only tokens:
 | `accent-tint` (active item fill) | rgba(62,100,230,0.16) |
 | `glass` (sidebars, panels) | rgba(9,9,12,0.62) with 12px background blur |
 | `cell` (grid cells) | rgba(9,9,12,0.88) |
-| `focus` | rgba(167,139,250,0.6) |
+| `focus` | rgba(123,155,255,0.6) |
 | `selection` | rgba(62,100,230,0.4) with white text |
-| `moonlight` | a 1px line, transparent → rgba(196,181,253,0.75) → transparent |
+| `moonlight` | a 1px line, transparent → rgba(169,190,255,0.75) → transparent |
 
 ## 21.4 Typography
 
@@ -245,3 +245,18 @@ A side-by-side capture of every 0.1.79 page against 1.0 showed where the section
 - **Wording**: 1.0 uses the original's words where this spec had renamed them: Organization(s) in the switcher and its dialogs, "Traefik" for the router files page, "Error" on deployment pills, "Create Server", "Add Notification", "External port", "Scheduled backups", "Restore…", "Open Terminal" on database pages, "My Account" heading, "Create" on dialog submits, and the original's database type names (Postgres, Mysql, Mongo, Mariadb, LibSQL).
 - **Phone**: header with menu button and full crumbs (no brand, no truncation); the navigation sheet is 232px, has no header or close button and no Documentation/Support, and blurs (not darkens) the page; service pages show project tabs, then the back strip, the service tabs, then the action row; the Agent home has a 34px row with icon-only history and new-session buttons, a left-aligned greeting with the box under it and the starters below; phone tables drop less important columns instead of scrolling.
 - **Features 1.0 adds stay, drawn in the original's style** (owner's decision, 2026-11-26): the app Logs and Advanced (ports and mounts) tabs; the database Logs tab; Deployments, Domains and Delete sections on the Compose page; service and server tasks with a "Runs on" column on Tasks; host, monitoring and alert cards on About Nearzero; image and data-volume rows on database Settings; Router files editing. Visual comparisons treat these as intended, not as differences.
+
+## 21.11 Blue in every theme, and deploy rows with room (owner's decision, 2026-12-14)
+
+The owner moved the brand from purple to blue (the website's scale) and asked for it in the console's Light and Dark themes too, after finding the service page's Deployments list cramped at a 1000px window.
+
+- **Blue accent in Light and Dark.** The same scale as Dusk: `accent` #3e64e6, `accent-deep` #2f4fc4, `accent-light` #5a80f8.
+  - Main buttons are `primary` #3e64e6 with white text, a soft white shade from the top (14% to none), a 1px #2c46a6 edge and a 1px white highlight at 20% along the inside top. Hover is #2f4fc4 in Light and #4f74f0 in Dark. The half-strength button is the same blue at half strength.
+  - Selected tabs and menu items: `active-fill` blue at 10% (Light) or 16% (Dark), with `active-text` #2f4fc4 (Light) or #a9beff (Dark).
+  - Focus rings, field focus borders, text selection, checkboxes, switches, upload bars and the page-load bar are blue.
+  - Status colors, outlined buttons and everything else stay as they were.
+- **Deploy rows have two lines.** On a service's Deployments list each row is at least 56px tall:
+  - first line: the description as 32.18 says (message cut with an ellipsis, then the short commit and trigger, never cut);
+  - second line, in grey: the calendar time and, for a finished deploy, how long it took ("Today, 12:25 PM · 1m 42s");
+  - the status pill at the right, centered on both lines.
+  - The time never wraps and the pill never shrinks, so a narrow window cuts only the message. On phones the pill sits at the right of the second line.

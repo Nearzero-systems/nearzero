@@ -1087,15 +1087,53 @@
     color: var(--nz-text-dim);
   }
 
-  /* Deployment rows in a fold: 41px, edge to edge, the title at 20px. */
+  /* Deployment rows in a fold: two lines, edge to edge, the title at 20px. The description gets
+     the whole width beside the pill; the time and how long it took sit under it in grey. The
+     pill and the time never shrink or wrap, so a narrow window cuts only the title. */
   .nz-fold .nz-deploy-row {
-    gap: 12px;
-    min-height: 41px;
-    padding: 6px 14px 6px 20px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "desc pill"
+      "sub pill";
+    align-items: center;
+    column-gap: 16px;
+    row-gap: 3px;
+    min-height: 56px;
+    padding: 10px 16px 10px 20px;
     border: 0;
     border-radius: 0;
     font-size: 12px;
     line-height: 16px;
+  }
+
+  .nz-fold .nz-deploy-row-main {
+    display: contents;
+  }
+
+  .nz-fold .nz-deploy-row [data-deploy-desc] {
+    grid-area: desc;
+  }
+
+  .nz-fold .nz-deploy-row-sub {
+    grid-area: sub;
+    display: flex;
+    gap: 6px;
+    min-width: 0;
+    color: var(--nz-text-dim);
+    white-space: nowrap;
+  }
+
+  .nz-fold .nz-deploy-row-took::before {
+    content: "·";
+    margin-right: 6px;
+  }
+
+  .nz-fold .nz-deploy-row > .nz-pill {
+    grid-area: pill;
+    flex: none;
+    justify-self: end;
+    white-space: nowrap;
   }
 
   /* With row menus (spec 33.2) the menu's button takes the row's right padding. */
@@ -1176,7 +1214,7 @@
     color: var(--nz-text-dim);
   }
 
-  /* Phones: one fact per row; a deployment's pill drops under its title. */
+  /* Phones: one fact per row; a deployment's pill sits beside its time, under its title. */
   @media (max-width: 639.98px) {
     .nz-summary {
       padding: 16px 20px;
@@ -1193,16 +1231,13 @@
       grid-column: auto;
     }
 
+    /* Phones: the description takes the whole first line; the pill moves beside the time. */
     .nz-fold .nz-deploy-row {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      row-gap: 10px;
-      padding: 12px 20px 10px;
-    }
-
-    .nz-fold .nz-deploy-row > .nz-pill {
-      grid-column: 1;
-      justify-self: start;
+      grid-template-areas:
+        "desc desc"
+        "sub pill";
+      row-gap: 6px;
+      padding: 12px 16px 12px 20px;
     }
   }
 
