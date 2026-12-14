@@ -201,8 +201,10 @@ export function PlusMenu({
     }
   };
 
+  // A pick closes the menu and gives the focus back to "+", as a menu does; a mention then
+  // moves it into the message box at its caret.
   const pick = (run: () => void) => {
-    onClose(false);
+    onClose(true);
     run();
   };
 

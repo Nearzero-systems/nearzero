@@ -7,6 +7,7 @@ import {
   changesCount,
   changesSentence,
   type FirewallClientData,
+  NO_COUNTS_NOTE,
   NOT_AVAILABLE,
   ruleChanges,
   ruleRowHtml,
@@ -95,13 +96,13 @@ const json = data ? JSON.stringify(data).replaceAll("<", "\\u003c") : "";
             <Button variant="outline" data-fw-new>New rule</Button>
             <p class="nz-dim">Rules run top to bottom. The first one that stops a request ends it, so the rest never see it.</p>
           </div>
-          {!state.counts && <p class="nz-dim nz-fw-note">Last 24 h fills in once request logs are on for this server.</p>}
+          {!state.counts && <p class="nz-dim nz-fw-note">Last 24 h is empty for now. {NO_COUNTS_NOTE}</p>}
           <section class="nz-card nz-fw-publish" aria-labelledby="nz-fw-publish-title">
             <h2 class="nz-fw-card-title" id="nz-fw-publish-title">What Publish does</h2>
             <ol>
               <li>
-                <strong>Addresses and countries</strong> go to the server's packet filter, so those
-                requests are dropped before the router spends anything on them.
+                <strong>Addresses and countries</strong> become the router's first check, so those
+                requests are answered 403 Forbidden before any other rule or app sees them.
               </li>
               <li>
                 <strong>Domains, paths and limits</strong> go to the router as{" "}

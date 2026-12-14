@@ -4,7 +4,7 @@ import Button from "../../../../components/ui/Button.astro";
 import { addressRowHtml, NOT_AVAILABLE, plural } from "../../../../lib/firewall.ts";
 import { firewallPage } from "../../../../lib/firewall-page.ts";
 
-// Firewall → Addresses: the chosen server's blocked addresses (dropped at its packet filter) and
+// Firewall → Addresses: the chosen server's blocked addresses (refused by its router, spec 37.3) and
 // allowed ones (never slowed or blocked), each with a note, to add and remove. With no firewall
 // in the control plane yet, adding and removing are not available outside the development
 // sample, where they change the page (client/firewall.ts).
@@ -17,7 +17,7 @@ const lists = state
       {
         id: "blocked",
         title: "Blocked addresses",
-        text: "Dropped by the server's packet filter before the router sees them.",
+        text: "The router answers them 403 Forbidden before any other rule, so they never reach an app.",
         empty: "No blocked addresses.",
         button: "Block",
         entries: state.blocked,

@@ -28,6 +28,7 @@ import {
   type ServiceTab,
   servicePath,
 } from "../../../../../../../../lib/routes.ts";
+import { SHOW_UNFINISHED } from "../../../../../../../../lib/unfinished.ts";
 
 // A service's page (spec 6.2–6.10 applications, 7.2 Compose, 8.2 databases, 21.10). Applications
 // and databases have the service strips and tabs; Compose is one page of sections with its own
@@ -47,10 +48,13 @@ const group =
       ? "compose"
       : "database";
 // The Backups tab only for people who may see this service's backups (spec 6.2, 8.3); Previews
-// only for an app that builds from a Git repository.
+// only for an app that builds from a Git repository, and on development servers only until
+// previews exist (lib/unfinished.ts).
 const canSeeBackups = service.can.backups !== false;
 const tabs: readonly ServiceTab[] = SERVICE_TABS[group].filter(
-  (key) => (key !== "backups" || canSeeBackups) && (key !== "previews" || hasPreviews(service)),
+  (key) =>
+    (key !== "backups" || canSeeBackups) &&
+    (key !== "previews" || (SHOW_UNFINISHED && hasPreviews(service))),
 );
 const tab = (Astro.params.tab ?? "overview") as ServiceTab;
 if (!tabs.includes(tab)) {

@@ -82,8 +82,8 @@
   }
 
   .nz-segmented label:has(input:checked) {
-    background: var(--nz-active-fill);
-    color: var(--nz-active-text);
+    background: var(--nz-switch-fill);
+    color: var(--nz-switch-text);
   }
 
   .nz-segmented label:has(input:focus-visible:not([data-quiet-focus])) {

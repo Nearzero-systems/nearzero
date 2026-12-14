@@ -126,13 +126,25 @@ async function newPage(
   return { context, page };
 }
 
+/** Analytics' Requests view (spec 21.14), where the request log is. */
 async function openAnalytics(page: Page, workspace = "acme"): Promise<void> {
+  const response = await page.goto(
+    `${stack.consoleUrl}/${workspace}/dashboard/analytics?view=requests`,
+    { waitUntil: "load", timeout: 120_000 },
+  );
+  expect(response?.status()).toBe(200);
+  await page.locator("[data-request]").first().waitFor();
+  await page.waitForLoadState("networkidle", { timeout: 30_000 }).catch(() => {});
+}
+
+/** Analytics' Overview (spec 21.14): the numbers, the chart and the cards. */
+async function openOverview(page: Page, workspace = "acme"): Promise<void> {
   const response = await page.goto(`${stack.consoleUrl}/${workspace}/dashboard/analytics`, {
     waitUntil: "load",
     timeout: 120_000,
   });
   expect(response?.status()).toBe(200);
-  await page.locator("[data-request]").first().waitFor();
+  await page.locator("a.nz-busy-host").first().waitFor();
   await page.waitForLoadState("networkidle", { timeout: 30_000 }).catch(() => {});
 }
 
@@ -275,7 +287,8 @@ async function measureLine(page: Page, selector: string): Promise<LineMeasure> {
 
 const MP3 = `tr[aria-label*="${FILE.slice(-30)}"] .nz-request-cell .nz-cut`;
 const LONG_HOST_ROW = `tr[aria-label*="${LONG_HOST}"] .nz-request-cell .nz-cut`;
-const IPV6_CLIENT = `tr[data-request*="${IPV6}"] .nz-request-client .nz-cut`;
+/** The IPv6 request's ⓘ, which names its client whole (spec 21.14). */
+const IPV6_MORE = `tr[data-request*="${IPV6}"] td.nz-request-more`;
 
 beforeAll(async () => {
   await mkdir(SHOTS, { recursive: true });
@@ -322,12 +335,11 @@ describe("the request log (spec 32.19)", () => {
           expect(table.display, where).toBe("table-row");
           expect(table.heads.map((head) => head.text)).toEqual([
             "Time",
-            "Method",
             "Request",
             "Status",
-            width < 1280 ? "Service" : "Project · service",
-            "Client",
+            "Project · service",
             "Country",
+            "Details",
           ]);
           for (const head of table.heads) {
             expect(head.shown && head.whole, `${where}: ${head.text}`).toBe(true);
@@ -349,10 +361,23 @@ describe("the request log (spec 32.19)", () => {
         const longHost = await measureLine(page, LONG_HOST_ROW);
         expect(longHost, where).toMatchObject({ oneLine: true, inside: true });
         expect(longHost.whole, where).toContain(".example.com");
-        const client = await measureLine(page, IPV6_CLIENT);
-        expect(client, where).toMatchObject({ cut: true, oneLine: true, inside: true });
-        expect(client.title).toBe(IPV6);
-        // The Busy hosts card: the long hostname on one line inside its card, its domain kept.
+        // The long IPv6 client: whole in the row's ⓘ, inside the window.
+        await page.locator(`${IPV6_MORE} [data-infotip-button]`).click();
+        const bubble = page.locator(`${IPV6_MORE} [data-infotip-bubble]`);
+        await bubble.waitFor({ state: "visible" });
+        expect(await bubble.textContent(), where).toContain(`Client${IPV6}`);
+        const bubbleBox = await bubble.boundingBox();
+        expect(
+          bubbleBox !== null && bubbleBox.x >= 0 && bubbleBox.x + bubbleBox.width <= width,
+          where,
+        ).toBe(true);
+        await page.keyboard.press("Escape");
+        await bubble.waitFor({ state: "hidden" });
+        await page.locator(".nz-requests-card").scrollIntoViewIfNeeded();
+        await page.screenshot({ path: resolve(SHOTS, `requests-${theme}-${width}.png`) });
+        // The Busy hosts card, on the Overview: the long hostname on one line inside its card,
+        // its domain kept.
+        await openOverview(page);
         const busy = await page.evaluate((name) => {
           const line = [...document.querySelectorAll<HTMLElement>(".nz-busy-host .nz-cut")].find(
             (item) => item.title === name,
@@ -374,8 +399,7 @@ describe("the request log (spec 32.19)", () => {
           oneLine: true,
           kept: ".example.com",
         });
-        await page.locator(".nz-requests-card").scrollIntoViewIfNeeded();
-        await page.screenshot({ path: resolve(SHOTS, `requests-${theme}-${width}.png`) });
+        expect(await pageOverflow(page), `${where} overview`).toBeLessThanOrEqual(0);
         await context.close();
       }
     }
@@ -496,7 +520,7 @@ describe("the request log (spec 32.19)", () => {
   test("Busiest hosts: the long hostname shows whole on hover and on keyboard focus, at every width", async () => {
     for (const width of [375, 768, 1024, 1280, 1440]) {
       const { context, page } = await newPage(width, "dusk");
-      await openAnalytics(page);
+      await openOverview(page);
       const where = `${width}px`;
       const link = page.locator("a.nz-busy-host").filter({
         has: page.locator(`.nz-cut[title="${LONG_HOST}"]`),

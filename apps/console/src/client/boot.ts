@@ -23,6 +23,7 @@ import { initGitImport } from "./git-import.ts";
 import { initGitProviders } from "./git-providers.ts";
 import { initGitSource } from "./git-source.ts";
 import { initPixelGlow } from "./glow.ts";
+import { initInfoTips } from "./infotip.ts";
 import { initLocalTimes } from "./local-times.ts";
 import { initMembers } from "./members.ts";
 import { initMenus } from "./menus.ts";
@@ -98,6 +99,7 @@ function boot(): void {
   initMenus();
   initForms();
   initCopyButtons();
+  initInfoTips();
   initTabs();
   initTabGlider();
   initSidebarToggle();

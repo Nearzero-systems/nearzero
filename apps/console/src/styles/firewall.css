@@ -10,44 +10,38 @@
     animation: var(--nz-icon-pulse, none) 360ms ease-in-out;
   }
 
-  /* ---------- The head: server switcher above the tabs, one hairline below both ---------- */
-  .nz-fw-head {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
+  /* ---------- The title row holds "Server", its dropdown and Strict mode (spec 21.15); the
+     tabs sit in the strip under it ---------- */
+  .nz-fw-title .nz-page-actions {
+    flex: 0 1 auto;
     min-width: 0;
-    padding: 8px 12px;
-    border-bottom: 1px solid var(--nz-line);
-    background: var(--nz-panel);
   }
 
-  .nz-fw-server-row {
+  .nz-fw-server-pick {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     min-width: 0;
   }
 
   .nz-fw-server-label {
-    font-weight: 500;
+    flex: none;
+    color: var(--nz-text-dim);
   }
 
-  .nz-fw-servers {
-    max-width: 100%;
+  .nz-fw-server-pick .nz-select-wrap {
+    flex: 0 1 12rem;
+    width: 12rem;
+    min-width: 6rem;
   }
 
-  .nz-fw-server-pick {
-    width: 14rem;
-    max-width: 100%;
-  }
-
-  .nz-fw-server-row[data-few] .nz-fw-server-pick {
-    display: none;
-  }
-
-  .nz-fw-server-note {
+  .nz-fw-head {
+    display: flex;
+    flex-direction: column;
     min-width: 0;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--nz-line);
+    background: var(--nz-panel);
   }
 
   .nz-fw-tabs {
@@ -853,16 +847,19 @@
 
   /* ---------- Phones and narrow tablets ---------- */
   @media (max-width: 767.98px) {
-    .nz-fw-server-row[data-few] .nz-fw-servers,
-    .nz-fw-server-label,
-    .nz-fw-server-note {
-      display: none;
+    /* Beside the title and Strict mode the dropdown names the server on its own; "Server" stays
+       its label for screen readers. */
+    .nz-fw-server-label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
     }
 
-    .nz-fw-server-row[data-few] .nz-fw-server-pick,
-    .nz-fw-server-pick {
-      display: block;
-      flex: 1 1 auto;
+    .nz-fw-server-pick .nz-select-wrap {
+      flex: 1 1 10rem;
       width: auto;
     }
 

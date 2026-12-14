@@ -7,6 +7,7 @@ import { appSource } from "../../lib/runtime-rules.ts";
 import DeployLive from "../deploys/DeployLive.astro";
 import DeploymentsPanel from "../deploys/DeploymentsPanel.astro";
 import Fold from "../ui/Fold.astro";
+import InfoTip from "../ui/InfoTip.astro";
 import Tabs from "../ui/Tabs.astro";
 import AppDomainFact from "./AppDomainFact.astro";
 import BuildPanel from "./BuildPanel.astro";
@@ -16,8 +17,9 @@ import ProviderSourceTab from "./ProviderSourceTab.astro";
 import UploadSourceTab from "./UploadSourceTab.astro";
 
 /**
- * An application's Overview (spec 06 6.3, 21.10): the summary card (Domain, Status, Source,
- * Branch, Repository, then Container and Port with where it came from, 32.27b), then one box
+ * An application's Overview (spec 06 6.3, 21.10): the summary card (Domain, Status and Source,
+ * with the source's kind, branch, the container and its port in the Source ⓘ, spec 21.14 and
+ * 32.27b), then one box
  * of folds: Source (closed; a tab per kind of source), Build (not for images) and Deployments
  * (open), with the live build log above while a deploy runs. No server: a project's pages never
  * name one (where it runs is chosen in Settings and shown under Infrastructure).
@@ -54,6 +56,16 @@ const selectedTab =
         : "image";
 // The image name for an image source (spec 21.10: REPOSITORY shows "nginx:alpine").
 const repository = facts?.repository ?? shownSource.url ?? source?.image ?? null;
+const sourceKind = facts
+  ? facts.source
+  : shownSource.type === "git"
+    ? "Git URL"
+    : shownSource.type === "upload"
+      ? "Uploaded archive"
+      : source
+        ? "Docker"
+        : "Not set yet";
+const branch = facts?.branch || shownSource.branch || null;
 const tabs = [
   ...providers.map((name) => ({ id: name.toLowerCase(), label: name })),
   { id: "image", label: "Image" },
@@ -66,43 +78,26 @@ const tabs = [
   <DeployLive service={service} />
   <section class="nz-card nz-summary" aria-labelledby="nz-app-facts">
     <h2 class="nz-visually-hidden" id="nz-app-facts">Summary</h2>
-    <div class="nz-summary-row nz-summary-row--app">
+    <div class="nz-summary-row nz-summary-row--lean">
       <AppDomainFact service={service} hostnames={hostnames} suggested={suggested} />
       <div class="nz-fact">
         <span class="nz-eyebrow">Status</span>
         <span class="nz-fact-status" data-status={status.pill}>{status.label}</span>
       </div>
-      <div class="nz-fact">
-        <span class="nz-eyebrow">Source</span>
-        <span>
-          {facts
-            ? facts.source
-            : shownSource.type === "git"
-              ? "Git URL"
-              : shownSource.type === "upload"
-                ? "Uploaded archive"
-                : source
-                  ? "Docker"
-                  : "Not set yet"}
+      <div class="nz-fact nz-fact--source">
+        <span class="nz-eyebrow nz-fact-head">
+          Source
+          <InfoTip label="More about this app's source and container">
+            <span class="nz-infotip-facts">
+              <span class="nz-infotip-fact"><span class="nz-infotip-label">Kind</span><span class="nz-infotip-value">{sourceKind}</span></span>
+              {repository && <span class="nz-infotip-fact"><span class="nz-infotip-label">{shownSource.type === "image" ? "Image" : "Repository"}</span><span class="nz-infotip-value">{repository}</span></span>}
+              {branch && <span class="nz-infotip-fact"><span class="nz-infotip-label">Branch</span><span class="nz-infotip-value nz-code">{branch}</span></span>}
+              <span class="nz-infotip-fact" data-container-fact><span class="nz-infotip-label">Container</span><span class="nz-infotip-value">{service.status === "idle" ? "Not deployed" : service.appName}</span></span>
+              <span class="nz-infotip-fact"><span class="nz-infotip-label">Port</span><span class="nz-infotip-value" data-service-port-fact>{port}</span></span>
+            </span>
+          </InfoTip>
         </span>
-      </div>
-      <div class="nz-fact">
-        <span class="nz-eyebrow">Branch</span>
-        {facts?.branch || shownSource.branch ? <span class="nz-code">{facts?.branch ?? shownSource.branch}</span> : <span>—</span>}
-      </div>
-      <div class="nz-fact">
-        <span class="nz-eyebrow">Repository</span>
-        {repository ? <span class="nz-truncate" title={repository}>{repository}</span> : <span>—</span>}
-      </div>
-    </div>
-    <div class="nz-summary-row nz-summary-row--app nz-summary-row--below">
-      <div class="nz-fact">
-        <span class="nz-eyebrow">Container</span>
-        {service.status === "idle" ? <span class="nz-dim">Not deployed</span> : <span class="nz-code" title={service.appName}>{service.appName}</span>}
-      </div>
-      <div class="nz-fact nz-fact--port">
-        <span class="nz-eyebrow">Port</span>
-        <span title={port} data-service-port-fact>{port}</span>
+        <span class="nz-truncate" title={repository ?? sourceKind}>{repository ? `${sourceKind} · ${repository}` : sourceKind}</span>
       </div>
     </div>
   </section>

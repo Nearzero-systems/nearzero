@@ -35,10 +35,7 @@
 
   .nz-projects-toolbar .nz-projects-search {
     flex: 1 1 16rem;
-  }
-
-  .nz-projects-toolbar .nz-tabs.nz-segmented.nz-projects-view {
-    align-self: center;
+    min-width: 0;
   }
 
   .nz-projects-toolbar .nz-projects-sort {
@@ -185,15 +182,18 @@
   /* Phones: the cards become one list of rows from edge to edge, each its letter, name and pill
      over the domain and when it last deployed; Production stays on wider screens. */
   @media (max-width: 639.98px) {
-    .nz-projects-toolbar .nz-tabs.nz-segmented.nz-projects-view {
-      display: inline-grid;
-      width: auto;
+    /* Search and sort share one row. */
+    .nz-projects-toolbar {
+      flex-wrap: nowrap;
+    }
+
+    .nz-projects-toolbar .nz-projects-search {
+      flex: 1 1 auto;
     }
 
     .nz-projects-toolbar .nz-projects-sort {
-      flex: 0 0 auto;
-      width: 140px;
-      margin-left: auto;
+      flex: none;
+      width: 132px;
     }
 
     .nz-projects-page .nz-project-grid {
@@ -234,6 +234,8 @@
     gap: 12px;
   }
 
+  /* The search and a Filters button on one line (spec 21.14); the project, environment and
+     status are in the Filters panel, as on Analytics. */
   .nz-deploys-filters {
     display: flex;
     flex-wrap: wrap;
@@ -242,12 +244,42 @@
   }
 
   .nz-deploys-filters .nz-deploys-search {
-    flex: 1 1 16rem;
+    flex: 1 1 8rem;
+    min-width: 0;
   }
 
-  .nz-deploys-filter {
-    flex: 0 0 auto;
-    width: 140px;
+  .nz-deploys-filters > .nz-btn {
+    flex: none;
+  }
+
+  .nz-deploys-filters > .nz-btn.nz-deploys-pick[data-filter-on="true"] {
+    border-color: var(--nz-line-strong);
+    background: var(--nz-active-fill);
+    color: var(--nz-active-text);
+  }
+
+  .nz-deploys-filters > .nz-btn.nz-deploys-pick[aria-expanded="true"]:not([data-filter-on="true"]) {
+    background-color: var(--nz-hover);
+  }
+
+  .nz-pop.nz-deploys-pop {
+    padding: 12px;
+  }
+
+  .nz-deploys-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .nz-deploys-field {
+    display: block;
+    min-width: 0;
+  }
+
+  .nz-deploys-field .nz-select-wrap,
+  .nz-deploys-field .nz-select {
+    width: 100%;
   }
 
   .nz-deploys-card {
@@ -292,14 +324,26 @@
     width: 16%;
   }
 
-  .nz-deployments-table th.nz-deploy-col-env {
-    width: 14%;
+  /* Wide enough for the longest pill, "Previous version", beside "Current". A fixed width: a
+     column's calc() with a percentage counts as no width at all in a fixed table. */
+  .nz-deployments-table th.nz-deploy-col-status {
+    width: 196px;
   }
 
-  /* Wide enough for the longest pill, "Previous version". A fixed width: a column's calc() with
-     a percentage counts as no width at all in a fixed table. */
-  .nz-deployments-table th.nz-deploy-col-status {
-    width: 148px;
+  .nz-deploy-pills {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+  }
+
+  /* The row's ⓘ: the environment, branch, commit, how it was started, the time taken and why
+     it failed (spec 21.14). */
+  .nz-deployments-table .nz-table :is(th, td).nz-deploy-col-more {
+    width: 36px;
+    padding-left: 4px;
+    padding-right: 4px;
+    text-align: center;
   }
 
   .nz-deployments-table th.nz-deploy-col-time {
@@ -328,21 +372,6 @@
     color: var(--nz-text-dim);
   }
 
-  /* "Current" goes under the name when both don't fit on one line. */
-  .nz-deploy-env {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px 6px;
-    min-width: 0;
-  }
-
-  .nz-deploy-env > .nz-truncate {
-    flex: 0 1 auto;
-    min-width: 0;
-    max-width: 100%;
-  }
-
   .nz-deploy-current {
     flex: none;
   }
@@ -355,18 +384,7 @@
     display: inline-flex;
   }
 
-  /* Durations in equal-width digits, so a ticking one doesn't change width with each digit
-     (spec 32.40). */
-  .nz-deployments-table .nz-deploy-col-duration {
-    display: block;
-    margin-top: 2px;
-    font-family: var(--nz-font-code);
-    font-variant-numeric: tabular-nums;
-    color: var(--nz-text-dim);
-  }
-
-  /* Commit: the message on one line (cut with an ellipsis, whole on hover or keyboard focus),
-     then the branch and short commit, then why it failed. */
+  /* Commit: the message on one line, cut with an ellipsis, whole on hover or keyboard focus. */
   .nz-deploy-col-commit > * {
     display: block;
     min-width: 0;
@@ -376,28 +394,8 @@
     display: flex;
   }
 
-  .nz-deploy-ref {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-    margin-top: 2px;
-    color: var(--nz-text-dim);
-  }
-
-  .nz-deploy-ref > svg {
-    flex: none;
-  }
-
-  .nz-deploy-error {
-    margin-top: 2px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  /* While a row has keyboard focus, its message, cut names and why it failed show whole, wrapped
-     in their own columns (spec 32.18): only Service is inside the row's link. */
+  /* While a row has keyboard focus, its message and cut names show whole, wrapped in their own
+     columns (spec 32.18): only Service is inside the row's link. */
   .nz-deployments-table tr:has(:focus-visible:not([data-quiet-focus])) .nz-deploy-desc {
     display: block;
     white-space: normal;
@@ -408,10 +406,9 @@
     overflow: visible;
   }
 
-  .nz-deployments-table tr:has(:focus-visible:not([data-quiet-focus])) .nz-deploy-error,
   .nz-deployments-table
     tr:has(:focus-visible:not([data-quiet-focus]))
-    :is(.nz-deploy-service, .nz-deploy-project, .nz-deploy-env > .nz-truncate) {
+    :is(.nz-deploy-service, .nz-deploy-project) {
     white-space: normal;
     overflow-wrap: anywhere;
   }
@@ -427,15 +424,9 @@
     }
   }
 
-  /* Phones and small tablets: each deployment is a stacked row, the service and project with
-     the status at the right, the message, its branch and commit, the environment with the
-     time, and why it failed. */
+  /* Phones and small tablets: each deployment is two lines, the service and project with the
+     status at the right, then the message with the time and the ⓘ. */
   @media (max-width: 1023.98px) {
-    .nz-deploys-filter {
-      flex: 1 1 0;
-      width: auto;
-    }
-
     .nz-deployments-table .nz-table,
     .nz-deployments-table .nz-table tbody {
       display: block;
@@ -447,13 +438,12 @@
 
     .nz-deployments-table .nz-table tbody tr {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-columns: minmax(0, 1fr) auto 24px;
       grid-template-areas:
-        "main status"
-        "commit commit"
-        "env time";
+        "main status status"
+        "commit time more";
       align-items: center;
-      gap: 2px 12px;
+      gap: 4px 10px;
       padding: 10px 12px;
       border-bottom: 1px solid var(--nz-line);
     }
@@ -499,24 +489,21 @@
       justify-self: end;
     }
 
-    .nz-deployments-table td.nz-deploy-col-status .nz-deploy-col-duration {
-      display: none;
-    }
-
     .nz-deployments-table td.nz-deploy-col-commit {
       grid-area: commit;
       min-width: 0;
     }
 
-    .nz-deployments-table td.nz-deploy-col-env {
-      grid-area: env;
-      min-width: 0;
-      color: var(--nz-text-dim);
-    }
-
     .nz-deployments-table td.nz-deploy-col-time {
       grid-area: time;
       justify-self: end;
+      color: var(--nz-text-dim);
+    }
+
+    .nz-table-wrap.nz-deployments-table .nz-table tbody tr td.nz-deploy-col-more {
+      display: flex;
+      grid-area: more;
+      justify-content: center;
     }
 
     /* Row menus (spec 33.2) at the right of the status, every row keeping their room once any
@@ -527,11 +514,10 @@
     }
 
     .nz-deployments-table:has(td.nz-deploy-col-actions .nz-btn) .nz-table tbody tr {
-      grid-template-columns: minmax(0, 1fr) auto 26px;
+      grid-template-columns: minmax(0, 1fr) auto 24px;
       grid-template-areas:
         "main status actions"
-        "commit commit commit"
-        "env time time";
+        "commit time more";
     }
 
     .nz-table-wrap.nz-deployments-table:has(td.nz-deploy-col-actions .nz-btn)
@@ -543,12 +529,7 @@
     }
   }
 
-  /* Phones: the project and environment filters share a row, the status takes the next. */
   @media (max-width: 639.98px) {
-    .nz-deploys-filter {
-      flex: 1 1 calc(50% - 4px);
-    }
-
     .nz-deploys-foot {
       flex-wrap: wrap;
     }

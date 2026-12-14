@@ -11,7 +11,6 @@ import Field from "../../../../components/ui/Field.astro";
 import FormError from "../../../../components/ui/FormError.astro";
 import Icon from "../../../../components/ui/Icon.astro";
 import PageHead from "../../../../components/ui/PageHead.astro";
-import Segmented from "../../../../components/ui/Segmented.astro";
 import StatusPill from "../../../../components/ui/StatusPill.astro";
 import AppShell from "../../../../layouts/AppShell.astro";
 import { isApiError } from "../../../../lib/api-error.ts";
@@ -137,7 +136,7 @@ const previewLabel = (status: PreviewStatus) => PREVIEW_LABELS[status];
     <div class="nz-body nz-projects-body">
       <div class="nz-projects-main">
         <div class="nz-projects-toolbar">
-          <label class="nz-toolbar-search nz-projects-search">
+          <label class="nz-projects-search">
             <span class="nz-visually-hidden">Search projects</span>
             <input
               type="search"
@@ -148,13 +147,6 @@ const previewLabel = (status: PreviewStatus) => PREVIEW_LABELS[status];
               autocomplete="off"
             />
           </label>
-          <Segmented
-            id="nz-project-view"
-            label="Projects to show"
-            tabs={[{ id: "all", label: "All", count: all.length }]}
-            selected="all"
-            class="nz-projects-view"
-          />
           <label class="nz-select-wrap nz-projects-sort">
             <span class="nz-visually-hidden">Sort projects</span>
             <select class="nz-select nz-select--toolbar" data-project-sort>
@@ -169,12 +161,7 @@ const previewLabel = (status: PreviewStatus) => PREVIEW_LABELS[status];
             <Icon name="chevron-down" />
           </label>
         </div>
-        <div
-          class="nz-tab-panels"
-          id="nz-project-view-panel-all"
-          role="tabpanel"
-          aria-labelledby="nz-project-view-tab-all"
-        >
+        <div class="nz-projects-list">
           {
             all.length === 0 ? (
               <EmptyState title="No projects found" text="Create a project to start deploying services.">

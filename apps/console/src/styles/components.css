@@ -87,21 +87,24 @@
     background-color: var(--nz-hover);
   }
 
-  /* The filled button at half strength (a database's Deploy): the primary button drawn at half
-     strength, a dim blue in Light and Dark and a dim blue pixel button in Dusk. */
+  /* The filled button at half strength (a database's Deploy). In Light and Dark: a soft blue
+     fill with blue text, so its words keep their contrast (white on blue at half strength fell
+     to about 2:1); in Dusk a dim blue pixel button. */
   .nz-btn--secondary {
-    background: var(--nz-primary);
-    border-color: transparent;
-    color: var(--nz-primary-text);
-    opacity: 0.5;
+    background: color-mix(in srgb, var(--nz-primary) 14%, transparent);
+    border-color: color-mix(in srgb, var(--nz-primary) 36%, transparent);
+    color: var(--nz-active-text);
   }
 
   .nz-btn--secondary:hover {
-    opacity: 0.65;
+    background: color-mix(in srgb, var(--nz-primary) 22%, transparent);
   }
 
   /* A touch stronger in Dusk so its white text keeps the contrast floor on blue. */
   :root[data-theme="dusk"] .nz-btn--secondary {
+    background: var(--nz-primary);
+    border-color: transparent;
+    color: var(--nz-primary-text);
     opacity: 0.6;
   }
 
@@ -207,6 +210,12 @@
   .nz-btn.nz-btn--icon[aria-expanded="true"] {
     border-color: transparent;
     background: transparent;
+  }
+
+  /* While its panel is open the panel marks the button, so the keyboard ring steps aside; it
+     comes back when the panel closes and focus returns (spec 21.15). */
+  .nz-btn.nz-btn--icon[aria-expanded="true"]:focus-visible {
+    outline-color: transparent;
   }
 
   /* ---------- Fields ---------- */
@@ -434,6 +443,96 @@
 
   .nz-pop--wide {
     width: min(22rem, calc(100vw - 16px));
+  }
+
+  /* ---------- ⓘ details (spec 21.14) ---------- */
+  .nz-infotip {
+    display: inline-flex;
+    align-items: center;
+    vertical-align: middle;
+  }
+
+  /* A bare icon (21.13): no border, no fill; grey, brighter on hover, focus or while open. The
+     24px box keeps a reachable hit area around the 14px icon. */
+  .nz-infotip-button {
+    display: inline-grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    margin: -4px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--nz-text-faint);
+    cursor: help;
+  }
+
+  .nz-infotip-button:hover,
+  .nz-infotip-button[aria-expanded="true"] {
+    color: var(--nz-text);
+  }
+
+  .nz-infotip-button:focus-visible {
+    outline: 2px solid var(--nz-focus-ring);
+    outline-offset: 0;
+    color: var(--nz-text);
+  }
+
+  /* The bubble: the menus' surface (.nz-pop), placed by client/infotip.ts. Hidden until opened,
+     also where popovers aren't supported. */
+  .nz-infotip-bubble {
+    position: fixed;
+    inset: auto;
+    z-index: 60;
+    display: none;
+    margin: 0;
+    padding: 8px 10px;
+    width: max-content;
+    max-width: min(20rem, calc(100vw - 16px));
+    border: 1px solid var(--nz-line-strong);
+    border-radius: 6px;
+    background: var(--nz-raised);
+    color: var(--nz-text);
+    font-family: var(--nz-font-ui);
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 17px;
+    letter-spacing: normal;
+    text-align: left;
+    text-transform: none;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.28);
+  }
+
+  .nz-infotip-bubble[data-open] {
+    display: block;
+    animation: nz-pop-in 120ms ease-out;
+  }
+
+  .nz-infotip-facts {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 3px 12px;
+  }
+
+  .nz-infotip-fact {
+    display: contents;
+  }
+
+  .nz-infotip-fact[hidden] {
+    display: none;
+  }
+
+  .nz-infotip-label {
+    color: var(--nz-text-dim);
+    white-space: nowrap;
+  }
+
+  .nz-infotip-value {
+    min-width: 0;
+    font-variant-numeric: tabular-nums;
   }
 
   .nz-menu-heading {
@@ -734,12 +833,20 @@
 
   .nz-tab[aria-selected="true"],
   .nz-tab[aria-current="page"] {
-    background: var(--nz-active-fill);
-    color: var(--nz-active-text);
+    background: var(--nz-switch-fill);
+    color: var(--nz-switch-text);
   }
 
   .nz-tab .nz-count {
     color: var(--nz-text-faint);
+  }
+
+  /* A chosen tab's count reads on the switch's fill; underline tabs have no fill, so theirs keep
+     the grey box below. */
+  .nz-tabs:not(.nz-tabs--underline)
+    .nz-tab:is([aria-selected="true"], [aria-current="page"])
+    .nz-count {
+    color: var(--nz-switch-count-text);
   }
 
   /* Underline tabs (Members & access): no fill; the current one has a 2px line under it
@@ -809,8 +916,8 @@
   }
 
   .nz-segmented > .nz-segment[aria-selected="true"] {
-    background: var(--nz-active-fill);
-    color: var(--nz-active-text);
+    background: var(--nz-switch-fill);
+    color: var(--nz-switch-text);
   }
 
   /* The ring sits on the part's own edge, inside the control's border. */
@@ -826,6 +933,12 @@
     font-size: 11px;
     line-height: 16px;
     font-weight: 500;
+  }
+
+  /* Segmented parts are buttons (aria-selected) or links (aria-current, Analytics' views). */
+  .nz-segmented > .nz-tab:is([aria-selected="true"], [aria-current="page"]) .nz-count {
+    background: var(--nz-switch-count-fill);
+    color: var(--nz-switch-count-text);
   }
 
   @media (max-width: 639.98px) {
@@ -1181,23 +1294,26 @@
     min-width: 0;
   }
 
-  /* ---------- The bell's panel (spec 21.10) ---------- */
+  /* ---------- The bell's panel (spec 21.10, 21.15) ---------- */
+  /* The title and Channels over a hairline, then each section's rows: no boxes, two lines each,
+     a fill on hover, an unread dot in the left margin. */
   .nz-pop.nz-bell-panel {
-    width: 280px;
+    width: 320px;
     max-width: calc(100vw - 16px);
-    padding: 0 0 12px;
+    padding: 0 0 8px;
   }
 
   .nz-bell-head {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 12px 12px 8px;
+    min-height: 40px;
+    padding: 6px 6px 6px 16px;
+    border-bottom: 1px solid var(--nz-line);
   }
 
   .nz-bell-head .nz-btn--ghost {
-    margin: -4px -4px 0 0;
     font-weight: 400;
   }
 
@@ -1210,12 +1326,12 @@
   .nz-bell-list {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding: 4px 12px 0;
+    gap: 2px;
+    padding: 8px 4px 0;
   }
 
   .nz-bell-eyebrow {
-    padding-top: 4px;
+    padding: 0 8px 4px 12px;
     color: var(--nz-text-faint);
     font-family: var(--nz-font-small);
     font-size: 10px;
@@ -1231,62 +1347,79 @@
     flex-direction: column;
     gap: 2px;
     min-width: 0;
-    padding: 8px;
-    border: 1px solid var(--nz-line);
+    padding: 6px 8px 6px 12px;
     border-radius: 6px;
-    background: var(--nz-muted);
     color: var(--nz-text);
   }
 
-  /* Cards are black in Dark and Dusk (spec 21.13). */
-  :root[data-tone="dark"] .nz-bell-card {
-    background: var(--nz-raised);
+  a.nz-bell-card:hover {
+    background: var(--nz-hover);
   }
 
-  a.nz-bell-card:hover {
-    border-color: var(--nz-line-strong);
+  .nz-bell-card-top,
+  .nz-bell-card-bottom {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
   }
 
   .nz-bell-card-name {
-    padding-right: 12px;
+    flex: 1 1 auto;
+    min-width: 0;
     font-weight: 500;
   }
 
+  .nz-bell-card-project {
+    color: var(--nz-text-dim);
+    font-weight: 400;
+  }
+
   .nz-bell-card-title {
+    flex: 1 1 auto;
     color: var(--nz-text-dim);
     font-size: 11px;
     line-height: 16px;
   }
 
-  .nz-bell-card-status {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-top: 2px;
+  .nz-bell-card-state,
+  .nz-bell-card-time,
+  .nz-bell-card-line {
     font-size: 11px;
     line-height: 16px;
   }
 
-  .nz-bell-card-status [data-status="ok"] {
+  .nz-bell-card-state,
+  .nz-bell-card-time {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  .nz-bell-card-time {
+    color: var(--nz-text-faint);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .nz-bell-card [data-status="ok"] {
     color: var(--nz-ok-text);
   }
 
-  .nz-bell-card-status [data-status="fail"] {
+  .nz-bell-card [data-status="fail"] {
     color: var(--nz-fail-text);
   }
 
-  .nz-bell-card-status [data-status="run"] {
+  .nz-bell-card [data-status="run"] {
     color: var(--nz-run);
   }
 
-  .nz-bell-card-status [data-status="idle"] {
+  .nz-bell-card [data-status="idle"] {
     color: var(--nz-text-dim);
   }
 
   .nz-bell-unread {
     position: absolute;
-    top: 10px;
-    right: 10px;
+    top: 11px;
+    left: 3px;
     width: 6px;
     height: 6px;
     border-radius: 9999px;

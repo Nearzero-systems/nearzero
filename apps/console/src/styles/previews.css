@@ -608,13 +608,5 @@
     .nz-pv-deploy {
       flex-basis: 100%;
     }
-
-    .nz-pv-detail-head {
-      flex-wrap: wrap;
-    }
-
-    .nz-pv-detail-head .nz-service-actions {
-      margin-left: 0;
-    }
   }
 }

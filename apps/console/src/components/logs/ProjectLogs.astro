@@ -33,6 +33,7 @@ import CutText from "../ui/CutText.astro";
 import EmptyState from "../ui/EmptyState.astro";
 import Icon from "../ui/Icon.astro";
 import LinkTabs from "../ui/LinkTabs.astro";
+import Menu from "../ui/Menu.astro";
 import PageHead from "../ui/PageHead.astro";
 import StatusPill from "../ui/StatusPill.astro";
 import TableWrap from "../ui/TableWrap.astro";
@@ -97,8 +98,9 @@ const search = (query.get("q") ?? "").trim().slice(0, 400);
 const follow = query.get("follow") === "1";
 const pageWanted = Math.max(1, Math.min(100_000, Number(query.get("page") ?? "1") || 1));
 
-// The request log matches one text against host and path together, so a picked host and a
-// search read as that host with paths starting with the search.
+// The search matches host and path together, so with a host picked it reads as that host with
+// paths starting with the search; the host itself is matched whole as well, so "shop.example.com"
+// never counts "admin.shop.example.com" (spec 37.1).
 const text = (
   host ? `${host}${search ? `${search.startsWith("/") ? "" : "/"}${search}` : ""}` : search
 ).slice(0, 500);
@@ -112,6 +114,7 @@ if (range === "1h") {
   api.set("range", range);
 }
 if (text) api.set("q", text);
+if (host) api.set("host", host);
 if (status) api.set("status", status);
 if (country) api.set("country", country);
 if (pageWanted > 1) api.set("page", String(pageWanted));
@@ -217,6 +220,13 @@ const STATUS_TITLES: Record<string, string> = {
   "4xx": "4xx client errors",
   "5xx": "5xx server errors",
 };
+// The filters in the Filters panel (spec 21.14): counted on its button, named in its title.
+const inPanel = [
+  status ? `Status: ${STATUS_TITLES[status]}` : null,
+  service ? `Service: ${services.find((item) => item.id === service)?.name ?? service}` : null,
+  host ? `Host: ${host}` : null,
+  country ? `Country: ${optionText(country)}` : null,
+].filter((item): item is string => item !== null);
 ---
 
 <PageHead title="Logs" class="nz-logs-head">
@@ -254,11 +264,27 @@ const STATUS_TITLES: Record<string, string> = {
                 <Icon name="chevron-down" />
               </span>
             </label>
+            <Button
+              variant="outline"
+              iconEnd="chevron-down"
+              class="nz-an-pick nz-logs-pick"
+              popovertarget="nz-logs-filter-panel"
+              aria-haspopup="dialog"
+              aria-expanded="false"
+              title={inPanel.length > 0 ? inPanel.join("\n") : undefined}
+              data-filter-on={inPanel.length > 0 ? "true" : undefined}
+            >
+              Filters
+              {inPanel.length > 0 && <span class="nz-an-count">{inPanel.length}<span class="nz-visually-hidden"> in use</span></span>}
+            </Button>
             <label class="nz-check nz-logs-follow">
               <input type="checkbox" name="follow" value="1" checked={follow} data-analytics-auto data-logs-follow-requests={following ? "" : undefined} />
               <span>Follow</span>
             </label>
             <Button variant="icon" icon="refresh" label="Refresh" data-analytics-refresh />
+            {(inPanel.length > 0 || search || range !== "24h") && (
+              <a class="nz-text-link nz-small nz-filter-clear" href={base}>Clear filters</a>
+            )}
           </div>
 
           {!page.recording.enabled && (
@@ -290,59 +316,58 @@ const STATUS_TITLES: Record<string, string> = {
             {chart && <div class="nz-logs-chart"><Fragment set:html={chart} /></div>}
           </section>
 
-          <div class="nz-filter-row nz-logs-picks">
-            <label class="nz-logs-select" data-filter-on={status ? "true" : undefined}>
-              <span class="nz-visually-hidden">Status</span>
-              <span class="nz-select-wrap">
-                <select name="status" class="nz-select nz-select--toolbar" data-analytics-auto>
-                  <option value="" selected={!status}>Status</option>
-                  {STATUS_CLASSES.map((value) => (
-                    <option value={value} selected={value === status}>{STATUS_TITLES[value]}</option>
-                  ))}
-                </select>
-                <Icon name="chevron-down" />
-              </span>
-            </label>
-            <label class="nz-logs-select" data-filter-on={service ? "true" : undefined}>
-              <span class="nz-visually-hidden">Service</span>
-              <span class="nz-select-wrap">
-                <select name="service" class="nz-select nz-select--toolbar" data-analytics-auto>
-                  <option value="" selected={!service}>Service</option>
-                  {services.map((item) => (
-                    <option value={item.id} selected={item.id === service}>{item.name}</option>
-                  ))}
-                </select>
-                <Icon name="chevron-down" />
-              </span>
-            </label>
-            <label class="nz-logs-select" data-filter-on={host ? "true" : undefined}>
-              <span class="nz-visually-hidden">Host</span>
-              <span class="nz-select-wrap">
-                <select name="host" class="nz-select nz-select--toolbar" data-analytics-auto>
-                  <option value="" selected={!host}>Host</option>
-                  {hostOptions.map((item) => (
-                    <option value={item} selected={item === host}>{item}</option>
-                  ))}
-                </select>
-                <Icon name="chevron-down" />
-              </span>
-            </label>
-            <label class="nz-logs-select" data-filter-on={country ? "true" : undefined}>
-              <span class="nz-visually-hidden">Country</span>
-              <span class="nz-select-wrap">
-                <select name="country" class="nz-select nz-select--toolbar" data-analytics-auto>
-                  <option value="" selected={!country}>Country</option>
-                  {countryOptions.map((item) => (
-                    <option value={item.country} selected={item.country === country}>{optionText(item.country)}</option>
-                  ))}
-                </select>
-                <Icon name="chevron-down" />
-              </span>
-            </label>
-            {(status || service || host || country || search || range !== "24h") && (
-              <a class="nz-text-link nz-small nz-filter-clear" href={base}>Clear filters</a>
-            )}
-          </div>
+          <Menu id="nz-logs-filter-panel" label="Filters" role="dialog" placement="bottom-end" wide moonlit class="nz-an-pop nz-an-filter-pop" data-analytics-pop data-analytics-keep-open>
+            <div class="nz-an-fields">
+                <label class="nz-an-field" data-filter-on={status ? "true" : undefined}>
+                  <span class="nz-label">Status</span>
+                  <span class="nz-select-wrap">
+                    <select name="status" class="nz-select nz-select--filled" data-analytics-auto>
+                      <option value="" selected={!status}>Every status</option>
+                      {STATUS_CLASSES.map((value) => (
+                        <option value={value} selected={value === status}>{STATUS_TITLES[value]}</option>
+                      ))}
+                    </select>
+                    <Icon name="chevron-down" />
+                  </span>
+                </label>
+                <label class="nz-an-field" data-filter-on={service ? "true" : undefined}>
+                  <span class="nz-label">Service</span>
+                  <span class="nz-select-wrap">
+                    <select name="service" class="nz-select nz-select--filled" data-analytics-auto>
+                      <option value="" selected={!service}>Every service</option>
+                      {services.map((item) => (
+                        <option value={item.id} selected={item.id === service}>{item.name}</option>
+                      ))}
+                    </select>
+                    <Icon name="chevron-down" />
+                  </span>
+                </label>
+                <label class="nz-an-field" data-filter-on={host ? "true" : undefined}>
+                  <span class="nz-label">Host</span>
+                  <span class="nz-select-wrap">
+                    <select name="host" class="nz-select nz-select--filled" data-analytics-auto>
+                      <option value="" selected={!host}>Every host</option>
+                      {hostOptions.map((item) => (
+                        <option value={item} selected={item === host}>{item}</option>
+                      ))}
+                    </select>
+                    <Icon name="chevron-down" />
+                  </span>
+                </label>
+                <label class="nz-an-field" data-filter-on={country ? "true" : undefined}>
+                  <span class="nz-label">Country</span>
+                  <span class="nz-select-wrap">
+                    <select name="country" class="nz-select nz-select--filled" data-analytics-auto>
+                      <option value="" selected={!country}>Every country</option>
+                      {countryOptions.map((item) => (
+                        <option value={item.country} selected={item.country === country}>{optionText(item.country)}</option>
+                      ))}
+                    </select>
+                    <Icon name="chevron-down" />
+                  </span>
+                </label>
+            </div>
+          </Menu>
         </form>
 
         <div class="nz-card nz-requests-card nz-logs-card">
@@ -373,7 +398,7 @@ const STATUS_TITLES: Record<string, string> = {
               })}
             </tbody>
           </TableWrap>
-          {page.table.entries.length === 0 && <p class="nz-requests-empty">{services.length === 0 ? `No services in ${environment.name} yet.` : "No requests in this range."}</p>}
+          {page.table.entries.length === 0 && <p class="nz-requests-empty">{services.length === 0 ? `No services in ${environment.name} yet.` : `${ANALYTICS_MESSAGES.noRequests}. ${ANALYTICS_MESSAGES.noRequestsText}`}</p>}
           <div class="nz-requests-foot">
             <span>{page.table.total === 0 ? "0 requests" : page.table.rangeText}</span>
             <span class="flex gap-2">

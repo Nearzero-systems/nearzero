@@ -631,6 +631,13 @@ describe("domains (spec 10)", () => {
       state: "needs-dns",
       record: { name: "app", value: "203.0.113.10" },
     });
+    // An address not known yet stays empty, so the card writes it out in words, not as code.
+    const unknown = entry({});
+    const record = unknown.dns.record ? { ...unknown.dns.record, value: null } : null;
+    expect(canvasHostname({ ...unknown, dns: { ...unknown.dns, record } }).record).toEqual({
+      name: "app",
+      value: null,
+    });
     expect(canvasHostname(entry({ dns: { ...entry({}).dns, status: "points_here" } })).state).toBe(
       "live",
     );

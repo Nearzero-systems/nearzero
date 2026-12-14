@@ -93,6 +93,11 @@
   --nz-dialog-foot: color-mix(in srgb, var(--nz-muted) 55%, var(--nz-raised));
   --nz-active-fill: var(--nz-accent-tint);
   --nz-active-text: var(--nz-accent-deep);
+  /* The chosen part of a switcher: tabs, segmented controls, status and range chips (21.15). */
+  --nz-switch-fill: var(--nz-accent-tint);
+  --nz-switch-text: var(--nz-accent-deep);
+  --nz-switch-count-fill: var(--nz-muted);
+  --nz-switch-count-text: var(--nz-text-dim);
   --nz-focus-ring: rgb(62 100 230 / 0.5);
   --nz-field-ring: rgb(62 100 230 / 0.22);
   --nz-focus-border: #7b9bff;
@@ -153,6 +158,11 @@
   --nz-accent-tint: rgb(90 128 248 / 0.16);
   --nz-active-fill: var(--nz-hover);
   --nz-active-text: #a9beff;
+  /* Dark and Dusk: the chosen part of a switcher is white with black text (spec 21.15). */
+  --nz-switch-fill: #fafafa;
+  --nz-switch-text: #000000;
+  --nz-switch-count-fill: rgb(0 0 0 / 0.08);
+  --nz-switch-count-text: #3f3f46;
   --nz-composer: #000000;
   --nz-code: #000000;
 

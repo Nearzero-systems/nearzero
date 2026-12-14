@@ -43,6 +43,8 @@ export function projectServiceIds(
 export interface ProjectTotal {
   /** The project's id; null for requests that reached no service or a service of elsewhere. */
   projectId: string | null;
+  /** The row of requests that reached no service. */
+  noService: boolean;
   name: string;
   requests: number;
   errors: number;
@@ -51,7 +53,8 @@ export interface ProjectTotal {
 /**
  * Requests and their 4xx and 5xx answers per project, busiest first (the "By project" card):
  * the service filter's counts summed by each service's project. Requests that reached no service
- * are one row named `noService`; services of other workspaces sum under their project's name.
+ * are one row named `noService`; another workspace's services sum under their own project (two
+ * projects of the same name stay apart); removed and hidden services are rows of their own.
  */
 export function projectTotals(
   page: Pick<AnalyticsPageView, "serviceChoices">,
@@ -60,15 +63,20 @@ export function projectTotals(
   const totals = new Map<string, ProjectTotal>();
   for (const choice of page.serviceChoices) {
     const service = choice.service;
-    const key = service?.projectId
-      ? `id:${service.projectId}`
-      : service?.project
-        ? `name:${service.project}`
-        : "none";
+    const key = !service
+      ? "none"
+      : service.projectId
+        ? `id:${service.projectId}`
+        : service.projectKey
+          ? `key:${service.projectKey}`
+          : service.project
+            ? `name:${service.project}`
+            : `alone:${service.name}`;
     let total = totals.get(key);
     if (!total) {
       total = {
         projectId: service?.projectId ?? null,
+        noService: !service,
         name: service ? (service.project ?? service.name) : noService,
         requests: 0,
         errors: 0,
@@ -355,8 +363,11 @@ export async function mergeTable(
     sort === "time-asc"
       ? (a: AnalyticsEntryView, b: AnalyticsEntryView) => newerFirst(b, a)
       : newerFirst;
+  // Each service's log is read again while its later pages are fetched, so newer requests can
+  // shift a page and repeat rows of the one before: rows already seen are skipped.
   const cursors = parts.map((part) => ({
     held: [...part.table.entries],
+    seen: new Set(part.table.entries.map((entry) => entry.id)),
     next: part.table.page + 1,
     pages: part.table.pages,
   }));
@@ -369,7 +380,11 @@ export async function mergeTable(
         const answer = await more(index, cursor.next);
         cursor.next++;
         if (!answer) break;
-        cursor.held.push(...answer.table.entries);
+        for (const entry of answer.table.entries) {
+          if (cursor.seen.has(entry.id)) continue;
+          cursor.seen.add(entry.id);
+          cursor.held.push(entry);
+        }
       }
     }
     let pick = -1;
@@ -419,12 +434,15 @@ export async function scopedAnalytics(
   }
   const ask = (id: string, page: number) =>
     fetch(withParams(query, { service: id, page: page > 1 ? String(page) : null }));
-  const parts = (await Promise.all(serviceIds.map((id) => ask(id, 1)))).filter(
-    (part): part is AnalyticsPageView => part !== null,
-  );
+  // Each answer stays with its service's id, so a service that couldn't be read doesn't shift
+  // the later pages onto the wrong service.
+  const answered = (
+    await Promise.all(serviceIds.map(async (id) => ({ id, part: await ask(id, 1) })))
+  ).filter((item): item is { id: string; part: AnalyticsPageView } => item.part !== null);
+  const parts = answered.map((item) => item.part);
   if (parts.length === 0) return { page: emptyAnalytics(base), percentiles: true };
   const summed = sumAnalytics(parts, query.get("country") ?? "");
-  const ids = serviceIds.filter((_, index) => index < parts.length);
+  const ids = answered.map((item) => item.id);
   const table = await mergeTable(
     parts,
     (index, page) => ask(ids[index] as string, page),

@@ -522,8 +522,8 @@ export interface DatabaseCredentials {
 export interface HostnameView {
   host: string;
   state: "live" | "needs-dns" | "checking";
-  /** For "needs-dns": the A record to add. */
-  record?: { name: string; value: string };
+  /** For "needs-dns": the A record to add; `value` is null while the server's public address isn't known. */
+  record?: { name: string; value: string | null };
   /**
    * For "needs-dns" without a record: why it waits, when the record is another server's that the
    * reader wasn't given (spec 32.28c).

@@ -4,6 +4,8 @@ import PreviewDeployment from "../../../../../../../../../components/previews/Pr
 import Button from "../../../../../../../../../components/ui/Button.astro";
 import EmptyState from "../../../../../../../../../components/ui/EmptyState.astro";
 import Icon from "../../../../../../../../../components/ui/Icon.astro";
+import Menu from "../../../../../../../../../components/ui/Menu.astro";
+import MenuItem from "../../../../../../../../../components/ui/MenuItem.astro";
 import PageHead from "../../../../../../../../../components/ui/PageHead.astro";
 import StatusPill from "../../../../../../../../../components/ui/StatusPill.astro";
 import AppShell from "../../../../../../../../../layouts/AppShell.astro";
@@ -21,6 +23,7 @@ import {
 import { loadProjectPage, loadService } from "../../../../../../../../../lib/project-page.ts";
 import { projectsPath, servicePath } from "../../../../../../../../../lib/routes.ts";
 import { fullDate } from "../../../../../../../../../lib/time.ts";
+import { SHOW_UNFINISHED } from "../../../../../../../../../lib/unfinished.ts";
 
 // A preview's own page (board PreviewDetail, PhonePreview): back to the app's Previews tab, the
 // preview's status, Open on phone (a QR code of its address), Redeploy and Visit; its facts; a
@@ -37,7 +40,7 @@ const { project, environment } = page;
 const slug = ctx.workspace.slug;
 const number = Number(Astro.params.number);
 const preview =
-  /^[1-9][0-9]{0,8}$/.test(Astro.params.number ?? "") && hasPreviews(service)
+  SHOW_UNFINISHED && /^[1-9][0-9]{0,8}$/.test(Astro.params.number ?? "") && hasPreviews(service)
     ? previewOf(service, number, Astro.url)
     : null;
 if (!preview) Astro.response.status = 404;
@@ -100,13 +103,26 @@ const picture = preview?.screenshot ?? null;
           <StatusPill status={status.pill} label={status.label} kind="deploy" />
         </div>
         <div class="nz-service-actions">
-          <Button variant="outline" data-dialog-open="nz-preview-phone">Open on phone</Button>
-          <Button variant="outline" disabled title="Not available yet">Redeploy</Button>
+          <Button variant="outline" class="nz-head-extra" data-dialog-open="nz-preview-phone">Open on phone</Button>
+          <Button variant="outline" class="nz-head-extra" disabled title="Not available yet">Redeploy</Button>
           {live ? (
             <Button variant="primary" href={url} target="_blank">Visit</Button>
           ) : (
             <Button variant="primary" disabled title="Not live yet">Visit</Button>
           )}
+          <Button
+            variant="icon"
+            icon="more"
+            label={`More actions for preview #${preview.number}`}
+            popovertarget="nz-preview-more"
+            aria-haspopup="menu"
+            aria-expanded="false"
+            class="nz-head-more"
+          />
+          <Menu id="nz-preview-more" label={`More actions for preview #${preview.number}`} placement="bottom-end">
+            <MenuItem data-dialog-open="nz-preview-phone">Open on phone</MenuItem>
+            <MenuItem aria-disabled="true" title="Not available yet">Redeploy</MenuItem>
+          </Menu>
         </div>
       </div>
 

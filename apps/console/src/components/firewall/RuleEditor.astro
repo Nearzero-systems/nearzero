@@ -118,7 +118,7 @@ const { serverName, domains, addressesHref, editable } = Astro.props;
       <Field id="nz-fw-at-once" name="atOnce" label="Requests at once" type="number" min="1" max="10000" inputmode="numeric" hint="Per address; more wait for a 429." />
     </div>
     <p class="nz-dim" data-fw-group="blocked">
-      The addresses it drops are kept on <a class="nz-text-link" href={addressesHref}>Addresses</a>.
+      The addresses it refuses are kept on <a class="nz-text-link" href={addressesHref}>Addresses</a>.
     </p>
     <div class="nz-fw-tested" data-fw-tested>
       <p class="nz-fw-tested-title">Tested on the last 24 hours</p>

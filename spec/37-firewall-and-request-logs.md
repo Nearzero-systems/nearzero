@@ -27,7 +27,7 @@ This replaces how 33.4 planned it: there, each runner sent its requests to Nearz
 **What the pages show.**
 - **Analytics** counts every server's requests in its stats, chart, busiest hosts, countries and table.
 - The Filters panel gains **Server** (All servers, then each server with requests in the range, the busiest first), shown when requests came from more than one server.
-- The table gains a **Server** column, last, when requests came from more than one server. On a phone it ends the row's third line. The request drawer names the server under Routing.
+- Each request names its server in the row's ⓘ (21.14), and the request drawer names it under Routing. (The table first had a Server column for this; 21.14 moved it into the ⓘ.)
 - A member sees only the requests to their own services, from any server (32.13). A server they weren't given reads "Another server".
 - **Project Logs** count the project's requests on every server.
 - "Requests to apps on other servers are not counted yet." is gone. The empty table says "Requests to your apps show here as they arrive."
@@ -47,12 +47,12 @@ This replaces how 33.4 planned it: there, each runner sent its requests to Nearz
 
 The Firewall pages exist (Infrastructure → Firewall: Overview, Rules, Addresses, Settings), drawn from today's state: the built in "Requests to the IP address" rule (35.1) on, the others present and off, no counts. This step keeps the rules in Nearzero.
 
-- **Each server has its own firewall**, the host included. The switcher at the top picks the server. Who may change a server's firewall: whoever may add and remove servers on it (32.11). Whoever may see the server sees its firewall.
+- **Each server has its own firewall**, the host included. The **Server** dropdown in the title row, beside Strict mode, picks it, however many servers there are (owner's decision, 2026-12-14: a dropdown, not a segmented row, and in the title row, not a row of its own; 21.15). On narrow screens the word "Server" is left out and the dropdown names the server. Who may change a server's firewall: whoever may add and remove servers on it (32.11). Whoever may see the server sees its firewall.
 - **Save** keeps a draft. Drafts are the server's, not the person's: two people editing one server's rules see each other's saved draft.
 - **Publish** sends the draft to the server (37.3) and becomes what the server runs. The page shows "Published 3 minutes ago by Dana" and, until the runner has applied it, "Applying…". Publishing is audited with what changed.
 - **Discard** drops the draft.
 - **Blocked and allowed addresses** (the Addresses page) and **Strict mode** take effect on Publish too, except **Block now** on an address in the Overview, which publishes that one change at once.
-- **Counts** come from the request logs (37.1): requests that reached the server, requests each rule stopped in the last 24 hours, the addresses and paths stopped most. "Test on the last 24 hours" counts what a draft rule would have stopped, before it is published. Without request logs the counts read "Counts appear once request logs are on for this server."
+- **Counts** come from the request logs (37.1): requests that reached the server, requests each rule stopped in the last 24 hours, the addresses and paths stopped most. "Test on the last 24 hours" counts what a draft rule would have stopped, before it is published. Without request logs the counts read "Counts appear once request logs are on for this server." Until the firewall counts anything (it doesn't yet), every count reads "The firewall doesn't count requests yet. Counts will come from this server's request logs.", whether or not the logs are on, since the page can't tell and the switch isn't what's missing.
 
 ## 37.3 The router applies the rules
 

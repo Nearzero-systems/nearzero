@@ -278,6 +278,30 @@
     width: auto;
   }
 
+  /* Analytics: Overview and Requests (spec 21.14), under the title, as wide as its words. */
+  .nz-tabs.nz-segmented.nz-analytics-views {
+    display: inline-grid;
+    width: auto;
+    align-self: flex-start;
+  }
+
+  .nz-analytics-views > .nz-tab {
+    justify-content: center;
+  }
+
+  /* A card's label or title with its ⓘ beside it. */
+  .nz-an-label-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .nz-an-label-row > .nz-stat-label,
+  .nz-an-label-row > .nz-analytics-card-title {
+    margin: 0;
+  }
+
   .nz-logs-views > .nz-tab {
     justify-content: center;
   }
@@ -310,10 +334,19 @@
     min-width: 9rem;
   }
 
-  .nz-logs-select[data-filter-on="true"] .nz-select {
+  /* Status, service, host and country are in the Filters panel (spec 21.14), as on Analytics. */
+  .nz-logs-toolbar > .nz-btn {
+    flex: none;
+  }
+
+  .nz-logs-toolbar > .nz-btn.nz-logs-pick[data-filter-on="true"] {
     border-color: var(--nz-line-strong);
     background: var(--nz-active-fill);
     color: var(--nz-active-text);
+  }
+
+  .nz-logs-toolbar > .nz-btn.nz-logs-pick[aria-expanded="true"]:not([data-filter-on="true"]) {
+    background-color: var(--nz-hover);
   }
 
   .nz-logs-follow {
@@ -430,29 +463,94 @@
     }
   }
 
-  /* Phones: the search on its own line, the picks wrapping two to a line, and each request two
-     lines: time, status and the request, then the service, host, country and duration. */
+  /* Phones: Refresh and Settings stay beside the title (spec 21.15); whether it records and when
+     it was last refreshed share the line under it. */
   @media (max-width: 639.98px) {
-    .nz-logs-head .nz-page-actions {
-      width: 100%;
+    .nz-analytics-head {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto auto;
+      align-items: center;
+      gap: 4px 8px;
     }
 
+    /* Without Settings (a member) Refresh ends at the edge, with no empty column's gap. */
+    .nz-analytics-head:not(:has(.nz-analytics-actions > .nz-btn:not([data-analytics-refresh]))) {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .nz-analytics-title,
+    .nz-analytics-actions {
+      display: contents;
+    }
+
+    .nz-analytics-title > .nz-title {
+      grid-column: 1;
+      grid-row: 1;
+      min-width: 0;
+    }
+
+    .nz-analytics-actions > [data-analytics-refresh] {
+      grid-column: 2;
+      grid-row: 1;
+      justify-self: end;
+    }
+
+    .nz-analytics-actions > .nz-btn:not([data-analytics-refresh]) {
+      grid-column: 3;
+      grid-row: 1;
+      justify-self: end;
+    }
+
+    .nz-analytics-state {
+      grid-column: 1;
+      grid-row: 2;
+    }
+
+    .nz-analytics-refreshed {
+      grid-column: 2 / -1;
+      grid-row: 2;
+      justify-self: end;
+    }
+  }
+
+  /* Phones: the numbers alone, side by side, so the requests start near the top (spec 21.14);
+     the chart per hour is on Analytics. */
+  @media (max-width: 639.98px) {
+    .nz-logs-chart {
+      display: none;
+    }
+
+    .nz-logs-stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .nz-logs-stat .nz-stat-value {
+      font-size: 20px;
+    }
+
+    .nz-logs-stat .nz-stat-note {
+      display: none;
+    }
+  }
+
+  /* Phones: the search on its own line, then the range, Filters, Follow and Refresh, and each request two
+     lines: time, status and the request, then the service, host, country and duration. */
+  @media (max-width: 639.98px) {
     .nz-logs-toolbar .nz-logs-search {
       flex: 1 1 100%;
     }
 
     .nz-logs-select {
-      flex: 1 1 8rem;
+      flex: 1 1 6rem;
     }
 
-    .nz-logs-select .nz-select {
+    .nz-logs-select .nz-select,
+    .nz-logs-range .nz-select {
       width: 100%;
+      min-width: 0;
       max-width: none;
-    }
-
-    .nz-logs-stats {
-      flex-wrap: wrap;
-      gap: 12px 20px;
     }
 
     .nz-logs-table .nz-table,

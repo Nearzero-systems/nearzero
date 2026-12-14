@@ -617,12 +617,19 @@
 }
 
 /* At 640px and below the canvas becomes a list: no lines, no dragging, swipes scroll the page.
-   Each app is followed by its domain cards, indented 16px, then the databases. */
+   Each app is followed by its domain cards, indented 16px, then the databases. For now phones
+   leave the canvas out (spec 21.15): Overview opens on All services, and Domains has the DNS
+   records. The list rules stay for when it comes back. */
 @media (max-width: 640px) {
   .nz-canvas {
+    display: none;
     min-height: 0;
     overflow: visible;
     padding: 12px;
+  }
+
+  .nz-canvas + .mt-3 {
+    margin-top: 0;
   }
 
   .nz-canvas-stage {

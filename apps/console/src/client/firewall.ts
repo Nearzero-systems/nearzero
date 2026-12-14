@@ -141,6 +141,37 @@ function renderChips(editor: HTMLElement, name: string, values: readonly string[
   );
 }
 
+/**
+ * Takes a chip away and moves the focus to where it was: the next chip's remove button, else the
+ * one before, else the box's own field.
+ */
+function removeChip(chip: Element): void {
+  const box = chip.closest<HTMLElement>("[data-fw-chips]");
+  const next = chip.nextElementSibling ?? chip.previousElementSibling;
+  chip.remove();
+  const target =
+    next?.querySelector<HTMLElement>("[data-fw-chip-remove]") ??
+    box?.querySelector<HTMLElement>(".nz-fw-chip-input");
+  target?.focus();
+}
+
+/**
+ * After a list row's Remove: the focus goes to the row now in its place, else the one before,
+ * else `fallback` (the field that adds to the list).
+ */
+function focusAfterRemove(
+  rows: Element | null | undefined,
+  list: string,
+  index: number,
+  fallback: HTMLElement | null | undefined,
+): void {
+  const button = (at: number) =>
+    rows?.querySelector<HTMLButtonElement>(
+      `[data-fw-remove="${CSS.escape(list)}"][data-index="${at}"]:not(:disabled)`,
+    ) ?? null;
+  (button(index) ?? button(index - 1) ?? fallback)?.focus();
+}
+
 function renderEditorAddresses(page: RulesPage): void {
   const editor = editorOf(page);
   const rule = page.editing?.rule;
@@ -164,17 +195,23 @@ function renderLockout(page: RulesPage): void {
     return;
   }
   line.hidden = false;
+  // The console's own address is never filtered (spec 37.3), so no rule can shut anyone out of
+  // the console; what this line warns about is the rule's own domains.
   const domains = chipValues(editor, "domains");
-  const guardsConsole = domains.includes(page.data.consoleHost);
+  const answer = field<HTMLSelectElement>(editor, "#nz-fw-answer")?.value === "404" ? 404 : 403;
+  const consoleNote =
+    page.data.consoleHost && domains.includes(page.data.consoleHost)
+      ? ` The console at ${page.data.consoleHost} is never filtered, so this rule leaves it alone.`
+      : "";
   if (inList(address, rule.addresses)) {
     line.dataset.state = "ok";
-    text.textContent = `Your address, ${address}, is in the list, so you keep access to the console.`;
-  } else if (guardsConsole) {
+    text.textContent = `Your address, ${address}, is in the list, so you can still open these domains.${consoleNote}`;
+  } else if (domains.length > 0) {
     line.dataset.state = "warn";
-    text.textContent = `Your address, ${address}, is not in the list. Add it, or this rule shuts you out of the console.`;
+    text.textContent = `Your address, ${address}, is not in the list, so these domains will answer you ${answer}. You keep access to the console.${consoleNote}`;
   } else {
     line.dataset.state = "ok";
-    text.textContent = `Your address, ${address}, is not in the list, but the console is not one of these domains, so you keep access to it.`;
+    text.textContent = `Your address, ${address}, is not in the list. You keep access to the console, which is never filtered.`;
   }
 }
 
@@ -280,7 +317,12 @@ function closeEditor(page: RulesPage): void {
   page.root.querySelector("[data-fw-layout]")?.removeAttribute("data-editing");
   document.documentElement.removeAttribute("data-fw-editing");
   renderRules(page);
-  if (id) page.root.querySelector<HTMLElement>(`[data-fw-edit="${CSS.escape(id)}"]`)?.focus();
+  // Back to the rule's name in the table; a new rule that wasn't saved (or a rule Discard took
+  // away) has none, so New rule takes the focus instead of the page.
+  const back =
+    (id ? page.root.querySelector<HTMLElement>(`[data-fw-edit="${CSS.escape(id)}"]`) : null) ??
+    page.root.querySelector<HTMLElement>("[data-fw-new]");
+  back?.focus();
 }
 
 function readEditor(page: RulesPage): FirewallRule | null {
@@ -471,8 +513,9 @@ function onClick(event: MouseEvent): void {
   }
   const chipRemove = target.closest<HTMLElement>("[data-fw-chip-remove]");
   if (chipRemove) {
-    chipRemove.closest(".nz-fw-chip")?.remove();
     const page = rulesPage(target);
+    const chip = chipRemove.closest(".nz-fw-chip");
+    if (chip) removeChip(chip);
     if (page) renderLockout(page);
     return;
   }
@@ -481,8 +524,15 @@ function onClick(event: MouseEvent): void {
     const index = Number(remove.dataset.index);
     if (remove.dataset.fwRemove === "rule") {
       const page = rulesPage(remove);
+      const editor = page ? editorOf(page) : null;
       page?.editing?.rule.addresses.splice(index, 1);
       if (page) renderEditorAddresses(page);
+      focusAfterRemove(
+        editor?.querySelector("[data-fw-address-list]"),
+        "rule",
+        index,
+        editor?.querySelector<HTMLElement>("[data-fw-address-value]"),
+      );
       return;
     }
     const found = listsOf(remove);
@@ -490,6 +540,13 @@ function onClick(event: MouseEvent): void {
     if (found?.data.editable) {
       found.data[name].splice(index, 1);
       renderList(found.root, found.data, name);
+      const section = found.root.querySelector(`[data-fw-list="${name}"]`);
+      focusAfterRemove(
+        section?.querySelector("[data-fw-list-rows]"),
+        name,
+        index,
+        section?.querySelector<HTMLElement>('input[name="value"]'),
+      );
     }
     return;
   }
@@ -531,7 +588,21 @@ function onClick(event: MouseEvent): void {
 }
 
 function onKeydown(event: KeyboardEvent): void {
-  const input = event.target as HTMLInputElement | null;
+  const target = event.target as Element | null;
+  // Escape closes the editor from any control in it: a field, a select, a chip, a button.
+  if (
+    event.key === "Escape" &&
+    !event.defaultPrevented &&
+    target?.closest?.("[data-fw-page] [data-fw-editor]")
+  ) {
+    const page = rulesPage(target);
+    if (page?.editing) {
+      event.preventDefault();
+      closeEditor(page);
+    }
+    return;
+  }
+  const input = target;
   if (!(input instanceof HTMLInputElement) || !input.closest("[data-fw-page]")) return;
   if (input.matches(".nz-fw-chip-input")) {
     if (event.key === "Enter" || event.key === ",") {
@@ -545,7 +616,12 @@ function onKeydown(event: KeyboardEvent): void {
         event.preventDefault();
       }
     } else if (event.key === "Backspace" && input.value === "") {
-      input.closest("[data-fw-chips]")?.querySelector(".nz-fw-chip:last-child")?.remove();
+      const last = input.closest("[data-fw-chips]")?.querySelector(".nz-fw-chip:last-child");
+      if (last) {
+        last.remove();
+        const page = rulesPage(input);
+        if (page) renderLockout(page);
+      }
     }
     return;
   }
@@ -557,10 +633,6 @@ function onKeydown(event: KeyboardEvent): void {
     event.preventDefault();
     const page = rulesPage(input);
     if (page) addAllowed(page);
-  }
-  if (event.key === "Escape" && input.closest("[data-fw-editor]")) {
-    const page = rulesPage(input);
-    if (page) closeEditor(page);
   }
 }
 
@@ -578,6 +650,11 @@ function onChange(event: Event): void {
     Object.assign(rule, { ...page.data.defaults, kind });
     page.editing = { rule, isNew: true };
     fillEditor(page);
+    return;
+  }
+  if (target.matches("#nz-fw-answer")) {
+    const page = rulesPage(target);
+    if (page) renderLockout(page);
     return;
   }
   if (target.matches("[data-fw-source]")) {

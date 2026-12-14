@@ -3,12 +3,12 @@
 ## 5.1 Projects list
 
 **Toolbar**: the page title "Projects" with **Create project** beside it (shown only to people allowed to create projects; owners and admins by default), a search box and a sort menu.
-- Search: placeholder "Search by name or description...", case-insensitive over name and description, instant. Ctrl/Cmd+K focuses it. The query is kept in the address after a short pause so the view can be shared.
+- Search: placeholder "Search projects", case-insensitive over name and description, instant. Ctrl/Cmd+K focuses it. The query is kept in the address after a short pause so the view can be shared.
 - Sort: Name (A-Z), Name (Z-A), Newest first (default), Oldest first, Most services, Least services. The choice is remembered in the browser.
 - Footer: "N total" or "N of M total".
 - On phones the search gets its own row and the sort control the next.
 
-**Cards**: name; description (two lines at most); "Created <relative time>" (full date on hover); "N service(s)" across all environments. No tags.
+**Cards**: the project's letter, its name and "N service(s)" across all environments, with an icon button that opens Analytics filtered to the project and the "···" menu. A project is a set of services, so a card shows nothing that belongs to one of them: no domain, repository, deploy state or server. No tags.
 - Clicking opens the project's "development" environment, else its default environment, else the first, on Overview.
 - A card with no environment the viewer can open shows "No environments available" and is not clickable.
 - Empty: "No projects found" / "Create a project to start deploying services."; with a search: "Try adjusting your search."
@@ -18,7 +18,7 @@
 **Card menu**
 - **Update** ("Update project", "Change the project name or description."): Name (required), Description. Toast "Project updated". Shown only to people who can change the project (today it shows for everyone and the server refuses).
 - **Delete** (people allowed to delete projects):
-  - The dialog loads a plan: every service in every environment with its server, each marked "Production" or "No access".
+  - The dialog loads a plan: every service in every environment with its kind and environment, each marked "Production" or "No access". No server is named: a project's pages never name one.
   - Text: "Delete X and remove its N services from their servers? Their containers, volumes, files, logs, images, domains and DNS records are wiped from the servers. This cannot be undone." With no services: "Delete X? It has no services."
   - Warnings: "You can't delete N services in this list, so nothing will be deleted. Ask an owner or admin." (the confirm field is hidden) and "N services run in production."
   - The person types the project name; the button reads "Delete project and N services".

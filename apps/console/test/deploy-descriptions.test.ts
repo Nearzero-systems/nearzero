@@ -92,13 +92,19 @@ describe("the one-line rule in every list (spec 32.18)", () => {
     expect(page).toContain("<DeployDescription title={item.title}");
     expect(page).not.toContain("{item.title}\n");
     expect(read("components/deploys/DeploymentsPanel.astro")).toContain("<DeployDescription");
-    expect(read("components/shell/Bell.astro")).toContain("<DeployDescription");
-    // The bell redraws its cards in the browser with the same markup.
+    // The bell shows the message alone, like the Deployments page (spec 21.15); the commit and
+    // trigger are in the row's hover title.
+    const markup = read("components/shell/Bell.astro");
+    expect(markup).toContain('<DeployDescription title={item.title} class="nz-bell-card-title" />');
+    expect(markup).toContain("title={bellRowTitle(item)}");
+    // The bell redraws its rows in the browser with the same markup.
     const bell = read("client/bell.ts");
     expect(bell).toContain('"nz-deploy-desc nz-bell-card-title"');
+    expect(bell).toContain("deployDescription(item.title, null, null)");
     expect(bell).toContain("line.title = text.full");
     expect(bell).toContain('"nz-deploy-desc-text"');
-    expect(bell).toContain('"nz-deploy-desc-meta"');
+    expect(bell).not.toContain('"nz-deploy-desc-meta"');
+    expect(bell).toContain("card.title = bellRowTitle(item)");
     expect(read("components/agent/Conversation.tsx")).toContain(
       'className="nz-deploy-desc" title={row.full}',
     );
@@ -109,23 +115,27 @@ describe("the Deployments table fits the page (spec 32.18)", () => {
   const css = read("styles/refresh-projects.css");
   const page = read("pages/[workspace]/dashboard/deployments/index.astro");
 
-  test("Service with its project, Environment, Status with its duration, Commit, Deployed; no Server", () => {
+  test("Service with its project, Status, Commit, Deployed and an ⓘ; no Server (spec 21.14)", () => {
     const heads = [...page.matchAll(/<th class="[^"]*">([^<]+)<\/th>/g)].map((match) => match[1]);
-    expect(heads).toEqual(["Service", "Environment", "Status", "Commit", "Deployed"]);
+    expect(heads).toEqual(["Service", "Status", "Commit", "Deployed"]);
+    expect(page).toContain(
+      '<th class="nz-deploy-col-more"><span class="nz-visually-hidden">Details</span></th>',
+    );
     expect(page).not.toContain("item.server");
     expect(page).toContain('class="nz-deploy-col-status" data-status-cell');
+    // The environment, branch, commit, who started it, the time taken and why it failed are in
+    // the row's ⓘ; the time taken is still kept up to date there.
+    expect(page).toContain('<td class="nz-deploy-col-more">');
     expect(page).toContain("data-duration-ms={item.durationMs");
+    expect(page).toContain("data-deploy-error");
     expect(page).toContain('class="nz-deploy-col-time"><Time date={item.createdAt}');
     // The table is laid out in fixed columns inside its card, so it never scrolls sideways.
     expect(rule(css, ".nz-deployments-table .nz-table")).toContain("table-layout: fixed");
     expect(rule(css, ".nz-deploys-card")).toContain("overflow: hidden");
   });
 
-  test("the commit's message is one line; why it failed is cut too, and whole on keyboard focus", () => {
+  test("the commit's message is one line, whole on keyboard focus", () => {
     expect(page).toContain('<DeployDescription title={item.title} class="nz-deploy-message" />');
-    const error = rule(css, ".nz-deploy-error");
-    expect(error).toContain("white-space: nowrap");
-    expect(error).toContain("text-overflow: ellipsis");
     // While its row has keyboard focus, the message shows whole too: it isn't inside the link.
     expect(
       rule(
@@ -133,29 +143,23 @@ describe("the Deployments table fits the page (spec 32.18)", () => {
         ".nz-deployments-table tr:has(:focus-visible:not([data-quiet-focus])) .nz-deploy-desc",
       ),
     ).toContain("white-space: normal");
-    // So do why it failed and the cut names.
+    // So do the cut names.
     const focused = rule(
       css,
-      ".nz-deployments-table tr:has(:focus-visible:not([data-quiet-focus])) .nz-deploy-error,\n  .nz-deployments-table\n    tr:has(:focus-visible:not([data-quiet-focus]))\n    :is(.nz-deploy-service, .nz-deploy-project, .nz-deploy-env > .nz-truncate)",
+      ".nz-deployments-table\n    tr:has(:focus-visible:not([data-quiet-focus]))\n    :is(.nz-deploy-service, .nz-deploy-project)",
     );
     expect(focused).toContain("white-space: normal");
     expect(focused).toContain("overflow-wrap: anywhere");
-    expect(page).toContain('class="nz-deploy-error nz-danger-text" title={item.error}');
-    // Durations keep equal-width digits so a ticking one doesn't jump (spec 32.40).
-    expect(rule(css, ".nz-deployments-table .nz-deploy-col-duration")).toContain(
-      "font-variant-numeric: tabular-nums",
-    );
   });
 
-  test("below 1024px each deployment is a stacked row: service and status, commit, environment and time", () => {
+  test("below 1024px each deployment is two lines: service and status, then commit, time and ⓘ", () => {
     const narrow = css.slice(css.indexOf("@media (max-width: 1023.98px)"));
     expect(narrow.length).toBeGreaterThan(0);
     expect(rule(narrow, ".nz-deployments-table .nz-table thead")).toContain("display: none");
     const row = rule(narrow, ".nz-deployments-table .nz-table tbody tr");
     expect(row).toContain("display: grid");
-    expect(row).toContain('"main status"');
-    expect(row).toContain('"commit commit"');
-    expect(row).toContain('"env time"');
+    expect(row).toContain('"main status status"');
+    expect(row).toContain('"commit time more"');
     expect(rule(narrow, ".nz-deployments-table td.nz-deploy-col-time")).toContain(
       "grid-area: time",
     );

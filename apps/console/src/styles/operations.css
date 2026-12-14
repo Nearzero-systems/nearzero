@@ -364,7 +364,7 @@
     margin-bottom: 12px;
   }
 
-  .nz-service-bar + .nz-live-at {
+  :is(.nz-service-head, .nz-service-bar) + .nz-live-at {
     margin: 12px 12px 0;
   }
 
@@ -941,13 +941,13 @@
     }
 
     .nz-hostnames-table .nz-table tbody tr {
-      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-columns: minmax(0, max-content) minmax(0, 1fr) auto;
       grid-template-areas:
-        "host actions"
-        "service service"
-        "dns dns"
-        "https https";
-      gap: 8px;
+        "host host actions"
+        "service service service"
+        "dns https https";
+      column-gap: 16px;
+      row-gap: 8px;
       padding: 8px 12px;
       border-bottom: 1px solid var(--nz-line);
     }
@@ -1207,10 +1207,6 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-  }
-
-  .nz-hostnames-intro {
-    color: var(--nz-text-dim);
   }
 
   .nz-hostnames-tools {
@@ -1501,10 +1497,33 @@
       flex-direction: column;
     }
 
+    /* The buttons stay beside the title (spec 21.15); the description runs under both. */
     .nz-strip.nz-domains-head {
-      flex-direction: column;
-      align-items: flex-start;
-      gap: 8px;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 4px 8px;
+    }
+
+    .nz-domains-head > .min-w-0 {
+      display: contents;
+    }
+
+    .nz-domains-head .nz-title {
+      grid-column: 1;
+      grid-row: 1;
+      min-width: 0;
+    }
+
+    .nz-domains-head .nz-page-actions {
+      grid-column: 2;
+      grid-row: 1;
+    }
+
+    .nz-domains-head .nz-strip-desc {
+      grid-column: 1 / -1;
+      grid-row: 2;
+      margin-top: 0;
     }
   }
 

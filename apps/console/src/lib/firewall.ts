@@ -126,7 +126,12 @@ export interface FirewallClientData {
 }
 
 export const NOT_AVAILABLE = "Not available yet";
-export const NO_COUNTS_NOTE = "Counts appear once request logs are on for this server.";
+/**
+ * Why a count is empty. The firewall doesn't count anything yet (spec 37.2), whether or not the
+ * server's request logs are on, so the note says that and nothing about the logs' switch.
+ */
+export const NO_COUNTS_NOTE =
+  "The firewall doesn't count requests yet. Counts will come from this server's request logs.";
 export const STRICT_DURATIONS = [
   { minutes: 15, label: "15 minutes" },
   { minutes: 60, label: "1 hour" },
@@ -287,7 +292,7 @@ export function whatHappens(rule: FirewallRule): string {
   switch (rule.kind) {
     case "blocked-addresses":
     case "blocked-countries":
-      return "Dropped by the server's packet filter";
+      return "403 Forbidden, before any other rule";
     case "ip-address":
       return "403, and kept out of the request log";
     case "allow-only":
@@ -322,10 +327,10 @@ export function firewallChecks(state: FirewallState): FirewallCheck[] {
       name: "Blocked addresses",
       sub:
         state.blocked.length === 0
-          ? "None, at the packet filter"
-          : `${state.blocked.length}, at the packet filter`,
+          ? "None yet, checked first"
+          : `${plural(state.blocked.length, "address", "addresses")}, checked first`,
       value: counts?.[0] ?? null,
-      verb: "dropped",
+      verb: "refused",
     },
     {
       step: 2,
@@ -429,29 +434,74 @@ function ipv4(text: string): number | null {
   return value;
 }
 
-/** An IPv4 or IPv6 address, or a range of either in CIDR form. */
-export function isAddressOrRange(text: string): boolean {
-  const [base = "", bits, extra] = text.trim().split("/");
-  if (extra !== undefined) return false;
-  if (ipv4(base) !== null)
-    return bits === undefined || (/^\d{1,2}$/.test(bits) && Number(bits) <= 32);
-  if (/^[0-9a-f:]+$/i.test(base) && base.includes(":") && base.length <= 39) {
-    return bits === undefined || (/^\d{1,3}$/.test(bits) && Number(bits) <= 128);
+/**
+ * An IPv6 address as a 128-bit number, or null: hex groups of one to four digits in any case,
+ * at most one "::" (which stands for at least one group), and an IPv4 address only as the last
+ * 32 bits ("::ffff:192.0.2.10"). Zone ids ("fe80::1%eth0") are refused.
+ */
+function ipv6(text: string): bigint | null {
+  let rest = text.toLowerCase();
+  if (!rest.includes(":") || !/^[0-9a-f:.]+$/.test(rest)) return null;
+  let tailV4: number | null = null;
+  if (rest.includes(".")) {
+    const cut = rest.lastIndexOf(":");
+    tailV4 = ipv4(rest.slice(cut + 1));
+    if (tailV4 === null) return null;
+    // The IPv4 part takes the place of the last two groups.
+    rest = `${rest.slice(0, cut + 1)}0:0`;
   }
-  return false;
+  const halves = rest.split("::");
+  if (halves.length > 2) return null;
+  const groups = (part: string | undefined) => (part ? part.split(":") : []);
+  const head = groups(halves[0]);
+  const tail = groups(halves[1]);
+  const all = [...head, ...tail];
+  if (!all.every((group) => /^[0-9a-f]{1,4}$/.test(group))) return null;
+  if (halves.length === 2 ? all.length > 7 : all.length !== 8) return null;
+  const filled = [...head, ...Array(8 - all.length).fill("0"), ...tail];
+  let value = 0n;
+  for (const group of filled) value = (value << 16n) | BigInt(Number.parseInt(group, 16));
+  if (tailV4 !== null) value = (value & ~0xffffffffn) | BigInt(tailV4);
+  return value;
 }
 
-/** Whether `address` is `entry` or inside it (IPv4 ranges; IPv6 by exact address). */
+/** IPv4 addresses live at ::ffff:a.b.c.d, so one comparison covers both kinds. */
+const MAPPED = 0xffffn << 32n;
+
+/** An address, IPv4 or IPv6, as a 128-bit number with the prefix length it allows. */
+function parsed(text: string): { value: bigint; max: number; offset: number } | null {
+  const four = ipv4(text);
+  if (four !== null) return { value: MAPPED | BigInt(four), max: 32, offset: 96 };
+  const six = ipv6(text);
+  return six === null ? null : { value: six, max: 128, offset: 0 };
+}
+
+/** An address or a range as a 128-bit network and its prefix length, or null when malformed. */
+function network(text: string): { value: bigint; bits: number } | null {
+  const [base = "", bitsText, extra] = text.trim().split("/");
+  if (extra !== undefined) return null;
+  const address = parsed(base);
+  if (!address) return null;
+  if (bitsText === undefined) return { value: address.value, bits: 128 };
+  if (!/^\d{1,3}$/.test(bitsText) || Number(bitsText) > address.max) return null;
+  return { value: address.value, bits: address.offset + Number(bitsText) };
+}
+
+/** An IPv4 or IPv6 address, or a range of either in CIDR form. */
+export function isAddressOrRange(text: string): boolean {
+  return network(text) !== null;
+}
+
+/**
+ * Whether `address` is `entry` or inside it. IPv4 and IPv6 ranges both count, letters in any
+ * case, and an IPv4 address written as IPv6 ("::ffff:192.0.2.10") is that IPv4 address.
+ */
 export function addressMatches(address: string, entry: string): boolean {
-  const [base = "", bitsText] = entry.trim().split("/");
-  if (address === base && bitsText === undefined) return true;
-  const a = ipv4(address);
-  const b = ipv4(base);
-  if (a === null || b === null) return false;
-  const bits = bitsText === undefined ? 32 : Number(bitsText);
-  if (!Number.isInteger(bits) || bits < 0 || bits > 32) return false;
-  const size = 2 ** (32 - bits);
-  return Math.floor(a / size) === Math.floor(b / size);
+  const range = network(entry);
+  const one = parsed(address.trim());
+  if (!range || !one) return false;
+  const shift = BigInt(128 - range.bits);
+  return one.value >> shift === range.value >> shift;
 }
 
 export function inList(address: string, entries: readonly FirewallAddress[]): boolean {

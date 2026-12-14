@@ -21,7 +21,7 @@ The Agent is the first item in the sidebar and the page people land on after sig
   3. "Why did my last deployment fail?" (sends)
   4. "Set up a server" (only fills the box with "Set up the server " for the person to finish)
 - Each starter is a card: a blue icon tile, the label, one line on what happens ("Import a repository, build it and put it online", "Checks the setup of every server", "Reads the deploy's logs and finds the cause", "Connect a new server over SSH"), and an arrow on hover ([21-design-system.md](21-design-system.md) 21.12).
-- In Dusk, the home also shows the moon and the sunrise (21.5).
+- In Dusk, the home also shows the stars and the moon on black; there is no sunrise glow (21.13).
 
 ## 19.3 The message box
 

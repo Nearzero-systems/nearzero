@@ -308,3 +308,78 @@ The owner asked for the console to match the website's new look: pure black behi
 - In Dark and Dusk, no element on a dashboard page has a blue, navy or violet background, apart from primary buttons, status pills, unread badges, switches, checkboxes, progress bars, the moon and chart marks.
 - In Light, Dark and Dusk every icon button has a transparent background and border at rest, on hover and with its menu open.
 - The Agent home in Dusk is black with stars and the moon, and no blue glow rises from the bottom.
+
+## 21.14 Less on screen: details behind an ⓘ (owner's decision, 2026-12-14)
+
+The owner found Analytics, Deployments, Domains and a service's Overview too crowded for an ordinary user, especially on a phone, and had to scroll far to reach the requests themselves. The rule: each list shows what most people need to tell its rows apart, and the rest of a row is one tap or hover away behind an ⓘ. Where 13, 32.18, 32.33, 37.1 or other sections disagree with this one, this section wins.
+
+**The ⓘ button.**
+- A bare 12px or 14px info icon in grey, with a 24px hit area and no box (21.13). Hover brightens it to the text color.
+- With a mouse, hovering it opens a small bubble after a moment; moving into the bubble keeps it open, so its text can be selected. Keyboard focus opens it too.
+- A click or tap pins it open, and a second click, a click elsewhere, Escape or leaving the page closes it. On touch screens a tap is the only way to open it.
+- The bubble is 12px text on the raised color, with a strong line, 6px corners and a shadow, at most 20rem wide and always 8px inside the window. It sits under the icon, or above it when there is no room below, and follows the icon while the page scrolls.
+- A list's bubble is a two-column list of labels in grey and values. Labels with no value are left out.
+- Clicking or pressing Enter on a row's ⓘ never opens that row's drawer or link.
+- Screen readers hear the button by name ("More about this request") and the bubble as its description.
+
+**Analytics.**
+- Two views under the title, as a segmented control: **Overview** (the numbers, charts and top lists) and **Requests** (the request log, with its count). The choice is kept in the address (`?view=requests`), and the filters apply to both. Clear filters keeps the view.
+- The request log's columns are Time, Request (the method in small grey type before the host and path), Status, Project · service, Country and an ⓘ with the client, the country's full name, the server and how long it took. The header reads "Project · service" at every width.
+- On phones each request is two lines: the request with its status, then the time, the service, the country and the ⓘ.
+- The note on where countries come from and the note under the 95th percentile are ⓘ buttons beside their titles.
+
+**A project's Logs.**
+- The search sits on its own line on phones, then the range, a **Filters** button, Follow and Refresh on one line. Status, service, host and country are in the Filters panel, which stays open while you pick, as on Analytics. The button counts the filters in use and names them on hover.
+- On phones the summary shows only the three numbers side by side; the chart per hour is left out.
+
+**Deployments.**
+- The search and a **Filters** button on one line, with project, environment and status in the Filters panel and a Clear filters button while any is in use.
+- The columns are Service (with its project), Status (with "Current" beside it), Commit (the message only), Deployed and an ⓘ with the environment, branch, short commit, how it was started, how long it took (kept up to date while it runs) and, for a failed deploy, why it failed.
+- Below 1024px each deployment is two lines: the service and project with the status pills at the right, then the message, the time and the ⓘ.
+
+**Domains.**
+- Each hostname row shows the hostname with copy and visit, the service, and the DNS and HTTPS pills. Where its DNS is managed ("Your DNS provider", a zone), the project and environment, and the DNS and HTTPS notes are in the ⓘ beside Details.
+- On phones DNS and HTTPS share one line. The line repeating the page's description above the list is gone.
+
+**A service's Overview.**
+- The summary card shows Domain, Status and Source ("Docker · nginx:alpine", "GitHub · acme/shop"). The Source ⓘ holds the kind of source, the repository or image, the branch, the container and the port with where it came from (32.27b).
+- On phones the Domain takes the first line, and Status and Source share the second.
+- The ⓘ beside each section title (Source, Build, Deployments) is the same button.
+
+**Acceptance**
+- At 375px, the first request on Analytics' Requests view and on a project's Logs is above the middle of the first screen.
+- At 375px, no deployment row, hostname row or request row is more than three lines tall.
+- Every fact moved behind an ⓘ is still on the page, reachable by hover, keyboard focus and tap, and read out by screen readers.
+
+## 21.15 Buttons in the title row, one row of tabs, white switchers (owner's decision, 2026-12-14)
+
+The owner found a service page on a phone hard to use: the service's buttons sat on a row of their own under its tabs, and the project's Overview, Services and Logs tabs stayed above the service's own tabs. The rule: a page's buttons belong in its title row, beside the back arrow and the name, and a page never stacks two rows of tabs. Where 6.2, 21.10 or other sections disagree with this one, this section wins.
+
+**Title rows.**
+- A service page's title row holds the back arrow, the name and every action at the right. The strip under it holds only the service's tabs.
+- On phones (below 640px) the title row keeps the main action (Deploy or Redeploy), Cancel while a deploy runs, and Visit or Create URL. Reload (redeploy), Start, Stop, Reload and Terminal move under a **More** button (an icon button, 21.13) at the row's end. More is left out when there is nothing to put in it.
+- A deployment's page and a preview's page work the same way. On phones the deployment's Open service and Redeploy this version, and the preview's Open on phone and Redeploy, move under More.
+- Firewall keeps its **Server** dropdown and Strict mode in its title row; its tabs sit in the strip under it.
+- On phones, Domains keeps Add domain and More beside its title, with the description on the line under both. Analytics keeps Refresh and Settings beside its title, with "Recording requests" and "Last refreshed" on the line under it.
+
+**One row of tabs.**
+- While a service is open (its tabs, or one of its previews), the project's row of tabs (Overview, Services, Logs, shown below 1024px) is left out. The back arrow returns to Services. On wider screens the project's column stays beside the page.
+
+**Switchers.**
+- In Dark and Dusk, the chosen part of every switcher is white (#fafafa) with black text: tabs, segmented controls (Analytics' Overview and Requests, Logs' Requests and App output, the Members switches), the time range and the status choices in Filters panels. A count inside the chosen part is dark grey on a faint grey box. Light is unchanged. Lists in menus and the navigation keep their own highlight.
+- A switcher with only one choice isn't shown. The Projects page has no "All" switcher: search and sort share one line, also on phones.
+
+**Project Overview on phones.**
+- For now the canvas is left out on phones. Overview opens on All services, and the Domains page has the DNS records.
+- On the canvas, a domain card whose server's address isn't known says "pointing to the server's public IPv4 address" in plain words, not as code.
+
+**Notifications.**
+- The bell's panel is the title and Channels over a hairline, then rows with no boxes: each deployment is two lines, the service with its project and the status in colored text, then the message alone and when it finished ("Today, 8:55 PM"). The environment, short commit and how it started are the row's hover title; the full date is the time's. The unread dot sits in the row's left margin. An invitation keeps "Role: …" and "Expires: …", its time in the same short form.
+
+**Not built yet.**
+- Infrastructure → Firewall (37.2, 37.3) and an app's pull request previews (33.1) have no control-plane side yet. A development server shows them so they can be worked on. A production build leaves them out: no Firewall menu item, no Previews tab, and their addresses answer "Page not found". They come back once their backends exist (`lib/unfinished.ts`).
+
+**Acceptance**
+- At 375px, on every page with a title row, every visible button in that row is on the same line as the title.
+- At 375px, a service page shows exactly one row of tabs.
+- In Dark and Dusk, every chosen tab or segment has a white fill and black text.

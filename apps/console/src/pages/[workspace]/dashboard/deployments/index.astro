@@ -6,6 +6,7 @@ import NoAccessShell from "../../../../components/settings/NoAccessShell.astro";
 import Button from "../../../../components/ui/Button.astro";
 import EmptyState from "../../../../components/ui/EmptyState.astro";
 import Icon from "../../../../components/ui/Icon.astro";
+import InfoTip from "../../../../components/ui/InfoTip.astro";
 import Menu from "../../../../components/ui/Menu.astro";
 import MenuItem from "../../../../components/ui/MenuItem.astro";
 import PageHead from "../../../../components/ui/PageHead.astro";
@@ -83,11 +84,24 @@ const environmentOptions = [
     ? [{ value: query.environment, label: query.environment }]
     : []),
 ];
-// Each row's second commit line: the branch, the short commit and how it was started.
-const refParts = (item: DeploymentView) =>
-  [item.source.branch ?? null, item.shortCommit, listTrigger(item.trigger)].filter(
-    (part): part is string => Boolean(part),
-  );
+// The Filters button counts the filters its panel holds and names them on hover (spec 21.14).
+const inPanel = [
+  ...(query.project ? [`Project: ${chosenProject?.name ?? "Another project"}`] : []),
+  ...(query.environment ? [`Environment: ${query.environment}`] : []),
+  ...(query.status && query.status !== "all"
+    ? [
+        `Status: ${DEPLOYMENT_STATUS_LABELS[query.status as keyof typeof DEPLOYMENT_STATUS_LABELS] ?? query.status}`,
+      ]
+    : []),
+];
+// What a row's ⓘ holds (spec 21.14): where it ran, its source and how it was started.
+const rowFacts = (item: DeploymentView): [string, string][] =>
+  [
+    ["Environment", item.environment.name],
+    ["Branch", item.source.branch ?? null],
+    ["Commit", item.shortCommit],
+    ["Started by", listTrigger(item.trigger)],
+  ].filter((fact): fact is [string, string] => Boolean(fact[1]));
 ---
 
 {!allowed ? (
@@ -98,7 +112,7 @@ const refParts = (item: DeploymentView) =>
     <PageHead title="Deployments" />
     <div class="nz-body nz-deploys-body">
       <form class="nz-deploys-filters" method="get" action={base} data-deployments-filters>
-        <label class="nz-toolbar-search nz-deploys-search">
+        <label class="nz-deploys-search">
           <span class="nz-visually-hidden">Search deployments</span>
           <input
             type="search"
@@ -110,27 +124,51 @@ const refParts = (item: DeploymentView) =>
             data-deployments-search
           />
         </label>
-        <label class="nz-select-wrap nz-deploys-filter">
-          <span class="nz-visually-hidden">Project</span>
-          <select class="nz-select nz-select--toolbar" name="project" aria-label="Project" data-deployments-filter>
-            {projectOptions.map((option) => <option value={option.value} selected={option.value === (query.project ?? "all")}>{option.label}</option>)}
-          </select>
-          <Icon name="chevron-down" />
-        </label>
-        <label class="nz-select-wrap nz-deploys-filter">
-          <span class="nz-visually-hidden">Environment</span>
-          <select class="nz-select nz-select--toolbar" name="environment" aria-label="Environment" data-deployments-filter>
-            {environmentOptions.map((option) => <option value={option.value} selected={option.value === (query.environment ?? "all")}>{option.label}</option>)}
-          </select>
-          <Icon name="chevron-down" />
-        </label>
-        <label class="nz-select-wrap nz-deploys-filter">
-          <span class="nz-visually-hidden">Status</span>
-          <select class="nz-select nz-select--toolbar" name="status" aria-label="Status" data-deployments-filter>
-            {statusOptions.map((option) => <option value={option.value} selected={option.value === (query.status ?? "all")}>{option.label}</option>)}
-          </select>
-          <Icon name="chevron-down" />
-        </label>
+        <Button
+          variant="outline"
+          iconEnd="chevron-down"
+          class="nz-deploys-pick"
+          popovertarget="nz-deploys-filter-panel"
+          aria-haspopup="dialog"
+          aria-expanded="false"
+          title={inPanel.length > 0 ? inPanel.join("\n") : undefined}
+          data-filter-on={inPanel.length > 0 ? "true" : undefined}
+        >
+          Filters
+          {inPanel.length > 0 && <span class="nz-an-count">{inPanel.length}<span class="nz-visually-hidden"> in use</span></span>}
+        </Button>
+        <Menu id="nz-deploys-filter-panel" label="Filters" role="dialog" placement="bottom-end" wide moonlit class="nz-deploys-pop">
+          <div class="nz-deploys-fields">
+            <label class="nz-deploys-field">
+              <span class="nz-label">Project</span>
+              <span class="nz-select-wrap">
+                <select class="nz-select nz-select--filled" name="project" data-deployments-filter>
+                  {projectOptions.map((option) => <option value={option.value} selected={option.value === (query.project ?? "all")}>{option.label}</option>)}
+                </select>
+                <Icon name="chevron-down" />
+              </span>
+            </label>
+            <label class="nz-deploys-field">
+              <span class="nz-label">Environment</span>
+              <span class="nz-select-wrap">
+                <select class="nz-select nz-select--filled" name="environment" data-deployments-filter>
+                  {environmentOptions.map((option) => <option value={option.value} selected={option.value === (query.environment ?? "all")}>{option.label}</option>)}
+                </select>
+                <Icon name="chevron-down" />
+              </span>
+            </label>
+            <label class="nz-deploys-field">
+              <span class="nz-label">Status</span>
+              <span class="nz-select-wrap">
+                <select class="nz-select nz-select--filled" name="status" data-deployments-filter>
+                  {statusOptions.map((option) => <option value={option.value} selected={option.value === (query.status ?? "all")}>{option.label}</option>)}
+                </select>
+                <Icon name="chevron-down" />
+              </span>
+            </label>
+          </div>
+        </Menu>
+        {inPanel.length > 0 && <Button variant="ghost" href={base} class="nz-deploys-clear">Clear filters</Button>}
         {query.type && query.type !== "all" && <input type="hidden" name="type" value={query.type} />}
         {query.pageSize && query.pageSize !== DEFAULT_PAGE_SIZE && <input type="hidden" name="pageSize" value={String(query.pageSize)} />}
       </form>
@@ -146,10 +184,10 @@ const refParts = (item: DeploymentView) =>
               <thead>
                 <tr>
                   <th class="nz-deploy-service-cell">Service</th>
-                  <th class="nz-deploy-col-env">Environment</th>
                   <th class="nz-deploy-col-status">Status</th>
                   <th class="nz-deploy-col-commit">Commit</th>
                   <th class="nz-deploy-col-time">Deployed</th>
+                  <th class="nz-deploy-col-more"><span class="nz-visually-hidden">Details</span></th>
                   <th class="nz-deploy-col-actions"><span class="nz-visually-hidden">Actions</span></th>
                 </tr>
               </thead>
@@ -167,38 +205,32 @@ const refParts = (item: DeploymentView) =>
                         <span class="nz-truncate nz-deploy-project" title={item.project.name}>{item.project.name}</span>
                       </a>
                     </td>
-                    <td class="nz-deploy-col-env">
-                      <span class="nz-deploy-env">
-                        <span class="nz-truncate" title={item.environment.name}>{item.environment.name}</span>
-                        {item.status === "active" && <StatusPill status="idle" label="Current" class="nz-deploy-current" />}
-                      </span>
-                    </td>
                     <td class="nz-deploy-col-status" data-status-cell>
-                      <StatusPill status={deploymentPill(item.status)} label={deploymentPillLabel(item.status, item.statusLabel)} kind="deploy" />
-                      <span class="nz-deploy-col-duration" data-duration={item.running ? "running" : undefined} data-duration-ms={item.durationMs ?? ""}>
-                        {durationLabel(item.durationMs, item.running)}
+                      <span class="nz-deploy-pills">
+                        <StatusPill status={deploymentPill(item.status)} label={deploymentPillLabel(item.status, item.statusLabel)} kind="deploy" />
+                        {item.status === "active" && <StatusPill status="idle" label="Current" class="nz-deploy-current" />}
                       </span>
                     </td>
                     <td class="nz-deploy-col-commit">
                       <DeployDescription title={item.title} class="nz-deploy-message" />
-                      {refParts(item).length > 0 && (
-                        <span class="nz-deploy-ref">
-                          {item.source.branch && <Icon name="git" size={12} />}
-                          <span class="nz-truncate">
-                            {refParts(item).map((part, index) => (
-                              <>
-                                {index > 0 && " · "}
-                                {part === item.shortCommit ? <span class="nz-code">{part}</span> : part}
-                              </>
-                            ))}
-                          </span>
-                        </span>
-                      )}
-                      {item.status === "failed" && item.error && (
-                        <span class="nz-deploy-error nz-danger-text" title={item.error}>{item.error}</span>
-                      )}
                     </td>
                     <td class="nz-deploy-col-time"><Time date={item.createdAt} now={now} /></td>
+                    <td class="nz-deploy-col-more">
+                      <InfoTip label={`More about ${item.service.name}'s deploy`}>
+                        <span class="nz-infotip-facts">
+                          {rowFacts(item).map(([label, value]) => (
+                            <span class="nz-infotip-fact"><span class="nz-infotip-label">{label}</span><span class="nz-infotip-value">{value}</span></span>
+                          ))}
+                          <span class="nz-infotip-fact" data-duration-fact hidden={!item.running && item.durationMs === null}>
+                            <span class="nz-infotip-label">Took</span>
+                            <span class="nz-infotip-value" data-duration={item.running ? "running" : undefined} data-duration-ms={item.durationMs ?? ""}>{durationLabel(item.durationMs, item.running)}</span>
+                          </span>
+                          {item.status === "failed" && item.error && (
+                            <span class="nz-infotip-fact"><span class="nz-infotip-label">Why it failed</span><span class="nz-infotip-value nz-danger-text" data-deploy-error>{item.error}</span></span>
+                          )}
+                        </span>
+                      </InfoTip>
+                    </td>
                     <td class="nz-deploy-col-actions">
                       {item.can.rollback && (
                         <>

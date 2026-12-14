@@ -1089,13 +1089,9 @@
     flex-wrap: wrap;
   }
 
-  /* A service page: its tabs on one row, the actions on the next. */
+  /* A service page: its tabs take the whole row. */
   .nz-service-bar > .nz-service-tabs {
     flex: 1 1 100%;
-  }
-
-  .nz-service-bar > .nz-service-actions {
-    margin-left: 0;
   }
 
   .nz-servers-filter .nz-toolbar-search {

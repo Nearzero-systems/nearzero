@@ -13,9 +13,10 @@ import LinkTabs from "../ui/LinkTabs.astro";
 import PageHead from "../ui/PageHead.astro";
 
 /**
- * The frame every Firewall page shares: the title with Strict mode, the server switcher (each
- * server's router checks its own requests), the four tabs, and the Strict mode dialog. Without a
- * server there is nothing to set: it says where servers are added.
+ * The frame every Firewall page shares: the title row with the Server dropdown (each server's
+ * router checks its own requests) and Strict mode at the right (spec 21.15), the four tabs under
+ * it, and the Strict mode dialog. Without a server there is nothing to set: it says where servers
+ * are added.
  */
 interface Props {
   page: FirewallPage;
@@ -37,13 +38,6 @@ const tabs = FIREWALL_SECTIONS.map((item) => ({
   ...(item.key === "rules" && counts ? { count: counts.rules } : {}),
   ...(item.key === "addresses" && counts ? { count: counts.addresses } : {}),
 }));
-// A few servers sit side by side as a segmented row; more, and on phones, a select.
-const few = servers.length <= 5;
-const serverHref = (id: string) =>
-  page.href(section, {
-    server: id === servers[0]?.id ? undefined : id,
-    range: page.sample && page.range !== "24h" ? page.range : undefined,
-  });
 const strict = state?.strict;
 const canManageServers =
   ctx.access.role === "owner" ||
@@ -57,7 +51,30 @@ const canManageServers =
   ) : (
     <AppShell ctx={ctx} title="Firewall" active="firewall">
       <div class="nz-fill nz-fw" data-fw-page data-fw-sample={page.sample ? "" : undefined}>
-        <PageHead title="Firewall">
+        <PageHead title="Firewall" class="nz-fw-title">
+          {server && state && (
+            <form class="nz-fw-server-pick" method="get" action={sectionPath} data-filter-form>
+              <label class="nz-fw-server-label" for="nz-fw-server">Server</label>
+              <span class="nz-select-wrap">
+                <select
+                  id="nz-fw-server"
+                  class="nz-select nz-select--toolbar"
+                  name="server"
+                  data-default={servers[0]?.id}
+                  title="Each server's router checks its own requests."
+                  aria-describedby="nz-fw-server-note"
+                >
+                  {servers.map((item) => (
+                    <option value={item.id} selected={item.id === server.id}>{item.name}</option>
+                  ))}
+                </select>
+                <Icon name="chevron-down" />
+              </span>
+              <span class="nz-visually-hidden" id="nz-fw-server-note">Each server's router checks its own requests.</span>
+              {page.sample && <input type="hidden" name="sample" value="1" />}
+              {page.sample && page.range !== "24h" && <input type="hidden" name="range" value={page.range} />}
+            </form>
+          )}
           {server && (
             <Button variant="outline" data-dialog-open="nz-fw-strict" data-fw-strict-button title="Strict mode: off">
               Strict mode
@@ -67,37 +84,6 @@ const canManageServers =
         {server && state ? (
           <>
             <div class="nz-fw-head">
-              <div class="nz-fw-server-row" data-few={few ? "true" : undefined}>
-                <span class="nz-fw-server-label" id="nz-fw-server-label">Server</span>
-                {few && (
-                  <nav class="nz-segmented nz-range-group nz-fw-servers" aria-labelledby="nz-fw-server-label">
-                    {servers.map((item) => (
-                      <a
-                        class="nz-segment"
-                        href={serverHref(item.id)}
-                        data-active={item.id === server.id ? "true" : undefined}
-                        aria-current={item.id === server.id ? "page" : undefined}
-                      >
-                        {item.name}
-                      </a>
-                    ))}
-                  </nav>
-                )}
-                <form class="nz-fw-server-pick" method="get" action={sectionPath} data-filter-form>
-                  <label class="nz-select-wrap">
-                    <span class="nz-visually-hidden">Server</span>
-                    <select class="nz-select nz-select--toolbar" name="server" data-default={servers[0]?.id}>
-                      {servers.map((item) => (
-                        <option value={item.id} selected={item.id === server.id}>{item.name}</option>
-                      ))}
-                    </select>
-                    <Icon name="chevron-down" />
-                  </label>
-                  {page.sample && <input type="hidden" name="sample" value="1" />}
-                  {page.sample && page.range !== "24h" && <input type="hidden" name="range" value={page.range} />}
-                </form>
-                <p class="nz-dim nz-fw-server-note">Each server's router checks its own requests.</p>
-              </div>
               <LinkTabs label="Firewall sections" items={tabs} class="nz-fw-tabs" />
             </div>
             <slot />

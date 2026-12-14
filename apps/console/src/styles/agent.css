@@ -907,11 +907,17 @@
     cursor: pointer;
   }
 
-  /* The chip's × is an icon button: no fill, only its colour changes (spec 21.13). */
+  /* The chip's × is an icon button: no fill, only its colour changes (spec 21.13); keyboard
+     focus also shows the focus ring, as every control does. */
   .nz-mode-chip-x:hover,
   .nz-mode-chip-x:focus-visible {
     color: var(--nz-text);
-    outline: none;
+  }
+
+  .nz-mode-chip-x:focus-visible:not([data-quiet-focus]) {
+    outline: 2px solid var(--nz-focus-ring);
+    outline-offset: 1px;
+    border-radius: 4px;
   }
 
   .nz-mode-chip-x svg {

@@ -93,6 +93,8 @@ export interface AnalyticsServiceView {
   environment: string | null;
   projectId: string | null;
   environmentId: string | null;
+  /** The project's id for grouping only, also for another workspace's service; never linked. */
+  projectKey?: string | null;
 }
 
 /** A server whose router answered (spec 37.1): "host" or its id, and its name. */
@@ -247,6 +249,7 @@ export function m10Data(ctx: DataContext): M10Data {
         "country",
         "service",
         "server",
+        "host",
         "page",
         "sort",
       ]) {

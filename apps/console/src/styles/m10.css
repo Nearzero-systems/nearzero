@@ -376,7 +376,9 @@
     border-color: var(--nz-line);
   }
 
+  /* Links as well as labels: a flex box, so the label sits in the middle of its 26px. */
   .nz-range-group .nz-segment {
+    display: inline-flex;
     height: 26px;
     align-items: center;
     padding: 0 10px;
@@ -395,8 +397,8 @@
 
   .nz-range-group .nz-segment[data-active="true"],
   .nz-range-group .nz-segment:has(input:checked) {
-    background: var(--nz-muted);
-    color: var(--nz-text);
+    background: var(--nz-switch-fill);
+    color: var(--nz-switch-text);
     font-weight: 500;
   }
 
@@ -445,8 +447,8 @@
 
   .nz-status-chip[data-active="true"],
   .nz-status-chip:has(input:checked) {
-    background: var(--nz-active-fill);
-    color: var(--nz-active-text);
+    background: var(--nz-switch-fill);
+    color: var(--nz-switch-text);
     font-weight: 500;
   }
 
@@ -664,6 +666,11 @@
     background: var(--nz-hover);
   }
 
+  /* A row with nothing to filter to (a removed or hidden service) doesn't light up. */
+  .nz-busy-host.nz-busy-host--plain:hover {
+    background: none;
+  }
+
   .nz-busy-host > .nz-dim {
     flex: none;
     white-space: nowrap;
@@ -700,8 +707,32 @@
     max-width: 0;
   }
 
-  .nz-requests-table .nz-request-client .nz-cut {
-    max-width: 12rem;
+  /* The method in grey before the request (spec 21.14): one cell, so the request keeps the room
+     a Method column took. */
+  .nz-requests-table .nz-request-what {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .nz-requests-table .nz-request-what > .nz-request-method {
+    flex: none;
+    color: var(--nz-text-dim);
+    font-size: 11px;
+  }
+
+  .nz-requests-table .nz-request-what > .nz-cut {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  /* The row's ⓘ: the client, the country's name, the server and the time taken. */
+  .nz-requests-table th.nz-request-more-head,
+  .nz-requests-table td.nz-request-more {
+    width: 1px;
+    padding-left: 4px;
+    text-align: right;
   }
 
   /* The service a request went to (spec 32.33): its name, cut at 12rem, linking to its page. */
@@ -709,18 +740,12 @@
     max-width: 12rem;
   }
 
-  /* The server whose router answered (spec 37.1), cut at 10rem. */
-  .nz-requests-table .nz-request-server .nz-cut {
-    max-width: 10rem;
-  }
-
   .nz-request-service-link {
     color: inherit;
     text-decoration: none;
   }
 
-  .nz-no-service-short,
-  .nz-service-head-short {
+  .nz-no-service-short {
     display: none;
   }
 
@@ -730,10 +755,9 @@
     text-underline-offset: 2px;
   }
 
-  /* Tablets and narrow desktops (640 to 1279px): cells are padded 8px at the sides, the other
-     columns keep only their natural width and a client address is cut at 6rem (8rem before the
-     Country column, spec 32.20), so the Request cell keeps room for the hostname and the file
-     name's end. */
+  /* Tablets and narrow desktops (640 to 1279px): cells are padded 8px at the sides and the other
+     columns keep only their natural width, so the Request cell keeps room for the hostname and
+     the file name's end (spec 32.19). */
   @media (min-width: 640px) and (max-width: 1279.98px) {
     .nz-requests-table .nz-table th,
     .nz-requests-table .nz-table td {
@@ -745,19 +769,10 @@
       min-width: 0;
     }
 
-    .nz-requests-table .nz-request-client .nz-cut {
-      max-width: 6rem;
-    }
-
-    /* The Project · service column stays about as narrow as Duration was, so the Request cell
-       keeps the hostname and the file name's end (spec 32.19): names cut at 5rem, "—" (with
-       "No service" on hover) for requests that reached none, and the header reads "Service". */
+    /* Project and service names cut at 7rem, and "—" (with "No service" on hover) for
+       requests that reached none. */
     .nz-requests-table .nz-request-service .nz-cut {
-      max-width: 5rem;
-    }
-
-    .nz-requests-table .nz-request-server .nz-cut {
-      max-width: 5rem;
+      max-width: 7rem;
     }
 
     .nz-requests-table .nz-no-service-long {
@@ -767,15 +782,6 @@
     .nz-requests-table .nz-no-service-short {
       display: inline;
     }
-
-    /* Its header reads "Service" here, so the header is no wider than the names under it. */
-    .nz-requests-table .nz-service-head-long {
-      display: none;
-    }
-
-    .nz-requests-table .nz-service-head-short {
-      display: inline;
-    }
   }
 
   @media (min-width: 640px) {
@@ -783,12 +789,8 @@
       min-width: 168px;
     }
 
-    .nz-requests-table th:nth-child(4) {
-      min-width: 94px;
-    }
-
-    .nz-requests-table th:nth-child(6) {
-      min-width: 129px;
+    .nz-requests-table th:nth-child(3) {
+      min-width: 72px;
     }
   }
 
@@ -1039,19 +1041,10 @@
     }
   }
 
-  /* Narrow desktops (1280 to 1439px): the name, cut at 6.5rem, the client cut at 9rem and the
-     project and service cut at 8rem, for the same reason. */
+  /* Narrow desktops (1280 to 1439px): the name, cut at 6.5rem, for the same reason. */
   @media (min-width: 1280px) and (max-width: 1439.98px) {
     .nz-requests-table .nz-request-country .nz-country {
       max-width: 6.5rem;
-    }
-
-    .nz-requests-table .nz-request-client .nz-cut {
-      max-width: 9rem;
-    }
-
-    .nz-requests-table .nz-request-service .nz-cut {
-      max-width: 8rem;
     }
   }
 
@@ -1092,10 +1085,9 @@
     flex: none;
   }
 
-  /* Phones (spec 21.8, 32.19, 32.20): each request is a stacked row, the method, the request on
-     one line and the status, then the time, the client, the country and the duration in grey;
-     the time is never cut, the client and then the country give way first. The header keeps
-     only the Time sort. */
+  /* Phones (spec 21.8, 21.14, 32.19, 32.20): each request is two lines. The method, the request
+     and the status; then the time, the project and service, the country and the ⓘ, in grey.
+     The time is never cut; the service gives way first. The header keeps only the Time sort. */
   @media (max-width: 639.98px) {
     .nz-requests-table .nz-table,
     .nz-requests-table .nz-table tbody,
@@ -1119,13 +1111,12 @@
 
     .nz-requests-table .nz-table tbody tr {
       display: grid;
-      grid-template-columns: auto auto minmax(0, 1fr) minmax(0, max-content) auto;
+      grid-template-columns: auto minmax(0, 1fr) minmax(0, max-content) minmax(44px, auto);
       grid-template-areas:
-        "method request request request status"
-        "time time client country ."
-        "service service service service service";
+        "request request request status"
+        "time service country more";
       align-items: center;
-      gap: 2px 8px;
+      gap: 4px 8px;
       padding: 8px 12px;
       border-bottom: 1px solid var(--nz-line);
     }
@@ -1142,10 +1133,6 @@
       border: 0;
     }
 
-    .nz-requests-table td.nz-request-method {
-      grid-area: method;
-    }
-
     .nz-requests-table td.nz-request-cell {
       grid-area: request;
       max-width: none;
@@ -1158,27 +1145,9 @@
 
     .nz-requests-table td.nz-request-time {
       grid-area: time;
-      overflow: hidden;
-      text-overflow: ellipsis;
       color: var(--nz-text-dim);
     }
 
-    .nz-requests-table td.nz-request-client {
-      grid-area: client;
-      color: var(--nz-text-dim);
-    }
-
-    .nz-requests-table .nz-request-client .nz-cut {
-      max-width: 9rem;
-    }
-
-    .nz-requests-table td.nz-request-country {
-      grid-area: country;
-      color: var(--nz-text-dim);
-    }
-
-    /* The service has a line of its own, so it never narrows the status's column (and with
-       it the request) the way a longer cell at the end of the second line would. */
     .nz-requests-table td.nz-request-service {
       grid-area: service;
       min-width: 0;
@@ -1189,20 +1158,18 @@
       max-width: 100%;
     }
 
-    /* With requests from more than one server (spec 37.1), the server ends the third line. */
-    .nz-requests-table .nz-table tbody tr:has(> td.nz-request-server) {
-      grid-template-areas:
-        "method request request request status"
-        "time time client country ."
-        "service service service server server";
+    .nz-requests-table td.nz-request-country {
+      grid-area: country;
+      justify-self: end;
+      color: var(--nz-text-dim);
     }
 
-    .nz-requests-table td.nz-request-server {
-      grid-area: server;
+    .nz-table-wrap.nz-requests-table .nz-table tbody tr td.nz-request-more {
+      display: flex;
+      grid-area: more;
       justify-self: end;
-      min-width: 0;
-      max-width: 100%;
-      color: var(--nz-text-dim);
+      width: auto;
+      padding: 0;
     }
   }
 

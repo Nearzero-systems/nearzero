@@ -455,26 +455,16 @@ describe("M10 through the console", () => {
   }, 600_000);
 
   test("Analytics counts the host's requests, and a request opens in the drawer", async () => {
+    // The Overview (spec 21.14): the numbers, the chart and the cards.
     await page.goto(`${stack.consoleUrl}/acme/dashboard/analytics`);
     await settle();
     await page.locator(".nz-stat-value").first().waitFor();
     expect((await page.locator(".nz-stat-value").first().textContent())?.trim()).toBe("120");
-    // web-1's runner is connected and its log is read too (spec 37.1): nothing unread, and no
-    // Server column while only the host has requests.
+    // web-1's runner is connected and its log is read too (spec 37.1): nothing unread.
     expect(await page.locator("[data-unread-servers]").count()).toBe(0);
-    expect(await page.locator(".nz-request-server").count()).toBe(0);
     expect(await page.locator(".nz-busy-hosts").textContent()).toContain("shop.example.com");
-    await page.locator("[data-request]").first().click();
-    const drawer = page.locator("#nz-request-drawer");
-    await drawer.waitFor({ state: "visible" });
-    expect(await drawer.locator("[data-request-json]").textContent()).toContain("RequestHost");
-    await drawer.getByRole("button", { name: "Copy JSON" }).click();
-    expect(await toast(/Copied/)).toContain("Copied");
-    await page.screenshot({ path: resolve(SHOTS, "e2e-analytics-drawer.png") });
-    await page.keyboard.press("Escape");
-    // Closing gives focus back to the row a moment later (the close event is queued); focusing
-    // the chart before that would lose focus to the row.
-    await page.waitForFunction(() => document.activeElement?.matches("[data-request]") === true);
+    // The request log is on the Requests view, not under the cards.
+    expect(await page.locator("[data-request]").count()).toBe(0);
     // The chart's crosshair follows the keyboard.
     await page.locator(".nz-analytics-chart [data-line-chart]").focus();
     await page.keyboard.press("ArrowLeft");
@@ -496,6 +486,51 @@ describe("M10 through the console", () => {
     // The Filters button counts the one in use, and the panel opens again for the next filter.
     expect(await page.locator("[data-analytics-filter-count]").textContent()).toBe("1 in use");
     await filters.waitFor({ state: "visible" });
+    await page.keyboard.press("Escape");
+    await filters.waitFor({ state: "hidden" });
+
+    // The Requests view keeps the filter: only the twelve 5xx requests.
+    await Promise.all([
+      page.waitForURL((url) => url.searchParams.get("view") === "requests"),
+      page.locator(".nz-analytics-views a", { hasText: "Requests" }).click(),
+    ]);
+    expect(new URL(page.url()).searchParams.getAll("status")).toEqual(["5xx"]);
+    await page.locator("[data-request]").first().waitFor();
+    const statuses = await page
+      .locator("[data-request]")
+      .evaluateAll((rows) =>
+        rows.map(
+          (row) =>
+            (JSON.parse((row as HTMLElement).dataset.request ?? "{}") as { status: number }).status,
+        ),
+      );
+    expect(statuses.length).toBe(12);
+    expect(statuses.every((status) => status >= 500 && status < 600)).toBe(true);
+    // No Server column (spec 37.1, 21.14): each request names its server in its ⓘ.
+    expect(
+      (await page.locator(".nz-requests-table thead th").allInnerTexts()).map((text) =>
+        text.trim(),
+      ),
+    ).toEqual(["Time", "Request", "Status", "Project · service", "Country", "Details"]);
+    const more = page.locator("[data-request]").first().locator("td.nz-request-more");
+    await more.locator("[data-infotip-button]").click();
+    const bubble = more.locator("[data-infotip-bubble]");
+    await bubble.waitFor({ state: "visible" });
+    expect(await bubble.locator(".nz-infotip-label").allTextContents()).toContain("Server");
+    expect(await page.locator("#nz-request-drawer").isVisible()).toBe(false);
+    await page.keyboard.press("Escape");
+    await bubble.waitFor({ state: "hidden" });
+
+    await page.locator("[data-request]").first().locator(".nz-request-time").click();
+    const drawer = page.locator("#nz-request-drawer");
+    await drawer.waitFor({ state: "visible" });
+    expect(await drawer.locator("[data-request-json]").textContent()).toContain("RequestHost");
+    await drawer.getByRole("button", { name: "Copy JSON" }).click();
+    expect(await toast(/Copied/)).toContain("Copied");
+    await page.screenshot({ path: resolve(SHOTS, "e2e-analytics-drawer.png") });
+    await page.keyboard.press("Escape");
+    // Closing gives focus back to the row a moment later (the close event is queued).
+    await page.waitForFunction(() => document.activeElement?.matches("[data-request]") === true);
   }, 120_000);
 
   test("Clean up now on About Nearzero asks first, says what goes and what stays, and says what it freed (spec 32.41)", async () => {
@@ -708,9 +743,33 @@ describe("M10 through the console", () => {
     });
   }, 120_000);
 
+  // A development server shows them on purpose.
+  test.skipIf(process.env.E2E_CONSOLE === "dev")(
+    "a production build leaves out the unfinished Firewall (spec 21.15)",
+    async () => {
+      await page.goto(`${stack.consoleUrl}/acme/dashboard/analytics`);
+      await settle();
+      const labels = (await page.locator(".nz-nav-item .nz-nav-label").allTextContents()).map(
+        (text) => text.trim(),
+      );
+      expect(labels).toContain("Analytics");
+      expect(labels).not.toContain("Firewall");
+      expect(await page.locator('a[href$="/dashboard/firewall"]').count()).toBe(0);
+      for (const path of ["firewall", "firewall/rules", "firewall/addresses"]) {
+        const response = await page.goto(`${stack.consoleUrl}/acme/dashboard/${path}`);
+        expect(response?.status(), path).toBe(404);
+        expect((await page.locator("h1.nz-title").first().textContent())?.trim(), path).toBe(
+          "Page not found",
+        );
+      }
+      expect(problems).toEqual([]);
+    },
+  );
+
   test("screenshots in Dusk and Light at 1440 and 375", async () => {
     await shoot("tasks", "/acme/dashboard/tasks");
     await shoot("analytics", "/acme/dashboard/analytics");
+    await shoot("analytics-requests", "/acme/dashboard/analytics?view=requests");
     await shoot("channels", "/acme/dashboard/settings/channels");
     await shoot("about-monitoring", "/acme/dashboard/settings", async () => {
       await page
@@ -723,6 +782,7 @@ describe("M10 through the console", () => {
     const routes = [
       "/acme/dashboard/tasks",
       "/acme/dashboard/analytics",
+      "/acme/dashboard/analytics?view=requests",
       "/acme/dashboard/settings/channels",
       "/acme/dashboard/settings",
     ];

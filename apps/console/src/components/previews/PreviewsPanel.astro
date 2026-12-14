@@ -16,7 +16,8 @@ import PreviewCard from "./PreviewCard.astro";
 
 /**
  * An application's Previews tab (board Main, PhonePreviews). Previews aren't available yet, so
- * today it explains what they do, with "Turn on previews" waiting. With previews (the development
+ * today it explains what they do, with "Turn on previews" waiting and a line saying so under it
+ * (a disabled button can't show its title). With previews (the development
  * sample for now): the facts (on for which branch, open slots, memory, forks, variables that
  * aren't shared), the open pull requests with a search over number, title, branch and author
  * (client/previews.ts), and the closed ones with what happened to them. No servers here.
@@ -42,9 +43,10 @@ const now = new Date();
         title="A preview for every pull request"
         text={`Each pull request to ${branch} gets its own copy of ${service.name}, at its own address with its own empty database. It is removed when the pull request closes.`}
       >
-        <Button variant="primary" disabled title="Not available yet">
+        <Button variant="primary" disabled aria-describedby="nz-pv-soon">
           Turn on previews
         </Button>
+        <p class="nz-small nz-dim nz-pv-soon" id="nz-pv-soon">Previews aren't available yet.</p>
       </EmptyState>
     </section>
   ) : (
@@ -154,9 +156,10 @@ const now = new Date();
             title="Previews are off"
             text={`Turned on, each pull request to ${branch} gets its own copy of ${service.name}.`}
           >
-            <Button variant="outline" disabled title="Not available yet">
+            <Button variant="outline" disabled aria-describedby="nz-pv-soon-off">
               Turn on previews
             </Button>
+            <p class="nz-small nz-dim nz-pv-soon" id="nz-pv-soon-off">Previews aren't available yet.</p>
           </EmptyState>
         </div>
       )}

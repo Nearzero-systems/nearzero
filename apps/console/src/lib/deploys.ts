@@ -237,6 +237,24 @@ export function bellDeployments<T extends { createdAt: string; finishedAt: strin
     .map(({ item }) => item);
 }
 
+/**
+ * A bell row's hover title (spec 21.15): what its two lines leave out. "site in Blog /
+ * production · 2b7e0d1 · push". The message and the time carry their own titles.
+ */
+export function bellRowTitle(item: {
+  shortCommit?: string | null;
+  trigger?: string | null;
+  service: { name: string };
+  project: { name: string };
+  environment: { name: string };
+}): string {
+  const parts = [`${item.service.name} in ${item.project.name} / ${item.environment.name}`];
+  if (item.shortCommit) parts.push(item.shortCommit);
+  const trigger = listTrigger(item.trigger);
+  if (trigger) parts.push(trigger);
+  return parts.join(" · ");
+}
+
 export function bellStatus(status: string): {
   pill: "ok" | "run" | "fail" | "idle";
   label: string;

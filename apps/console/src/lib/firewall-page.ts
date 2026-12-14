@@ -9,7 +9,8 @@ import {
   firewallState,
 } from "./firewall.ts";
 import { type DashboardContext, dashboardContext } from "./page.ts";
-import { type FirewallSection, firewallPath } from "./routes.ts";
+import { dashboardPath, type FirewallSection, firewallPath } from "./routes.ts";
+import { SHOW_UNFINISHED } from "./unfinished.ts";
 
 /**
  * What every Firewall page loads (Infrastructure → Firewall): who may see it (the people who see
@@ -17,6 +18,11 @@ import { type FirewallSection, firewallPath } from "./routes.ts";
  * Settings → Router files, then the workspace's servers), the chosen one (?server=), the domains
  * its router serves, and its firewall (lib/firewall.ts). `?sample` adds sample data, in a
  * development build only.
+ *
+ * Hostnames come from this workspace only (the API has no list across workspaces), so on the
+ * Nearzero host, whose router serves every workspace's apps, the list is this workspace's share:
+ * `domainsInWorkspace` says so, and the pages name it that way. Other workspaces' names are never
+ * fetched or shown.
  */
 
 export interface FirewallServer {
@@ -34,8 +40,10 @@ export interface FirewallPage {
   servers: FirewallServer[];
   server: FirewallServer | null;
   state: FirewallState | null;
-  /** The hostnames the chosen server's router serves. */
+  /** The hostnames the chosen server's router serves, as far as this workspace has them. */
   domains: string[];
+  /** True on the Nearzero host: its router serves other workspaces' apps too, not listed here. */
+  domainsInWorkspace: boolean;
   /** Hostnames on the chosen server whose DNS points through a known proxy. */
   proxied: { hostname: string; by: string }[];
   sample: boolean;
@@ -52,6 +60,8 @@ export async function firewallPage(
 ): Promise<FirewallPage | Response> {
   const ctx = await dashboardContext(astro);
   if (ctx instanceof Response) return ctx;
+  // A production build has no Firewall yet (lib/unfinished.ts): the dashboard's "Page not found".
+  if (!SHOW_UNFINISHED) return astro.rewrite(dashboardPath(ctx.workspace.slug, "not-found"));
   const allowed = ctx.access.can.servers;
   if (!allowed) astro.response.status = 403;
   const params = astro.url.searchParams;
@@ -127,6 +137,7 @@ export async function firewallPage(
         : firewallState(server.id)
       : null,
     domains,
+    domainsInWorkspace: server?.host === true,
     proxied,
     sample,
     range,

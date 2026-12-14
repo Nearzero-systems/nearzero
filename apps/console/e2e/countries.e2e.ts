@@ -165,14 +165,36 @@ async function newPage(
   return { context, page };
 }
 
+/**
+ * Analytics' Requests view (spec 21.14), where the request log is: `query` is added to
+ * `?view=requests`.
+ */
 async function openAnalytics(page: Page, query = "", workspace = "acme"): Promise<void> {
+  const extra = query.replace(/^\?/, "");
+  const response = await page.goto(
+    `${stack.consoleUrl}/${workspace}/dashboard/analytics?view=requests${extra ? `&${extra}` : ""}`,
+    { waitUntil: "load", timeout: 120_000 },
+  );
+  expect(response?.status()).toBe(200);
+  await page.locator("[data-request]").first().waitFor();
+  await page.waitForLoadState("networkidle", { timeout: 30_000 }).catch(() => {});
+}
+
+/** Analytics' Overview (spec 21.14): the numbers, the chart and the cards, with no request log. */
+async function openOverview(page: Page, query = "", workspace = "acme"): Promise<void> {
   const response = await page.goto(`${stack.consoleUrl}/${workspace}/dashboard/analytics${query}`, {
     waitUntil: "load",
     timeout: 120_000,
   });
   expect(response?.status()).toBe(200);
-  await page.locator("[data-request]").first().waitFor();
+  await page.locator("[data-top-countries]").waitFor();
+  expect(await page.locator("[data-request]").count()).toBe(0);
   await page.waitForLoadState("networkidle", { timeout: 30_000 }).catch(() => {});
+}
+
+/** The row of the request from `client` (the client is in the row's ⓘ, spec 21.14). */
+function requestRow(page: Page, client: string) {
+  return page.locator(`tbody tr[data-request*='"client":"${client}"']`);
 }
 
 async function pageOverflow(page: Page): Promise<number> {
@@ -326,9 +348,7 @@ async function countryCells(page: Page) {
  * stays inside its cell. The row is focused as the keyboard focuses it, so it shows its focus.
  */
 async function focusedCountry(page: Page, client: string) {
-  const row = page.locator("tbody tr[data-request]").filter({
-    has: page.locator("td.nz-request-client", { hasText: client }),
-  });
+  const row = requestRow(page, client);
   await page.keyboard.press("Shift");
   await row.first().focus();
   const seen = await row.first().evaluate((element) => {
@@ -385,17 +405,26 @@ async function topCard(page: Page) {
         oneLine: nameBox.height <= 22,
       };
     });
+    // The note on where countries come from is an ⓘ beside the title (spec 21.14).
     const note = card.querySelector<HTMLElement>("[data-country-note]") as HTMLElement;
     const noteBox = note.getBoundingClientRect();
+    const title = card.querySelector<HTMLElement>("h2") as HTMLElement;
+    const titleBox = title.getBoundingClientRect();
     return {
-      title: card.querySelector("h2")?.textContent ?? "",
+      title: title.textContent ?? "",
       items,
-      note: note.textContent ?? "",
+      note: note.querySelector("[data-infotip-bubble]")?.textContent ?? "",
+      noteButton: note.querySelector("[data-infotip-button]")?.getAttribute("aria-label") ?? "",
+      noteBesideTitle:
+        noteBox.left >= titleBox.right - 0.5 &&
+        noteBox.top < titleBox.bottom &&
+        noteBox.bottom > titleBox.top,
       noteInside: noteBox.left >= box.left && noteBox.right <= box.right + 0.5,
       // Beside Busiest hosts (same row), or below it on phones.
       besideHosts: Math.abs(box.top - hostsBox.top) < 1 && box.left >= hostsBox.right - 0.5,
       belowHosts: box.top >= hostsBox.bottom - 0.5,
-      besideChart: Math.abs(box.top - chartBox.top) < 1,
+      // The lists sit under the three number cards (the requests chart is the first).
+      belowChart: box.top >= chartBox.bottom - 0.5,
       insideScreen: box.left >= -0.5 && box.right <= window.innerWidth + 0.5,
     };
   });
@@ -525,14 +554,15 @@ describe("countries in the request log (spec 32.20)", () => {
         });
         if (width >= 640) {
           expect(table.display, where).toBe("table-row");
+          // The method is in the Request cell, and the client and server in the row's ⓘ
+          // (spec 21.14), headed "Details" for screen readers.
           expect(table.heads.map((head) => head.text)).toEqual([
             "Time",
-            "Method",
             "Request",
             "Status",
-            width < 1280 ? "Service" : "Project · service",
-            "Client",
+            "Project · service",
             "Country",
+            "Details",
           ]);
           for (const head of table.heads) {
             expect(head.shown && head.whole, `${where}: ${head.text}`).toBe(true);
@@ -577,22 +607,6 @@ describe("countries in the request log (spec 32.20)", () => {
           shown: true,
           inside: true,
         });
-        // The card: beside Busiest hosts on wide screens, below it on phones; its note.
-        const card = await topCard(page);
-        expect(card.title).toBe("Top countries");
-        expect(
-          card.items.map((item) => [item.country, item.name, item.count]),
-          where,
-        ).toEqual(EXPECTED_TOP);
-        for (const item of card.items) {
-          expect(item.inside && item.oneLine, `${where} ${item.country}`).toBe(true);
-        }
-        expect(card.note).toBe(COUNTRY_MESSAGES.note);
-        expect(card.noteInside, where).toBe(true);
-        expect(card.insideScreen, where).toBe(true);
-        if (width >= 640) expect(card.besideHosts, where).toBe(true);
-        else expect(card.belowHosts, where).toBe(true);
-        expect(card.besideChart, where).toBe(width >= 1280);
         // The toolbar (spec 35.3): the search, the time button and Filters on one line; on
         // phones the search has a line of its own and the buttons share the next.
         const toolbar = await toolbarGeometry(page);
@@ -631,8 +645,6 @@ describe("countries in the request log (spec 32.20)", () => {
         await page.locator("#nz-analytics-filter-panel").waitFor({ state: "hidden" });
         await page.locator(".nz-requests-card").scrollIntoViewIfNeeded();
         await page.screenshot({ path: resolve(SHOTS, `countries-${theme}-${width}.png`) });
-        await page.locator(".nz-analytics-grid").scrollIntoViewIfNeeded();
-        await page.screenshot({ path: resolve(SHOTS, `cards-${theme}-${width}.png`) });
         // Picking Japan narrows the table at once; the panel opens again for the next filter.
         await openFilters(page);
         await Promise.all([
@@ -666,6 +678,40 @@ describe("countries in the request log (spec 32.20)", () => {
         const narrowed = await measureTable(page);
         expect(narrowed.spills, `${where} filtered`).toEqual([]);
         expect(await pageOverflow(page), `${where} filtered`).toBeLessThanOrEqual(0);
+        // The Overview (spec 21.14): the cards, with no request log under them.
+        await openOverview(page);
+        // The card: beside Busiest hosts on wide screens, below it on phones; its note.
+        const card = await topCard(page);
+        expect(card.title).toBe("Top countries");
+        expect(
+          card.items.map((item) => [item.country, item.name, item.count]),
+          where,
+        ).toEqual(EXPECTED_TOP);
+        for (const item of card.items) {
+          expect(item.inside && item.oneLine, `${where} ${item.country}`).toBe(true);
+        }
+        expect(card.note).toBe(COUNTRY_MESSAGES.note);
+        expect(card.noteButton).toBe("Where countries come from");
+        expect(card.noteInside && card.noteBesideTitle, where).toBe(true);
+        expect(card.insideScreen, where).toBe(true);
+        if (width >= 640) expect(card.besideHosts, where).toBe(true);
+        else expect(card.belowHosts, where).toBe(true);
+        expect(card.belowChart, where).toBe(true);
+        // The note opens on a tap or click, inside the window, and Escape closes it.
+        const noteButton = page.locator("[data-country-note] [data-infotip-button]");
+        const noteBubble = page.locator("[data-country-note] [data-infotip-bubble]");
+        await noteButton.click();
+        await noteBubble.waitFor({ state: "visible" });
+        const bubbleBox = await noteBubble.boundingBox();
+        expect(
+          bubbleBox !== null && bubbleBox.x >= 0 && bubbleBox.x + bubbleBox.width <= width,
+          where,
+        ).toBe(true);
+        await page.keyboard.press("Escape");
+        await noteBubble.waitFor({ state: "hidden" });
+        expect(await pageOverflow(page), `${where} overview`).toBeLessThanOrEqual(0);
+        await page.locator(".nz-analytics-grid").scrollIntoViewIfNeeded();
+        await page.screenshot({ path: resolve(SHOTS, `cards-${theme}-${width}.png`) });
         await context.close();
       }
     }
@@ -674,11 +720,17 @@ describe("countries in the request log (spec 32.20)", () => {
   test("a country in the card filters by it; the drawer shows the country and its code", async () => {
     for (const width of [375, 1440]) {
       const { context, page } = await newPage(width, "dusk");
-      await openAnalytics(page);
+      await openOverview(page);
       await Promise.all([
         page.waitForURL(/country=BR/),
         page.locator('[data-top-country="BR"]').click(),
       ]);
+      // The filter applies to both views: the Requests view keeps it (spec 21.14).
+      await Promise.all([
+        page.waitForURL((url) => url.searchParams.get("view") === "requests"),
+        page.locator(".nz-analytics-views a", { hasText: "Requests" }).click(),
+      ]);
+      expect(new URL(page.url()).searchParams.get("country")).toBe("BR");
       await page.locator("[data-request]").first().waitFor();
       expect((await countryCells(page)).map((item) => item.client)).toEqual(["200.160.0.9"]);
       await page.locator("[data-request]").first().click();
@@ -776,9 +828,9 @@ describe("countries in the request log (spec 32.20)", () => {
         /^\d{1,2} [A-Z][a-z]{2}( \d{4})? – \d{1,2} [A-Z][a-z]{2}( \d{4})?$/,
       );
 
-      // Clear filters goes back to the page as it first opens.
+      // Clear filters goes back to the page as it first opens, in the same view (spec 21.14).
       await Promise.all([
-        page.waitForURL((url) => url.search === ""),
+        page.waitForURL((url) => url.search === "?view=requests"),
         page.locator("a", { hasText: "Clear filters" }).click(),
       ]);
       await says("Last 24 hours");
@@ -795,10 +847,7 @@ describe("countries in the request log (spec 32.20)", () => {
       const { context, page } = await newPage(width, "light");
       await openAnalytics(page);
       const where = `${width}px`;
-      const country = page
-        .locator("tbody tr[data-request]")
-        .filter({ has: page.locator("td.nz-request-client", { hasText: long.client }) })
-        .locator("td.nz-request-country .nz-country");
+      const country = requestRow(page, long.client).locator("td.nz-request-country .nz-country");
       // Its name and code on hover.
       await country.hover();
       expect(await country.getAttribute("title"), where).toBe(`${long.name} (${long.code})`);
@@ -809,6 +858,31 @@ describe("countries in the request log (spec 32.20)", () => {
         inside: true,
         whole: true,
       });
+      // The row's ⓘ (spec 21.14): the client and the country's whole name, inside the window;
+      // it never opens the drawer.
+      const more = requestRow(page, long.client).locator("td.nz-request-more");
+      await more.locator("[data-infotip-button]").click();
+      const bubble = more.locator("[data-infotip-bubble]");
+      await bubble.waitFor({ state: "visible" });
+      const facts = await bubble.evaluate((element) =>
+        [...element.querySelectorAll(".nz-infotip-fact")].map((fact) => [
+          fact.querySelector(".nz-infotip-label")?.textContent ?? "",
+          fact.querySelector(".nz-infotip-value")?.textContent ?? "",
+        ]),
+      );
+      expect(facts.slice(0, 2), where).toEqual([
+        ["Client", long.client],
+        ["Country", `${long.flag} ${long.name}`],
+      ]);
+      expect(
+        facts.map(([label]) => label),
+        where,
+      ).toContain("Server");
+      const box = await bubble.boundingBox();
+      expect(box !== null && box.x >= 0 && box.x + box.width <= width, where).toBe(true);
+      expect(await page.locator("#nz-request-drawer").isVisible(), where).toBe(false);
+      await page.keyboard.press("Escape");
+      await bubble.waitFor({ state: "hidden" });
       await context.close();
     }
   }, 300_000);
@@ -823,8 +897,10 @@ describe("countries in the request log (spec 32.20)", () => {
       expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
       const cells = await countryCells(page);
       expect(cells.every((cell) => cell.inside && cell.shown)).toBe(true);
+      await openOverview(page);
       const card = await topCard(page);
       expect(card.items).toHaveLength(5);
+      expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
       await context.close();
     }
   }, 120_000);
@@ -951,9 +1027,7 @@ describe("everyone who may see the log opens a request with its country (spec 32
         await context.grantPermissions(["clipboard-read", "clipboard-write"], {
           origin: stack.consoleUrl,
         });
-        await openAnalytics(page, "", viewer.workspace);
-        const cells = await countryCells(page);
-        expect(cells.map((cell) => cell.client).sort(), where).toEqual(viewer.clients);
+        await openOverview(page, "", viewer.workspace);
         const card = await topCard(page);
         const top = card.items.map((item) => item.country).sort();
         if (viewer.top) expect(top, where).toEqual(viewer.top);
@@ -966,9 +1040,11 @@ describe("everyone who may see the log opens a request with its country (spec 32
           for (const code of top) expect(theirs.has(code), `${where} ${code}`).toBe(true);
         }
         expect(await page.locator("#nz-analytics-logging, #nz-analytics-delete").count()).toBe(0);
-        const row = page
-          .locator("tbody tr[data-request]")
-          .filter({ has: page.locator("td.nz-request-client", { hasText: viewer.open.client }) });
+        await openAnalytics(page, "", viewer.workspace);
+        const cells = await countryCells(page);
+        expect(cells.map((cell) => cell.client).sort(), where).toEqual(viewer.clients);
+        expect(await page.locator("#nz-analytics-logging, #nz-analytics-delete").count()).toBe(0);
+        const row = requestRow(page, viewer.open.client);
         if (width < 640) {
           await row.focus();
           await page.keyboard.press("Enter");
@@ -1038,15 +1114,7 @@ describe("Analytics by service (spec 32.33)", () => {
           expect(
             heads.map((head) => head.trim()),
             where,
-          ).toEqual([
-            "Time",
-            "Method",
-            "Request",
-            "Status",
-            width < 1280 ? "Service" : "Project · service",
-            "Client",
-            "Country",
-          ]);
+          ).toEqual(["Time", "Request", "Status", "Project · service", "Country", "Details"]);
         }
         // A request to the service names it, linking to its page; one no route matched says so.
         const link = page.locator(`[data-request-service="${serviceId}"] a`).first();

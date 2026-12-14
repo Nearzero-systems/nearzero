@@ -149,6 +149,8 @@ function openDrawer(row: HTMLElement): void {
     ["Referer", text(f.request_Referer)],
   ]);
   const service = entry.service;
+  // A project's pages never name a server (spec 37.1): its Logs leave Server out.
+  const inProject = row.closest("[data-project-logs]") !== null;
   facts(slot("routing"), [
     [
       "Service",
@@ -156,7 +158,9 @@ function openDrawer(row: HTMLElement): void {
         ? `${service.name}${service.project && service.environment ? ` (${service.project} · ${service.environment})` : ""}`
         : ANALYTICS_MESSAGES.noService,
     ],
-    ["Server", entry.server?.name ?? ANALYTICS_MESSAGES.hostServer],
+    ...(inProject
+      ? []
+      : ([["Server", entry.server?.name ?? ANALYTICS_MESSAGES.hostServer]] as [string, string][])),
     ["Router", text(f.RouterName)],
     ["Router's service", text(f.ServiceName)],
     ["Upstream", text(f.ServiceURL ?? f.ServiceAddr)],

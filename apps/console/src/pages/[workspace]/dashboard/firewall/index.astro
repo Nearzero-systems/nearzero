@@ -20,7 +20,7 @@ import { chartHtml } from "../../../../lib/line-chart.ts";
 // Firewall → Overview: the six checks every request meets on the chosen server, in order, with
 // what each stopped; where addresses come from; requests per hour, reached and stopped; the most
 // stopped addresses (Block, Unblock), the most refused paths, and what was stopped on each
-// server. Counts need request logs, which the firewall doesn't have yet: each says so.
+// server. The firewall doesn't count requests yet (spec 37.2): each place says so.
 const page = await firewallPage(Astro, "overview");
 if (page instanceof Response) return page;
 const { server, servers, state } = page;
@@ -30,8 +30,9 @@ const changes = state ? ruleChanges(state.published, state.draft) : [];
 const rangeText = { "1h": "the last hour", "24h": "the last 24 hours", "7d": "the last 7 days" }[
   page.range
 ];
+// On the Nearzero host the domains are this workspace's only; its router serves others too.
 const headline = server
-  ? `${server.name}${page.domains.length > 0 ? ` · ${listText(page.domains)}` : ""}`
+  ? `${server.name}${page.domains.length > 0 ? ` · ${listText(page.domains)}${page.domainsInWorkspace ? " in this workspace" : ""}` : ""}`
   : "";
 const chart = counts
   ? chartHtml(
@@ -120,7 +121,7 @@ const quiet = serverCounts
 
       <section class="nz-card nz-fw-chart" aria-labelledby="nz-fw-chart-title">
         <h2 class="nz-fw-card-title" id="nz-fw-chart-title">{counts?.chart.label ?? "Requests per hour"}</h2>
-        {counts ? <Fragment set:html={chart} /> : <p class="nz-dim nz-fw-none">No requests counted yet. {NO_COUNTS_NOTE}</p>}
+        {counts ? <Fragment set:html={chart} /> : <p class="nz-dim nz-fw-none">{NO_COUNTS_NOTE}</p>}
       </section>
 
       <div class="nz-fw-grid">

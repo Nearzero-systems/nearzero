@@ -68,8 +68,9 @@ describe("the toolbar's markup (spec 35.3)", () => {
         /<form class="nz-an-toolbar" method="get" action=\{base\} data-analytics-filters>/g,
       ),
     ).toHaveLength(1);
+    // (The Overview and Requests switcher above the toolbar is a LinkTabs, nz-segmented.)
     for (const old of ["nz-filter-row", "nz-segment", "nz-filter-chip", "nz-filter-active"]) {
-      expect(page).not.toContain(old);
+      expect(page).not.toMatch(new RegExp(`${old}(?![\\w-])`));
     }
   });
 
@@ -84,9 +85,10 @@ describe("the toolbar's markup (spec 35.3)", () => {
     ].map((part) => form.indexOf(part));
     expect(order.every((at) => at >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
-    // Clear filters drops everything, and shows only while anything filters.
+    // Clear filters drops everything but the view, and shows only while anything filters.
     expect(form).toContain(
-      '{filtered && <Button variant="ghost" href={base} class="nz-an-clear">Clear filters</Button>}',
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: the page's own source, word for word
+      '{filtered && <Button variant="ghost" href={view === "requests" ? `${base}?view=requests` : base} class="nz-an-clear">Clear filters</Button>}',
     );
   });
 

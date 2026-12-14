@@ -17,9 +17,10 @@ import AppShell from "./AppShell.astro";
  * A project's pages (spec 5.2, 21.10): the rail, a 272px project column titled with the
  * project's name (Overview, Services, Logs; the shared variables open from a service's Variables
  * tab), which becomes a row of tabs below 1024px, and the project / environment crumbs in the header
- * with the environment menu and its dialogs. The new-application page shows the rail only
- * (`menu={false}`): closed, with no button to open it (spec 32.37), and no project tabs on narrow
- * screens either.
+ * with the environment menu and its dialogs. A service's pages leave out that row of tabs: the
+ * service's own tabs and its back arrow are enough there (spec 21.15). The new-application page
+ * shows the rail only (`menu={false}`): closed, with no button to open it (spec 32.37), and no
+ * project tabs on narrow screens either.
  */
 interface Props {
   page: ProjectPage;
@@ -110,7 +111,7 @@ const items = sections.map((item) => ({
     )
   }
   {
-    menu && (
+    menu && section !== "service" && (
       <div slot="subnav" class="nz-subnav">
         <LinkTabs label="Project sections" items={items} class="w-full" />
       </div>

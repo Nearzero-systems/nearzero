@@ -19,6 +19,9 @@ import Button from "../../../../components/ui/Button.astro";
 import CutText from "../../../../components/ui/CutText.astro";
 import EmptyState from "../../../../components/ui/EmptyState.astro";
 import Icon from "../../../../components/ui/Icon.astro";
+import InfoFacts from "../../../../components/ui/InfoFacts.astro";
+import InfoTip from "../../../../components/ui/InfoTip.astro";
+import LinkTabs from "../../../../components/ui/LinkTabs.astro";
 import Menu from "../../../../components/ui/Menu.astro";
 import PageHead from "../../../../components/ui/PageHead.astro";
 import StatusPill from "../../../../components/ui/StatusPill.astro";
@@ -90,6 +93,10 @@ const server =
     : "";
 if (server) params.set("server", server);
 else params.delete("server");
+// Overview (the cards) or Requests (the log), spec 21.14: the log is one tap away, never under
+// the cards. Only the console reads it; the API never sees it.
+const view = params.get("view") === "requests" ? "requests" : "overview";
+params.delete("view");
 const range = (ANALYTICS_RANGES as readonly string[]).includes(params.get("range") ?? "")
   ? (params.get("range") as string)
   : "24h";
@@ -341,16 +348,30 @@ const refreshedText = page ? lastRefreshedText(new Date(page.readAt), new Date(p
               </Button>
               <Button variant="ghost" class="nz-danger-text" data-dialog-open="nz-analytics-delete">Delete all request logs</Button>
             </div>
+            {page.settings.applyError && (
+              <p class="nz-small nz-inline-note nz-warn-note nz-analytics-apply-note" data-apply-note>
+                Not every router has taken the setting yet. {page.settings.applyError}
+              </p>
+            )}
           </Menu>
           </>
           )}
           </div>
         </div>
+        <LinkTabs
+          label="Analytics view"
+          class="nz-segmented nz-analytics-views"
+          items={[
+            { label: "Overview", href: href({ view: null }), current: view === "overview" },
+            { label: "Requests", href: href({ view: "requests" }), current: view === "requests", count: page.table.total.toLocaleString("en-US") },
+          ]}
+        />
         {/* The toolbar (spec 35.3): one line under the title. The host or path search takes the
             room left; the time button and the Filters button open their panels (they stay in the
             form, so the address is built as before); Clear filters shows while anything filters.
             client/analytics.ts applies each change at once. */}
         <form class="nz-an-toolbar" method="get" action={base} data-analytics-filters>
+          {view === "requests" && <input type="hidden" name="view" value="requests" />}
           <label class="nz-an-search">
             <span class="nz-visually-hidden">Filter by host or path</span>
             <input type="search" name="q" class="nz-input nz-input--filled" placeholder={ANALYTICS_MESSAGES.searchPlaceholder} value={search} autocomplete="off" />
@@ -480,7 +501,7 @@ const refreshedText = page ? lastRefreshedText(new Date(page.readAt), new Date(p
               </div>
             </div>
           </Menu>
-          {filtered && <Button variant="ghost" href={base} class="nz-an-clear">Clear filters</Button>}
+          {filtered && <Button variant="ghost" href={view === "requests" ? `${base}?view=requests` : base} class="nz-an-clear">Clear filters</Button>}
         </form>
         {!page.recording.enabled && (
           <div class="nz-analytics-notice">
@@ -490,8 +511,9 @@ const refreshedText = page ? lastRefreshedText(new Date(page.readAt), new Date(p
         )}
         {page.source.error && <p class="nz-inline-note nz-warn-note">{page.source.error}</p>}
         {page.note && <p class="nz-inline-note nz-warn-note" data-unread-servers>{page.note}</p>}
-        {page.can.manage && page.settings.applyError && <p class="nz-inline-note nz-warn-note">The router hasn't taken the setting yet: {page.settings.applyError}</p>}
 
+        {view === "overview" && (
+        <>
         <div class="nz-an-cards">
           <section class="nz-card nz-an-card nz-analytics-chart" aria-labelledby="nz-an-requests">
             <p class="nz-stat-label" id="nz-an-requests">Requests</p>
@@ -512,14 +534,16 @@ const refreshedText = page ? lastRefreshedText(new Date(page.readAt), new Date(p
             <Fragment set:html={errorsChart} />
           </section>
           <section class="nz-card nz-an-card nz-an-latency" aria-labelledby="nz-an-p95">
-            <p class="nz-stat-label" id="nz-an-p95">95th percentile</p>
+            <div class="nz-an-label-row">
+              <p class="nz-stat-label" id="nz-an-p95">95th percentile</p>
+              <InfoTip label="About response times" text="Response times are for the whole range; there is no chart of them per hour yet." />
+            </div>
             <p class="nz-stat-value nz-an-value">{percentiles ? durationText(stats?.p95Ms ?? null) : "—"}</p>
             <p class="nz-stat-note">
               {percentiles
                 ? `Median ${durationText(stats?.medianMs ?? null)}`
                 : "Pick one of the project's services to see its response times."}
             </p>
-            <p class="nz-an-card-foot">Response times are for the whole range; there is no chart of them per hour yet.</p>
           </section>
         </div>
 
@@ -530,11 +554,20 @@ const refreshedText = page ? lastRefreshedText(new Date(page.readAt), new Date(p
               <p class="nz-dim">No projects yet</p>
             ) : (
               <ol class="nz-an-list">
-                {byProject.map((item) => (
+                {byProject.map((item) => {
+                  // A removed or hidden service, or another workspace's project, has no page
+                  // here to filter to: its row is plain text.
+                  const rowHref = item.projectId
+                    ? href({ project: item.projectId, service: null })
+                    : item.noService
+                      ? href({ service: NO_SERVICE, project: null })
+                      : null;
+                  const Row = rowHref ? "a" : "span";
+                  return (
                   <li>
-                    <a
-                      class="nz-busy-host"
-                      href={item.projectId ? href({ project: item.projectId, service: null }) : item.name === ANALYTICS_MESSAGES.noService ? href({ service: NO_SERVICE, project: null }) : href({})}
+                    <Row
+                      class:list={["nz-busy-host", { "nz-busy-host--plain": !rowHref }]}
+                      href={rowHref ?? undefined}
                       aria-current={item.projectId !== null && item.projectId === project ? "true" : undefined}
                       title={item.projectId ? `Show ${item.name} only` : undefined}
                       data-project-row={item.projectId ?? ""}
@@ -545,9 +578,10 @@ const refreshedText = page ? lastRefreshedText(new Date(page.readAt), new Date(p
                         {item.errors > 0 && <span class="nz-danger-text"> · {item.errors.toLocaleString("en-US")} err</span>}
                       </span>
                       <span class="nz-busy-host-bar" style={`--share:${Math.max(2, Math.round((item.requests / topProject) * 100))}%`} aria-hidden="true"></span>
-                    </a>
+                    </Row>
                   </li>
-                ))}
+                  );
+                })}
               </ol>
             )}
           </section>
@@ -573,7 +607,10 @@ const refreshedText = page ? lastRefreshedText(new Date(page.readAt), new Date(p
             )}
           </section>
           <section class="nz-card nz-analytics-hosts nz-analytics-countries" aria-labelledby="nz-analytics-countries-title" data-top-countries>
-            <h2 class="nz-analytics-card-title" id="nz-analytics-countries-title">{COUNTRY_MESSAGES.topTitle}</h2>
+            <div class="nz-an-label-row">
+              <h2 class="nz-analytics-card-title" id="nz-analytics-countries-title">{COUNTRY_MESSAGES.topTitle}</h2>
+              <InfoTip label="Where countries come from" text={COUNTRY_MESSAGES.note} data-country-note />
+            </div>
             {page.countries.length === 0 ? (
               <p class="nz-dim">{COUNTRY_MESSAGES.none}</p>
             ) : (
@@ -592,10 +629,13 @@ const refreshedText = page ? lastRefreshedText(new Date(page.readAt), new Date(p
                 ))}
               </ol>
             )}
-            <p class="nz-analytics-countries-note" data-country-note>{COUNTRY_MESSAGES.note}</p>
           </section>
         </div>
+        </>
+        )}
 
+        {view === "requests" && (
+        <>
         <div class="nz-card nz-requests-card">
           <TableWrap label="Requests" class="nz-requests-table nz-table-wrap--flush">
             <thead>
@@ -603,13 +643,11 @@ const refreshedText = page ? lastRefreshedText(new Date(page.readAt), new Date(p
                 <th aria-sort={page.table.sort === "time-asc" ? "ascending" : "descending"}>
                   <a class="nz-sort-link" href={href({ sort: page.table.sort === "time-asc" ? null : "time-asc" })}>Time <Icon name={page.table.sort === "time-asc" ? "arrow-up" : "arrow-down"} /></a>
                 </th>
-                <th>Method</th>
                 <th class="nz-requests-wide">Request</th>
                 <th>Status</th>
-                <th><span class="nz-service-head-long">Project · service</span><span class="nz-service-head-short">Service</span></th>
-                <th>Client</th>
+                <th>Project · service</th>
                 <th>Country</th>
-                {showServers && <th>Server</th>}
+                <th class="nz-request-more-head"><span class="nz-visually-hidden">Details</span></th>
               </tr>
             </thead>
             <tbody>
@@ -618,8 +656,7 @@ const refreshedText = page ? lastRefreshedText(new Date(page.readAt), new Date(p
                 return (
                   <tr class="nz-request-row" tabindex="0" data-request={JSON.stringify(entry)} aria-label={`${entry.method} ${url}, ${entry.status}`}>
                     <td class="nz-nowrap nz-request-time" data-local-iso={entry.at}>{localTime(entry.at, true)}</td>
-                    <td class="nz-code nz-request-method">{entry.method}</td>
-                    <td class="nz-request-cell"><CutText text={requestText(entry.host, entry.path, url)} /></td>
+                    <td class="nz-request-cell"><span class="nz-request-what"><span class="nz-code nz-request-method">{entry.method}</span><CutText text={requestText(entry.host, entry.path, url)} /></span></td>
                     <td class="nz-request-status"><StatusPill status={statusPill(entry.status)} label={String(entry.status)} /></td>
                     <td class="nz-request-service" data-request-service={entry.service?.id ?? NO_SERVICE}>
                       {entry.service ? (
@@ -632,15 +669,23 @@ const refreshedText = page ? lastRefreshedText(new Date(page.readAt), new Date(p
                         <span class="nz-dim nz-no-service" title={ANALYTICS_MESSAGES.noServiceTitle}><span class="nz-no-service-long">{ANALYTICS_MESSAGES.noService}</span><span class="nz-no-service-short" aria-hidden="true">—</span></span>
                       )}
                     </td>
-                    <td class="nz-code nz-request-client"><CutText text={valueText(entry.client)} /></td>
                     <td class="nz-request-country"><CountryName country={entry.country} /></td>
-                    {showServers && <td class="nz-request-server" data-request-server={entry.server.id}><CutText text={valueText(entry.server.name)} /></td>}
+                    <td class="nz-request-more" data-request-server={entry.server.id}>
+                      <InfoTip label="More about this request">
+                        <InfoFacts facts={[
+                          ["Client", entry.client],
+                          ["Country", entry.country ? optionText(entry.country) : null],
+                          ["Server", entry.server.name],
+                          ["Took", durationText(entry.durationMs)],
+                        ]} />
+                      </InfoTip>
+                    </td>
                   </tr>
                 );
               })}
             </tbody>
           </TableWrap>
-          {page.table.entries.length === 0 && <p class="nz-requests-empty">No requests recorded in this range.</p>}
+          {page.table.entries.length === 0 && <p class="nz-requests-empty">{`${ANALYTICS_MESSAGES.noRequests}. ${ANALYTICS_MESSAGES.noRequestsText}`}</p>}
           <div class="nz-requests-foot">
             <span>{page.table.total === 0 ? "0 requests" : page.table.rangeText}</span>
             <span class="flex gap-2">
@@ -650,6 +695,8 @@ const refreshedText = page ? lastRefreshedText(new Date(page.readAt), new Date(p
           </div>
         </div>
         <p class="nz-analytics-ipnote" data-ip-note>{ANALYTICS_MESSAGES.ipBlocked}</p>
+        </>
+        )}
         </div>
       </div>
     )

@@ -6,6 +6,8 @@ import ConfirmActionDialog from "../../../../components/services/ConfirmActionDi
 import Button from "../../../../components/ui/Button.astro";
 import EmptyState from "../../../../components/ui/EmptyState.astro";
 import Icon from "../../../../components/ui/Icon.astro";
+import Menu from "../../../../components/ui/Menu.astro";
+import MenuItem from "../../../../components/ui/MenuItem.astro";
 import StatusPill from "../../../../components/ui/StatusPill.astro";
 import Time from "../../../../components/ui/Time.astro";
 import UrlRow from "../../../../components/ui/UrlRow.astro";
@@ -109,7 +111,7 @@ function triggerLabel(trigger: string): string {
             <h1 class="nz-title nz-title--service" title={deployment.service.name}>{deployment.service.name}</h1>
           </div>
           <div class="nz-service-actions">
-            {serviceHref && <Button variant="outline" href={serviceHref}>Open service</Button>}
+            {serviceHref && <Button variant="outline" href={serviceHref} class="nz-head-extra">Open service</Button>}
             {deployment.can.redeploy && (
               <Button
                 variant="outline"
@@ -125,6 +127,7 @@ function triggerLabel(trigger: string): string {
             {deployment.can.rollback && (
               <Button
                 variant="outline"
+                class="nz-head-extra"
                 data-service-action="rollback"
                 data-deployment-id={deployment.id}
                 data-deployment-base={`${list}/`}
@@ -145,6 +148,33 @@ function triggerLabel(trigger: string): string {
               >
                 Cancel
               </Button>
+            )}
+            {(serviceHref || deployment.can.rollback) && (
+              <>
+                <Button
+                  variant="icon"
+                  icon="more"
+                  label="More actions for this deployment"
+                  popovertarget="nz-deployment-more"
+                  aria-haspopup="menu"
+                  aria-expanded="false"
+                  class="nz-head-more"
+                />
+                <Menu id="nz-deployment-more" label="More actions for this deployment" placement="bottom-end">
+                  {serviceHref && <MenuItem href={serviceHref}>Open service</MenuItem>}
+                  {deployment.can.rollback && (
+                    <MenuItem
+                      data-service-action="rollback"
+                      data-deployment-id={deployment.id}
+                      data-deployment-base={`${list}/`}
+                      data-confirm-text={rollbackConfirm(deployment)}
+                      data-confirm-label="Redeploy this version"
+                    >
+                      Redeploy this version
+                    </MenuItem>
+                  )}
+                </Menu>
+              </>
             )}
           </div>
         </div>

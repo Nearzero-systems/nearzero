@@ -111,6 +111,35 @@ describe("a project's services, from the service filter's choices", () => {
       { value: "d", service: { ...service("d", null), project: "Theirs" }, requests: 1, errors: 0 },
     ],
   });
+  const crowded = page({
+    serviceChoices: [
+      { value: "none", service: null, requests: 100, errors: 0 },
+      {
+        value: "r",
+        service: { ...service("r", null), name: "Removed service", project: null },
+        requests: 500,
+        errors: 0,
+      },
+      {
+        value: "h",
+        service: { ...service("h", null), name: "Another service", project: null },
+        requests: 50,
+        errors: 0,
+      },
+      {
+        value: "w1",
+        service: { ...service("w1", null), project: "web", projectKey: "x1" },
+        requests: 7,
+        errors: 0,
+      },
+      {
+        value: "w2",
+        service: { ...service("w2", null), project: "web", projectKey: "x2" },
+        requests: 6,
+        errors: 0,
+      },
+    ],
+  });
 
   test("by project, and by project and environment", () => {
     expect(projectServiceIds(all, "p1")).toEqual(["a", "c"]);
@@ -120,10 +149,20 @@ describe("a project's services, from the service filter's choices", () => {
 
   test("By project sums each project's services, busiest first, no service last", () => {
     expect(projectTotals(all, "No service")).toEqual([
-      { projectId: "p1", name: "P1", requests: 12, errors: 3 },
-      { projectId: "p2", name: "P2", requests: 5, errors: 0 },
-      { projectId: null, name: "No service", requests: 2, errors: 2 },
-      { projectId: null, name: "Theirs", requests: 1, errors: 0 },
+      { projectId: "p1", noService: false, name: "P1", requests: 12, errors: 3 },
+      { projectId: "p2", noService: false, name: "P2", requests: 5, errors: 0 },
+      { projectId: null, noService: true, name: "No service", requests: 2, errors: 2 },
+      { projectId: null, noService: false, name: "Theirs", requests: 1, errors: 0 },
+    ]);
+  });
+
+  test("no service, removed and hidden services, and same-named projects stay apart", () => {
+    expect(projectTotals(crowded, "No service")).toEqual([
+      { projectId: null, noService: false, name: "Removed service", requests: 500, errors: 0 },
+      { projectId: null, noService: true, name: "No service", requests: 100, errors: 0 },
+      { projectId: null, noService: false, name: "Another service", requests: 50, errors: 0 },
+      { projectId: null, noService: false, name: "web", requests: 7, errors: 0 },
+      { projectId: null, noService: false, name: "web", requests: 6, errors: 0 },
     ]);
   });
 });
@@ -291,6 +330,29 @@ describe("one page of the table merged from the services' own pages", () => {
     ]);
     expect(third.rangeText).toBe("51–60 of 60");
     expect(asked.sort()).toEqual(["0:2", "1:2"]);
+  });
+
+  test("rows repeated by a page that shifted under newer requests show once", async () => {
+    // Two new requests reached A between its first and second page: its page 2 now starts
+    // with page 1's last two rows.
+    const shifted = async (index: number, number: number) =>
+      index === 0
+        ? page({
+            table: {
+              entries: a.slice(23, 48),
+              page: number,
+              pages: 2,
+              pageSize: 25,
+              total: 30,
+              rangeText: "",
+              sort: "time-desc",
+            },
+          })
+        : answer(b, number);
+    const third = await mergeTable([answer(a, 1), answer(b, 1)], shifted, 3, "time-desc");
+    const ids = third.entries.map((item) => item.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).toContain("a29");
   });
 
   test("a page past the end shows the last one", async () => {
