@@ -1,6 +1,6 @@
 # 21. Design system
 
-The console has one look in three themes. It must be rebuilt so that someone who knows today's console sees the same product: flat, dense, monochrome in Light and Dark, and a starry night with one purple accent in Dusk.
+The console has one look in three themes. It must be rebuilt so that someone who knows today's console sees the same product: flat, dense, monochrome in Light and Dark, and a starry night with one blue accent in Dusk.
 
 ## 21.1 Principles
 
@@ -8,7 +8,7 @@ The console has one look in three themes. It must be rebuilt so that someone who
 2. **Small corners.** Every box, control, bubble, chip, toast and error uses a 6px radius ("rounded-md", 0.375rem). Only things that are meant to be round stay round: status dots, spinner rings, avatars, stars and the moon. No pills, no large radii. The one exception is listed in 21.5 (two Agent home elements in Dusk use 8px).
 3. **Compact controls.** Buttons, inputs, selects, link-buttons, chips, bubbles, toasts and inline errors use 4px vertical and 8px horizontal padding ("px-2 py-1", 0.25rem by 0.5rem) and 12px text. Icon-only buttons may be square with no padding.
 4. **Dense text.** Body copy inside dashboard pages is 12px on a 16px line. Headings keep their own sizes.
-5. **One accent at most.** Light and Dark are black, white and greys. Dusk adds one purple. No other hues except status colors (success green, running blue or amber, failure red) and the destructive red.
+5. **One accent at most.** Light and Dark are black, white and greys. Dusk adds one blue accent. No other hues except status colors (success green, running blue or amber, failure red) and the destructive red.
 6. **Nothing grays out while loading.** The page being left stays at full brightness until the next one is ready (see 21.7).
 7. **Every URL gets Copy and Visit.** Wherever the console shows a service address, a Copy button and a Visit button (opens in a new tab) sit beside it.
 
@@ -17,7 +17,7 @@ The console has one look in three themes. It must be rebuilt so that someone who
 | Behavior | Rule |
 | --- | --- |
 | Choices | Light, Dark, Dusk. |
-| Where | The user menu shows a three-way radio group with a sun (Light), a moon (Dark) and a sunset (Dusk) icon. The chosen option is highlighted; in Dusk the highlight is purple. |
+| Where | The user menu shows a three-way radio group with a sun (Light), a moon (Dark) and a sunset (Dusk) icon. The chosen option is highlighted; in Dusk the highlight is blue. |
 | Default | Anyone who has never picked a theme gets **Light** (owner's decision, 2026-11-27; Dusk and Dark stay one click away in the user menu). |
 | Storage | The choice is kept in the browser, per browser. It is not part of the account. |
 | No flash | The theme is applied before the first paint of every page, including pages swapped in by in-app navigation. |
@@ -49,9 +49,9 @@ Token names below are the 1.0 names; values are exact.
 | `text` | #111827 | #fafafa | #fafaf9 |
 | `text-dim` | #6b7280 | #a1a1aa | white at 66% |
 | `text-faint` | #9ca3af | #71717a | white at 42% |
-| `primary` (main button fill) | #111827 | #fafafa | #7c3aed |
+| `primary` (main button fill) | #111827 | #fafafa | #3e64e6 |
 | `primary-text` | #ffffff | #18181b | #ffffff |
-| `primary-hover` | #1f2937 | #e4e4e7 | #8b5cf6 |
+| `primary-hover` | #1f2937 | #e4e4e7 | #4f74f0 |
 | `composer` (Agent message box) | #ffffff | #18181b | rgba(10,10,12,0.82) |
 | `code` (code block fill) | #f3f4f6 | #27272a | #13121a |
 | `danger` | hsl(0 84% 50%) | hsl(0 84% 50%) | hsl(0 84% 50%) |
@@ -60,15 +60,15 @@ Dusk-only tokens:
 
 | Token | Value |
 | --- | --- |
-| `accent` | #7c3aed |
-| `accent-deep` | #6d28d9 |
-| `accent-light` | #8b5cf6 |
-| `accent-soft` (purple text on dark) | #a78bfa |
-| `accent-tint` (active item fill) | rgba(124,58,237,0.16) |
+| `accent` | #3e64e6 |
+| `accent-deep` | #2f4fc4 |
+| `accent-light` | #5a80f8 |
+| `accent-soft` (blue text on dark) | #7b9bff |
+| `accent-tint` (active item fill) | rgba(62,100,230,0.16) |
 | `glass` (sidebars, panels) | rgba(9,9,12,0.62) with 12px background blur |
 | `cell` (grid cells) | rgba(9,9,12,0.88) |
 | `focus` | rgba(167,139,250,0.6) |
-| `selection` | rgba(124,58,237,0.4) with white text |
+| `selection` | rgba(62,100,230,0.4) with white text |
 | `moonlight` | a 1px line, transparent → rgba(196,181,253,0.75) → transparent |
 
 ## 21.4 Typography
@@ -88,13 +88,13 @@ Rule: serif only for big headlines. Body and small text stay in Geist.
 **Buttons**
 - All: 12px text, 4px by 8px padding, 6px corners, pointer cursor, 1px border.
 - Primary in Light: `primary` fill with white text; Dark: near-white fill with dark text.
-- Primary in Dusk is a **pixel button**: a vertical gradient from `accent-light` to `accent-deep`, overlaid with a 3px grid of fine dots (0.75px white dots at 16%), a 1px border of white at 16%, white text. Hover shifts the gradient lighter.
+- Primary in Dusk is a **pixel button**: a vertical gradient from #6b8dff to #3d63e6, overlaid with a 3px grid of fine dots (0.75px white dots at 16%), a 1px #2c46a6 border, a 1px white highlight at 22% along the inside top, white text. Hover shifts the gradient lighter (#7b9bff to #4f74f0).
 - Pixel glow (Dusk only): while the pointer is over a primary or outlined button, the dots within 30px of the pointer light up; a click sends a ripple out from the click point over 650ms. The glow is drawn as an overlay above the button and never changes the button's own markup. It also works on buttons inside open dialogs. It is off when the person asks for reduced motion and does no work when nothing is hovered.
-- Outlined (ghost) buttons in Dusk: border white at 18%, fill white at 4% with a faint purple dot texture; the border warms to purple on hover.
-- The Agent's send button stays purple but dimmed to 50% until there is something to send.
+- Outlined (ghost) buttons in Dusk: border white at 18%, fill white at 4% with a faint blue dot texture; the border warms to blue on hover.
+- The Agent's send button stays blue but dimmed to 50% until there is something to send.
 - Disabled buttons are visibly dimmed and take no clicks.
 
-**Fields**: 1px `line` border, 6px corners, 4px by 8px padding, 12px text. Focus shows a visible ring; in Dusk the border and ring turn `focus` purple. Text areas size by their row count.
+**Fields**: 1px `line` border, 6px corners, 4px by 8px padding, 12px text. Focus shows a visible ring; in Dusk the border and ring turn `focus` blue. Text areas size by their row count.
 
 **Menus, popovers, dialogs**: `raised` fill, 1px `line` border, no shadow. In Dusk, dialogs and the user menu carry the `moonlight` line across the middle 72% of their top edge. Dialogs close on Escape and on a click on the backdrop, but never because their own content was re-rendered under the pointer.
 
@@ -109,12 +109,12 @@ Rule: serif only for big headlines. Body and small text stay in Geist.
 **Icons**: line icons, 2px stroke, round caps and joins, 16px in navigation.
 
 **Agent home in Dusk**
-- The moon: a 60px to 120px disc near the top right (5% from the top, 4% from the right), lit from the upper left (#f4f0ff to lavender, fading out), with a soft purple glow; it floats 12px up and down over 9 seconds.
-- The sunrise: a wide purple glow rising from below the bottom center (up to 1100px wide and 62% of the chat's height).
+- The moon: a 60px to 120px disc near the top right (5% from the top, 4% from the right), lit from the upper left (#e9eeff to pale blue, fading out), with a soft blue glow; it floats 12px up and down over 9 seconds.
+- The sunrise: a wide blue glow rising from below the bottom center (up to 1100px wide and 62% of the chat's height).
 - Both show only while the chat is empty.
-- The message box: `composer` glass with 10px blur, 8px corners, the `moonlight` line along its top, and a purple border on focus.
-- The four starters sit in one grid split by 1px hairlines, 8px outer corners. Each cell shows an icon tile and text, with its number (01 to 04) in mono at the right. On hover the number becomes an arrow (→), the cell takes a light purple tint, and the icon tile fills with the purple gradient.
-- The person's question bubbles: purple at 12% with a hairline border. The Agent's mark is `accent-soft`.
+- The message box: `composer` glass with 10px blur, 8px corners, the `moonlight` line along its top, and a blue border on focus.
+- The four starters sit in one grid split by 1px hairlines, 8px outer corners. Each cell shows an icon tile and text, with its number (01 to 04) in mono at the right. On hover the number becomes an arrow (→), the cell takes a light blue tint, and the icon tile fills with the blue gradient.
+- The person's question bubbles: blue at 12% with a hairline border. The Agent's mark is `accent-soft`.
 
 ## 21.6 Shell layout
 
@@ -129,7 +129,7 @@ Rule: serif only for big headlines. Body and small text stay in Geist.
 ## 21.7 Motion and loading
 
 - In-app navigation swaps page content without a full reload.
-- While the next page loads, the current page stays exactly as it is, takes no clicks, and a 2px bar runs along the top of the window (to 85% over 2.4 seconds, then fills and fades). In Dusk the bar is a purple gradient; otherwise it is the `text` color.
+- While the next page loads, the current page stays exactly as it is, takes no clicks, and a 2px bar runs along the top of the window (to 85% over 2.4 seconds, then fills and fades). In Dusk the bar is a blue gradient; otherwise it is the `text` color.
 - New content fades in over 180ms with a 4px rise.
 - Loading placeholders stay invisible for their first 150ms, so fast pages never flash a spinner.
 - Hovering, pressing or focusing a link starts fetching that page's data; a prefetched result is used once, lives 15 seconds, and is dropped after any change the person makes.
@@ -240,7 +240,7 @@ A side-by-side capture of every 0.1.79 page against 1.0 showed where the section
 - **Page structure**: list and settings pages are hairline-separated strips: a 42px title strip (service pages 48px; settings 65px with a 16px Space Grotesk title), a full-width toolbar strip whose search field grows to fill the row (no magnifier) with filters on the right, and a footer pinned to the bottom with "N total" and Previous/Next.
 - **Sidebar**: 272px, items 28px tall with 6px gaps, 12px/20px weight 400 (active 500), icon 16px with 12px before the label; no Documentation or Support links (they stay in the user menu), no top toggle, no separators; collapses with a 20px round button on its right edge. User button: 28px rounded-square avatar with initials, name, email, chevron.
 - **Project pages**: a 52px icon rail and a 272px project menu with only **Overview** and **Services** (the shared Variables page opens from a service's Variables tab, "Edit shared"). The Compose page and the new-application page show the rail only.
-- **Components**: buttons are text only (no leading icons); outlined buttons have a transparent fill and a #eceef3 border; table row actions are plain grey text buttons; a few secondary actions are filled grey and Compose Stop is filled red. Fields are grey-filled (#f7f7f8) in forms. Table headers are filled #f7f7f8, 32px, with an "Actions" header. Members & access uses underline tabs with counts. Empty states are plain centred text (no icon tile, no dashed box). Avatars are rounded squares, never purple circles. Uppercase labels are 12px weight 500 with 0.6px tracking.
+- **Components**: buttons are text only (no leading icons); outlined buttons have a transparent fill and a #eceef3 border; table row actions are plain grey text buttons; a few secondary actions are filled grey and Compose Stop is filled red. Fields are grey-filled (#f7f7f8) in forms. Table headers are filled #f7f7f8, 32px, with an "Actions" header. Members & access uses underline tabs with counts. Empty states are plain centred text (no icon tile, no dashed box). Avatars are rounded squares, never blue circles. Uppercase labels are 12px weight 500 with 0.6px tracking.
 - **Times**: tables and service pages show calendar times ("Today, 8:23 PM"); the bell shows full dates; Projects cards and SSH keys show relative times.
 - **Wording**: 1.0 uses the original's words where this spec had renamed them: Organization(s) in the switcher and its dialogs, "Traefik" for the router files page, "Error" on deployment pills, "Create Server", "Add Notification", "External port", "Scheduled backups", "Restore…", "Open Terminal" on database pages, "My Account" heading, "Create" on dialog submits, and the original's database type names (Postgres, Mysql, Mongo, Mariadb, LibSQL).
 - **Phone**: header with menu button and full crumbs (no brand, no truncation); the navigation sheet is 232px, has no header or close button and no Documentation/Support, and blurs (not darkens) the page; service pages show project tabs, then the back strip, the service tabs, then the action row; the Agent home has a 34px row with icon-only history and new-session buttons, a left-aligned greeting with the box under it and the starters below; phone tables drop less important columns instead of scrolling.
