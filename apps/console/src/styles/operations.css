@@ -1756,7 +1756,7 @@
   }
 
   :root[data-tone="dark"] .nz-server-state {
-    background: #27272a;
+    background: #262626;
   }
 
   .nz-server-state[data-status="ok"] {
@@ -1939,10 +1939,6 @@
     border: 1px solid var(--nz-line);
     border-radius: 6px;
     background: var(--nz-surface);
-  }
-
-  :root[data-tone="dark"] .nz-terminal-screen {
-    background: #0a0a0c;
   }
 
   .nz-terminal-confirm {

@@ -21,11 +21,9 @@ type Props = Omit<HTMLAttributes<"button">, "type"> & {
   type?: "button" | "submit" | "reset";
   icon?: IconName;
   iconEnd?: IconName;
-  /** The accessible name of an icon-only button. */
+  /** The accessible name of an icon-only button. Icon-only buttons have no border or fill. */
   label?: string;
   block?: boolean;
-  /** Icon-only buttons get a 1px outline. */
-  outlined?: boolean;
 };
 
 const {
@@ -38,19 +36,12 @@ const {
   iconEnd,
   label,
   block = false,
-  outlined = false,
   class: className,
   disabled,
   ...rest
 } = Astro.props;
 
-const classes = [
-  "nz-btn",
-  `nz-btn--${variant}`,
-  variant === "icon" && outlined ? "nz-btn--outline" : "",
-  block ? "nz-btn--block" : "",
-  className ?? "",
-]
+const classes = ["nz-btn", `nz-btn--${variant}`, block ? "nz-btn--block" : "", className ?? ""]
   .filter(Boolean)
   .join(" ");
 const title = variant === "icon" ? (rest.title ?? label) : rest.title;

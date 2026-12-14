@@ -170,6 +170,12 @@
     font-size: 13px;
   }
 
+  /* Code areas are black in Dark and Dusk (spec 21.13); a word of code in a line keeps a quiet
+     grey fill so it still reads as code. */
+  :root[data-tone="dark"] .nz-gate-note code {
+    background: var(--nz-muted);
+  }
+
   .nz-gate-row--body > .nz-gate-cell--mid {
     padding: 48px 16px 46px;
   }

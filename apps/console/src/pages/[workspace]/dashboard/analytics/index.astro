@@ -320,7 +320,7 @@ const refreshedText = page ? lastRefreshedText(new Date(page.readAt), new Date(p
           </div>
           <div class="nz-analytics-actions">
           <span class="nz-small nz-dim nz-analytics-refreshed" id="nz-analytics-refreshed" data-analytics-refreshed={page.readAt} title={page.readAt} aria-live="polite">{refreshedText}</span>
-          <Button variant="icon" icon="refresh" outlined label={ANALYTICS_MESSAGES.refresh} title={`${ANALYTICS_MESSAGES.refresh}\n${refreshedText}`} aria-describedby="nz-analytics-refreshed" data-analytics-refresh />
+          <Button variant="icon" icon="refresh" label={ANALYTICS_MESSAGES.refresh} title={`${ANALYTICS_MESSAGES.refresh}\n${refreshedText}`} aria-describedby="nz-analytics-refreshed" data-analytics-refresh />
           {page.can.manage && (
           <>
           <Button variant="outline" popovertarget="nz-analytics-settings">Settings</Button>

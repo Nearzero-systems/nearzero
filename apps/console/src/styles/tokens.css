@@ -131,15 +131,18 @@
 :root[data-tone="dark"] {
   color-scheme: dark;
 
-  --nz-page: #050506;
-  --nz-raised: #0a0a0c;
-  --nz-muted: #141416;
-  --nz-hover: #1f1f23;
+  /* Black, not blue (spec 21.13): every surface is pure black and the shell is drawn with
+     hairlines. Quiet fills and the hover and selected fills are neutral white at low strength;
+     the blue stays on the selected thing's text, bar or ring. */
+  --nz-page: #000000;
+  --nz-raised: #000000;
+  --nz-muted: #141414;
+  --nz-hover: rgb(250 250 249 / 0.08);
   --nz-line: #1f1f23;
   --nz-line-strong: #323238;
   --nz-card-line: #1f1f23;
   --nz-grid-line: #2a2a2e;
-  --nz-surface: #0a0a0c;
+  --nz-surface: #000000;
   --nz-text: #fafafa;
   --nz-text-dim: #a1a1aa;
   --nz-text-faint: #71717a;
@@ -148,10 +151,10 @@
   --nz-primary-hover: #4f74f0;
   --nz-accent-soft: #7b9bff;
   --nz-accent-tint: rgb(90 128 248 / 0.16);
-  --nz-active-fill: var(--nz-accent-tint);
+  --nz-active-fill: var(--nz-hover);
   --nz-active-text: #a9beff;
-  --nz-composer: #18181b;
-  --nz-code: #27272a;
+  --nz-composer: #000000;
+  --nz-code: #000000;
 
   /* Terminal colours in logs (spec 32.32), for the dark log background. "Black" reads as grey. */
   --nz-ansi-0: #a1a1aa;
@@ -171,10 +174,11 @@
   --nz-ansi-14: #67e8f9;
   --nz-ansi-15: #fafafa;
 
-  --nz-strip: var(--nz-muted);
+  --nz-strip: var(--nz-surface);
   --nz-field-line: var(--nz-line);
-  --nz-secondary: #27272a;
-  --nz-secondary-hover: #323238;
+  --nz-secondary: rgb(250 250 249 / 0.1);
+  --nz-secondary-hover: rgb(250 250 249 / 0.14);
+  --nz-dialog-foot: var(--nz-raised);
   --nz-active-pill: rgb(16 185 129 / 0.15);
   --nz-active-pill-text: #34d399;
   --nz-error-pill: rgb(220 38 38 / 0.16);
@@ -182,7 +186,7 @@
   --nz-pending-fill: rgb(245 158 11 / 0.1);
   --nz-pending-line: rgb(245 158 11 / 0.35);
   --nz-pending-text: #fbbf24;
-  --nz-sheet-backdrop: rgb(10 10 12 / 0.5);
+  --nz-sheet-backdrop: rgb(0 0 0 / 0.5);
   --nz-focus-ring: rgb(123 155 255 / 0.55);
   --nz-field-ring: rgb(90 128 248 / 0.3);
   --nz-focus-border: #5a80f8;
@@ -202,53 +206,53 @@
 }
 
 :root[data-theme="dusk"] {
-  --nz-page: #050507;
-  --nz-raised: #0c0b11;
-  --nz-muted: #111017;
+  --nz-page: #000000;
+  --nz-raised: #000000;
+  --nz-muted: #111111;
   --nz-hover: rgb(250 250 249 / 0.06);
   --nz-line: rgb(250 250 249 / 0.12);
   --nz-line-strong: rgb(250 250 249 / 0.2);
   --nz-card-line: rgb(250 250 249 / 0.12);
   --nz-grid-line: rgb(250 250 249 / 0.08);
-  --nz-surface: #08080b;
+  --nz-surface: #000000;
   --nz-text: #fafaf9;
   --nz-text-dim: rgb(250 250 249 / 0.66);
   --nz-text-faint: rgb(250 250 249 / 0.42);
   --nz-primary: #3e64e6;
   --nz-primary-text: #ffffff;
   --nz-primary-hover: #4f74f0;
-  --nz-composer: rgba(10, 10, 12, 0.82);
-  --nz-code: #13121a;
+  --nz-composer: rgb(0 0 0 / 0.82);
+  --nz-code: #000000;
 
   --nz-accent: #3e64e6;
   --nz-accent-deep: #2f4fc4;
   --nz-accent-light: #5a80f8;
   --nz-accent-soft: #7b9bff;
   --nz-accent-tint: rgba(62, 100, 230, 0.16);
-  --nz-glass: rgba(9, 9, 12, 0.62);
+  --nz-glass: rgb(0 0 0 / 0.62);
   --nz-glass-blur: 12px;
-  --nz-cell: rgba(9, 9, 12, 0.88);
+  --nz-cell: rgb(0 0 0 / 0.88);
   --nz-focus: rgba(123, 155, 255, 0.6);
   --nz-selection: rgba(62, 100, 230, 0.4);
-  --nz-moonlight: linear-gradient(90deg, transparent, rgba(169, 190, 255, 0.75), transparent);
+  --nz-moonlight: linear-gradient(90deg, transparent, rgb(250 250 249 / 0.5), transparent);
 
   /* Dusk panels are opaque (spec 21.10): the sky shows only on the Agent home and through the
-     header, whose own hairline sits inside its 42px. */
-  --nz-header: rgb(12 11 17 / 0.92);
+     header, whose own hairline sits inside its 42px. Both are black, not blue (spec 21.13). */
+  --nz-header: rgb(0 0 0 / 0.92);
   --nz-header-blur: 12px;
   --nz-header-h: 42px;
   --nz-nav-w: 272px;
   --nz-rail-w: 52px;
-  --nz-panel: rgb(8 8 11 / 0.97);
+  --nz-panel: rgb(0 0 0 / 0.97);
   --nz-card: var(--nz-raised);
-  --nz-strip: var(--nz-muted);
+  --nz-strip: var(--nz-surface);
   --nz-field: rgb(250 250 249 / 0.03);
   --nz-field-line: var(--nz-line);
   --nz-avatar-fill: rgb(250 250 249 / 0.06);
   --nz-secondary: rgb(250 250 249 / 0.1);
   --nz-secondary-hover: rgb(250 250 249 / 0.14);
-  --nz-sheet-backdrop: rgb(8 8 11 / 0.5);
-  --nz-active-fill: var(--nz-accent-tint);
+  --nz-sheet-backdrop: rgb(0 0 0 / 0.5);
+  --nz-active-fill: var(--nz-hover);
   --nz-active-text: var(--nz-accent-soft);
   --nz-focus-ring: var(--nz-focus);
   --nz-field-ring: var(--nz-focus);

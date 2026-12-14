@@ -78,12 +78,12 @@
   }
 
   /* In dialogs the outline uses the field border on the dialog's own fill. */
-  .nz-dialog .nz-btn--outline {
+  .nz-dialog .nz-btn--outline:not(.nz-btn--icon) {
     background-color: var(--nz-raised);
     border-color: var(--nz-field-line);
   }
 
-  .nz-dialog .nz-btn--outline:hover {
+  .nz-dialog .nz-btn--outline:not(.nz-btn--icon):hover {
     background-color: var(--nz-hover);
   }
 
@@ -120,9 +120,8 @@
     background: var(--nz-secondary-hover);
   }
 
-  .nz-btn--outline:hover,
-  .nz-btn--ghost:hover,
-  .nz-btn--icon:hover {
+  .nz-btn--outline:not(.nz-btn--icon):hover,
+  .nz-btn--ghost:not(.nz-btn--icon):hover {
     background: var(--nz-hover);
   }
 
@@ -162,15 +161,12 @@
     height: 16px;
   }
 
-  .nz-btn--icon.nz-btn--outline {
-    border-color: var(--nz-line-strong);
-  }
-
   .nz-btn--block {
     width: 100%;
   }
 
-  /* Dusk: primary is a pixel button; outlined buttons get a faint blue dot texture. */
+  /* Dusk: primary is a pixel button; outlined buttons get a faint dot texture, neutral rather
+     than blue so no Dusk fill is tinted (spec 21.13). */
   :root[data-theme="dusk"] .nz-btn--primary,
   :root[data-theme="dusk"] .nz-btn--secondary {
     background-color: var(--nz-accent);
@@ -191,16 +187,26 @@
       linear-gradient(180deg, #7b9bff, #4f74f0);
   }
 
-  :root[data-theme="dusk"] .nz-btn--outline {
+  :root[data-theme="dusk"] .nz-btn--outline:not(.nz-btn--icon) {
     background-color: transparent;
-    background-image: radial-gradient(circle, rgb(123 155 255 / 0.14) 0.75px, transparent 0.8px);
+    background-image: radial-gradient(circle, rgb(250 250 249 / 0.08) 0.75px, transparent 0.8px);
     background-size: 3px 3px;
     border-color: var(--nz-line);
   }
 
-  :root[data-theme="dusk"] .nz-btn--outline:hover {
+  :root[data-theme="dusk"] .nz-btn--outline:not(.nz-btn--icon):hover {
     background-color: rgb(255 255 255 / 0.07);
     border-color: rgb(123 155 255 / 0.6);
+  }
+
+  /* Icon buttons (spec 21.13): no border and no fill in any theme, at rest, on hover or with
+     their menu open, even when marked outlined. Hover only brightens the icon (muted to the
+     text colour); the 26px box keeps the hit area. */
+  .nz-btn.nz-btn--icon,
+  .nz-btn.nz-btn--icon:hover,
+  .nz-btn.nz-btn--icon[aria-expanded="true"] {
+    border-color: transparent;
+    background: transparent;
   }
 
   /* ---------- Fields ---------- */
@@ -1024,6 +1030,11 @@
     white-space: nowrap;
   }
 
+  /* Table headers are black in Dark and Dusk, set off by their hairline (spec 21.13). */
+  :root[data-tone="dark"] .nz-table thead th {
+    background: transparent;
+  }
+
   .nz-table th {
     padding: 0 12px;
     font-weight: 500;
@@ -1225,6 +1236,11 @@
     border-radius: 6px;
     background: var(--nz-muted);
     color: var(--nz-text);
+  }
+
+  /* Cards are black in Dark and Dusk (spec 21.13). */
+  :root[data-tone="dark"] .nz-bell-card {
+    background: var(--nz-raised);
   }
 
   a.nz-bell-card:hover {

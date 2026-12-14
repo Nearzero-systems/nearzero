@@ -1,14 +1,15 @@
 import { addFloating } from "./layers.ts";
 
 /**
- * The Dusk pixel glow (spec 21.5). While the pointer is over a primary or outlined button, the
- * dots of its 3px texture within 30px of the pointer light up; a click sends a ripple out from
- * the click point over 650ms. Everything is drawn on one canvas floating above the page (and
- * inside the topmost open dialog), so the buttons' own markup never changes. It only runs in
- * Dusk, never under reduced motion, and draws nothing while nothing is hovered or rippling.
+ * The Dusk pixel glow (spec 21.5). While the pointer is over a primary or outlined button (never
+ * an icon button, which has no fill to light, spec 21.13), the dots of its 3px texture within
+ * 30px of the pointer light up; a click sends a ripple out from the click point over 650ms.
+ * Everything is drawn on one canvas floating above the page (and inside the topmost open
+ * dialog), so the buttons' own markup never changes. It only runs in Dusk, never under reduced
+ * motion, and draws nothing while nothing is hovered or rippling.
  */
 
-const SELECTOR = ".nz-btn--primary, .nz-btn--outline";
+const SELECTOR = ".nz-btn--primary, .nz-btn--outline:not(.nz-btn--icon)";
 const PITCH = 3;
 const RADIUS = 30;
 const RIPPLE_MS = 650;

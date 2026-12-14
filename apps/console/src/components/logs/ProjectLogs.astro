@@ -258,7 +258,7 @@ const STATUS_TITLES: Record<string, string> = {
               <input type="checkbox" name="follow" value="1" checked={follow} data-analytics-auto data-logs-follow-requests={following ? "" : undefined} />
               <span>Follow</span>
             </label>
-            <Button variant="icon" icon="refresh" label="Refresh" outlined data-analytics-refresh />
+            <Button variant="icon" icon="refresh" label="Refresh" data-analytics-refresh />
           </div>
 
           {!page.recording.enabled && (

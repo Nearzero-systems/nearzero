@@ -284,3 +284,27 @@ The owner asked for the Services list without checkboxes, the Agent's "+" to ope
 
 **Starters** (19.2): four cards in two columns with a 10px gap (one column on phones). Each card has 12px corners, a 32px blue-tinted icon tile, the label (13px, weight 500), one line in grey on what happens, and an arrow at the right. On hover or keyboard focus: a blue edge, a light blue tint, the icon tile filled blue with a white icon, and the arrow slides in. On touch screens the arrow always shows.
 
+## 21.13 Black, not blue, and icon buttons without a box (owner's decision, 2026-12-14)
+
+The owner asked for the console to match the website's new look: pure black behind everything in Dark and Dusk, with blue kept for the things you act on, and icon buttons drawn as bare icons. Where 21.2, 21.3, 21.5, 21.10, 21.11 or 21.12 disagree with this section, it wins.
+
+**Dark and Dusk are black, not blue.**
+- `page`, `raised`, `surface`, `composer` and `code` are #000000 in both themes, so the header, sidebars, panels, menus, popovers, dialogs, drawers, cards, code and terminal areas and table headers are black. Translucent layers are black at their old strength: in Dusk the glass is black at 62%, grid cells at 88%, the header at 92% and panels at 97%; the sheet backdrop is black at 50% in both themes.
+- `muted` (quiet fills such as footer strips, tiles and inline code) is a neutral grey: #141414 in Dark, #111111 in Dusk. Dark's `hover` is white at 8% (Dusk keeps white at 6%), and Dark's filled grey buttons are white at 10% (14% on hover).
+- No background in Dark or Dusk is blue, navy or violet, however faint. Dusk loses the blue wash behind its stars and the sunrise glow on the Agent home; the stars and the moon stay. The `moonlight` line is white at 50%. Popovers, question bubbles, the quote chip, the "+" menu and the Deep research chip are black or neutral, and the dot texture of outlined buttons in Dusk is white at 8%.
+- Selected, active and hovered items take the neutral `hover` fill instead of the blue tint: the current sidebar item, tab and menu item, picked service rows, chosen options, the Deep research chip and hovered starters. `active-fill` equals `hover` in both themes.
+- Blue stays on the thing itself: the text of the current item, indicator bars and underlines, the left edge and tick of a picked row, focus rings and field focus borders, switches, checkboxes, progress, links, primary buttons (and Dusk's pixel buttons), the send button, a hovered starter's icon tile, chart lines and text selection.
+- Lines keep their values: Dark's greys and Dusk's white at 8% to 20%.
+- The browser bar color follows `page`, so it is #000000 in Dark and Dusk.
+
+**Icon buttons have no box, in every theme.**
+- A button that shows only an icon, or an icon with a short word such as "Copy", has no border and no fill, at rest, on hover and while its menu is open. Hover only brightens the icon from grey to the text color; the 26px button keeps the hit area.
+- This covers the menu and sidebar toggles, the bell, the theme picker's options (the chosen one shows blue text, with no frame), the close buttons of dialogs and drawers, back arrows, row action icons, copy and reveal buttons, refresh icons and the Agent's "+".
+- Marking an icon button as outlined no longer draws a box, and the Dusk pixel glow never lights an icon button.
+- Labelled buttons (primary, secondary, outlined or ghost with text), fields, search boxes, selects, segmented controls, tabs, filter chips, avatars and status pills keep their boxes.
+- Light keeps its backgrounds; this is the only rule here that changes it.
+
+**Acceptance**
+- In Dark and Dusk, no element on a dashboard page has a blue, navy or violet background, apart from primary buttons, status pills, unread badges, switches, checkboxes, progress bars, the moon and chart marks.
+- In Light, Dark and Dusk every icon button has a transparent background and border at rest, on hover and with its menu open.
+- The Agent home in Dusk is black with stars and the moon, and no blue glow rises from the bottom.

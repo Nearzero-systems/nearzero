@@ -127,9 +127,9 @@
     background: var(--nz-muted);
   }
 
+  /* Dusk marks the chosen one with a blue edge on the neutral fill (spec 21.13). */
   :root[data-theme="dusk"] .nz-choice:has(input:checked) {
     border-color: rgb(123 155 255 / 0.45);
-    background: var(--nz-accent-tint);
   }
 
   .nz-choice-extra {

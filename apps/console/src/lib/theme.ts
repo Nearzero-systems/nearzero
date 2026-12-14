@@ -21,8 +21,8 @@ export const THEME_COOKIE_MAX_AGE = 400 * 24 * 60 * 60;
  */
 export const PAGE_COLORS: Record<ThemeName, string> = {
   light: "#f3f4f6",
-  dark: "#050506",
-  dusk: "#050507",
+  dark: "#000000",
+  dusk: "#000000",
 };
 
 export interface ResolvedTheme {

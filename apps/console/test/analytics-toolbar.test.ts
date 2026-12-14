@@ -122,9 +122,11 @@ describe("the toolbar's markup (spec 35.3)", () => {
   });
 
   test("Refresh is an icon button that names the last refresh", () => {
+    // A bare icon with no box (spec 21.13), so it is no longer marked outlined.
     expect(page).toContain(
-      '<Button variant="icon" icon="refresh" outlined label={ANALYTICS_MESSAGES.refresh}',
+      '<Button variant="icon" icon="refresh" label={ANALYTICS_MESSAGES.refresh}',
     );
+    expect(page).not.toContain("outlined");
     expect(page).toContain('aria-describedby="nz-analytics-refreshed"');
     expect(page).toContain('id="nz-analytics-refreshed" data-analytics-refreshed={page.readAt}');
     // The browser keeps its hover text up to date with "Last refreshed".

@@ -292,7 +292,7 @@ export function Composer({
           <button
             ref={plus}
             type="button"
-            className="nz-btn nz-btn--icon nz-btn--outline nz-plus"
+            className="nz-btn nz-btn--icon nz-plus"
             aria-label="Add files and more"
             title="Add files and more"
             aria-haspopup="menu"

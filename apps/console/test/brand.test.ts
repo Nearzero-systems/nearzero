@@ -141,7 +141,7 @@ describe("theme-color (spec 21.9b)", () => {
   test("is each theme's page token, as styles/tokens.css defines it", async () => {
     const tokens = await tokenValues();
     for (const theme of THEME_NAMES) expect(PAGE_COLORS[theme]).toBe(tokens[theme] ?? "");
-    expect(PAGE_COLORS).toEqual({ light: "#f3f4f6", dark: "#050506", dusk: "#050507" });
+    expect(PAGE_COLORS).toEqual({ light: "#f3f4f6", dark: "#000000", dusk: "#000000" });
   });
 });
 

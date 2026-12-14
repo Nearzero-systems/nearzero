@@ -130,6 +130,11 @@
     line-height: 16px;
   }
 
+  /* On a black card the picture's place keeps a quiet grey fill (spec 21.13). */
+  :root[data-tone="dark"] .nz-pv-shot {
+    background: var(--nz-muted);
+  }
+
   .nz-pv-card[data-status="waiting"] .nz-pv-shot {
     background: transparent;
   }

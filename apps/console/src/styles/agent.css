@@ -477,7 +477,10 @@
       color 0.15s ease;
   }
 
+  /* Black, not blue (spec 21.13): in Dark and Dusk the tile is a neutral fill and the blue
+     stays on the icon. */
   :root[data-tone="dark"] .nz-starter-icon {
+    background: var(--nz-hover);
     color: var(--nz-accent-soft);
   }
 
@@ -543,10 +546,17 @@
     backdrop-filter: blur(10px);
   }
 
+  /* In Dark and Dusk the hovered card takes a neutral fill and no glow; its edge, tile and arrow
+     carry the blue (spec 21.13). */
+  :root[data-tone="dark"] .nz-starter:hover,
+  :root[data-tone="dark"] .nz-starter:focus-visible {
+    background: var(--nz-hover);
+    box-shadow: none;
+  }
+
   :root[data-theme="dusk"] .nz-starter:hover,
   :root[data-theme="dusk"] .nz-starter:focus-visible {
     border-color: rgb(123 155 255 / 0.45);
-    background: rgb(62 100 230 / 0.1);
   }
 
   /* Touch screens have no hover: the arrow shows all the time. */
@@ -652,13 +662,6 @@
   .nz-composer-row > .nz-toggle {
     color: var(--nz-text-dim);
     font-weight: 400;
-  }
-
-  /* Dusk draws "+" as a small filled square. */
-  :root[data-theme="dusk"] .nz-composer-row > .nz-btn--icon.nz-btn--outline {
-    background: rgb(255 255 255 / 0.06);
-    border-color: rgb(255 255 255 / 0.2);
-    color: var(--nz-text);
   }
 
   :root[data-theme="dusk"] .nz-composer-row > .nz-toggle {
@@ -854,14 +857,15 @@
   }
 
   :root[data-theme="dusk"] .nz-plus-menu {
-    background: rgb(12 11 17 / 0.92);
+    background: rgb(0 0 0 / 0.92);
     -webkit-backdrop-filter: blur(14px);
     backdrop-filter: blur(14px);
   }
 
-  .nz-plus[aria-expanded="true"] {
-    background: var(--nz-active-fill);
-    border-color: var(--nz-line-strong);
+  /* While its menu is open "+" turns blue; like every icon button it has no fill or border
+     (spec 21.13). */
+  .nz-plus[aria-expanded="true"],
+  .nz-plus[aria-expanded="true"]:hover {
     color: var(--nz-active-text);
   }
 
@@ -879,6 +883,10 @@
     font-size: 12px;
     font-weight: 500;
     white-space: nowrap;
+  }
+
+  :root[data-tone="dark"] .nz-mode-chip {
+    background: var(--nz-hover);
   }
 
   .nz-mode-chip > svg {
@@ -899,9 +907,10 @@
     cursor: pointer;
   }
 
+  /* The chip's × is an icon button: no fill, only its colour changes (spec 21.13). */
   .nz-mode-chip-x:hover,
   .nz-mode-chip-x:focus-visible {
-    background: color-mix(in srgb, var(--nz-accent) 18%, transparent);
+    color: var(--nz-text);
     outline: none;
   }
 
@@ -910,7 +919,8 @@
     height: 12px;
   }
 
-  /* ---------- Dusk scene: moon and sunrise, only while the chat is empty ---------- */
+  /* ---------- Dusk scene: the moon, only while the chat is empty. The sky behind it is plain
+     black: the blue sunrise glow was retired (spec 21.13). ---------- */
   .nz-scene {
     display: none;
     position: absolute;
@@ -961,23 +971,6 @@
       #3e455f 84%,
       #252a39 92%,
       #12151f 100%
-    );
-  }
-
-  .nz-sunrise {
-    position: absolute;
-    left: 50%;
-    bottom: 0;
-    width: min(1100px, 130%);
-    height: 62%;
-    transform: translate(-50%, 38%);
-    border-radius: 50%;
-    background: radial-gradient(
-      ellipse at 50% 62%,
-      rgb(90 128 248 / 0.5) 0%,
-      rgb(62 100 230 / 0.26) 34%,
-      rgb(47 79 196 / 0.1) 58%,
-      transparent 72%
     );
   }
 
@@ -1069,14 +1062,10 @@
     --nz-pop-line: #18181b;
   }
 
+  /* Black with a white hairline in Dark and Dusk (spec 21.13). */
   :root[data-tone="dark"] {
-    --nz-pop-bg: #27272a;
-    --nz-pop-line: rgb(255 255 255 / 0.12);
-  }
-
-  :root[data-theme="dusk"] {
-    --nz-pop-bg: #1c2131;
-    --nz-pop-line: rgb(123 155 255 / 0.28);
+    --nz-pop-bg: #000000;
+    --nz-pop-line: rgb(255 255 255 / 0.16);
   }
 }
 
@@ -1192,11 +1181,6 @@
 
   .nz-q-copy.nz-btn--icon:hover {
     color: var(--nz-text);
-  }
-
-  :root[data-theme="dusk"] .nz-bubble {
-    background: rgb(62 100 230 / 0.12);
-    border-color: rgb(123 155 255 / 0.22);
   }
 
   .nz-q-text {
@@ -1503,6 +1487,11 @@
     font-weight: 600;
   }
 
+  /* Table headers are black in Dark and Dusk (spec 21.13). */
+  :root[data-tone="dark"] .nz-md-table th {
+    background: transparent;
+  }
+
   .nz-md-table tr:last-child td {
     border-bottom: 0;
   }
@@ -1523,6 +1512,10 @@
     padding: 3px 4px 3px 12px;
     border-bottom: 1px solid var(--nz-line);
     background: var(--nz-muted);
+  }
+
+  :root[data-tone="dark"] .nz-code-head {
+    background: transparent;
   }
 
   .nz-code-lang {
@@ -2165,7 +2158,7 @@
   }
 
   :root[data-theme="dusk"] .nz-jump {
-    background-color: rgb(12 11 17 / 0.92);
+    background-color: rgb(0 0 0 / 0.92);
   }
 
   /* The dark toolbar over selected text (spec 35.2): "Ask Agent" and Copy in one rounded bar,
@@ -2194,7 +2187,7 @@
     border: 0;
     border-radius: 8px;
     background: transparent;
-    color: inherit;
+    color: color-mix(in srgb, var(--nz-pop-text) 72%, transparent);
     font: inherit;
     font-size: 13px;
     font-weight: 500;
@@ -2202,8 +2195,9 @@
     cursor: pointer;
   }
 
+  /* An icon and a short word: no fill, only the colour brightens (spec 21.13). */
   .nz-ask-selection-button:hover {
-    background: rgb(255 255 255 / 0.1);
+    color: var(--nz-pop-text);
   }
 
   .nz-ask-selection-button:focus-visible {
@@ -2458,9 +2452,9 @@
     cursor: pointer;
   }
 
+  /* An icon button: no fill, only its colour changes (spec 21.13). */
   .nz-command-copy:hover,
   .nz-command-copy:focus-visible {
-    background: var(--nz-hover);
     color: var(--nz-text);
   }
 
@@ -2634,7 +2628,6 @@
 
   :root[data-theme="dusk"] .nz-quote-chip {
     border-left-color: var(--nz-accent-soft);
-    background: rgb(62 100 230 / 0.08);
   }
 
   .nz-quote-chip > svg {
@@ -2802,7 +2795,7 @@
   }
 
   :root[data-theme="dusk"] .nz-sheet-panel {
-    background: rgb(12 11 17 / 0.96);
+    background: rgb(0 0 0 / 0.96);
   }
 
   .nz-thread {

@@ -967,15 +967,15 @@ async function behaviors(browser: Browser, people: People): Promise<void> {
           const tags = document.head.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
           return `${tags.length}:${tags[0]?.content ?? ""}`;
         });
-      expect((await color()) === "1:#050506", `Dark started with ${await color()}`);
+      expect((await color()) === "1:#000000", `Dark started with ${await color()}`);
       await page.locator(".nz-nav .nz-user-trigger").click();
       await page.locator("#nz-user-menu input[value='dusk']").check();
-      expect((await color()) === "1:#050507", `picking Dusk left ${await color()}`);
+      expect((await color()) === "1:#000000", `picking Dusk left ${await color()}`);
       await page.keyboard.press("Escape");
       await page.locator(".nz-nav a[href$='/projects']").click();
       await page.waitForURL(/\/projects$/);
       await page.locator(".nz-project-grid").waitFor();
-      expect((await color()) === "1:#050507", `after in-app navigation: ${await color()}`);
+      expect((await color()) === "1:#000000", `after in-app navigation: ${await color()}`);
       const title = await page.title();
       expect(title === "Projects · Nearzero", `the swapped-in page's title was "${title}"`);
       await page.locator(".nz-nav .nz-user-trigger").click();

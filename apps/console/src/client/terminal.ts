@@ -64,7 +64,7 @@ function end(): void {
 function themeFor(dark: boolean) {
   return dark
     ? {
-        background: "#0a0a0c",
+        background: "#000000",
         foreground: "#fafafa",
         cursor: "#fafafa",
         selectionBackground: "#3e64e666",

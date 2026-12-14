@@ -85,13 +85,13 @@
     background-position: 0 0;
   }
 
+  /* Neutral grey dots on black in Dark and Dusk (spec 21.13). */
   :root[data-tone="dark"] .nz-canvas {
-    --nz-canvas-dot: #28282c;
+    --nz-canvas-dot: #282828;
     --nz-database-line: #1b3f53;
   }
 
   :root[data-theme="dusk"] .nz-canvas {
-    --nz-canvas-dot: #28282b;
     --nz-database-line: #23465a;
   }
 
@@ -486,6 +486,12 @@
   [data-selecting] .nz-service-row:has(input:checked) {
     background: var(--nz-accent-tint);
     box-shadow: inset 2px 0 0 var(--nz-accent);
+  }
+
+  /* In Dark and Dusk a picked row takes a neutral fill; its edge and ticked circle stay blue
+     (spec 21.13). */
+  :root[data-tone="dark"] [data-selecting] .nz-service-row:has(input:checked) {
+    background: var(--nz-hover);
   }
 
   [data-selecting] .nz-service-row:has(input:checked) .nz-service-tile {

@@ -7,8 +7,8 @@ import Button from "../ui/Button.astro";
 /**
  * A database's Connection card (spec 08 8.2, 21.10), from GET …/connection: the public URL ("From
  * anywhere") with its firewall hint and Make private / Make public, and the internal URL ("From
- * apps on this server"), each label at the left and the masked URL with small outlined eye and
- * copy buttons at the right; then User, Password and Database in three columns. The password
+ * apps on this server"), each label at the left and the masked URL with small eye and copy
+ * icon buttons at the right; then User, Password and Database in three columns. The password
  * comes from POST …/connection/reveal only when asked for (client/connection.ts). Make public /
  * Make private confirm first, then the API restarts a deployed database in the background and the
  * card shows the new state.
@@ -46,8 +46,8 @@ const confirm = isPublic
               {connection.public.url ? (
                 <span class="nz-conn-url">
                   <code class="nz-url-text" data-conn-url="public">{connection.public.url}</code>
-                  <Button variant="icon" outlined icon="eye" label="Show password" data-conn-reveal aria-pressed="false" />
-                  <Button variant="icon" outlined icon="copy" label="Copy public URL" data-conn-copy="public" />
+                  <Button variant="icon" icon="eye" label="Show password" data-conn-reveal aria-pressed="false" />
+                  <Button variant="icon" icon="copy" label="Copy public URL" data-conn-copy="public" />
                 </span>
               ) : (
                 <span class="nz-dim">{isPublic ? "Not reachable yet" : "Private"}</span>
@@ -76,8 +76,8 @@ const confirm = isPublic
             <div class="nz-conn-value">
               <span class="nz-conn-url">
                 <code class="nz-url-text" data-conn-url="internal">{connection.internal.url}</code>
-                <Button variant="icon" outlined icon="eye" label="Show password" data-conn-reveal aria-pressed="false" />
-                <Button variant="icon" outlined icon="copy" label="Copy internal URL" data-conn-copy="internal" />
+                <Button variant="icon" icon="eye" label="Show password" data-conn-reveal aria-pressed="false" />
+                <Button variant="icon" icon="copy" label="Copy internal URL" data-conn-copy="internal" />
               </span>
             </div>
           </div>
@@ -89,7 +89,7 @@ const confirm = isPublic
               <span class="nz-eyebrow">User</span>
               <span class="nz-conn-url">
                 <code class="nz-url-text">{connection.user}</code>
-                <Button variant="icon" outlined icon="copy" label="Copy user" data-copy={connection.user} />
+                <Button variant="icon" icon="copy" label="Copy user" data-copy={connection.user} />
               </span>
             </div>
           )}
@@ -97,8 +97,8 @@ const confirm = isPublic
             <span class="nz-eyebrow">Password</span>
             <span class="nz-conn-url">
               <code class="nz-url-text" data-conn-secret="password">{MASK}</code>
-              <Button variant="icon" outlined icon="eye" label="Show password" data-conn-reveal aria-pressed="false" />
-              <Button variant="icon" outlined icon="copy" label="Copy password" data-conn-copy="password" />
+              <Button variant="icon" icon="eye" label="Show password" data-conn-reveal aria-pressed="false" />
+              <Button variant="icon" icon="copy" label="Copy password" data-conn-copy="password" />
             </span>
           </div>
           {hasRoot && (
@@ -106,8 +106,8 @@ const confirm = isPublic
               <span class="nz-eyebrow">Root password</span>
               <span class="nz-conn-url">
                 <code class="nz-url-text" data-conn-secret="rootPassword">{MASK}</code>
-                <Button variant="icon" outlined icon="eye" label="Show root password" data-conn-reveal aria-pressed="false" />
-                <Button variant="icon" outlined icon="copy" label="Copy root password" data-conn-copy="rootPassword" />
+                <Button variant="icon" icon="eye" label="Show root password" data-conn-reveal aria-pressed="false" />
+                <Button variant="icon" icon="copy" label="Copy root password" data-conn-copy="rootPassword" />
               </span>
             </div>
           )}
@@ -116,7 +116,7 @@ const confirm = isPublic
               <span class="nz-eyebrow">Database</span>
               <span class="nz-conn-url">
                 <code class="nz-url-text">{connection.database}</code>
-                <Button variant="icon" outlined icon="copy" label="Copy database name" data-copy={connection.database} />
+                <Button variant="icon" icon="copy" label="Copy database name" data-copy={connection.database} />
               </span>
             </div>
           )}
