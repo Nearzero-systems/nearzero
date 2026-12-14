@@ -57,6 +57,7 @@ import {
   type Harness,
   INSTANCE_RESEND,
   setUpNamedOwner,
+  truncating,
 } from "./support/harness.ts";
 import { makeProject, makeService } from "./support/projects.ts";
 
@@ -202,8 +203,10 @@ afterAll(async () => {
 beforeEach(async () => {
   for (const runner of runners.splice(0)) runner.disconnect();
   await harness.reset();
-  await sql`truncate ssh_key, server, runner, runner_join_token, server_setup_run, runner_update, deployment, project, job cascade`.execute(
-    harness.test.db,
+  await truncating(() =>
+    sql`truncate ssh_key, server, runner, runner_join_token, server_setup_run, runner_update, deployment, project, job cascade`.execute(
+      harness.test.db,
+    ),
   );
   configureServerSetup(harness.services, {
     connector: connector(),
