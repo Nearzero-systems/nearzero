@@ -8,8 +8,8 @@ import type { DnsCheck } from "../src/domains/dns-check.ts";
  * the record only where something needs doing.
  */
 
-const NOLIMIT = { id: "srv_1", name: "Nolimit", host: false, ipv4: "65.1.243.111" };
-const RECORD = { name: "*.nolimit.example.com", value: "65.1.243.111" };
+const NOLIMIT = { id: "srv_1", name: "Nolimit", host: false, ipv4: "198.51.100.7" };
+const RECORD = { name: "*.nolimit.example.com", value: "198.51.100.7" };
 
 function check(status: DnsCheck["status"], extra: Partial<DnsCheck> = {}): DnsCheck {
   return {
@@ -17,7 +17,7 @@ function check(status: DnsCheck["status"], extra: Partial<DnsCheck> = {}): DnsCh
     status,
     addresses: [],
     ipv6: [],
-    expected: "65.1.243.111",
+    expected: "198.51.100.7",
     proxiedBy: null,
     message: `message for ${status}`,
     checkedAt: Date.parse("2026-11-29T10:00:00Z"),
@@ -37,7 +37,7 @@ function view(status: DnsCheck["status"] | null, readiness = "ready", extra = {}
 
 describe("a server's app addresses, in plain words (spec 32.3)", () => {
   test("Ready: the hostname, one sentence, and the record folded behind Show DNS record", () => {
-    expect(view("points_here", "ready", { addresses: ["65.1.243.111"] })).toEqual({
+    expect(view("points_here", "ready", { addresses: ["198.51.100.7"] })).toEqual({
       targetId: "srv_1",
       server: "Nolimit",
       hostname: "*.nolimit.example.com",
@@ -47,7 +47,7 @@ describe("a server's app addresses, in plain words (spec 32.3)", () => {
       record: {
         type: "A",
         name: "*.nolimit",
-        value: "65.1.243.111",
+        value: "198.51.100.7",
         fullName: "*.nolimit.example.com",
         zone: "example.com",
       },
@@ -68,7 +68,7 @@ describe("a server's app addresses, in plain words (spec 32.3)", () => {
       recordFolded: false,
       canCheck: true,
     });
-    expect(address.record).toMatchObject({ type: "A", name: "*.nolimit", value: "65.1.243.111" });
+    expect(address.record).toMatchObject({ type: "A", name: "*.nolimit", value: "198.51.100.7" });
   });
 
   test("Points elsewhere: where it points now, and the value to change it to", () => {
@@ -76,7 +76,7 @@ describe("a server's app addresses, in plain words (spec 32.3)", () => {
       status: "points_elsewhere",
       statusLabel: "Points elsewhere",
       sentence:
-        "*.nolimit.example.com points to 203.0.113.9, not to Nolimit (65.1.243.111). Change the record's value to 65.1.243.111.",
+        "*.nolimit.example.com points to 203.0.113.9, not to Nolimit (198.51.100.7). Change the record's value to 198.51.100.7.",
       recordFolded: false,
       canCheck: true,
       pointsTo: ["203.0.113.9"],
@@ -87,12 +87,12 @@ describe("a server's app addresses, in plain words (spec 32.3)", () => {
     expect(
       view("proxied", "ready", { addresses: ["104.16.1.1"], proxiedBy: "Cloudflare" }).sentence,
     ).toBe(
-      "*.nolimit.example.com points to 104.16.1.1 (Cloudflare's proxy), not to Nolimit (65.1.243.111). Set the record to DNS only, with the value 65.1.243.111.",
+      "*.nolimit.example.com points to 104.16.1.1 (Cloudflare's proxy), not to Nolimit (198.51.100.7). Set the record to DNS only, with the value 198.51.100.7.",
     );
     expect(view("ipv6_only", "ready", { ipv6: ["2001:db8::1"] })).toMatchObject({
       status: "points_elsewhere",
       sentence:
-        "*.nolimit.example.com has only an IPv6 record, none pointing to Nolimit (65.1.243.111). Add an A record with the value 65.1.243.111.",
+        "*.nolimit.example.com has only an IPv6 record, none pointing to Nolimit (198.51.100.7). Add an A record with the value 198.51.100.7.",
     });
   });
 

@@ -1466,6 +1466,57 @@
     border-top: 1px solid var(--nz-line);
   }
 
+  /* The servers' DNS (spec 39.1): the title with its ⓘ, and the line at a glance at the right. */
+  .nz-auto-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 16px;
+    margin-bottom: 10px;
+  }
+
+  .nz-auto-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .nz-auto-title h2 {
+    margin: 0;
+  }
+
+  .nz-auto-summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    font-size: 12px;
+    color: var(--nz-text-dim);
+  }
+
+  .nz-auto-summary-dot {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--nz-text-faint);
+  }
+
+  .nz-auto-summary[data-status="ok"] .nz-auto-summary-dot {
+    background: var(--nz-ok-dot);
+  }
+
+  .nz-auto-summary[data-status="warn"] .nz-auto-summary-dot {
+    background: var(--nz-warn-dot);
+  }
+
+  .nz-auto-summary[data-status="fail"] .nz-auto-summary-dot {
+    background: var(--nz-fail-dot);
+  }
+
+  /* A row per server, between lines like a table's. */
   .nz-auto-rows {
     display: flex;
     flex-direction: column;
@@ -1475,21 +1526,13 @@
   }
 
   .nz-auto-row {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
     padding: 10px 0;
     border-top: 1px solid var(--nz-line);
   }
 
-  .nz-auto-row:first-child {
-    border-top: 0;
-    padding-top: 0;
-  }
-
   /* The one line about HTTPS under the rows (spec 32.3). */
   .nz-auto-help {
-    margin: 10px 0 0;
+    margin: 0;
     padding-top: 10px;
     border-top: 1px solid var(--nz-line);
   }

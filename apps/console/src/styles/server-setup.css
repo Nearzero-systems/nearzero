@@ -528,11 +528,11 @@
     color: var(--nz-ok);
   }
 
-  /* ---------- App address lines (spec 32.3), here and on the Domains page ---------- */
+  /* ---------- App address rows (spec 32.3, 39.2), here and on the Domains page ---------- */
   .nz-address {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 8px;
     min-width: 0;
   }
 
@@ -540,70 +540,86 @@
     display: none;
   }
 
+  /* One line read left to right: the server, its status, the address its apps get with an ⓘ,
+     then "DNS record". The first two columns have fixed widths, so the rows line up. */
   .nz-address-line {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: minmax(0, 11rem) 9rem minmax(0, 1fr) auto;
+    grid-template-areas: "server state where toggle";
     align-items: center;
-    gap: 4px 8px;
-    min-width: 0;
+    column-gap: 16px;
+    min-height: 26px;
+  }
+
+  /* In the server dialog the server goes without saying. */
+  .nz-address--bare .nz-address-line {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "state where toggle";
+    column-gap: 12px;
   }
 
   .nz-address-server {
+    grid-area: server;
     min-width: 0;
     font-weight: 600;
     overflow-wrap: anywhere;
   }
 
+  .nz-address-state {
+    grid-area: state;
+    display: flex;
+    min-width: 0;
+  }
+
+  .nz-address-where {
+    grid-area: where;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
   .nz-address-host {
     min-width: 0;
+    font-family: var(--nz-font-code);
+    font-size: 12px;
     color: var(--nz-text-dim);
     overflow-wrap: anywhere;
   }
 
-  .nz-address-badge {
-    flex: none;
+  .nz-address-toggle {
+    grid-area: toggle;
+    justify-self: end;
   }
 
+  .nz-address-toggle .nz-btn-chevron {
+    transition: transform 120ms ease;
+  }
+
+  .nz-address-toggle[aria-expanded="true"] .nz-btn-chevron {
+    transform: rotate(180deg);
+  }
+
+  /* What to do, under the line. A Ready row has nothing to do: what its address gives is in its
+     ⓘ, so it stays one line. */
   .nz-address-sentence {
     margin: 0;
     overflow-wrap: anywhere;
   }
 
-  /* "Show DNS record": a plain grey text button, its words in line with the sentence. */
-  .nz-address-fold > summary {
-    width: fit-content;
-    margin-left: -8px;
-    list-style: none;
-  }
-
-  .nz-address-fold > summary::-webkit-details-marker {
+  .nz-address[data-address-status="ready"] .nz-address-sentence {
     display: none;
   }
 
-  .nz-address-fold .nz-address-hide,
-  .nz-address-fold[open] .nz-address-show {
-    display: none;
-  }
-
-  .nz-address-fold[open] .nz-address-hide {
-    display: inline;
-  }
-
-  /* Open with no way to fold it: something needs doing. */
-  .nz-address-fold[data-fixed] > summary {
-    display: none;
-  }
-
-  .nz-address-fold:not([data-fixed])[open] .nz-address-record {
-    margin-top: 6px;
-  }
-
+  /* The record: a small table (type, name, value) as wide as what it holds, then where it goes. */
   .nz-address-record {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    min-width: 0;
-    padding: 8px 10px;
+    gap: 8px;
+    width: fit-content;
+    min-width: min(100%, 26rem);
+    max-width: 100%;
+    padding: 10px 12px;
     border: 1px solid var(--nz-line);
     border-radius: 6px;
     background: var(--nz-muted);
@@ -611,8 +627,8 @@
 
   .nz-address-fields {
     display: grid;
-    grid-template-columns: 4.5rem minmax(0, 1.2fr) minmax(0, 1fr);
-    gap: 6px 12px;
+    grid-template-columns: auto minmax(0, auto) minmax(0, auto);
+    column-gap: 32px;
     margin: 0;
   }
 
@@ -621,6 +637,7 @@
   }
 
   .nz-address-field dt {
+    font-size: 12px;
     color: var(--nz-text-dim);
   }
 
@@ -629,11 +646,13 @@
     align-items: center;
     gap: 4px;
     min-width: 0;
-    margin: 1px 0 0;
+    min-height: 26px;
+    margin: 2px 0 0;
   }
 
   .nz-address-field code {
     min-width: 0;
+    font-family: var(--nz-font-code);
     overflow-wrap: anywhere;
   }
 
@@ -641,8 +660,13 @@
     flex: none;
   }
 
-  .nz-address-record .nz-hint {
+  .nz-address-hint {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     margin: 0;
+    font-size: 12px;
+    color: var(--nz-text-dim);
   }
 
   .nz-address-steps summary {
@@ -664,6 +688,14 @@
 
   .nz-address-message:empty {
     display: none;
+  }
+
+  /* On the Domains page what a row needs sits under its status, so the servers' names keep a
+     column of their own (phones stack it under the line). */
+  @media (min-width: 640px) {
+    .nz-address:not(.nz-address--bare) > :not(.nz-address-line) {
+      margin-left: calc(11rem + 16px);
+    }
   }
 
   /* ---------- Phones: a full-height sheet, one column (spec 21.8, 32.1) ---------- */
@@ -710,6 +742,39 @@
     .nz-setup-steps {
       grid-template-rows: none;
       grid-auto-flow: row;
+    }
+
+    /* The server and its status, then the address on a row of its own so it doesn't break,
+       then "DNS record" with its words at the left edge. */
+    .nz-address-line {
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas:
+        "server state"
+        "where where"
+        "toggle toggle";
+      row-gap: 4px;
+    }
+
+    .nz-address-toggle {
+      justify-self: start;
+      margin-left: -8px;
+    }
+
+    .nz-address--bare .nz-address-line {
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas:
+        "state toggle"
+        "where where";
+    }
+
+    .nz-address--bare .nz-address-toggle {
+      justify-self: end;
+      margin-left: 0;
+    }
+
+    .nz-address-record {
+      width: 100%;
+      min-width: 0;
     }
 
     /* Each field on its own line: its name, then its value and Copy. */

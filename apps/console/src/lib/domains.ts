@@ -77,6 +77,70 @@ export function addressTone(status: AppAddressView["status"]): Pill {
   }
 }
 
+type AddressStatus = AppAddressView["status"];
+
+/** Which rows come first in the panel (spec 39.2): what needs something done, then the rest. */
+const ADDRESS_RANK: Record<AddressStatus, number> = {
+  points_elsewhere: 0,
+  waiting_dns: 1,
+  couldnt_check: 2,
+  not_set_up: 3,
+  ready: 4,
+};
+
+/** The panel's rows with the ones that need something first, keeping their order otherwise. */
+export function byAttention<T extends { address: { status: AddressStatus } | null }>(
+  rows: readonly T[],
+): T[] {
+  const rank = (row: T) => (row.address ? ADDRESS_RANK[row.address.status] : 5);
+  return rows
+    .map((row, index) => ({ row, index }))
+    .sort((a, b) => rank(a.row) - rank(b.row) || a.index - b.index)
+    .map(({ row }) => row);
+}
+
+const SUMMARY_PARTS: [AddressStatus, string][] = [
+  ["points_elsewhere", "pointing elsewhere"],
+  ["waiting_dns", "waiting for DNS"],
+  ["couldnt_check", "couldn't be checked"],
+  ["not_set_up", "not set up"],
+  ["ready", "ready"],
+];
+
+/**
+ * The panel's one line at a glance (spec 39.1): "All 4 ready", or what needs something first,
+ * like "1 waiting for DNS · 3 ready", with the tone of the worst of them.
+ */
+export function addressSummary(statuses: readonly AddressStatus[]): { text: string; tone: Pill } {
+  if (statuses.length === 0) return { text: "", tone: "idle" };
+  const count = (status: AddressStatus) => statuses.filter((each) => each === status).length;
+  if (count("ready") === statuses.length) {
+    return { text: statuses.length === 1 ? "Ready" : `All ${statuses.length} ready`, tone: "ok" };
+  }
+  const text = SUMMARY_PARTS.filter(([status]) => count(status) > 0)
+    .map(([status, words]) => `${count(status)} ${words}`)
+    .join(" · ");
+  const tone: Pill =
+    count("points_elsewhere") > 0
+      ? "fail"
+      : count("waiting_dns") + count("couldnt_check") > 0
+        ? "warn"
+        : "idle";
+  return { text, tone };
+}
+
+/** What a server's ⓘ says (spec 39.2): the address its apps get, and when. */
+export function addressAbout(address: Pick<AppAddressView, "hostname" | "status">): string {
+  const example = `web.${address.hostname.replace(/^\*\./, "")}`;
+  if (address.status === "ready") {
+    return `Apps on this server get addresses like ${example}, with HTTPS. This one DNS record covers all of them.`;
+  }
+  if (address.status === "not_set_up") {
+    return `Once the server is set up and its DNS record points to it, its apps get addresses like ${example}, with HTTPS.`;
+  }
+  return `Once its DNS record points to the server, apps on it get addresses like ${example}, with HTTPS. One record covers all of them.`;
+}
+
 export const HOSTNAME_FILTERS = [
   { value: "all", label: "All hostnames" },
   { value: "attention", label: "Needs attention" },

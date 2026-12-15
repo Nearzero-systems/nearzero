@@ -23,7 +23,10 @@ import {
   liveUrl,
 } from "../src/lib/deploys.ts";
 import {
+  addressAbout,
+  addressSummary,
   addressTone,
+  byAttention,
   canvasHostname,
   checkedAtLabel,
   chooseDomainsTab,
@@ -639,6 +642,52 @@ describe("domains (spec 10)", () => {
     expect(serviceLine(entry({ service: null }))).toBe("Not connected");
     expect(checkedAtLabel(null)).toBe("Not checked yet");
     expect(checkedAtLabel("2026-11-25T09:05:00.000Z")).toBe("Checked at 09:05");
+  });
+
+  test("the servers' DNS reads at a glance, what needs something first (spec 39)", () => {
+    expect(addressSummary([])).toEqual({ text: "", tone: "idle" });
+    expect(addressSummary(["ready"])).toEqual({ text: "Ready", tone: "ok" });
+    expect(addressSummary(["ready", "ready", "ready"])).toEqual({
+      text: "All 3 ready",
+      tone: "ok",
+    });
+    expect(addressSummary(["ready", "waiting_dns", "ready", "ready"])).toEqual({
+      text: "1 waiting for DNS · 3 ready",
+      tone: "warn",
+    });
+    expect(
+      addressSummary(["not_set_up", "ready", "points_elsewhere", "couldnt_check", "waiting_dns"]),
+    ).toEqual({
+      text: "1 pointing elsewhere · 1 waiting for DNS · 1 couldn't be checked · 1 not set up · 1 ready",
+      tone: "fail",
+    });
+    expect(addressSummary(["not_set_up", "ready"]).tone).toBe("idle");
+
+    const row = (id: string, status: Parameters<typeof addressTone>[0] | null) => ({
+      id,
+      address: status ? { status } : null,
+    });
+    expect(
+      byAttention([
+        row("host", "ready"),
+        row("a", "ready"),
+        row("b", "not_set_up"),
+        row("c", "waiting_dns"),
+        row("d", null),
+        row("e", "points_elsewhere"),
+        row("f", "waiting_dns"),
+      ]).map((each) => each.id),
+    ).toEqual(["e", "c", "f", "b", "host", "a", "d"]);
+
+    expect(addressAbout({ hostname: "*.edge.example.com", status: "ready" })).toBe(
+      "Apps on this server get addresses like web.edge.example.com, with HTTPS. This one DNS record covers all of them.",
+    );
+    expect(addressAbout({ hostname: "*.edge.example.com", status: "waiting_dns" })).toBe(
+      "Once its DNS record points to the server, apps on it get addresses like web.edge.example.com, with HTTPS. One record covers all of them.",
+    );
+    expect(addressAbout({ hostname: "*.edge.example.com", status: "not_set_up" })).toContain(
+      "Once the server is set up",
+    );
   });
 
   test("the canvas's domain card names the record while DNS isn't ready", () => {

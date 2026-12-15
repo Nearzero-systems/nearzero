@@ -725,10 +725,10 @@ describe("deploys, domains, servers and deployments, end to end", () => {
     expect(await page.evaluate(() => (window as unknown as { __domains?: number }).__domains)).toBe(
       1,
     );
-    // The card's own buttons still work here: Show DNS record opens the host's record.
+    // The card's own buttons still work here: "DNS record" opens the host's record.
     const host = automatic.locator("[data-auto-row]").first();
-    if (await host.locator("summary", { hasText: "Show DNS record" }).isVisible()) {
-      await host.locator("summary", { hasText: "Show DNS record" }).click();
+    if (await host.locator("[data-address-toggle]").isVisible()) {
+      await host.locator("[data-address-toggle]").click();
       await host.locator(".nz-address-record").waitFor();
     }
 

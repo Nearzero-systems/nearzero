@@ -664,7 +664,32 @@ describe("spec 32.3: automatic hostnames in plain words", () => {
       (await line(which).locator("[data-address-sentence]").textContent())?.trim();
     const recordShown = (which: ServerKey) => line(which).locator(".nz-address-record").isVisible();
 
-    // Ready: one sentence; the record sits behind "Show DNS record".
+    // Spec 39: the title says what the rows are, with an ⓘ for what automatic hostnames are, and
+    // a line at a glance, what needs something first.
+    expect((await panel.locator("#nz-automatic-title").textContent())?.trim()).toBe(
+      "DNS for each server",
+    );
+    expect(await panel.getByRole("button", { name: "About automatic hostnames" }).isVisible()).toBe(
+      true,
+    );
+    const summary = panel.locator("[data-auto-summary]");
+    expect(await summary.getAttribute("data-status")).toBe("fail");
+    const glance = (await summary.textContent())?.trim() ?? "";
+    expect(glance).toMatch(/^1 pointing elsewhere · 1 waiting for DNS · /);
+    expect(glance).toContain("1 not set up");
+    expect(glance).toMatch(/\d ready$/);
+    // The rows that need something come first: Points elsewhere, Waiting for DNS, Not set up,
+    // then Ready.
+    const order = await panel
+      .locator("[data-auto-row]")
+      .evaluateAll((rows) => rows.map((row) => (row as HTMLElement).dataset.autoRow));
+    const at = (which: ServerKey) => order.indexOf(ids[which]);
+    expect(at("mirror")).toBe(0);
+    expect(at("nolimit")).toBe(1);
+    expect(at("fresh")).toBeLessThan(at("edge"));
+
+    // Ready: one line. Its sentence is kept out of sight: its ⓘ says what the address gives, and
+    // the record waits behind "DNS record".
     expect(await badge("edge")).toBe("Ready");
     expect(await line("edge").locator("[data-address-host]").textContent()).toBe(
       `*.${labels.edge}.${DOMAIN}`,
@@ -672,11 +697,23 @@ describe("spec 32.3: automatic hostnames in plain words", () => {
     expect(await sentence("edge")).toBe(
       `Apps on Edge get addresses like web.${labels.edge}.${DOMAIN}, with HTTPS.`,
     );
+    expect(await line("edge").locator("[data-address-sentence]").isVisible()).toBe(false);
+    const about = line("edge").getByRole("button", { name: "What this address gives" });
+    await about.click();
+    const bubble = line("edge").locator(".nz-address-tip [data-infotip-bubble]");
+    await bubble.waitFor({ state: "visible" });
+    expect((await bubble.textContent())?.trim()).toBe(
+      `Apps on this server get addresses like web.${labels.edge}.${DOMAIN}, with HTTPS. This one DNS record covers all of them.`,
+    );
+    await page.keyboard.press("Escape");
+    await bubble.waitFor({ state: "hidden" });
     expect(await recordShown("edge")).toBe(false);
     expect(await line("edge").getByRole("button", { name: "Check again" }).isVisible()).toBe(false);
-    await line("edge").locator("summary", { hasText: "Show DNS record" }).click();
+    const toggle = line("edge").getByRole("button", { name: "DNS record", exact: true });
+    expect(await toggle.getAttribute("aria-expanded")).toBe("false");
+    await toggle.click();
     await line("edge").locator(".nz-address-record").waitFor({ state: "visible" });
-    expect(await line("edge").locator("summary").textContent()).toContain("Hide DNS record");
+    expect(await toggle.getAttribute("aria-expanded")).toBe("true");
 
     // Waiting for DNS: the record (type A, name, value, each with Copy) and Check again.
     expect(await badge("nolimit")).toBe("Waiting for DNS");
@@ -684,7 +721,8 @@ describe("spec 32.3: automatic hostnames in plain words", () => {
       "Add one DNS record so apps on Nolimit get their own address.",
     );
     expect(await recordShown("nolimit")).toBe(true);
-    expect(await line("nolimit").locator("summary").isVisible()).toBe(false);
+    expect(await line("nolimit").locator("[data-address-sentence]").isVisible()).toBe(true);
+    expect(await line("nolimit").locator("[data-address-toggle]").isVisible()).toBe(false);
     for (const [key, value] of [
       ["type", "A"],
       ["name", `*.${labels.nolimit}.apps`],
@@ -693,12 +731,14 @@ describe("spec 32.3: automatic hostnames in plain words", () => {
       expect(await line("nolimit").locator(`[data-address-field="${key}"]`).textContent()).toBe(
         value,
       );
-      expect(
-        await line("nolimit")
-          .getByRole("button", { name: `Copy ${key}` })
-          .isEnabled(),
-      ).toBe(true);
+      // The name and the value each have Copy; the type is one letter.
+      const copy = line("nolimit").getByRole("button", { name: `Copy ${key}` });
+      if (key === "type") expect(await copy.count()).toBe(0);
+      else expect(await copy.isEnabled()).toBe(true);
     }
+    expect(await line("nolimit").getByRole("button", { name: "About DNS only" }).isVisible()).toBe(
+      true,
+    );
     expect(await line("nolimit").locator("[data-address-hint]").textContent()).toBe(
       "In the domain e2e.test, as DNS only (not proxied).",
     );
@@ -742,11 +782,11 @@ describe("spec 32.3: automatic hostnames in plain words", () => {
     await line("nolimit")
       .locator("[data-address-badge]", { hasText: "Ready" })
       .waitFor({ timeout: 15_000 });
-    // Nothing needs doing any more: the record folds away behind "Show DNS record".
+    // Nothing needs doing any more: the record folds away behind "DNS record", and the line at a
+    // glance counts it as ready.
     await line("nolimit").locator(".nz-address-record").waitFor({ state: "hidden" });
-    expect(
-      await line("nolimit").locator("summary", { hasText: "Show DNS record" }).isVisible(),
-    ).toBe(true);
+    expect(await line("nolimit").locator("[data-address-toggle]").isVisible()).toBe(true);
+    expect(await summary.textContent()).not.toContain("waiting for DNS");
     expect(await toast(/points at this server/)).toContain("points at this server");
     expect(await page.evaluate(() => (window as unknown as { __u1?: number }).__u1)).toBe(2);
     dns.remove(`*.${labels.nolimit}.${DOMAIN}`, "A");
@@ -1128,9 +1168,10 @@ describe("spec 32.1, 32.2, 32.3 and 32.9 at 375px in Light, Dark and Dusk", () =
               await target.screenshot({ path: join(SHOTS, `dialog-${shot}-${theme}-375.png`) });
           }
         }
-        // The DNS tab's record fields stack, each with its Copy button on screen.
+        // The DNS tab's record fields stack, the name and the value each with its Copy button on
+        // screen (spec 39.2: the type has none).
         await sheet.getByRole("tab", { name: "DNS" }).click();
-        for (const key of ["type", "name", "value"]) {
+        for (const key of ["name", "value"]) {
           const copy = sheet.locator(`#nz-sd-panel-dns [data-address-copy="${key}"]`);
           const copyBox = await copy.boundingBox();
           if (!copyBox || copyBox.x + copyBox.width > 375)
@@ -1166,9 +1207,7 @@ describe("spec 32.1, 32.2, 32.3 and 32.9 at 375px in Light, Dark and Dusk", () =
         // The Domains panel: its record fields stack, each keeping its Copy button.
         await target.goto(`${base}/domains`);
         await target.locator("[data-automatic-card]").waitFor();
-        await target
-          .locator(`[data-auto-row="${ids.edge}"] summary`, { hasText: "Show DNS record" })
-          .click();
+        await target.locator(`[data-auto-row="${ids.edge}"] [data-address-toggle]`).click();
         found.push(...(await phoneProblems(target, `${theme} Domains`, "[data-automatic-card]")));
         // The switcher above it (spec 32.26): two parts sharing the width evenly, each label and
         // count on one line, nothing cut off.

@@ -1,14 +1,17 @@
 ---
 import { serverIsSetUp } from "@nearzero/shared/browser";
 import type { AutomaticCard } from "../../lib/data/index.ts";
+import { addressSummary, byAttention } from "../../lib/domains.ts";
+import InfoTip from "../ui/InfoTip.astro";
 import AppAddress from "./AppAddress.astro";
 
 /**
- * The Automatic hostnames panel (spec 10.2, 10.3, 32.3): one plain line per server the person
- * can reach (the Nearzero host first, for those who may use it) with the hostname its apps get
- * and one status, the record only where something needs doing, Check again, and Give N a
- * hostname for a set-up server with services that have none. HTTPS in one sentence, with a link
- * to the docs.
+ * The servers' DNS on the Automatic hostnames part (spec 10.2, 10.3, 32.3, 39): a title with an
+ * ⓘ that says what automatic hostnames are, one line at a glance ("1 waiting for DNS · 3
+ * ready"), then a row per server the person can reach, the ones that need something first, and
+ * otherwise the Nearzero host first for those who may use it. Each row is AppAddress: the record
+ * only where something needs doing, Check again, and Give N a hostname for a set-up server with
+ * services that have none. HTTPS in one sentence, with a link to the docs.
  */
 interface Props {
   card: AutomaticCard;
@@ -16,18 +19,24 @@ interface Props {
 
 const { card } = Astro.props;
 const setUp = (readiness: string) => readiness === "host" || serverIsSetUp(readiness);
+const rows = byAttention(card.rows);
+const summary = addressSummary(rows.flatMap((row) => (row.address ? [row.address.status] : [])));
 ---
 
 <section class="nz-card nz-section nz-auto-card" aria-labelledby="nz-automatic-title" data-automatic-card>
-  <div class="nz-section-head">
-    <div class="min-w-0">
-      <h2 class="nz-subtitle" id="nz-automatic-title">Automatic hostnames</h2>
-      <p class="nz-dim">{card.description}</p>
+  <div class="nz-auto-head">
+    <div class="nz-auto-title">
+      <h2 class="nz-subtitle" id="nz-automatic-title">DNS for each server</h2>
+      <InfoTip label="About automatic hostnames" text={card.description} />
     </div>
+    <p class="nz-auto-summary" data-auto-summary data-status={summary.tone} hidden={summary.text === ""}>
+      <span class="nz-auto-summary-dot" aria-hidden="true"></span>
+      <span data-auto-summary-text>{summary.text}</span>
+    </p>
   </div>
   <ul class="nz-auto-rows">
     {
-      card.rows.map((row) => (
+      rows.map((row) => (
         <li class="nz-auto-row" data-auto-row={row.target.id}>
           <AppAddress
             address={row.address}
