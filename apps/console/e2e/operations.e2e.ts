@@ -497,7 +497,13 @@ describe("deploys, domains, servers and deployments, end to end", () => {
         responseTime: ms,
         msg,
       })}`;
+    // Enough plain lines first that the box scrolls, for "Jump to latest".
+    const starting = Array.from(
+      { length: 40 },
+      (_, index) => `${stamp(0)} Starting worker ${index + 1}`,
+    );
     const lines = [
+      ...starting,
       `${stamp(1)} ${JSON.stringify({ level: 30, time: 1765776601000, msg: "Server listening", port: 4000 })}`,
       request(18, "/api/threads/6b203c4c5ac943a73573f229/messages", 200, 992, "request completed"),
       request(19, "/api/projects", 304, 445, "request completed"),
@@ -561,10 +567,82 @@ describe("deploys, domains, servers and deployments, end to end", () => {
           expect(fail).not.toBe(ok);
           // A plain line is drawn as before.
           expect(await box.locator("div.nz-log-line", { hasText: "Plain text" }).count()).toBe(1);
+          // The toolbar (spec 38.3): Show, the level counts, the live dot, icon buttons.
+          const panel = view.locator("[data-runtime-logs]");
+          expect(await panel.locator("[data-logs-show] option:checked").textContent()).toBe(
+            "Last 100 lines",
+          );
+          expect(await panel.locator('[data-logs-count="error"]').textContent()).toBe("1");
+          expect(await panel.locator('[data-logs-count="warn"]').textContent()).toBe("1");
+          expect(["live", "ended"]).toContain(
+            (await panel.locator("[data-logs-live]").getAttribute("data-state")) ?? "",
+          );
+          expect(await panel.locator("[data-logs-copy]").getAttribute("aria-label")).toBe(
+            "Copy the log",
+          );
+          const shown = () =>
+            box.evaluate(
+              (node) =>
+                [...node.children].filter((child) => getComputedStyle(child).display !== "none")
+                  .length,
+            );
+          const total = await shown();
+          // Errors shows only the error line; Warnings only the warning; All everything again.
+          await panel.locator("label.nz-segment", { hasText: "Errors" }).click();
+          expect(await shown()).toBe(1);
+          expect(await box.locator(".nz-log-entry[data-level='error']").isVisible()).toBe(true);
+          if (theme === "light" && width === 1280) {
+            await view.screenshot({
+              path: resolve(shots, "structured-logs-errors-light-1280.png"),
+            });
+          }
+          await panel.locator("label.nz-segment", { hasText: "Warnings" }).click();
+          expect(await shown()).toBe(1);
+          await panel.locator("label.nz-segment", { hasText: /^\s*All\s*$/ }).click();
+          expect(await shown()).toBe(total);
+          // Scrolled up, "Jump to latest" shows; it takes the box back down and goes.
+          const latest = panel.locator("[data-logs-latest]");
+          expect(await latest.isHidden()).toBe(true);
+          await box.evaluate((node) => {
+            node.scrollTop = 0;
+          });
+          await latest.waitFor({ state: "visible" });
+          expect(await latest.textContent()).toBe("Jump to latest");
+          await latest.click();
+          await latest.waitFor({ state: "hidden" });
+          expect(
+            await box.evaluate((node) => node.scrollHeight - node.scrollTop - node.clientHeight),
+          ).toBeLessThan(24);
           // Clicking a row lists every field, the request's id and the error's stack included.
           await rows.nth(1).locator("summary").click();
           const fields = rows.nth(1).locator(".nz-log-fields");
           await fields.waitFor();
+          if (width === 1280) {
+            // Arranged in columns: a plain line's text, a row's text and its fields all start at
+            // the same place, past the time and the level.
+            const [plainX, rowX, fieldsX, levelX, timeRight] = await box.evaluate((node) => {
+              const textLeft = (element: Element) => {
+                const range = document.createRange();
+                range.selectNodeContents(element);
+                return range.getClientRects()[0]?.left ?? Number.NaN;
+              };
+              const plain = [...node.querySelectorAll("div.nz-log-line--timed")].find((row) =>
+                row.textContent?.includes("Plain text"),
+              );
+              const opened = node.querySelector(".nz-log-entry[open]") as Element;
+              return [
+                textLeft(plain?.querySelector(".nz-log-msg") as Element),
+                textLeft(opened.querySelector(".nz-log-entry-msg") as Element),
+                (opened.querySelector(".nz-log-fields") as Element).getBoundingClientRect().left,
+                (opened.querySelector(".nz-log-lvl") as Element).getBoundingClientRect().left,
+                (opened.querySelector(".nz-log-time") as Element).getBoundingClientRect().right,
+              ];
+            });
+            expect(Math.abs(plainX - rowX)).toBeLessThan(1.5);
+            expect(Math.abs(fieldsX - rowX)).toBeLessThan(1.5);
+            expect(levelX).toBeGreaterThan(timeRight);
+            expect(rowX).toBeGreaterThan(levelX);
+          }
           expect(await fields.textContent()).toContain("req.id");
           expect(await fields.textContent()).toContain("0735486b-898e-427d-b8be-b92f3e9cb018");
           await rows.nth(6).locator("summary").press("Enter");

@@ -49,7 +49,9 @@ import {
   checkMountRows,
   checkPortRows,
   deploySettings,
+  LOG_WINDOWS,
   logsUrl,
+  logsWindow,
   mountRows,
   portRows,
   sizeLabel,
@@ -488,6 +490,20 @@ describe("runtime settings (spec 6.3, 6.6, 6.8)", () => {
       logsUrl("s", { tail: "9999", since: "not a date", search: "", follow: true, container: "" }),
     ).toBe("/api/v1/services/s/logs?tail=100&follow=1");
     expect(sizeLabel(12_582_912)).toBe("12.0 MB");
+  });
+
+  test("the Logs toolbar's Show menu: the last lines, or everything in a recent window", () => {
+    const now = Date.parse("2026-12-15T12:00:00.000Z");
+    expect(logsWindow("500", now)).toEqual({ tail: "500", since: "" });
+    expect(logsWindow("all", now)).toEqual({ tail: "all", since: "" });
+    expect(logsWindow("15m", now)).toEqual({ tail: "all", since: "2026-12-15T11:45:00.000Z" });
+    expect(logsWindow("1h", now)).toEqual({ tail: "all", since: "2026-12-15T11:00:00.000Z" });
+    expect(logsWindow("7d", now)).toEqual({ tail: "all", since: "2026-12-08T12:00:00.000Z" });
+    expect(logsWindow("forever", now)).toEqual({ tail: "100", since: "" });
+    expect(LOG_WINDOWS[0]).toEqual({ value: "100", label: "Last 100 lines" });
+    expect(
+      logsUrl("s", { ...logsWindow("1h", now), search: "", follow: true, container: "" }),
+    ).toBe("/api/v1/services/s/logs?tail=all&since=2026-12-15T11%3A00%3A00.000Z&follow=1");
   });
 });
 

@@ -23,7 +23,8 @@ export function logLineElement(raw: string, className = "nz-log-line"): HTMLElem
     const message = document.createElement("span");
     message.className = "nz-log-msg";
     appendSegments(message, line.segments);
-    row.append(time, message);
+    // The space is no gap in the time's column; it is one where a phone runs the line on.
+    row.append(time, " ", message);
   } else {
     appendSegments(row, line.segments);
   }
@@ -59,24 +60,24 @@ function structuredLineElement(
   const details = document.createElement("details");
   details.className = `${className} nz-log-entry`;
   if (line.level) details.dataset.level = line.level;
+  // Columns: the time, the level, then the rest; the fields line up under the rest.
   const summary = document.createElement("summary");
   summary.className = "nz-log-entry-row";
-  const message = document.createElement("span");
-  message.className = "nz-log-msg nz-log-entry-msg";
   if (line.stamp && line.at) {
-    summary.classList.add("nz-log-line--timed");
+    summary.classList.add("nz-log-entry-row--timed");
     const time = span("nz-log-time", shortLogTime(line.at));
     time.title = line.stamp;
-    summary.append(time, message);
-  } else {
-    summary.append(message);
+    summary.append(time, " ");
+    details.style.setProperty("--nz-log-time-ch", String(time.textContent?.length ?? 0));
   }
+  const levelCell = span("nz-log-lvl", entry.level ? LEVEL_LABELS[entry.level] : "");
+  if (entry.level) levelCell.dataset.lvl = entry.level;
+  summary.append(levelCell);
+  if (entry.level) summary.append(" ");
+  const message = document.createElement("span");
+  message.className = "nz-log-msg nz-log-entry-msg";
+  summary.append(message);
   const pieces: HTMLElement[] = [];
-  if (entry.level) {
-    const level = span("nz-log-lvl", LEVEL_LABELS[entry.level]);
-    level.dataset.lvl = entry.level;
-    pieces.push(level);
-  }
   const http = entry.http;
   if (http) {
     if (http.method) pieces.push(span("nz-log-method", http.method));

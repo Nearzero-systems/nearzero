@@ -201,6 +201,37 @@ export function checkMountRows(
   return { mounts };
 }
 
+/**
+ * The Logs toolbar's Show menu (spec 38.3): the last lines, or everything in a recent window.
+ * One menu takes the place of the line count and the "Since" date.
+ */
+export const LOG_WINDOWS = [
+  { value: "100", label: "Last 100 lines" },
+  { value: "500", label: "Last 500 lines" },
+  { value: "1000", label: "Last 1,000 lines" },
+  { value: "15m", label: "Last 15 minutes" },
+  { value: "1h", label: "Last hour" },
+  { value: "24h", label: "Last 24 hours" },
+  { value: "7d", label: "Last 7 days" },
+  { value: "all", label: "Everything since it started" },
+] as const;
+
+const WINDOW_MS: Record<string, number> = {
+  "15m": 15 * 60_000,
+  "1h": 60 * 60_000,
+  "24h": 24 * 60 * 60_000,
+  "7d": 7 * 24 * 60 * 60_000,
+};
+
+/** A Show choice as the stream's line count and start; anything unknown is the last 100 lines. */
+export function logsWindow(show: string, now = Date.now()): { tail: string; since: string } {
+  if (show === "100" || show === "500" || show === "1000") return { tail: show, since: "" };
+  if (show === "all") return { tail: "all", since: "" };
+  const span = WINDOW_MS[show];
+  if (span === undefined) return { tail: "100", since: "" };
+  return { tail: "all", since: new Date(now - span).toISOString() };
+}
+
 /** The Logs tab's stream address from its controls. */
 export function logsUrl(
   serviceId: string,

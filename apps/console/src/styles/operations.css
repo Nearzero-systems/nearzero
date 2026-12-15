@@ -189,18 +189,36 @@
      request (method, path, status in the request log's colours, time taken), its message and a
      few short fields, one row that opens to list every field. Flat: a 1px line beside the list. */
   .nz-log-entry > summary {
-    display: block;
+    display: grid;
+    grid-template-columns: 5ch minmax(0, 1fr);
+    column-gap: 12px;
     list-style: none;
     cursor: pointer;
     border-radius: 3px;
+  }
+
+  .nz-log-entry > summary.nz-log-entry-row--timed {
+    grid-template-columns: max-content 5ch minmax(0, 1fr);
   }
 
   .nz-log-entry > summary::-webkit-details-marker {
     display: none;
   }
 
-  .nz-log-entry > summary.nz-log-line--timed {
-    display: grid;
+  /* A log row opens at once: the height animation collapsible sections get (motion.css) would
+     slide every row's fields in, and clip them over the next rows while it ran. */
+  .nz-log-entry::details-content {
+    transition: none;
+  }
+
+  /* Plain lines in a box that has structured ones keep the level's column empty, so every
+     line's text starts at the same place. */
+  .nz-terminal[data-structured] > .nz-log-line--timed:not(.nz-log-entry) > .nz-log-msg {
+    padding-left: calc(5ch + 12px);
+  }
+
+  .nz-log-entry[open] > summary {
+    background: var(--nz-hover);
   }
 
   .nz-log-entry > summary:hover {
@@ -213,10 +231,9 @@
   }
 
   .nz-log-lvl {
-    display: inline-block;
-    min-width: 5ch;
     font-weight: 600;
     color: var(--nz-ansi-4);
+    white-space: nowrap;
   }
 
   .nz-log-lvl[data-lvl="trace"],
@@ -269,11 +286,14 @@
     color: var(--nz-text-dim);
   }
 
+  /* The fields line up under the row's text: past the time (its width in characters, set by
+     client/log-lines.ts), the level and their gaps. */
   .nz-log-fields {
     display: grid;
     grid-template-columns: max-content minmax(0, 1fr);
     column-gap: 16px;
-    margin: 2px 0 8px 2ch;
+    margin: 2px 0 8px
+      calc(var(--nz-log-time-ch, 0) * 1ch + 5ch + 12px + min(var(--nz-log-time-ch, 0), 1) * 12px);
     padding: 4px 0 4px 12px;
     border-left: 1px solid var(--nz-line);
   }
@@ -288,16 +308,39 @@
     overflow-wrap: anywhere;
   }
 
-  /* Phones: each field's name over its value, so values keep the width. */
+  /* Phones: a row runs on over the box's whole width (time, level, then the text, wrapping to
+     the left edge) instead of a narrow column beside the time; the fields start at the left too,
+     their names in a column at most 40% wide. */
   @media (max-width: 639.98px) {
+    .nz-terminal .nz-log-line--timed,
+    .nz-log-entry > summary,
+    .nz-log-entry > summary.nz-log-entry-row--timed {
+      display: block;
+    }
+
+    .nz-terminal[data-structured] > .nz-log-line--timed:not(.nz-log-entry) > .nz-log-msg {
+      padding-left: 0;
+    }
+
+    .nz-log-lvl {
+      display: inline-block;
+      min-width: 5ch;
+    }
+
+    .nz-log-lvl:empty {
+      display: none;
+    }
+
     .nz-log-fields {
-      grid-template-columns: minmax(0, 1fr);
+      grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+      column-gap: 10px;
       margin-left: 0;
       padding-left: 10px;
     }
 
-    .nz-log-fields dd + dt {
-      margin-top: 4px;
+    .nz-log-fields dt {
+      max-width: 40vw;
+      overflow-wrap: anywhere;
     }
   }
 
@@ -466,10 +509,6 @@
   .nz-log-failure svg {
     flex: none;
     margin-top: 1px;
-  }
-
-  .nz-logs-since {
-    flex: 0 1 13rem;
   }
 
   .nz-service-body > .nz-deploy-live {
@@ -2306,10 +2345,6 @@
 
     .nz-detail-list dd {
       margin-bottom: 6px;
-    }
-
-    .nz-logs-since {
-      flex: 1 1 100%;
     }
 
     .nz-checked-at {
