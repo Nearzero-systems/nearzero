@@ -1,20 +1,20 @@
 ---
 import type { ServiceView } from "../../lib/data/index.ts";
-import Button from "../ui/Button.astro";
 import Fold from "../ui/Fold.astro";
 import Icon from "../ui/Icon.astro";
+import LogsToolbar from "./LogsToolbar.astro";
 
 /**
- * The Logs tab (spec 06 6.7, 08 8.2) and the Compose page's Logs section (07 7.2), drawn in the
- * original's style (spec 21.10): live output of the running container in a terminal box, with a
- * line count (100, 500, 1,000, all since start), "Since", search, Copy and
- * Download, and a container picker when there are several (client/runtime-logs.ts streams
- * GET /services/:id/logs, always live). On a service page it is one open fold; on the Compose page
- * (`containers`) it is a section with "Container", a full-width picker reading "Select a
- * container", and the box saying so until one is picked; the line count, since, search,
- * Copy and Download then show along the top of the box, not in a toolbar row of their own.
- * A project's Logs page (App output) titles the fold with the service and keeps its status lines
- * free of server words (`plain`, client/runtime-logs.ts), as project pages name no servers.
+ * The Logs tab (spec 06 6.7, 08 8.2) and the Compose page's Logs section (07 7.2): live output
+ * of the running container (client/runtime-logs.ts streams GET /services/:id/logs, always live).
+ * The toolbar (LogsToolbar.astro, spec 38.3) is the same everywhere: search, Show, the level
+ * filter, whether it is live, Copy and Download. Lines are drawn readable (32.32) and a
+ * structured logger's JSON lines as rows (38). Scrolled up, "Jump to latest" brings the newest
+ * lines back. On a service page it is one open fold; on the Compose page (`containers`) it is a
+ * section with "Container", a full-width picker reading "Select a container", and the box saying
+ * so until one is picked, with the toolbar along the top of the box. A project's Logs page (App
+ * output) titles the fold with the service and keeps its status lines free of server words
+ * (`plain`), as project pages name no servers.
  */
 interface Props {
   service: Pick<ServiceView, "id" | "name" | "appName" | "status">;
@@ -64,40 +64,18 @@ const emptyText = `${service.name} hasn't been deployed, so it has no output. It
         </span>
         <p class="nz-small nz-dim nz-logs-status" data-logs-status aria-live="polite"></p>
         <div class="nz-cs-term">
-          {
-            !never && (
-              <div class="nz-logs-tools nz-cs-term-tools" data-logs-tools hidden>
-                <label class="nz-select-wrap nz-logs-tool">
-                  <span class="nz-visually-hidden">Lines</span>
-                  <select class="nz-select nz-select--toolbar" data-logs-tail aria-label="Lines">
-                    <option value="100" selected>100 lines</option>
-                    <option value="500">500 lines</option>
-                    <option value="1000">1,000 lines</option>
-                    <option value="all">All since start</option>
-                  </select>
-                  <Icon name="chevron-down" />
-                </label>
-                <label class="nz-logs-tool nz-logs-since">
-                  <span class="nz-visually-hidden">Since</span>
-                  <input type="datetime-local" class="nz-input nz-input--search" data-logs-since aria-label="Since" title="Since" />
-                </label>
-                <label class="nz-logs-tool nz-logs-search">
-                  <span class="nz-visually-hidden">Search the log</span>
-                  <input type="search" class="nz-input nz-input--search" placeholder="Search logs..." data-logs-search autocomplete="off" />
-                </label>
-                <Button variant="ghost" data-logs-copy>Copy</Button>
-                <Button variant="ghost" data-logs-download>Download</Button>
-              </div>
-            )
-          }
-          <div
-            class="nz-terminal"
-            role="log"
-            aria-label={`Logs of ${service.name}`}
-            tabindex="0"
-            data-logs-lines
-            data-logs-placeholder="Select a container to view logs."
-          >{"Select a container to view logs."}</div>
+          {!never && <LogsToolbar id={id} class="nz-cs-term-tools" data-logs-tools hidden />}
+          <div class="nz-logs-frame">
+            <div
+              class="nz-terminal"
+              role="log"
+              aria-label={`Logs of ${service.name}`}
+              tabindex="0"
+              data-logs-lines
+              data-logs-placeholder="Select a container to view logs."
+            >{"Select a container to view logs."}</div>
+            <button type="button" class="nz-logs-latest" data-logs-latest hidden>Jump to latest</button>
+          </div>
         </div>
         {never && <p class="nz-hint">{emptyText}</p>}
       </div>
@@ -116,37 +94,12 @@ const emptyText = `${service.name} hasn't been deployed, so it has no output. It
           <p class="nz-dim">{emptyText}</p>
         ) : (
           <>
-            <div class="nz-logs-tools">
-              <label class="nz-select-wrap nz-logs-tool" data-logs-container-wrap hidden>
-                <span class="nz-visually-hidden">Container</span>
-                <select class="nz-select nz-select--toolbar" data-logs-container aria-label="Container">
-                  <option value="">Current container</option>
-                </select>
-                <Icon name="chevron-down" />
-              </label>
-              <label class="nz-select-wrap nz-logs-tool">
-                <span class="nz-visually-hidden">Lines</span>
-                <select class="nz-select nz-select--toolbar" data-logs-tail aria-label="Lines">
-                  <option value="100" selected>100 lines</option>
-                  <option value="500">500 lines</option>
-                  <option value="1000">1,000 lines</option>
-                  <option value="all">All since start</option>
-                </select>
-                <Icon name="chevron-down" />
-              </label>
-              <label class="nz-logs-tool nz-logs-since">
-                <span class="nz-visually-hidden">Since</span>
-                <input type="datetime-local" class="nz-input nz-input--search" data-logs-since aria-label="Since" title="Since" />
-              </label>
-              <label class="nz-logs-tool nz-logs-search">
-                <span class="nz-visually-hidden">Search the log</span>
-                <input type="search" class="nz-input nz-input--search" placeholder="Search logs..." data-logs-search autocomplete="off" />
-              </label>
-              <Button variant="outline" data-logs-copy>Copy</Button>
-              <Button variant="outline" data-logs-download>Download</Button>
-            </div>
+            <LogsToolbar id={id} containerPicker />
             <p class="nz-small nz-dim nz-logs-status" data-logs-status aria-live="polite"></p>
-            <div class="nz-terminal" role="log" aria-label={`Logs of ${service.name}`} tabindex="0" data-logs-lines></div>
+            <div class="nz-logs-frame">
+              <div class="nz-terminal" role="log" aria-label={`Logs of ${service.name}`} tabindex="0" data-logs-lines></div>
+              <button type="button" class="nz-logs-latest" data-logs-latest hidden>Jump to latest</button>
+            </div>
           </>
         )}
       </Fold>

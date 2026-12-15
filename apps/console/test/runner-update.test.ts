@@ -26,7 +26,7 @@ function server(runner: Partial<RunnerView>): ServerRecord {
     id: "srv_1",
     name: "Nolimit",
     description: "",
-    address: "65.1.243.111",
+    address: "198.51.100.7",
     port: 22,
     sshUser: "ubuntu",
     sshKey: { id: "key_1", name: "deploy" },

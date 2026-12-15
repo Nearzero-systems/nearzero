@@ -180,6 +180,9 @@ describe("a pasted Compose stack through the console", () => {
     await page
       .locator("[data-runtime-logs] [data-logs-lines]", { hasText: "web is up" })
       .waitFor({ timeout: 20_000 });
+    // With a container picked, the Logs toolbar (spec 38.3) runs along the top of the box.
+    expect(await page.locator("#nz-compose-logs [data-logs-tools]").isVisible()).toBe(true);
+    await page.locator("#nz-compose-logs").screenshot({ path: resolve(SHOTS, "e2e-logs.png") });
 
     // A deployment row opens its log.
     await page.locator("[data-deployment-log-open]").first().click();

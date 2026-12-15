@@ -23,7 +23,10 @@ import {
   liveUrl,
 } from "../src/lib/deploys.ts";
 import {
+  addressAbout,
+  addressSummary,
   addressTone,
+  byAttention,
   canvasHostname,
   checkedAtLabel,
   chooseDomainsTab,
@@ -49,7 +52,9 @@ import {
   checkMountRows,
   checkPortRows,
   deploySettings,
+  LOG_WINDOWS,
   logsUrl,
+  logsWindow,
   mountRows,
   portRows,
   sizeLabel,
@@ -489,6 +494,20 @@ describe("runtime settings (spec 6.3, 6.6, 6.8)", () => {
     ).toBe("/api/v1/services/s/logs?tail=100&follow=1");
     expect(sizeLabel(12_582_912)).toBe("12.0 MB");
   });
+
+  test("the Logs toolbar's Show menu: the last lines, or everything in a recent window", () => {
+    const now = Date.parse("2026-12-15T12:00:00.000Z");
+    expect(logsWindow("500", now)).toEqual({ tail: "500", since: "" });
+    expect(logsWindow("all", now)).toEqual({ tail: "all", since: "" });
+    expect(logsWindow("15m", now)).toEqual({ tail: "all", since: "2026-12-15T11:45:00.000Z" });
+    expect(logsWindow("1h", now)).toEqual({ tail: "all", since: "2026-12-15T11:00:00.000Z" });
+    expect(logsWindow("7d", now)).toEqual({ tail: "all", since: "2026-12-08T12:00:00.000Z" });
+    expect(logsWindow("forever", now)).toEqual({ tail: "100", since: "" });
+    expect(LOG_WINDOWS[0]).toEqual({ value: "100", label: "Last 100 lines" });
+    expect(
+      logsUrl("s", { ...logsWindow("1h", now), search: "", follow: true, container: "" }),
+    ).toBe("/api/v1/services/s/logs?tail=all&since=2026-12-15T11%3A00%3A00.000Z&follow=1");
+  });
 });
 
 const entry = (patch: Partial<HostnameEntry>): HostnameEntry =>
@@ -623,6 +642,52 @@ describe("domains (spec 10)", () => {
     expect(serviceLine(entry({ service: null }))).toBe("Not connected");
     expect(checkedAtLabel(null)).toBe("Not checked yet");
     expect(checkedAtLabel("2026-11-25T09:05:00.000Z")).toBe("Checked at 09:05");
+  });
+
+  test("the servers' DNS reads at a glance, what needs something first (spec 39)", () => {
+    expect(addressSummary([])).toEqual({ text: "", tone: "idle" });
+    expect(addressSummary(["ready"])).toEqual({ text: "Ready", tone: "ok" });
+    expect(addressSummary(["ready", "ready", "ready"])).toEqual({
+      text: "All 3 ready",
+      tone: "ok",
+    });
+    expect(addressSummary(["ready", "waiting_dns", "ready", "ready"])).toEqual({
+      text: "1 waiting for DNS · 3 ready",
+      tone: "warn",
+    });
+    expect(
+      addressSummary(["not_set_up", "ready", "points_elsewhere", "couldnt_check", "waiting_dns"]),
+    ).toEqual({
+      text: "1 pointing elsewhere · 1 waiting for DNS · 1 couldn't be checked · 1 not set up · 1 ready",
+      tone: "fail",
+    });
+    expect(addressSummary(["not_set_up", "ready"]).tone).toBe("idle");
+
+    const row = (id: string, status: Parameters<typeof addressTone>[0] | null) => ({
+      id,
+      address: status ? { status } : null,
+    });
+    expect(
+      byAttention([
+        row("host", "ready"),
+        row("a", "ready"),
+        row("b", "not_set_up"),
+        row("c", "waiting_dns"),
+        row("d", null),
+        row("e", "points_elsewhere"),
+        row("f", "waiting_dns"),
+      ]).map((each) => each.id),
+    ).toEqual(["e", "c", "f", "b", "host", "a", "d"]);
+
+    expect(addressAbout({ hostname: "*.edge.example.com", status: "ready" })).toBe(
+      "Apps on this server get addresses like web.edge.example.com, with HTTPS. This one DNS record covers all of them.",
+    );
+    expect(addressAbout({ hostname: "*.edge.example.com", status: "waiting_dns" })).toBe(
+      "Once its DNS record points to the server, apps on it get addresses like web.edge.example.com, with HTTPS. One record covers all of them.",
+    );
+    expect(addressAbout({ hostname: "*.edge.example.com", status: "not_set_up" })).toContain(
+      "Once the server is set up",
+    );
   });
 
   test("the canvas's domain card names the record while DNS isn't ready", () => {

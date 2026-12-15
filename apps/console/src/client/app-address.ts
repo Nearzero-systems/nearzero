@@ -1,5 +1,5 @@
 import type { AppAddressView } from "../lib/data/operations-types.ts";
-import { addressTone } from "../lib/domains.ts";
+import { addressAbout, addressSummary, addressTone } from "../lib/domains.ts";
 import { asApiError, callApi } from "./api.ts";
 import { showToast } from "./toasts.ts";
 
@@ -20,6 +20,31 @@ function part<T extends HTMLElement = HTMLElement>(root: HTMLElement, name: stri
   return root.querySelector<T>(`[data-address-${name}]`);
 }
 
+/** Opens or folds a row's record from its "DNS record" button. */
+function setRecordOpen(root: HTMLElement, open: boolean): void {
+  const record = part(root, "fold");
+  const toggle = part<HTMLButtonElement>(root, "toggle");
+  if (!record || !toggle) return;
+  record.hidden = !open;
+  toggle.setAttribute("aria-expanded", String(open));
+}
+
+/** The Domains panel's line at a glance (spec 39.1), from the rows as they now are. */
+function refreshSummary(): void {
+  const summary = document.querySelector<HTMLElement>("[data-auto-summary]");
+  if (!summary) return;
+  const statuses = [
+    ...document.querySelectorAll<HTMLElement>("[data-auto-row] [data-address]"),
+  ].flatMap((row) => {
+    const status = row.dataset.addressStatus as AppAddressView["status"] | undefined;
+    return status ? [status] : [];
+  });
+  const { text, tone } = addressSummary(statuses);
+  summary.dataset.status = tone;
+  const words = summary.querySelector<HTMLElement>("[data-auto-summary-text]");
+  if (words) words.textContent = text;
+}
+
 export function paintAddress(
   root: HTMLElement,
   address: AppAddressView | null,
@@ -36,6 +61,7 @@ export function paintAddress(
   set("server", address.server);
   set("host", address.hostname);
   set("sentence", address.sentence);
+  set("about", addressAbout(address));
   set("hint", address.recordHint);
   const badge = part(root, "badge");
   if (badge) {
@@ -53,16 +79,19 @@ export function paintAddress(
       copy.disabled = text === "";
     }
   }
-  // Folded when nothing needs doing; otherwise open, with no way to fold it away.
-  const fold = part<HTMLDetailsElement>(root, "fold");
-  if (fold) {
-    const wasFixed = fold.hasAttribute("data-fixed");
+  // Folded behind "DNS record" when nothing needs doing; otherwise open, with no way to fold it.
+  const record = part(root, "fold");
+  const toggle = part<HTMLButtonElement>(root, "toggle");
+  if (record && toggle) {
+    const wasFixed = record.hasAttribute("data-fixed");
     if (address.recordFolded) {
-      fold.removeAttribute("data-fixed");
-      if (wasFixed) fold.open = false;
+      record.removeAttribute("data-fixed");
+      toggle.hidden = false;
+      if (wasFixed) setRecordOpen(root, false);
     } else {
-      fold.setAttribute("data-fixed", "");
-      fold.open = true;
+      record.setAttribute("data-fixed", "");
+      toggle.hidden = true;
+      record.hidden = false;
     }
   }
   const check = part<HTMLButtonElement>(root, "check");
@@ -151,6 +180,7 @@ async function checkAgain(root: HTMLElement, button: HTMLButtonElement): Promise
       give.textContent = answer.row.actionLabel;
     }
     paintAddress(root, answer.row.address);
+    refreshSummary();
     if (message) message.textContent = "";
     showToast(answer.message, {
       tone: answer.row.address?.status === "ready" ? "success" : "info",
@@ -165,6 +195,14 @@ async function checkAgain(root: HTMLElement, button: HTMLButtonElement): Promise
 
 export function initAppAddress(): void {
   document.addEventListener("click", (event) => {
+    const toggle = (event.target as Element | null)?.closest<HTMLButtonElement>(
+      "[data-address-toggle]",
+    );
+    const owner = toggle?.closest<HTMLElement>("[data-address]");
+    if (toggle && owner) {
+      setRecordOpen(owner, toggle.getAttribute("aria-expanded") !== "true");
+      return;
+    }
     const button = (event.target as Element | null)?.closest<HTMLButtonElement>(
       "[data-address-check]",
     );

@@ -483,6 +483,182 @@ describe("deploys, domains, servers and deployments, end to end", () => {
     }
   }, 120_000);
 
+  test("structured JSON log lines read as tidy rows that open to every field (spec 38)", async () => {
+    const stamp = (second: number) =>
+      `2026-12-15T05:30:${String(second).padStart(2, "0")}.836412345Z`;
+    const request = (second: number, url: string, status: number, ms: number, msg: string) =>
+      `${stamp(second)} ${JSON.stringify({
+        level: 30,
+        time: stamp(second).replace(/\d{6}Z$/, "Z"),
+        service: "shop-api",
+        name: "shop-api",
+        req: { id: `0735486b-898e-427d-b8be-b92f3e9cb0${second}`, method: "GET", url },
+        res: { statusCode: status },
+        responseTime: ms,
+        msg,
+      })}`;
+    // Enough plain lines first that the box scrolls, for "Jump to latest".
+    const starting = Array.from(
+      { length: 40 },
+      (_, index) => `${stamp(0)} Starting worker ${index + 1}`,
+    );
+    const lines = [
+      ...starting,
+      `${stamp(1)} ${JSON.stringify({ level: 30, time: 1765776601000, msg: "Server listening", port: 4000 })}`,
+      request(18, "/api/threads/6b203c4c5ac943a73573f229/messages", 200, 992, "request completed"),
+      request(19, "/api/projects", 304, 445, "request completed"),
+      request(20, "/api/checkout", 502, 31, "request completed"),
+      request(39, "/api/events", 200, 22244, "request aborted"),
+      `${stamp(40)} ${JSON.stringify({ level: 40, msg: "Slow query", table: "threads", ms: 1250 })}`,
+      `${stamp(41)} ${JSON.stringify({ level: 50, err: { type: "TypeError", message: "Cannot read properties of undefined (reading 'id')", stack: "TypeError: Cannot read properties of undefined (reading 'id')\n    at handler (/app/src/threads.ts:42:17)" }, msg: "Request failed" })}`,
+      `${stamp(42)} Plain text stays as it was`,
+    ];
+    const runner = server?.runner;
+    if (!runner) throw new Error("The deploy test adds the server first.");
+    runner.extraHandlers.set("container.logs", async (_params, write) => {
+      write(`${lines.join("\n")}\n`);
+      return {};
+    });
+    const shots = resolve(CONSOLE_ROOT, "test-artifacts", "38");
+    await mkdir(shots, { recursive: true });
+    try {
+      for (const theme of ["light", "dark", "dusk"] as const) {
+        for (const width of [375, 1280]) {
+          const themed = await browser.newContext({ viewport: { width, height: 900 } });
+          await themed.addInitScript(INSECURE_CONTEXT);
+          await themed.addCookies([
+            { name: "nz_session", value: api.sessionToken(), url: stack.consoleUrl },
+            { name: "nz_theme", value: theme, url: stack.consoleUrl },
+          ]);
+          const view = await themed.newPage();
+          watch(view);
+          await view.goto(`${serviceUrl}/logs`);
+          const box = view.locator("[data-runtime-logs] [data-logs-lines]");
+          await box
+            .locator(".nz-log-line", { hasText: "Plain text stays" })
+            .waitFor({ timeout: 20_000 });
+          const rows = box.locator(".nz-log-entry");
+          expect(await rows.count()).toBe(7);
+          const summaries = (await box.locator(".nz-log-entry > summary").allTextContents()).map(
+            (text) => text.replace(/\s+/g, " ").trim(),
+          );
+          // No raw JSON on any row: the level, the request and the message, in words.
+          for (const summary of summaries) expect(summary).not.toContain('{"');
+          expect(summaries[0]).toMatch(/INFO Server listening port=4000$/);
+          expect(summaries[2]).toMatch(/INFO GET \/api\/projects 304 445 ms request completed$/);
+          expect(summaries[4]).toMatch(/INFO GET \/api\/events 200 22\.2 s request aborted$/);
+          expect(summaries[5]).toMatch(/WARN Slow query table=threads ms=1250$/);
+          expect(summaries[6]).toContain("ERROR Request failed TypeError: Cannot read properties");
+          // The app's name and each request's id stay off the line.
+          expect(summaries.join(" ")).not.toContain("shop-api");
+          expect(summaries.join(" ")).not.toContain("0735486b");
+          // Statuses in the request log's colours; the 502 and the error are marked.
+          expect(
+            await rows.nth(3).locator(".nz-log-status").getAttribute("data-status-class"),
+          ).toBe("5xx");
+          expect(await rows.nth(5).getAttribute("data-level")).toBe("warn");
+          expect(await rows.nth(6).getAttribute("data-level")).toBe("error");
+          const [ok, fail, plain] = await box.evaluate((node) => [
+            getComputedStyle(node.querySelector('[data-status-class="2xx"]') as Element).color,
+            getComputedStyle(node.querySelector('[data-status-class="5xx"]') as Element).color,
+            getComputedStyle(node).color,
+          ]);
+          expect(ok).not.toBe(plain);
+          expect(fail).not.toBe(ok);
+          // A plain line is drawn as before.
+          expect(await box.locator("div.nz-log-line", { hasText: "Plain text" }).count()).toBe(1);
+          // The toolbar (spec 38.3): Show, the level counts, the live dot, icon buttons.
+          const panel = view.locator("[data-runtime-logs]");
+          expect(await panel.locator("[data-logs-show] option:checked").textContent()).toBe(
+            "Last 100 lines",
+          );
+          expect(await panel.locator('[data-logs-count="error"]').textContent()).toBe("1");
+          expect(await panel.locator('[data-logs-count="warn"]').textContent()).toBe("1");
+          expect(["live", "ended"]).toContain(
+            (await panel.locator("[data-logs-live]").getAttribute("data-state")) ?? "",
+          );
+          expect(await panel.locator("[data-logs-copy]").getAttribute("aria-label")).toBe(
+            "Copy the log",
+          );
+          const shown = () =>
+            box.evaluate(
+              (node) =>
+                [...node.children].filter((child) => getComputedStyle(child).display !== "none")
+                  .length,
+            );
+          const total = await shown();
+          // Errors shows only the error line; Warnings only the warning; All everything again.
+          await panel.locator("label.nz-segment", { hasText: "Errors" }).click();
+          expect(await shown()).toBe(1);
+          expect(await box.locator(".nz-log-entry[data-level='error']").isVisible()).toBe(true);
+          if (theme === "light" && width === 1280) {
+            await view.screenshot({
+              path: resolve(shots, "structured-logs-errors-light-1280.png"),
+            });
+          }
+          await panel.locator("label.nz-segment", { hasText: "Warnings" }).click();
+          expect(await shown()).toBe(1);
+          await panel.locator("label.nz-segment", { hasText: /^\s*All\s*$/ }).click();
+          expect(await shown()).toBe(total);
+          // Scrolled up, "Jump to latest" shows; it takes the box back down and goes.
+          const latest = panel.locator("[data-logs-latest]");
+          expect(await latest.isHidden()).toBe(true);
+          await box.evaluate((node) => {
+            node.scrollTop = 0;
+          });
+          await latest.waitFor({ state: "visible" });
+          expect(await latest.textContent()).toBe("Jump to latest");
+          await latest.click();
+          await latest.waitFor({ state: "hidden" });
+          expect(
+            await box.evaluate((node) => node.scrollHeight - node.scrollTop - node.clientHeight),
+          ).toBeLessThan(24);
+          // Clicking a row lists every field, the request's id and the error's stack included.
+          await rows.nth(1).locator("summary").click();
+          const fields = rows.nth(1).locator(".nz-log-fields");
+          await fields.waitFor();
+          if (width === 1280) {
+            // Arranged in columns: a plain line's text, a row's text and its fields all start at
+            // the same place, past the time and the level.
+            const [plainX, rowX, fieldsX, levelX, timeRight] = await box.evaluate((node) => {
+              const textLeft = (element: Element) => {
+                const range = document.createRange();
+                range.selectNodeContents(element);
+                return range.getClientRects()[0]?.left ?? Number.NaN;
+              };
+              const plain = [...node.querySelectorAll("div.nz-log-line--timed")].find((row) =>
+                row.textContent?.includes("Plain text"),
+              );
+              const opened = node.querySelector(".nz-log-entry[open]") as Element;
+              return [
+                textLeft(plain?.querySelector(".nz-log-msg") as Element),
+                textLeft(opened.querySelector(".nz-log-entry-msg") as Element),
+                (opened.querySelector(".nz-log-fields") as Element).getBoundingClientRect().left,
+                (opened.querySelector(".nz-log-lvl") as Element).getBoundingClientRect().left,
+                (opened.querySelector(".nz-log-time") as Element).getBoundingClientRect().right,
+              ];
+            });
+            expect(Math.abs(plainX - rowX)).toBeLessThan(1.5);
+            expect(Math.abs(fieldsX - rowX)).toBeLessThan(1.5);
+            expect(levelX).toBeGreaterThan(timeRight);
+            expect(rowX).toBeGreaterThan(levelX);
+          }
+          expect(await fields.textContent()).toContain("req.id");
+          expect(await fields.textContent()).toContain("0735486b-898e-427d-b8be-b92f3e9cb018");
+          await rows.nth(6).locator("summary").press("Enter");
+          expect(await rows.nth(6).locator(".nz-log-fields").textContent()).toContain(
+            "at handler (/app/src/threads.ts:42:17)",
+          );
+          await box.scrollIntoViewIfNeeded();
+          await view.screenshot({ path: resolve(shots, `structured-logs-${theme}-${width}.png`) });
+          await themed.close();
+        }
+      }
+    } finally {
+      runner.extraHandlers.delete("container.logs");
+    }
+  }, 180_000);
+
   test("Domains → Hostnames switches between custom domains and automatic hostnames in place (spec 32.26)", async () => {
     // web.e2e-zone.test is in the workspace's own zone; no app has an automatic hostname, since
     // the zone was every environment's default before web was deployed.
@@ -549,10 +725,10 @@ describe("deploys, domains, servers and deployments, end to end", () => {
     expect(await page.evaluate(() => (window as unknown as { __domains?: number }).__domains)).toBe(
       1,
     );
-    // The card's own buttons still work here: Show DNS record opens the host's record.
+    // The card's own buttons still work here: "DNS record" opens the host's record.
     const host = automatic.locator("[data-auto-row]").first();
-    if (await host.locator("summary", { hasText: "Show DNS record" }).isVisible()) {
-      await host.locator("summary", { hasText: "Show DNS record" }).click();
+    if (await host.locator("[data-address-toggle]").isVisible()) {
+      await host.locator("[data-address-toggle]").click();
       await host.locator(".nz-address-record").waitFor();
     }
 

@@ -34,7 +34,7 @@ describe("the kind of an address", () => {
         "100.63.255.255",
         "100.128.0.1",
         "203.0.113.7",
-        "65.1.243.111",
+        "198.51.100.7",
         "8.8.8.8",
       ].map((address) => [address, addressKind(address)]),
     );
@@ -54,7 +54,7 @@ describe("the kind of an address", () => {
       "100.63.255.255": "public",
       "100.128.0.1": "public",
       "203.0.113.7": "public",
-      "65.1.243.111": "public",
+      "198.51.100.7": "public",
       "8.8.8.8": "public",
     });
   });

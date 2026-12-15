@@ -1,6 +1,6 @@
 import { browserCopyEnvironment, COPY_REFUSED_MESSAGE, copyText } from "../lib/copy-text.ts";
 import { plainLog } from "../lib/log-text.ts";
-import { logsUrl } from "../lib/runtime-rules.ts";
+import { logsUrl, logsWindow } from "../lib/runtime-rules.ts";
 import { asApiError, callApi } from "./api.ts";
 import { logLineElement } from "./log-lines.ts";
 import { showToast } from "./toasts.ts";
@@ -14,6 +14,9 @@ import { showToast } from "./toasts.ts";
  * The Compose page's section (`data-logs-pick`) waits for a container to be picked: until then
  * the box says so and its tools stay hidden. A project's Logs page (`data-logs-plain`) says the
  * same things without naming a server or its runner, as project pages name no servers.
+ * The toolbar (spec 38.3): Show picks the last lines or a recent window; the level filter shows
+ * only the error or warning lines already in the box, with their counts; a dot says whether the
+ * stream is live; scrolled up, "Jump to latest" (with how many lines came since) goes back down.
  */
 
 interface Stream {
@@ -22,7 +25,24 @@ interface Stream {
   /** The line still being written (no newline yet). */
   partial: string;
   timer: number | undefined;
+  /** Lines that came while the box was scrolled up. */
+  unseen: number;
 }
+
+type LiveState = "connecting" | "live" | "reconnecting" | "ended" | "stopped";
+
+const LIVE_TEXT: Record<LiveState, string> = {
+  connecting: "Connecting",
+  live: "Live",
+  reconnecting: "Reconnecting",
+  ended: "Ended",
+  stopped: "Disconnected",
+};
+
+const NONE_TEXT: Record<string, string> = {
+  error: "No errors in the lines shown.",
+  warn: "No warnings in the lines shown.",
+};
 
 const streams = new WeakMap<HTMLElement, Stream>();
 const MAX_SHOWN = 2_000_000;
@@ -50,12 +70,69 @@ function setStatus(panel: HTMLElement, text: string): void {
   if (slot) slot.textContent = plainText(panel, text, PLAIN_AWAY);
 }
 
+function setLive(panel: HTMLElement, state: LiveState): void {
+  const live = el(panel, "[data-logs-live]");
+  if (!live) return;
+  live.dataset.state = state;
+  const text = live.querySelector("[data-logs-live-text]");
+  if (text) text.textContent = LIVE_TEXT[state];
+}
+
+/** The level filter's counts, and the box's line when the filter leaves nothing to show. */
+function refreshLevels(panel: HTMLElement): void {
+  const box = el(panel, "[data-logs-lines]");
+  if (!box) return;
+  for (const level of ["error", "warn"]) {
+    const count = el(panel, `[data-logs-count="${level}"]`);
+    if (count) {
+      const found = box.querySelectorAll(`:scope > [data-level="${level}"]`).length;
+      count.textContent = found.toLocaleString("en-US");
+      count.toggleAttribute("data-some", found > 0);
+    }
+  }
+  const show = box.dataset.show ?? "";
+  const none = show !== "" && box.querySelector(`:scope > [data-level="${show}"]`) === null;
+  if (none) box.dataset.empty = NONE_TEXT[show] ?? "";
+  else delete box.dataset.empty;
+}
+
+function atBottom(box: HTMLElement): boolean {
+  return box.scrollHeight - box.scrollTop - box.clientHeight < 24;
+}
+
+/** "Jump to latest", or how many lines came since, while the box is scrolled up. */
+function refreshLatest(panel: HTMLElement, stream: Stream | undefined): void {
+  const box = el(panel, "[data-logs-lines]");
+  const button = el<HTMLButtonElement>(panel, "[data-logs-latest]");
+  if (!box || !button) return;
+  if (atBottom(box)) {
+    if (stream) stream.unseen = 0;
+    button.hidden = true;
+    return;
+  }
+  const unseen = stream?.unseen ?? 0;
+  button.textContent =
+    unseen > 0
+      ? `${unseen.toLocaleString("en-US")} new line${unseen === 1 ? "" : "s"}`
+      : "Jump to latest";
+  button.hidden = false;
+}
+
+const watched = new WeakSet<HTMLElement>();
+
+function watchScroll(panel: HTMLElement): void {
+  const box = el(panel, "[data-logs-lines]");
+  if (!box || watched.has(box)) return;
+  watched.add(box);
+  box.addEventListener("scroll", () => refreshLatest(panel, streams.get(panel)), { passive: true });
+}
+
 function write(panel: HTMLElement, stream: Stream, text: string): void {
   const box = el(panel, "[data-logs-lines]");
   if (!box) return;
   stream.text += text;
   if (stream.text.length > MAX_SHOWN) stream.text = stream.text.slice(-MAX_SHOWN);
-  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 24;
+  const wasAtBottom = atBottom(box);
   box.querySelector('[data-partial="true"]')?.remove();
   const parts = (stream.partial + text).replace(/\r\n/g, "\n").split("\n");
   stream.partial = parts.pop() ?? "";
@@ -66,8 +143,15 @@ function write(panel: HTMLElement, stream: Stream, text: string): void {
     rows.push(open);
   }
   box.append(...rows);
+  // Plain lines keep the level's column empty once structured ones are here (spec 38).
+  if (!box.hasAttribute("data-structured") && rows.some((row) => row.matches(".nz-log-entry"))) {
+    box.dataset.structured = "";
+  }
   while (box.childElementCount > MAX_ROWS) box.firstElementChild?.remove();
-  if (atBottom) box.scrollTop = box.scrollHeight;
+  if (wasAtBottom) box.scrollTop = box.scrollHeight;
+  else stream.unseen += parts.length;
+  refreshLevels(panel);
+  refreshLatest(panel, stream);
 }
 
 function stop(stream: Stream | undefined): void {
@@ -84,7 +168,7 @@ function waitingForPick(panel: HTMLElement): boolean {
   if (picked !== "") return false;
   const previous = streams.get(panel);
   stop(previous);
-  streams.set(panel, { source: null, text: "", partial: "", timer: previous?.timer });
+  streams.set(panel, { source: null, text: "", partial: "", timer: previous?.timer, unseen: 0 });
   const box = el(panel, "[data-logs-lines]");
   if (box) box.textContent = box.dataset.logsPlaceholder ?? "";
   setStatus(panel, "");
@@ -97,23 +181,32 @@ function open(panel: HTMLElement): void {
   if (waitingForPick(panel)) return;
   const previous = streams.get(panel);
   stop(previous);
-  const stream: Stream = { source: null, text: "", partial: "", timer: previous?.timer };
+  const stream: Stream = { source: null, text: "", partial: "", timer: previous?.timer, unseen: 0 };
   streams.set(panel, stream);
   const box = el(panel, "[data-logs-lines]");
-  if (box) box.textContent = "";
+  if (box) {
+    box.textContent = "";
+    delete box.dataset.structured;
+  }
+  watchScroll(panel);
+  refreshLevels(panel);
+  refreshLatest(panel, stream);
   const url = logsUrl(serviceId, {
-    tail: el<HTMLSelectElement>(panel, "[data-logs-tail]")?.value ?? "100",
-    since: el<HTMLInputElement>(panel, "[data-logs-since]")?.value ?? "",
+    ...logsWindow(el<HTMLSelectElement>(panel, "[data-logs-show]")?.value ?? "100"),
     search: el<HTMLInputElement>(panel, "[data-logs-search]")?.value ?? "",
     // Always live: the log keeps streaming new lines (Follow was taken out, 2026-12-15).
     follow: true,
     container: el<HTMLSelectElement>(panel, "[data-logs-container]")?.value ?? "",
   });
-  setStatus(panel, "Connecting…");
+  setStatus(panel, "");
+  setLive(panel, "connecting");
   const source = new EventSource(url, { withCredentials: true });
   stream.source = source;
   let received = false;
-  source.addEventListener("open", () => setStatus(panel, ""));
+  source.addEventListener("open", () => {
+    setStatus(panel, "");
+    setLive(panel, "live");
+  });
   source.addEventListener("output", (event) => {
     received = true;
     try {
@@ -129,6 +222,7 @@ function open(panel: HTMLElement): void {
         message: string;
       };
       setStatus(panel, data.connected ? "" : plainText(panel, data.message, PLAIN_LOST));
+      setLive(panel, data.connected ? "live" : "reconnecting");
     } catch {
       // Ignore.
     }
@@ -146,6 +240,7 @@ function open(panel: HTMLElement): void {
   });
   source.addEventListener("end", (event) => {
     stop(stream);
+    setLive(panel, "ended");
     let message = received ? "" : "No output yet.";
     try {
       const data = JSON.parse((event as MessageEvent).data) as { error: string | null };
@@ -156,8 +251,10 @@ function open(panel: HTMLElement): void {
     setStatus(panel, message);
   });
   source.addEventListener("error", () => {
+    if (source.readyState === EventSource.CONNECTING) setLive(panel, "reconnecting");
     if (source.readyState === EventSource.CLOSED) {
       stop(stream);
+      setLive(panel, "stopped");
       // Ask the runtime endpoint why, in the API's words ("The runner on … isn't connected").
       void callApi("GET", `/services/${encodeURIComponent(serviceId)}/runtime`).then(
         () => setStatus(panel, "The log stream closed. Change a filter to open it again."),
@@ -235,6 +332,19 @@ export function initRuntimeLogs(): void {
     const panel = target?.closest<HTMLElement>("[data-runtime-logs]");
     if (!panel || !target?.matches("select, input")) return;
     if (target.matches("[data-logs-search]")) return;
+    if (target.matches("[data-logs-level]")) {
+      // The level filter only shows or hides lines already in the box.
+      const box = el(panel, "[data-logs-lines]");
+      if (box) {
+        const show = (target as HTMLInputElement).value;
+        if (show) box.dataset.show = show;
+        else delete box.dataset.show;
+        refreshLevels(panel);
+        box.scrollTop = box.scrollHeight;
+        refreshLatest(panel, streams.get(panel));
+      }
+      return;
+    }
     open(panel);
   });
   document.addEventListener("input", (event) => {
@@ -255,6 +365,10 @@ export function initRuntimeLogs(): void {
       showToast(ok ? "Logs copied" : COPY_REFUSED_MESSAGE, { tone: ok ? "success" : "error" });
     } else if (target?.closest("[data-logs-download]")) {
       download(panel);
+    } else if (target?.closest("[data-logs-latest]")) {
+      const box = el(panel, "[data-logs-lines]");
+      if (box) box.scrollTop = box.scrollHeight;
+      refreshLatest(panel, streams.get(panel));
     }
   });
 }

@@ -37,7 +37,7 @@ function server(patch: Partial<ServerRecord> = {}): ServerRecord {
     id: "srv_1",
     name: "Nolimit",
     description: "Shop and API, Frankfurt.",
-    address: "65.1.243.111",
+    address: "198.51.100.7",
     port: 22,
     sshUser: "ubuntu",
     sshKey: { id: "key_1", name: "deploy" },
@@ -103,8 +103,8 @@ describe("a server's status, in one set of words (spec 32.1)", () => {
   });
 
   test("the header's address and user, with the port only when it isn't 22", () => {
-    expect(serverSignIn(server())).toBe("ubuntu@65.1.243.111");
-    expect(serverSignIn(server({ port: 2222 }))).toBe("ubuntu@65.1.243.111:2222");
+    expect(serverSignIn(server())).toBe("ubuntu@198.51.100.7");
+    expect(serverSignIn(server({ port: 2222 }))).toBe("ubuntu@198.51.100.7:2222");
   });
 });
 
@@ -113,15 +113,15 @@ describe("the server's card (spec 9.1, 32.2)", () => {
     expect(serverCardModel(server())).toEqual({
       label: "Ready",
       tone: "ok",
-      signIn: "ubuntu@65.1.243.111",
-      meta: "65.1.243.111 · 2 services",
-      title: "ubuntu@65.1.243.111\nShop and API, Frankfurt.\n2 services · Key deploy",
+      signIn: "ubuntu@198.51.100.7",
+      meta: "198.51.100.7 · 2 services",
+      title: "ubuntu@198.51.100.7\nShop and API, Frankfurt.\n2 services · Key deploy",
       error: null,
       offerSetup: false,
       runnerUpdate: null,
       offerRunnerUpdate: false,
     });
-    expect(serverCardModel(server({ services: 1 })).meta).toBe("65.1.243.111 · 1 service");
+    expect(serverCardModel(server({ services: 1 })).meta).toBe("198.51.100.7 · 1 service");
   });
 
   test("a failed setup shows its error; one running again doesn't show the old one", () => {

@@ -1,0 +1,72 @@
+---
+import { LOG_WINDOWS } from "../../lib/runtime-rules.ts";
+import Button from "../ui/Button.astro";
+import Icon from "../ui/Icon.astro";
+
+/**
+ * The Logs toolbar (spec 38.3), the same on a service's Logs, a project's App output and the
+ * Compose page, and in the look of the Requests view's toolbar: the search first, then the
+ * container (when there are several), Show (the last lines or a recent window), the level filter
+ * with its counts, whether the stream is live, and Copy and Download as icon buttons.
+ * client/runtime-logs.ts runs it.
+ */
+interface Props {
+  id: string;
+  /** The service page's picker, shown when the service has several containers. */
+  containerPicker?: boolean;
+  /** Compose: hidden until a container is picked. */
+  hidden?: boolean;
+  class?: string;
+  [key: `data-${string}`]: unknown;
+}
+
+const { id, containerPicker = false, hidden = false, class: className, ...rest } = Astro.props;
+---
+
+<div class:list={["nz-logs-tools", className]} hidden={hidden} {...rest}>
+  <label class="nz-logs-find">
+    <span class="nz-visually-hidden">Search the log</span>
+    <input type="search" class="nz-input nz-input--filled" placeholder="Search the log…" data-logs-search autocomplete="off" />
+  </label>
+  {
+    containerPicker && (
+      <label class="nz-logs-select" data-logs-container-wrap hidden>
+        <span class="nz-visually-hidden">Container</span>
+        <span class="nz-select-wrap">
+          <select class="nz-select nz-select--toolbar" data-logs-container aria-label="Container">
+            <option value="">Current container</option>
+          </select>
+          <Icon name="chevron-down" />
+        </span>
+      </label>
+    )
+  }
+  <label class="nz-logs-select">
+    <span class="nz-visually-hidden">Show</span>
+    <span class="nz-select-wrap">
+      <select class="nz-select nz-select--toolbar" data-logs-show aria-label="Show">
+        {LOG_WINDOWS.map((window, index) => <option value={window.value} selected={index === 0}>{window.label}</option>)}
+      </select>
+      <Icon name="chevron-down" />
+    </span>
+  </label>
+  <div class="nz-segmented nz-range-group nz-logs-levels" role="radiogroup" aria-label="Level">
+    <label class="nz-segment"><input type="radio" name={`nz-logs-level-${id}`} value="" checked data-logs-level />All</label>
+    <label class="nz-segment">
+      <input type="radio" name={`nz-logs-level-${id}`} value="error" data-logs-level />Errors
+      <span class="nz-count" data-logs-count="error">0</span>
+    </label>
+    <label class="nz-segment">
+      <input type="radio" name={`nz-logs-level-${id}`} value="warn" data-logs-level />Warnings
+      <span class="nz-count" data-logs-count="warn">0</span>
+    </label>
+  </div>
+  <span class="nz-logs-live" data-logs-live data-state="connecting" aria-live="polite">
+    <span class="nz-logs-live-dot" aria-hidden="true"></span>
+    <span data-logs-live-text>Connecting</span>
+  </span>
+  <span class="nz-logs-actions">
+    <Button variant="icon" icon="copy" label="Copy the log" data-logs-copy />
+    <Button variant="icon" icon="download" label="Download the log" data-logs-download />
+  </span>
+</div>

@@ -30,12 +30,13 @@ The Domains page's automatic hostname panel and the server dialog's app address 
 - **One line per server:** its name, the hostname its apps get (`*.nolimit.example.com`), and one plain status:
   - **Ready:** "Apps on Nolimit get addresses like web.nolimit.example.com, with HTTPS."
   - **Waiting for DNS:** "Add one DNS record so apps on Nolimit get their own address." It shows the record (type A, name, value, each with Copy) and "Check again".
-  - **Points elsewhere:** "*.nolimit.example.com points to 203.0.113.9, not to Nolimit (65.1.243.111). Change the record's value to 65.1.243.111." It also gets Copy and "Check again".
+  - **Points elsewhere:** "*.nolimit.example.com points to 203.0.113.9, not to Nolimit (198.51.100.7). Change the record's value to 198.51.100.7." It also gets Copy and "Check again".
   - **Not set up:** "This server needs setup before its apps get addresses."
   - **Couldn't check:** when the DNS lookup itself fails, the line says so, with "Check again". Proxied records and IPv6-only records get their own sentence under Points elsewhere.
 - **The record stays hidden when nothing needs doing.** When a server is Ready, its record sits behind "Show DNS record".
 - **Short help.** The long "About HTTPS" text becomes one sentence: "Certificates are free, come from Let's Encrypt, and renew on their own." A "Learn more" link opens the docs.
 - **Phones.** The panel works at phone width. The record's fields stack, and each keeps its Copy button.
+- **Its look** changed in spec 39: a title of its own with an ⓘ, a line at a glance, the rows that need something first, and one aligned line per server.
 
 ## 32.4 Sidebar icons animate
 
