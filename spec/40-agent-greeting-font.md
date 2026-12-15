@@ -4,7 +4,7 @@ The owner's request after 1.4.4, with a screenshot of the Agent's empty chat in 
 
 nearzero.dev sets its headlines in Bricolage Grotesque, weight 600, tracking -0.045em, with the second half in soft blue (#7b9bff), upright. Dusk's greeting was Instrument Serif with an italic second line.
 
-- **Dusk's Agent greeting** is now the landing's headline type: Bricolage Grotesque 600, tracking -0.045em, line height 0.95, balanced lines, centred, fluid from 34px to 72px with the box's width; the second line in `accent-soft` (#7b9bff in Dusk, the landing's soft blue), upright.
+- **Dusk's Agent greeting** is now the landing's headline type: Bricolage Grotesque 600, tracking -0.045em, line height 1, balanced lines, centred, fluid from 30px to 46px with the box's width (smaller than the landing's hero, at the owner's request, so it sits as a greeting over the box); the second line in `accent-soft` (#7b9bff in Dusk, the landing's soft blue), upright.
 - On phones it stays left-aligned over the box (21.10, B3-28).
 - The font is self-hosted like the console's others (`@fontsource-variable/bricolage-grotesque` 5.3.2, the version the site uses, OFL-1.1, listed in THIRD_PARTY_NOTICES) and loads only on a page that draws it.
 - Light and Dark keep their Space Grotesk greeting; page titles keep Instrument Serif (21.4).

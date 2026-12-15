@@ -79,7 +79,7 @@ Accent and Dusk-only tokens (the accent row values are Dusk's; Light and Dark di
 | Code, terminals, logs | System monospace | Geist Mono (variable) |
 | Small print: sidebar section labels, uppercase eyebrows (DOMAIN, STATUS), session times, composer hint, live timers | Interface font | Geist Mono 11px; uppercase labels tracked 0.08 to 0.1em, sidebar labels in `text-faint` |
 | Page titles | Interface font, bold | Instrument Serif regular, 26px, weight 400, tracking -0.01em, line height 1.1 |
-| Agent greeting (empty chat) | Interface font, two lines | The landing's headline type (spec 40): Bricolage Grotesque 600, fluid 34px to 72px, line height 0.95, tracking -0.045em, centered; the second line in `accent-soft`, upright |
+| Agent greeting (empty chat) | Interface font, two lines | The landing's headline type (spec 40): Bricolage Grotesque 600, fluid 30px to 46px, line height 1, tracking -0.045em, centered; the second line in `accent-soft`, upright |
 
 Rule: serif only for big headlines. Body and small text stay in Geist.
 
