@@ -752,12 +752,13 @@ describe("HTTP/3 when UDP 443 is taken (R3-22)", () => {
     expect(
       await HOST.must("docker inspect -f '{{json .HostConfig.PortBindings}}' nearzero-router"),
     ).not.toContain("8443/udp");
-    // It serves HTTPS all the same.
+    // It serves HTTPS all the same: a request to the IP address, not a domain, gets the router's
+    // own 403 (spec 35.1).
     expect(
       (
         await HOST.exec("curl -sk -o /dev/null -w '%{http_code}' --max-time 5 https://127.0.0.1/")
       ).out.trim(),
-    ).toBe("404");
+    ).toBe("403");
     const host = await eventually(
       "the host's details to say HTTP/3 is off",
       async () => {
