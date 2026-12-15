@@ -55,6 +55,7 @@ Status: draft for the owner's review, written 2026-11-25 against the behavior of
 | 37 | [37-firewall-and-request-logs.md](37-firewall-and-request-logs.md) | After 1.4.1 (2026-12-14): request logs on every server, then Firewall rules that save and publish, then the router applying them |
 | 38 | [38-structured-log-lines.md](38-structured-log-lines.md) | After 1.4.3 (2026-12-15): a structured logger's JSON lines drawn as their level, request, message and short fields, opening to every field; one Logs toolbar with Show, a level filter and a live dot |
 | 39 | [39-automatic-hostnames-readable.md](39-automatic-hostnames-readable.md) | After 1.4.3 (2026-12-15): Automatic hostnames easier to read: "DNS for each server" with an ⓘ and a line at a glance, rows that need something first, one aligned line per server with an ⓘ, and the record as a small table only where something needs doing |
+| 40 | [40-agent-greeting-font.md](40-agent-greeting-font.md) | After 1.4.4 (2026-12-15): Dusk's Agent greeting in the landing's headline type, Bricolage Grotesque 600 with the second line in soft blue, upright |
 
 ## Changes from today's product at a glance
 
