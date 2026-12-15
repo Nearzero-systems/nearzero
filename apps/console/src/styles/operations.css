@@ -185,6 +185,122 @@
     background: color-mix(in srgb, var(--nz-warn-dot) 7%, transparent);
   }
 
+  /* Structured log lines (spec 38): a JSON line from a structured logger drawn as its level, its
+     request (method, path, status in the request log's colours, time taken), its message and a
+     few short fields, one row that opens to list every field. Flat: a 1px line beside the list. */
+  .nz-log-entry > summary {
+    display: block;
+    list-style: none;
+    cursor: pointer;
+    border-radius: 3px;
+  }
+
+  .nz-log-entry > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .nz-log-entry > summary.nz-log-line--timed {
+    display: grid;
+  }
+
+  .nz-log-entry > summary:hover {
+    background: var(--nz-hover);
+  }
+
+  .nz-log-entry > summary:focus-visible {
+    outline: 2px solid var(--nz-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .nz-log-lvl {
+    display: inline-block;
+    min-width: 5ch;
+    font-weight: 600;
+    color: var(--nz-ansi-4);
+  }
+
+  .nz-log-lvl[data-lvl="trace"],
+  .nz-log-lvl[data-lvl="debug"] {
+    color: var(--nz-text-faint);
+  }
+
+  .nz-log-lvl[data-lvl="warn"] {
+    color: var(--nz-warn);
+  }
+
+  .nz-log-lvl[data-lvl="error"],
+  .nz-log-lvl[data-lvl="fatal"] {
+    color: var(--nz-fail);
+  }
+
+  .nz-log-method,
+  .nz-log-status {
+    font-weight: 600;
+  }
+
+  /* The short pieces stay whole when a row wraps; only the path and the words may break. */
+  .nz-log-lvl,
+  .nz-log-method,
+  .nz-log-status,
+  .nz-log-dur {
+    white-space: nowrap;
+  }
+
+  .nz-log-status[data-status-class="2xx"] {
+    color: var(--nz-ok);
+  }
+
+  .nz-log-status[data-status-class="3xx"] {
+    color: var(--nz-run);
+  }
+
+  .nz-log-status[data-status-class="4xx"] {
+    color: var(--nz-warn);
+  }
+
+  .nz-log-status[data-status-class="5xx"],
+  .nz-log-error {
+    color: var(--nz-fail);
+  }
+
+  .nz-log-dur,
+  .nz-log-text--quiet,
+  .nz-log-k {
+    color: var(--nz-text-dim);
+  }
+
+  .nz-log-fields {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    column-gap: 16px;
+    margin: 2px 0 8px 2ch;
+    padding: 4px 0 4px 12px;
+    border-left: 1px solid var(--nz-line);
+  }
+
+  .nz-log-fields dt {
+    color: var(--nz-text-dim);
+  }
+
+  .nz-log-fields dd {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  /* Phones: each field's name over its value, so values keep the width. */
+  @media (max-width: 639.98px) {
+    .nz-log-fields {
+      grid-template-columns: minmax(0, 1fr);
+      margin-left: 0;
+      padding-left: 10px;
+    }
+
+    .nz-log-fields dd + dt {
+      margin-top: 4px;
+    }
+  }
+
   .nz-ansi-bold {
     font-weight: 700;
   }

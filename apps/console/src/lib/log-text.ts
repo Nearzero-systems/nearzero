@@ -8,9 +8,12 @@
  *   palette and stays legible in both tones); every other escape code and control character goes;
  * - the last state of a line a progress bar redrew;
  * - its leading timestamp, if any, apart, so the box can show a short local time;
- * - a level ("error" or "warn") when the line plainly says so, for a quiet marker.
+ * - a level ("error" or "warn") when the line plainly says so, for a quiet marker;
+ * - for a JSON line from a structured logger, its fields read out (lib/log-json.ts, spec 38).
  * Copy and Download use `plainLog`: the same text without codes, timestamps kept in full.
  */
+
+import { type StructuredLog, structuredLog } from "./log-json.ts";
 
 export interface LogStyle {
   /** A colour of the 16 (0–7 normal, 8–15 bright), or null for the box's own. */
@@ -35,6 +38,8 @@ export interface LogLine {
   /** The line's text without codes or its timestamp. */
   plain: string;
   level: "error" | "warn" | null;
+  /** The line read as a structured logger's JSON, or null. */
+  structured: StructuredLog | null;
 }
 
 /** CSI (colours, cursor moves), OSC (titles, links), 8-bit CSI and the short escapes. */
@@ -234,7 +239,22 @@ export function parseLogLine(raw: string): LogLine {
   }
   const segments = logSegments(text);
   const plain = segments.map((segment) => segment.text).join("");
-  return { stamp, at, segments, plain, level: logLevel(plain) };
+  const structured = structuredLog(plain);
+  if (!structured) return { stamp, at, segments, plain, level: logLevel(plain), structured };
+  // A JSON line with no timestamp before it (a build log, a file) takes its own time.
+  if (!at && structured.at) {
+    at = structured.at;
+    stamp = structured.at.toISOString();
+  }
+  const level =
+    structured.level === "error" || structured.level === "fatal"
+      ? "error"
+      : structured.level === "warn"
+        ? "warn"
+        : structured.level === null && structured.error
+          ? "error"
+          : null;
+  return { stamp, at, segments, plain, level, structured };
 }
 
 /** A log without codes or control characters, for Copy and Download; timestamps stay. */

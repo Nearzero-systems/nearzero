@@ -1,12 +1,16 @@
-import { type LogSegment, parseLogLine, shortLogTime } from "../lib/log-text.ts";
+import { statusClassOf } from "@nearzero/shared/browser";
+import type { StructuredLog } from "../lib/log-json.ts";
+import { type LogLine, type LogSegment, parseLogLine, shortLogTime } from "../lib/log-text.ts";
 
 /**
  * Draws one log line (spec 32.32): a short local time when the line starts with a timestamp (the
  * full one in its tooltip), then its text in the app's own colours, from the console's palette.
- * Everything goes in as text, never as markup.
+ * A structured logger's JSON line (spec 38) is drawn as its level, request, message and short
+ * fields instead, and opens to show every field. Everything goes in as text, never as markup.
  */
 export function logLineElement(raw: string, className = "nz-log-line"): HTMLElement {
   const line = parseLogLine(raw);
+  if (line.structured) return structuredLineElement(line, line.structured, className);
   const row = document.createElement("div");
   row.className = className;
   if (line.level) row.dataset.level = line.level;
@@ -25,6 +29,93 @@ export function logLineElement(raw: string, className = "nz-log-line"): HTMLElem
   }
   if (!row.textContent) row.append(" ");
   return row;
+}
+
+const LEVEL_LABELS = {
+  trace: "TRACE",
+  debug: "DEBUG",
+  info: "INFO",
+  warn: "WARN",
+  error: "ERROR",
+  fatal: "FATAL",
+} as const;
+
+function span(className: string, text: string): HTMLSpanElement {
+  const piece = document.createElement("span");
+  piece.className = className;
+  piece.textContent = text;
+  return piece;
+}
+
+/**
+ * One structured line: a <details> whose summary is the row (time, level, method, path, status,
+ * time taken, message, error, short fields) and whose body lists every field.
+ */
+function structuredLineElement(
+  line: LogLine,
+  entry: StructuredLog,
+  className: string,
+): HTMLElement {
+  const details = document.createElement("details");
+  details.className = `${className} nz-log-entry`;
+  if (line.level) details.dataset.level = line.level;
+  const summary = document.createElement("summary");
+  summary.className = "nz-log-entry-row";
+  const message = document.createElement("span");
+  message.className = "nz-log-msg nz-log-entry-msg";
+  if (line.stamp && line.at) {
+    summary.classList.add("nz-log-line--timed");
+    const time = span("nz-log-time", shortLogTime(line.at));
+    time.title = line.stamp;
+    summary.append(time, message);
+  } else {
+    summary.append(message);
+  }
+  const pieces: HTMLElement[] = [];
+  if (entry.level) {
+    const level = span("nz-log-lvl", LEVEL_LABELS[entry.level]);
+    level.dataset.lvl = entry.level;
+    pieces.push(level);
+  }
+  const http = entry.http;
+  if (http) {
+    if (http.method) pieces.push(span("nz-log-method", http.method));
+    if (http.path) pieces.push(span("nz-log-path", http.path));
+    if (http.status !== null) {
+      const status = span("nz-log-status", String(http.status));
+      const kind = statusClassOf(http.status);
+      if (kind) status.dataset.statusClass = kind;
+      pieces.push(status);
+    }
+    if (http.duration) pieces.push(span("nz-log-dur", http.duration));
+  }
+  if (entry.message) {
+    pieces.push(span(http ? "nz-log-text nz-log-text--quiet" : "nz-log-text", entry.message));
+  }
+  if (entry.error) pieces.push(span("nz-log-error", entry.error));
+  for (const extra of entry.extras) {
+    const field = span("nz-log-kv", "");
+    field.append(span("nz-log-k", `${extra.key}=`), extra.value);
+    pieces.push(field);
+  }
+  // Real spaces between the pieces, so a selected line copies as words.
+  pieces.forEach((piece, index) => {
+    if (index > 0) message.append(" ");
+    message.append(piece);
+  });
+  if (!message.textContent) message.append(line.plain);
+
+  const fields = document.createElement("dl");
+  fields.className = "nz-log-fields";
+  for (const field of entry.fields) {
+    const term = document.createElement("dt");
+    term.textContent = field.key;
+    const value = document.createElement("dd");
+    value.textContent = field.value;
+    fields.append(term, value);
+  }
+  details.append(summary, fields);
+  return details;
 }
 
 function appendSegments(parent: HTMLElement, segments: LogSegment[]): void {

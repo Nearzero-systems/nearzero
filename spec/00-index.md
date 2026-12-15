@@ -53,6 +53,7 @@ Status: draft for the owner's review, written 2026-11-25 against the behavior of
 | 35 | [35-ip-block-chat-filters.md](35-ip-block-chat-filters.md) | After 1.3.0 (2026-12-12): requests to a server's IP address refused and not recorded, a friendlier Agent chat, tidier Analytics filters (one line since 2026-12-14) |
 | 36 | [36-server-cleanup-now.md](36-server-cleanup-now.md) | After 1.4.0 (2026-12-13): Clean up now on every server, removing stopped containers Nearzero doesn't manage after listing them |
 | 37 | [37-firewall-and-request-logs.md](37-firewall-and-request-logs.md) | After 1.4.1 (2026-12-14): request logs on every server, then Firewall rules that save and publish, then the router applying them |
+| 38 | [38-structured-log-lines.md](38-structured-log-lines.md) | After 1.4.3 (2026-12-15): a structured logger's JSON lines drawn as their level, request, message and short fields, opening to every field |
 
 ## Changes from today's product at a glance
 
