@@ -486,6 +486,7 @@ export const removeServerCapability = defineCapability({
     const existing = await ctx.services.db
       .selectFrom("service")
       .select("id")
+      .where("preview_of", "is", null)
       .where("server_id", "=", server.id)
       .execute();
     if (existing.length > 0) await refuse(existing.map((row) => row.id));

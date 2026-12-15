@@ -15,7 +15,7 @@ Rules:
 - No IP-based wildcard services (no hostnames built from the server's IP). With no domain at all, apps run without a public address and the console says how to get one.
 - Generated labels are short random strings (for example `a3f9c2b1`), never the service name, under the platform domain.
 - A hostname whose last label is all digits or `0x…` hex is refused (browsers read it as an IP address); digits elsewhere are fine (`123.example.com` is valid). Labels Nearzero derives from names get `server-` (server labels) or `app-` (service names in managed zones) in front when they start with a digit.
-- Removing a hostname stops it serving at once; its issued certificate stays in the router's store until it expires and is never used again.
+- Removing a hostname stops it serving at once. Its issued certificate stays in the router's store and is never served again; the router still renews it, since it renews every stored certificate whether or not a router uses it. Taking it out needs the router stopped, so Nearzero doesn't yet (33.1 Open).
 - The certificate contact email set under About Nearzero is the one the router uses for new certificates.
 
 ## 10.2 Per-server hostnames

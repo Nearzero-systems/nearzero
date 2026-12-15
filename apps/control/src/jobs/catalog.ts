@@ -8,6 +8,7 @@ import { runDeployJob } from "../deploys/job.ts";
 import { pruneDeploymentsJob } from "../deploys/retention.ts";
 import { pruneIdentityRecords } from "../identity/maintenance.ts";
 import { finalizeJob, moveJob } from "../migration/move-job.ts";
+import { removePreviewJob } from "../previews/lifecycle.ts";
 import { pruneServerMetrics } from "../runners/metrics.ts";
 import { cleanupRunJob, cleanupTickJob } from "../server-setup/cleanup.ts";
 import { runSetupJob } from "../server-setup/job.ts";
@@ -32,6 +33,7 @@ export function createJobCatalog(services: ControlServices): AnyJobDefinition[] 
     pruneFinishedJobs,
     pruneIdentityRecords,
     removeServicesJob(runnerTeardown(services)),
+    removePreviewJob(services, runnerTeardown(services)),
     pruneServerMetrics,
     runDeployJob(services),
     pruneDeploymentsJob,

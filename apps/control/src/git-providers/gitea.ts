@@ -245,11 +245,43 @@ export class GiteaClient implements ProviderClient {
       json: {
         type: "gitea",
         config: { url, content_type: "json", secret },
-        events: ["push"],
+        // Pull request previews (spec 33.1); ignored while the app has them off.
+        events: ["push", "pull_request", "pull_request_sync"],
         active: true,
       },
     });
     return String(answer.json?.id ?? "");
+  }
+
+  /** A comment on the pull request, with the connected token (spec 33.1); see ProviderClient. */
+  async upsertPullRequestComment(
+    repository: string,
+    number: number,
+    body: string,
+    commentId: string | null,
+  ): Promise<string> {
+    const repo = encodePath(repository);
+    if (commentId) {
+      const edited = await providerRequest(this.http, LABEL, {
+        method: "PATCH",
+        url: this.api(`/repos/${repo}/issues/comments/${encodeURIComponent(commentId)}`),
+        headers: await this.headers(),
+        json: { body },
+        allow: [404],
+      });
+      if (edited.status !== 404) return commentId;
+    }
+    const made = await providerRequest(this.http, LABEL, {
+      method: "POST",
+      url: this.api(`/repos/${repo}/issues/${number}/comments`),
+      headers: await this.headers(),
+      json: { body },
+    });
+    const id = made.json?.id;
+    if (typeof id !== "number" && typeof id !== "string") {
+      throw new ProviderError("failed", "Gitea didn't say which comment it made.");
+    }
+    return String(id);
   }
 
   async removeWebhook(repository: RepositorySummary, hookId: string): Promise<void> {

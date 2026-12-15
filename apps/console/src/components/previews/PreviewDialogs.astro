@@ -1,0 +1,147 @@
+---
+import { PREVIEW_LIMIT_MAX, PREVIEW_LIMIT_MIN } from "@nearzero/shared/browser";
+import { branchList, isFilePath, type PreviewsView } from "../../lib/previews.ts";
+import Button from "../ui/Button.astro";
+import Dialog from "../ui/Dialog.astro";
+import Field from "../ui/Field.astro";
+import FormError from "../ui/FormError.astro";
+import Switch from "../ui/Switch.astro";
+
+/**
+ * The Previews tab's two dialogs (spec 33.1), for people who can deploy the app:
+ * - Preview settings: on or off, the base branches (blank for the app's own), most at once (1 to
+ *   10), pull requests from forks, and the variables that are not shared with previews. Base
+ *   branches are typed with commas between them (client/previews.ts turns them into a list).
+ * - Remove a preview: its container, address and volumes go; the pull request stays open, and a
+ *   push to it deploys a preview again. The opener names the pull request (data-preview-remove).
+ */
+interface Props {
+  appId: string;
+  appName: string;
+  view: PreviewsView;
+  /** The app's own variable names and the environment's shared ones, for "Not shared". */
+  variables: string[];
+  /** The app's mounted files, by their path in the container, for "Not shared". */
+  files?: string[];
+}
+
+const { appId, appName, view, variables, files = [] } = Astro.props;
+const own = view.appBranch ?? "main";
+const notShared = new Set(view.settings.notShared);
+// A name marked before and since removed from the variables or mounts stays listed, so it can be
+// unmarked. Variables first, then files (their paths start with "/").
+const marked = view.settings.notShared;
+const byName = (a: string, b: string) => a.localeCompare(b);
+const names = [...new Set([...variables, ...marked.filter((name) => !isFilePath(name))])].sort(
+  byName,
+);
+const paths = [...new Set([...files, ...marked.filter(isFilePath)])].sort(byName);
+const choices = [...names, ...paths];
+---
+
+<Dialog
+  id="nz-preview-settings"
+  title="Preview settings"
+  description={`Each pull request to ${branchList(view.branches)} gets its own deploy of ${appName}, with its variables and none of its data.`}
+>
+  <form
+    class="nz-stack nz-pv-settings"
+    data-api="PUT /services/{app}/previews"
+    data-api-manual
+    data-preview-settings
+    data-api-toast="Saved the preview settings."
+  >
+    <input type="hidden" name="app" value={appId} />
+    <Switch
+      id="nz-pv-enabled"
+      name="enabled"
+      data-json="bool"
+      label="Pull request previews"
+      description="Off removes every preview of this app."
+      checked={view.settings.enabled}
+    />
+    <Field
+      id="nz-pv-branches"
+      name="baseBranches"
+      label="Base branches"
+      hint={`Pull requests to these branches get a preview. Blank means ${own}. Separate several with commas.`}
+      value={view.settings.baseBranches.join(", ")}
+      placeholder={own}
+      autocomplete="off"
+      spellcheck="false"
+    />
+    <Field
+      id="nz-pv-limit"
+      name="limit"
+      type="number"
+      data-json="number"
+      inputmode="numeric"
+      min={PREVIEW_LIMIT_MIN}
+      max={PREVIEW_LIMIT_MAX}
+      label="Most previews at once"
+      hint={`${PREVIEW_LIMIT_MIN} to ${PREVIEW_LIMIT_MAX}. Others wait in line until one closes.`}
+      value={String(view.settings.limit)}
+      required
+    />
+    <Switch
+      id="nz-pv-forks"
+      name="forks"
+      data-json="bool"
+      label="Allow previews of pull requests from forks"
+      description="A preview runs the pull request's code with this app's variables."
+      checked={view.settings.forks}
+    />
+    <fieldset class="nz-pv-vars">
+      <legend class="nz-label">Not shared with previews</legend>
+      {
+        choices.length === 0 ? (
+          <p class="nz-small nz-dim">This app has no variables or files yet.</p>
+        ) : (
+          <div class="nz-pv-var-list">
+            {choices.map((name) => (
+              <label class="nz-check">
+                <input
+                  type="checkbox"
+                  name="notShared"
+                  value={name}
+                  data-json="list"
+                  checked={notShared.has(name)}
+                />
+                <span class="nz-code">{name}</span>
+              </label>
+            ))}
+          </div>
+        )
+      }
+      <p class="nz-small nz-dim">
+        {paths.length > 0
+          ? "Ticked variables and files never reach a preview, secrets included."
+          : "Ticked variables never reach a preview, secrets included."}
+      </p>
+    </fieldset>
+    <FormError />
+    <div class="nz-dialog-foot">
+      <Button variant="outline" data-dialog-close>Cancel</Button>
+      <Button variant="primary" type="submit">Save</Button>
+    </div>
+  </form>
+</Dialog>
+
+<Dialog
+  id="nz-preview-remove"
+  title="Remove this preview?"
+  description="Its container, address and volumes are removed. The pull request stays open, and a push to it deploys a preview again."
+>
+  <form
+    data-api="POST /services/{app}/previews/{number}/remove"
+    data-api-toast="Removing the preview."
+  >
+    <input type="hidden" name="app" value={appId} />
+    <input type="hidden" name="number" value="" data-preview-remove-number />
+    <FormError />
+    <div class="nz-dialog-foot">
+      <Button variant="outline" data-dialog-close>Cancel</Button>
+      <Button variant="danger" type="submit">Remove preview</Button>
+    </div>
+  </form>
+</Dialog>

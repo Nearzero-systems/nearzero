@@ -1232,6 +1232,7 @@ export async function servicesWithoutDomain(services: ControlServices, actor: Wo
       "p.name as project_name",
       "e.name as environment_name",
     ])
+    .where("s.preview_of", "is", null)
     .where("s.workspace_id", "=", actor.workspace.id)
     .where("s.kind", "in", ["application", "compose"])
     .where("s.deleting_run_id", "is", null)
@@ -1752,6 +1753,44 @@ export async function assignAutomatic(
 }
 
 /**
+ * A pull request preview's address (spec 33.1, 42): `pr-42-web.<server's automatic hostname>`,
+ * whatever the environment's default, with `-2`, `-3`… when another app's preview has the name.
+ * Null when the server has no automatic hostname (no platform domain). Its route is written by
+ * the preview's deploy, like every hostname of a service.
+ */
+export async function assignPreviewAddress(
+  services: ControlServices,
+  service: ServiceInfo,
+  label: string,
+): Promise<HostnameRow | null> {
+  const target = (await describeTarget(services, targetOfService(service))) as TargetInfo;
+  const parent = automaticParent(services, target);
+  if (!parent) return null;
+  function* names(): Generator<string> {
+    yield `${label}.${parent}`;
+    for (let n = 2; ; n++) yield `${label}-${n}.${parent}`;
+  }
+  const host = await freeName(services.db, names());
+  if (!host) throw new AppError("conflict", "Couldn't find a free hostname. Try again.");
+  return saveHostname(services, {
+    workspaceId: service.workspace_id,
+    host,
+    source: target.host ? "platform" : "server",
+    zoneId: null,
+    automatic: false,
+    service,
+    composeService: null,
+    port: null,
+    path: "/",
+    target: target.id,
+    recordIp: null,
+    zoneName: null,
+    createdBy: null,
+    writeRoute: false,
+  });
+}
+
+/**
  * "It loads once <server> has this DNS record" when the target's wildcard isn't there yet. To
  * someone not given the server, neither it nor its record is named (spec 32.28c).
  */
@@ -2135,6 +2174,7 @@ export async function withoutHostnameOn(
   let query = services.db
     .selectFrom("service as s")
     .select("s.id")
+    .where("s.preview_of", "is", null)
     .where("s.workspace_id", "=", actor.workspace.id)
     .where("s.kind", "in", ["application", "compose"])
     .where("s.status", "=", "running")

@@ -175,12 +175,18 @@
   .nz-session-link {
     display: flex;
     flex: 1;
-    align-items: center;
+    align-items: baseline;
     gap: 8px;
     min-width: 0;
     padding: 6px 4px 6px 2px;
     color: inherit;
     text-decoration: none;
+  }
+
+  /* The working dot sits in the middle of the title's first line. */
+  .nz-session-link > .nz-session-working {
+    align-self: flex-start;
+    margin-top: calc((1lh - 6px) / 2);
   }
 
   .nz-session-link:focus-visible {
@@ -192,14 +198,12 @@
     outline-offset: -2px;
   }
 
-  /* The title is what tells sessions apart (spec 19.5): it is cut with an ellipsis, while the
-     time is a short "4m" or "3d" that always stays whole (C3-05). */
+  /* The title is what tells sessions apart (spec 19.5): a long one wraps rather than being cut,
+     and the time is a short "4m" or "3d" that always stays whole on the first line (C3-05). */
   .nz-session-title {
     flex: 1 1 auto;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .nz-session-time {
@@ -239,6 +243,28 @@
   .nz-session-row:focus-within .nz-session-more,
   .nz-session-more[aria-expanded="true"] {
     opacity: 1;
+  }
+
+  /* With a mouse, the menu button takes the time's place on hover instead of keeping its own
+     room, so a title has that room too. On touch screens both stay side by side. */
+  @media (hover: hover) and (pointer: fine) {
+    .nz-session-more {
+      position: absolute;
+      top: 3px;
+      right: 3px;
+      margin: 0;
+    }
+
+    .nz-session-time {
+      min-width: 22px;
+      text-align: right;
+    }
+
+    .nz-session-row:has(.nz-session-more):hover .nz-session-time,
+    .nz-session-row:has(.nz-session-more):focus-within .nz-session-time,
+    .nz-session-row:has(.nz-session-more[aria-expanded="true"]) .nz-session-time {
+      visibility: hidden;
+    }
   }
 
   .nz-session-rename {
@@ -423,9 +449,11 @@
   /* ---------- Starters (spec 19.2, 21.12) ---------- */
   /* Four cards in two columns: a blue icon tile, the label with one line on what happens, and
      an arrow that slides in on hover. The same in every theme; Dusk makes the cards glass. */
+  /* Two columns while each card keeps its note on one line (about 17rem), one under the other
+     when narrower. */
   .nz-starters {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
     gap: 10px;
     width: 100%;
   }
@@ -606,7 +634,7 @@
     display: block;
     width: 100%;
     max-height: calc(8 * 24px + 8px);
-    padding: 4px 6px;
+    padding: 4px 8px;
     border: 0;
     border-radius: 6px;
     background: transparent;
@@ -1698,11 +1726,11 @@
     color: var(--nz-text);
   }
 
+  /* What a step acts on wraps rather than being cut, so "web on Nearzero host" reads whole on a
+     phone. */
   .nz-action-target {
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
     color: var(--nz-text-faint);
   }
 
@@ -1919,7 +1947,10 @@
       0 0 / 250% 100%;
     -webkit-background-clip: text;
     background-clip: text;
-    color: transparent;
+    /* The shine fills the letters; their color stays the dim text's, its darkest point, so
+       contrast is read from what the letters are at their faintest. */
+    color: var(--nz-text-dim);
+    -webkit-text-fill-color: transparent;
     animation: nz-status-shine 2.2s linear infinite;
   }
 
@@ -2042,7 +2073,7 @@
     min-width: 28px;
     height: 28px;
     padding: 0;
-    border-radius: 8px;
+    border-radius: 6px;
     color: var(--nz-text-dim);
   }
 
@@ -2114,13 +2145,13 @@
     gap: 6px;
   }
 
+  /* Rounded pills (spec 35.2) with every button's padding and height (21.9). */
   .nz-suggestion.nz-btn {
     gap: 8px;
     max-width: 100%;
     min-width: 0;
     height: auto;
-    min-height: 30px;
-    padding: 5px 10px 5px 14px;
+    padding: 4px 8px;
     border-radius: 9999px;
     font-weight: 400;
     white-space: normal;
@@ -2145,7 +2176,6 @@
     left: 50%;
     bottom: calc(100% + 8px);
     z-index: 3;
-    border-radius: 9999px;
     transform: translateX(-50%);
   }
 
@@ -2173,10 +2203,9 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    height: 30px;
-    padding: 0 10px;
+    padding: 4px 8px;
     border: 0;
-    border-radius: 8px;
+    border-radius: 6px;
     background: transparent;
     color: color-mix(in srgb, var(--nz-pop-text) 72%, transparent);
     font: inherit;

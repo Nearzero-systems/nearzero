@@ -12,6 +12,7 @@ import { recordAudit } from "../audit/audit.ts";
 import { auditActor, type WorkspaceActor, workspaceActorFor } from "../http/actor.ts";
 import type { AppEnv } from "../http/context.ts";
 import { check, readBody } from "../http/validate.ts";
+import { afterPreviewDeploy } from "../previews/lifecycle.ts";
 import { isOurId, ourIds, serviceTarget } from "../projects/objects.ts";
 import { hostDeployPrecheck } from "../service-runtime/host-mounts.ts";
 import { serviceForAction } from "../service-runtime/runtime.ts";
@@ -85,6 +86,9 @@ export async function startServiceDeploy(
 }
 
 const NOT_A_SERVICE_ID = "That isn't a service's id. Choose the service from the list.";
+
+const PREVIEW_FROM_ITS_TAB =
+  "A pull request preview is redeployed from its app's Previews tab, or by a push to the pull request.";
 
 export function deployRoutes(services: ControlServices): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
@@ -377,6 +381,12 @@ export function deployRoutes(services: ControlServices): Hono<AppEnv> {
       );
     }
     const result = await cancelDeployment(db, row.id);
+    // A queued preview deploy cancelled here never reaches the deploy job: its state is set now.
+    if (result === "cancelled" && row.preview_of) {
+      await afterPreviewDeploy(services, row.id).catch((error) => {
+        services.log.warn("a preview's state couldn't be updated", { deploymentId: row.id, error });
+      });
+    }
     await recordAudit(db, services.log, auditActor(actor), {
       action: "deployment.cancelled",
       workspaceId: actor.workspace.id,
@@ -401,6 +411,7 @@ export function deployRoutes(services: ControlServices): Hono<AppEnv> {
     if (isDatabaseKind(row.service_kind)) {
       throw new AppError("conflict", "Databases are deployed from their own page.");
     }
+    if (row.preview_of) throw new AppError("conflict", PREVIEW_FROM_ITS_TAB);
     if (row.status === "building")
       throw new AppError("conflict", "This deployment is still building.");
     const started = await startServiceDeploy(services, actor, row.service_id, {

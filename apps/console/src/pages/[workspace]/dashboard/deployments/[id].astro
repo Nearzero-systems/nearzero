@@ -22,6 +22,7 @@ import {
   TRIGGER_LABELS,
 } from "../../../../lib/deploys.ts";
 import { dashboardContext } from "../../../../lib/page.ts";
+import { previewPath } from "../../../../lib/previews.ts";
 import { dashboardPath, servicePath } from "../../../../lib/routes.ts";
 
 // A deployment's detail (spec 11.2) at its own address: Open service, Redeploy (apps and
@@ -36,10 +37,22 @@ const slug = ctx.workspace.slug;
 const deployment = await ctx.data.deployment(Astro.params.id ?? "");
 if (!deployment) Astro.response.status = 404;
 const list = dashboardPath(slug, "deployments");
+// A pull request preview's deploy goes back to that preview, never to its hidden service (33.1).
 const serviceHref =
-  deployment?.service.id && deployment.project.id && deployment.environment.id
-    ? servicePath(slug, deployment.project.id, deployment.environment.id, deployment.service.id)
-    : null;
+  deployment?.preview && deployment.project.id && deployment.environment.id
+    ? previewPath(
+        slug,
+        {
+          id: deployment.preview.appId,
+          projectId: deployment.project.id,
+          environmentId: deployment.environment.id,
+        },
+        deployment.preview.number,
+      )
+    : deployment?.service.id && deployment.project.id && deployment.environment.id
+      ? servicePath(slug, deployment.project.id, deployment.environment.id, deployment.service.id)
+      : null;
+const openLabel = deployment?.preview ? "Open preview" : "Open service";
 const open = deployment
   ? deployment.status === "queued" || deployment.status === "building"
   : false;
@@ -111,7 +124,7 @@ function triggerLabel(trigger: string): string {
             <h1 class="nz-title nz-title--service" title={deployment.service.name}>{deployment.service.name}</h1>
           </div>
           <div class="nz-service-actions">
-            {serviceHref && <Button variant="outline" href={serviceHref} class="nz-head-extra">Open service</Button>}
+            {serviceHref && <Button variant="outline" href={serviceHref} class="nz-head-extra">{openLabel}</Button>}
             {deployment.can.redeploy && (
               <Button
                 variant="outline"
@@ -161,7 +174,7 @@ function triggerLabel(trigger: string): string {
                   class="nz-head-more"
                 />
                 <Menu id="nz-deployment-more" label="More actions for this deployment" placement="bottom-end">
-                  {serviceHref && <MenuItem href={serviceHref}>Open service</MenuItem>}
+                  {serviceHref && <MenuItem href={serviceHref}>{openLabel}</MenuItem>}
                   {deployment.can.rollback && (
                     <MenuItem
                       data-service-action="rollback"

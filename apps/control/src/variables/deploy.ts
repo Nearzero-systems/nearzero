@@ -1,4 +1,9 @@
-import { parseEnv, type ResolveResult, resolveVariables } from "@nearzero/shared";
+import {
+  parseEnv,
+  type ResolveResult,
+  readPreviewSettings,
+  resolveVariables,
+} from "@nearzero/shared";
 import type { Db } from "../db/database.ts";
 import type { SecretBox } from "../security/secret-box.ts";
 import { readVariables, UNREADABLE_VARIABLES } from "./store.ts";
@@ -29,11 +34,24 @@ export async function variablesForTargets(
   serviceId: string,
   targets: readonly ("runtime" | "build")[],
 ): Promise<ResolveResult[]> {
-  const service = await db
+  const row = await db
     .selectFrom("service")
-    .select(["id", "workspace_id", "environment_id", "kind"])
+    .select(["id", "workspace_id", "environment_id", "kind", "preview_of"])
     .where("id", "=", serviceId)
     .executeTakeFirstOrThrow();
+  // A pull request preview gets its app's variables, but none marked "Not shared with previews"
+  // (spec 33.1): the app's own and the environment's shared ones alike.
+  let notShared: ReadonlySet<string> = new Set();
+  let service = row;
+  if (row.preview_of) {
+    const app = await db
+      .selectFrom("service")
+      .select(["id", "workspace_id", "environment_id", "kind", "preview_of", "settings"])
+      .where("id", "=", row.preview_of)
+      .executeTakeFirstOrThrow();
+    notShared = new Set(readPreviewSettings(app.settings?.previews).notShared);
+    service = { ...row, id: app.id };
+  }
   const [shared, own] = await Promise.all([
     readVariables(db, box, {
       kind: "environment",
@@ -49,7 +67,9 @@ export async function variablesForTargets(
     }));
   }
   const values = (text: string) =>
-    parseEnv(text).variables.map((variable) => ({ name: variable.name, value: variable.value }));
+    parseEnv(text)
+      .variables.filter((variable) => !notShared.has(variable.name))
+      .map((variable) => ({ name: variable.name, value: variable.value }));
   const sharedValues = values(shared.text);
   const ownValues = values(own.text);
   return targets.map((target) =>

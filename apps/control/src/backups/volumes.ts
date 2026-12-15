@@ -164,6 +164,7 @@ export async function otherServicesVolumes(
   let query = db
     .selectFrom("service")
     .select(["id", "kind", "app_name", "settings", "workspace_id", "project_id", "environment_id"])
+    .where("preview_of", "is", null)
     .where("id", "!=", row.id);
   query =
     row.server_id === null

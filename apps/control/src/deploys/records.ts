@@ -57,6 +57,8 @@ export interface DeploymentView {
   log: { lines: number; bytes: number; truncated: boolean };
   /** For a rollback (33.2a), the earlier deployment it went back to; null otherwise or once gone. */
   rollbackOf: RollbackOfView | null;
+  /** A pull request preview's deploy (33.1): its app and pull request, "Preview #42". */
+  preview: { appId: string; number: number } | null;
   can: {
     cancel: boolean;
     redeploy: boolean;
@@ -80,6 +82,8 @@ export const DEPLOYMENT_COLUMNS = [
   "d.service_kind",
   "d.service_name",
   "d.app_name",
+  "d.preview_of",
+  "d.preview_number",
   "d.project_name",
   "d.environment_name",
   "d.server_id",
@@ -189,11 +193,20 @@ export function deploymentView(
     running: row.status === "building",
     log: { lines: row.log_lines, bytes: row.log_bytes, truncated: row.log_truncated },
     rollbackOf: row.rollback_of ? (extra.targets?.get(row.rollback_of) ?? null) : null,
+    preview:
+      row.preview_of && row.preview_number
+        ? { appId: row.preview_of, number: row.preview_number }
+        : null,
+    // A pull request preview's deploys are redeployed and removed from its preview (33.1).
     can: {
       cancel: canDeploy && isDeploymentOpen(row.status),
       redeploy:
-        canDeploy && row.status !== "building" && row.status !== "removed" && !isDatabaseKind(kind),
-      rollback: canDeploy && rollbackable(row),
+        canDeploy &&
+        !row.preview_of &&
+        row.status !== "building" &&
+        row.status !== "removed" &&
+        !isDatabaseKind(kind),
+      rollback: canDeploy && !row.preview_of && rollbackable(row),
     },
   };
 }

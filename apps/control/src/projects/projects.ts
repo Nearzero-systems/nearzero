@@ -121,6 +121,7 @@ async function loadViews(
   let serviceRows = db
     .selectFrom("service")
     .select(["id", "project_id", "environment_id"])
+    .where("preview_of", "is", null)
     .where("workspace_id", "=", workspaceId);
   if (projectIds) {
     projects = projects.where("id", "in", [...projectIds]);

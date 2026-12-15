@@ -45,6 +45,7 @@ export interface Database {
   router_route: RouterRouteTable;
   // Deployments, their logs, deploy webhooks and uploads (0200).
   deployment: DeploymentTable;
+  pull_request_preview: PullRequestPreviewTable;
   deployment_log: DeploymentLogTable;
   deploy_webhook: DeployWebhookTable;
   source_upload: SourceUploadTable;
@@ -403,6 +404,9 @@ export interface ServiceTable {
    * deploy as usual.
    */
   push_paused_by: ColumnType<string | null, string | null | undefined, string | null>;
+  /** A pull request preview's app (spec 33.1, 42); null for every other service. */
+  preview_of: ColumnType<string | null, string | null | undefined, string | null>;
+  preview_number: ColumnType<number | null, number | null | undefined, number | null>;
   created_by: string | null;
   created_at: DbTime;
   updated_at: DbTime;
@@ -589,7 +593,8 @@ export type DeployTriggerColumn =
   | "agent"
   | "redeploy"
   | "reload"
-  | "rollback";
+  | "rollback"
+  | "preview";
 
 export interface DeploymentTable {
   id: GeneratedId;
@@ -600,6 +605,9 @@ export interface DeploymentTable {
   service_kind: ServiceKindColumn;
   service_name: string;
   app_name: string;
+  /** A pull request preview's app and number (spec 33.1), kept like the name. */
+  preview_of: ColumnType<string | null, string | null | undefined, string | null>;
+  preview_number: ColumnType<number | null, number | null | undefined, number | null>;
   project_name: string;
   environment_name: string;
   /** Null is the Nearzero host. */
@@ -699,4 +707,36 @@ export interface SourceUploadPartTable {
   upload_id: string;
   seq: number;
   bytes: Buffer;
+}
+
+export type PreviewStateColumn =
+  | "waiting"
+  | "building"
+  | "ready"
+  | "failed"
+  | "not_built"
+  | "removed";
+
+/** A pull request an app with previews heard of (spec 33.1, 42; migration 0998). */
+export interface PullRequestPreviewTable {
+  id: GeneratedId;
+  workspace_id: string;
+  app_id: string;
+  number: number;
+  title: ColumnType<string, string | undefined, string>;
+  head_branch: string;
+  base_branch: string;
+  head_commit: string;
+  head_ref: string | null;
+  author: ColumnType<string, string | undefined, string>;
+  url: string | null;
+  repository: string | null;
+  from_fork: ColumnType<boolean, boolean | undefined, boolean>;
+  state: PreviewStateColumn;
+  note: string | null;
+  service_id: string | null;
+  comment_id: string | null;
+  opened_at: ColumnType<Date, Date | string | undefined, Date | string>;
+  updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
+  closed_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
 }

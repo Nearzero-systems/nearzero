@@ -32,8 +32,9 @@
  * and test-artifacts/m2c/ (a project's Overview, the new-application page, a database page and
  * its Connection card, and the variables editor), and test-artifacts/brand/ (sign-in, the 404
  * and 500 pages, and the header's mark, in Light and Dusk), and test-artifacts/u2/ (Settings →
- * Domain and API keys with Resend). NEARZERO_TEST_CONTROL_ROOT runs the control
- * plane from another checkout (see test-support/stack.ts).
+ * Domain and API keys with Resend). SWEEP_SHOTS=1 also saves every page swept, whole, to
+ * test-artifacts/shots/. NEARZERO_TEST_CONTROL_ROOT runs the control plane from another checkout
+ * (see test-support/stack.ts).
  */
 
 import { mkdir } from "node:fs/promises";
@@ -50,6 +51,7 @@ import {
 import { shadowsMidway } from "../test-support/motion-probe.ts";
 import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
 import { controlProblems, hoverProblems, metadataProblems } from "./controls.ts";
+import { FitLog } from "./fit.ts";
 import { operationsRoutes, ownerInAcme, seedOperations } from "./operations.ts";
 import { menuProblems, phonePageProblems, phoneProblems } from "./phone.ts";
 import { OWNER_EMAIL, PASSWORD, type People, Seeder } from "./seed.ts";
@@ -76,6 +78,9 @@ const VIEWPORTS = ALL_VIEWPORTS.filter(
     process.env.SWEEP_WIDTHS.split(",").includes(String(viewport.width)),
 );
 const CONTRAST_FLOOR = 2.6;
+// SWEEP_FIT=1 also writes test-artifacts/sweep-fit.txt: what each page cuts short, breaks over
+// two lines or pushes past an edge, at every width (fit.ts), for a person to look over.
+const fits = new FitLog(resolve(ARTIFACTS, "sweep-fit.txt"));
 // SWEEP_PHONE=1 keeps only the page-wide scroll and header checks and the phone checks
 // (phone.ts) for each page, leaving out contrast, controls, metadata and the server's HTML: a
 // quicker pass while working on phone layouts, with SWEEP_WIDTHS=375,768.
@@ -433,7 +438,10 @@ function watchErrors(page: Page, where: () => string, expectStatus = false): voi
     if (message.type() !== "error") return;
     // The browser logs the status of a page that is meant to be missing, refused or failing.
     if (expectStatus && /status of (40[34]|500)/.test(message.text())) return;
-    fail(where(), `console error: ${message.text()}`);
+    // A failed request names its address, so the failure can be found.
+    const from = message.location().url;
+    const at = /Failed to load resource/.test(message.text()) && from ? ` (${from})` : "";
+    fail(where(), `console error: ${message.text()}${at}`);
   });
   page.on("request", (request) => {
     const url = new URL(request.url());
@@ -524,6 +532,9 @@ async function sweepRoute(
   });
   if (result.theme !== expected) fail(where, `rendered in ${result.theme}, expected ${expected}`);
   for (const problem of result.problems) fail(where, problem);
+  if (route.status === undefined) {
+    await fits.check(page, `${route.path} as ${route.as}`, `${theme} ${viewport.width}`);
+  }
   if (PHONE_ONLY) {
     if (viewport.width < 1024 && !route.crash && route.status === undefined) {
       for (const problem of await phonePageProblems(page)) fail(where, problem);
@@ -567,6 +578,20 @@ async function sweepRoute(
   if (wantsShot) {
     await page.screenshot({
       path: resolve(ARTIFACTS, `${route.shot}-${theme}-${viewport.width}.png`),
+    });
+  }
+  // SWEEP_SHOTS=1: every page swept, for looking at a change (test-artifacts/shots/).
+  if (process.env.SWEEP_SHOTS === "1") {
+    const name = `${
+      route.path
+        .replace(/^\/[^/]+\/dashboard\/?/, "")
+        .replace(/([0-9a-f]{4})[0-9a-f]{4}-[0-9a-f-]{27}/g, "$1")
+        .replace(/[^a-z0-9]+/gi, "-")
+        .replace(/^-|-$/g, "") || "home"
+    }-${route.as}`;
+    await page.screenshot({
+      path: resolve(ARTIFACTS, `shots/${name.slice(-120)}-${theme}-${viewport.width}.png`),
+      fullPage: true,
     });
   }
   // Phone and tablet widths (spec 21.8, 32.9): clipped text, covered controls, and every dialog
@@ -1627,6 +1652,7 @@ async function main(): Promise<void> {
   await mkdir(resolve(ARTIFACTS, "px2py1"), { recursive: true });
   await mkdir(resolve(ARTIFACTS, "brand"), { recursive: true });
   await mkdir(resolve(ARTIFACTS, "u2"), { recursive: true });
+  await mkdir(resolve(ARTIFACTS, "m33"), { recursive: true });
   const only = process.env.SWEEP_ONLY;
   // SWEEP_CONTROL_PORT, SWEEP_CONSOLE_PORT and SWEEP_DB_PREFIX let builders run side by side.
   const controlPort = Number(process.env.SWEEP_CONTROL_PORT) || 4150;
@@ -1682,7 +1708,8 @@ async function main(): Promise<void> {
     sessions.ownerSide = people.ownerSide;
     sessions.member = people.member;
     sessions.lee = people.lee;
-    // SWEEP_MATCH=backups sweeps only the routes whose address contains it.
+    // SWEEP_MATCH=backups sweeps only the routes whose address contains it (or any of several,
+    // between bars: SWEEP_MATCH="ssh-keys|overview").
     const match = process.env.SWEEP_MATCH;
     // SWEEP_NO_OPS=1 leaves out the operations seed (deploys through a pretend runner) and its
     // pages, sweeping Deployments and Domains empty and Servers with web-1 not set up instead:
@@ -1706,7 +1733,10 @@ async function main(): Promise<void> {
           })),
         );
     const all = process.env.SWEEP_OPS_ONLY ? opsRoutes : [...mainRoutes(people), ...opsRoutes];
-    const routes = all.filter((route) => !match || route.path.includes(match));
+    const words = match?.split("|").filter(Boolean) ?? [];
+    const routes = all.filter(
+      (route) => words.length === 0 || words.some((word) => route.path.includes(word)),
+    );
     await warm(browser, routes);
     if (only !== "behaviors") await sweepAll(browser, routes);
     if (only !== "pages") await behaviors(browser, people);
@@ -1734,6 +1764,7 @@ async function main(): Promise<void> {
     `Shadowed elements found: ${shadowed.size}; style rules that draw a shadow: ${shadowRules.size}.`,
   );
   for (const rule of shadowRules) fail("stylesheets", `a rule draws a shadow: ${rule}`);
+  await fits.write();
   // Every problem goes to a file too, since the console shows the first 200.
   await Bun.write(resolve(ARTIFACTS, "sweep-problems.txt"), `${failures.join("\n")}\n`);
   if (failures.length > 0) {

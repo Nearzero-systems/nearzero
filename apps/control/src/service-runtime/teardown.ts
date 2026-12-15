@@ -5,6 +5,7 @@ import { routePrefix } from "../deploys/pipeline.ts";
 import { cancelDeployment } from "../deploys/queue.ts";
 import { removeServiceWebhook } from "../git-providers/sources.ts";
 import { movedNotFinalized } from "../migration/moves.ts";
+import { teardownPreviewsOf } from "../previews/lifecycle.ts";
 import { removeRoute } from "../routing/routes.ts";
 import { HOST_TARGET, HubStopping, RunnerCommandError } from "../runners/hub.ts";
 import { syncPublishedPorts } from "../servers/firewall.ts";
@@ -77,10 +78,21 @@ export const SHARED_REMOVED_VOLUME_KEPT =
   "A removed volume is also used by another service, so its data was kept.";
 
 export function runnerTeardown(services: ControlServices): ServiceTeardown {
-  return {
+  const teardown: ServiceTeardown = {
     async remove(target, options): Promise<TeardownResult> {
       const { db } = services;
       const server = target.serverId ?? HOST_TARGET;
+      // An app's pull request previews go first, each the way a service goes (spec 33.1, 42).
+      if (target.kind === "application") {
+        const failed = await teardownPreviewsOf(
+          services,
+          teardown,
+          target.serviceId,
+          options.signal,
+        );
+        if (failed)
+          return { removed: false, reason: `A preview of this app wasn't removed: ${failed}` };
+      }
       // Waiting deploys of a service being deleted never run.
       const open = await db
         .selectFrom("deployment")
@@ -239,6 +251,7 @@ export function runnerTeardown(services: ControlServices): ServiceTeardown {
       return { removed: true, ...(notes.length > 0 ? { notes } : {}) };
     },
   };
+  return teardown;
 }
 
 /**

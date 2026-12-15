@@ -201,6 +201,8 @@ export async function watchHealth(
     .select(["s.id", "s.workspace_id", "s.server_id", "s.name", "d.id as deployment_id"])
     .where("s.kind", "=", "application")
     .where("s.deleting_run_id", "is", null)
+    // A pull request preview is the pull request's to fix: no replacements, no alerts (33.1).
+    .where("s.preview_of", "is", null)
     .where("d.status", "=", "active")
     .execute();
   const replaced: string[] = [];

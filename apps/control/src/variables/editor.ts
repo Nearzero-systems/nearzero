@@ -132,6 +132,7 @@ async function canReadSharedValues(
   const rows = await services.db
     .selectFrom("service as s")
     .select(["s.id", "s.project_id", "s.environment_id"])
+    .where("s.preview_of", "is", null)
     .where("s.workspace_id", "=", actor.workspace.id)
     .where("s.environment_id", "=", environment.id)
     .execute();
@@ -179,6 +180,7 @@ export async function sharedVariablesPage(
   const serviceRows = await db
     .selectFrom("service as s")
     .select(SERVICE_COLUMNS)
+    .where("s.preview_of", "is", null)
     .where("s.environment_id", "=", environment.id)
     .orderBy((eb) => eb.fn("lower", ["s.name"]))
     .execute();

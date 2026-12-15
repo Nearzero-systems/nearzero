@@ -171,6 +171,15 @@ async function runFetch(
 ): Promise<Fetched> {
   const { deployment, log, ops } = ctx;
   log.line(`Fetching ${shownRef(ctx, request.source.branch)} from ${fetch.url} ${fetch.access}`);
+  // A pull request preview's commit may live only under the pull request's ref (a fork's).
+  const preview =
+    deployment.preview_of && deployment.service_id
+      ? await ctx.services.db
+          .selectFrom("pull_request_preview")
+          .select("head_ref")
+          .where("service_id", "=", deployment.service_id)
+          .executeTakeFirst()
+      : undefined;
   return (await ops.stream(
     "source.git",
     {
@@ -179,6 +188,7 @@ async function runFetch(
       branch: request.source.branch,
       ...(deployment.requested_commit ? { commit: deployment.requested_commit } : {}),
       ...(deployment.requested_tag ? { tag: deployment.requested_tag } : {}),
+      ...(preview?.head_ref ? { ref: preview.head_ref } : {}),
       ...(fetch.sshPrivateKey ? { sshPrivateKey: fetch.sshPrivateKey } : {}),
       ...(fetch.httpAuth ? { httpAuth: fetch.httpAuth } : {}),
       submodules: request.source.submodules,

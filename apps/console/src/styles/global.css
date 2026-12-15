@@ -22,6 +22,12 @@
 @import "./previews.css";
 @import "./motion.css";
 
+/* Nothing in the console has a shadow or a ring (spec 21.9): comments that say "no shadow" or
+   "calls ring" never make one. */
+@source not inline("{inset-,}shadow{,-2xs,-xs,-sm,-md,-lg,-xl,-2xl}");
+@source not inline("drop-shadow{,-xs,-sm,-md,-lg,-xl,-2xl}");
+@source not inline("{inset-,}ring{,-0,-1,-2,-4,-8}");
+
 /* Dark covers Dark and Dusk (Dusk is layered on Dark); `dusk:` targets Dusk alone. */
 @custom-variant dark (&:where([data-tone="dark"], [data-tone="dark"] *));
 @custom-variant dusk (&:where([data-theme="dusk"], [data-theme="dusk"] *));

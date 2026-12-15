@@ -28,9 +28,11 @@ import { addPlainMember } from "../test-support/git-seed.ts";
 import { serviceOnHost } from "../test-support/servers.ts";
 import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
 import { controlProblems, hoverProblems } from "./controls.ts";
+import { FitLog } from "./fit.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const SHOTS = resolve(ROOT, "test-artifacts", "m7");
+const fits = new FitLog(resolve(ROOT, "test-artifacts", "sweep-fit-compose.txt"));
 const THEMES = ["light", "dark", "dusk"] as const;
 const VIEWPORTS = [
   { width: 375, height: 812 },
@@ -194,6 +196,7 @@ async function sweep(
         }
         // Spec 21.9a: 4px by 8px fields and buttons with 6px corners, none taller than its
         // content, and no shadows at rest, focused or hovered.
+        await fits.check(page, `${route.path} as ${route.as}`, `${theme} ${viewport.width}`);
         const controls = await page.evaluate(controlProblems, { dialogs: true });
         for (const problem of [...controls.problems, ...controls.shadows]) fail(current, problem);
         for (const rule of controls.shadowRules)
@@ -388,6 +391,7 @@ async function main(): Promise<void> {
     await stack?.stop();
   }
   console.info(`Loaded ${loads} pages.`);
+  await fits.write();
   if (failures.length > 0) {
     console.error(`${failures.length} problems:\n${[...new Set(failures)].join("\n")}`);
     process.exit(1);

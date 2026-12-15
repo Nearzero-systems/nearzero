@@ -18,6 +18,8 @@ export interface AccessTarget {
   projectId?: string;
   /** For services. */
   environmentId?: string;
+  /** For a pull request preview's service: its app, whose rights it has (spec 33.1). */
+  previewOf?: string;
   /** For Git accounts: who connected it, and whether it is shared with the whole workspace. */
   ownerPersonId?: string;
   sharedWithWorkspace?: boolean;

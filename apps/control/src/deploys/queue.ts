@@ -117,6 +117,8 @@ function defaultTitle(trigger: DeployTrigger): string {
       return "Reload";
     case "rollback":
       return "Rollback";
+    case "preview":
+      return "Preview deploy";
   }
 }
 
@@ -184,6 +186,8 @@ export async function requestDeploy(db: Db, request: DeployRequest): Promise<Dep
         "s.server_id",
         "s.deleting_run_id",
         "s.push_paused_by",
+        "s.preview_of",
+        "s.preview_number",
         "e.name as environment_name",
         "p.name as project_name",
       ])
@@ -263,6 +267,8 @@ export async function requestDeploy(db: Db, request: DeployRequest): Promise<Dep
         environment_id: service.environment_id,
         service_kind: service.kind,
         service_name: service.name,
+        preview_of: service.preview_of,
+        preview_number: service.preview_number,
         app_name: service.app_name,
         project_name: service.project_name,
         environment_name: service.environment_name,
@@ -592,7 +598,13 @@ export async function finishDeployment(
   // The waiting deploy starts first, so a notification that fails never holds up the queue.
   if (next) await enqueueRun(db, next);
   // "Deploy succeeded" / "Deploy failed" for notification channels (spec 15.3); once per outcome.
-  if (outcome.status !== "cancelled") {
+  // A preview says how it went on its pull request instead (spec 33.1).
+  const preview = await db
+    .selectFrom("deployment")
+    .select("trigger")
+    .where("id", "=", deploymentId)
+    .executeTakeFirst();
+  if (outcome.status !== "cancelled" && preview?.trigger !== "preview") {
     await emitDeployEvent(db, silentLogger, deploymentId).catch(() => {});
   }
 }

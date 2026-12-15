@@ -195,6 +195,16 @@ export function operationsRoutes(ids: Seeded, seed: OperationsSeed): OperationsR
     { path: `${W}/servers?tab=ssh-keys`, as: "owner", shot: "m2d/ssh-keys" },
     { path: `${W}/servers?q=nothing-matches`, as: "owner" },
     { path: `${W}/settings`, as: "owner", shot: "m2d/about" },
+    // Pull request previews (spec 33.1): api builds from a Git URL with no connected account, so
+    // its tab says why there are none; ?sample (a development server) fills the tab and a
+    // preview's page with the sample, on and off.
+    { path: `${building}/previews`, as: "owner", live: true },
+    { path: `${building}/previews?sample`, as: "owner", live: true, shot: "m33/previews" },
+    { path: `${building}/previews?sample=off`, as: "owner", live: true },
+    { path: `${building}/previews/42?sample`, as: "owner", live: true, shot: "m33/preview" },
+    { path: `${building}/previews/39?sample`, as: "owner", live: true },
+    { path: `${building}/previews/43?sample`, as: "owner", live: true },
+    { path: `${building}/previews/7`, as: "owner", status: 404 },
     { path: app, as: "member" },
     { path: `${app}/settings`, as: "member" },
     { path: `${W}/deployments`, as: "member", live: true },
@@ -203,5 +213,6 @@ export function operationsRoutes(ids: Seeded, seed: OperationsSeed): OperationsR
     { path: `${W}/domains?view=automatic`, as: "member" },
     { path: `${W}/servers`, as: "member" },
     { path: `${W}/settings`, as: "member" },
+    { path: `${building}/previews`, as: "member", live: true },
   ];
 }

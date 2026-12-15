@@ -226,6 +226,7 @@ export async function providerUsage(
   const rows = await db
     .selectFrom("service")
     .select(["id", "kind", "project_id", "environment_id"])
+    .where("preview_of", "is", null)
     .where("workspace_id", "=", workspaceId)
     .where(sql<boolean>`settings -> 'source' ->> 'type' = 'provider'`)
     .where(sql<boolean>`settings -> 'source' ->> 'providerId' = ${providerId}`)

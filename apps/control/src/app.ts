@@ -21,6 +21,7 @@ import { runnerMigrationRoutes } from "./migration/routes.ts";
 import { legacyWebhookRoutes } from "./migration/webhook-paths.ts";
 import { monitoringRoutes } from "./monitoring/routes.ts";
 import { notificationRoutes } from "./notifications/routes.ts";
+import { previewRoutes } from "./previews/routes.ts";
 import { projectAreaRoutes } from "./projects/area.ts";
 import { runnerGatewayRoutes } from "./runners/gateway.ts";
 import { serverSetupRoutes } from "./server-setup/routes.ts";
@@ -112,6 +113,7 @@ export function createApp({ db, log, services, options }: AppDependencies): Hono
   api.route("/", sshKeyRoutes(shared));
   api.route("/", domainRoutes(shared));
   api.route("/", deployAreaRoutes(shared));
+  api.route("/", previewRoutes(shared));
   api.route("/", gitProviderRoutes(shared));
   api.route("/", backupRoutes(shared));
   api.route("/", agentRoutes(shared));

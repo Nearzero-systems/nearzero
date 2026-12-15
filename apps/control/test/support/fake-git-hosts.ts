@@ -27,6 +27,8 @@ export interface RegisteredHook {
   url: string;
   secret: string;
   id: string;
+  /** The events the hook sends, where the host takes a list. */
+  events?: string[];
 }
 
 export function makeRepository(fullName: string, id: number, extra: Partial<FakeRepository> = {}) {
@@ -67,7 +69,19 @@ export class FakeGitHosts {
     manifestCode: "manifest-code-1",
     conversions: 0,
     ownerLogin: "acme",
+    /** Comments on pull requests (spec 33.1), by id. Delete one to see it written anew. */
+    comments: new Map<
+      string,
+      { repository: string; number: number; body: string; edits: number }
+    >(),
+    nextCommentId: 9001,
   };
+
+  /** Comments on Gitea pull requests (spec 33.1), by id. */
+  readonly giteaComments = new Map<
+    string,
+    { repository: string; number: number; body: string; edits: number }
+  >();
 
   // ---- GitLab and Gitea (one shape each; base URLs differ)
   readonly gitlab = {
@@ -131,7 +145,7 @@ export class FakeGitHosts {
     const headers = new Headers(init?.headers);
     this.calls.push({ method, url: url.toString(), authorization: headers.get("authorization") });
     const body = typeof init?.body === "string" ? init.body : "";
-    if (url.hostname === "api.github.com") return this.githubApi(method, url, headers);
+    if (url.hostname === "api.github.com") return this.githubApi(method, url, headers, body);
     if (url.origin === new URL(this.gitlab.base).origin) {
       return this.gitlabApi(method, url, headers, body);
     }
@@ -169,7 +183,7 @@ export class FakeGitHosts {
     };
   }
 
-  private githubApi(method: string, url: URL, headers: Headers): Response {
+  private githubApi(method: string, url: URL, headers: Headers, body = ""): Response {
     const path = url.pathname;
     const conversion = /^\/app-manifests\/([^/]+)\/conversions$/.exec(path);
     if (conversion && method === "POST") {
@@ -225,6 +239,28 @@ export class FakeGitHosts {
       if (!repo) return Response.json({ message: "Not Found" }, { status: 404 });
       const rest = repoMatch[2] ?? "";
       if (rest === "") return Response.json(this.githubRepo(repo));
+      const written = /^\/issues\/(\d+)\/comments$/.exec(rest);
+      if (written && method === "POST") {
+        const id = String(this.github.nextCommentId++);
+        const text = String((JSON.parse(body) as { body?: string }).body ?? "");
+        this.github.comments.set(id, {
+          repository: repo.fullName,
+          number: Number(written[1]),
+          body: text,
+          edits: 0,
+        });
+        return Response.json({ id: Number(id), body: text }, { status: 201 });
+      }
+      const edited = /^\/issues\/comments\/(\d+)$/.exec(rest);
+      if (edited && method === "PATCH") {
+        const comment = this.github.comments.get(edited[1] as string);
+        if (!comment || comment.repository !== repo.fullName) {
+          return Response.json({ message: "Not Found" }, { status: 404 });
+        }
+        comment.body = String((JSON.parse(body) as { body?: string }).body ?? "");
+        comment.edits++;
+        return Response.json({ id: Number(edited[1]), body: comment.body });
+      }
       if (rest === "/branches") {
         const page = Number(url.searchParams.get("page") ?? "1");
         const per = Number(url.searchParams.get("per_page") ?? "30");
@@ -564,8 +600,28 @@ export function giteaRoutes(
         url: value.config.url,
         secret: value.config.secret,
         id,
+        events: value.events,
       });
       return Response.json({ id: Number(id) }, { status: 201 });
+    }
+    const written = /^\/issues\/(\d+)\/comments$/.exec(rest);
+    if (written && method === "POST") {
+      const id = String(hosts.github.nextCommentId++);
+      hosts.giteaComments.set(id, {
+        repository: repo.fullName,
+        number: Number(written[1]),
+        body: String(JSON.parse(body).body ?? ""),
+        edits: 0,
+      });
+      return Response.json({ id: Number(id) }, { status: 201 });
+    }
+    const edited = /^\/issues\/comments\/(\d+)$/.exec(rest);
+    if (edited && method === "PATCH") {
+      const comment = hosts.giteaComments.get(edited[1] as string);
+      if (!comment) return Response.json({}, { status: 404 });
+      comment.body = String(JSON.parse(body).body ?? "");
+      comment.edits++;
+      return Response.json({ id: Number(edited[1]) });
     }
     if (/^\/hooks\/\d+$/.test(rest) && method === "DELETE") {
       hosts.removedHooks.push({ host: "gitea", id: rest.slice("/hooks/".length) });

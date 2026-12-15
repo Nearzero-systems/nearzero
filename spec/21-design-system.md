@@ -154,6 +154,7 @@ Rule: serif only for big headlines. Body and small text stay in Geist.
     | Analytics | the trend line draws itself, then its arrowhead | 620ms |
     | Servers | the stacked circles bounce in turn, top first | 600ms |
     | Domains | the globe turns: its meridian narrows to its edge and back | 720ms |
+  - **Shown in place**: whatever a page shows without loading (a field's error, a form's message, a notice, a panel or option a choice reveals, search results coming back, rows a filter brings back) fades in over 180ms with a 4px rise, like new content. An element that sits under a transform of its own only fades. Hiding is instant, so nothing lingers once it no longer applies. A page's first paint and a page swapped in by navigation never do this (the page has its own rise), and neither do parts that already move on their own (tab panels, dialogs, menus, toasts).
   - Every animation can be interrupted: reopening mid-close never jumps, and fast repeated clicks never queue up animations.
 - Under reduced motion, every animation above is off (content just appears), the sidebar icons included.
 - **Acceptance**: a test reads the computed transition and animation durations of the sidebar, the navigation sheet, a menu, a dialog, a toast, an Agent step and a tab strip, finds the durations above, and finds 0 for all of them under reduced motion. The sweep finds no console error and no shadow while any of them is mid-animation. For the sidebar icons, the same test hovers and keyboard-focuses each link in the open sidebar (Light), the rail (Dark) and the phone sheet (Dusk), finds its icon playing for 400 to 800ms with the icon's and row's boxes unchanged midway, finds it stopped once the pointer or focus leaves, and finds none playing under reduced motion.
@@ -226,6 +227,7 @@ Principle 3 (compact controls) applies everywhere. Where 21.10's visual referenc
   - The collapsed sidebar's user button shows only the avatar, so it counts as icon-only.
   - A text area that grows with its text is as tall as its lines.
   - Color and file inputs are left out.
+  - Round by the owner's request (spec 35.2): the Agent message box's "+", Deep research, Send and Stop, and the suggested follow-ups' pills. Their padding and height follow the rule above.
 - Corners: every one of those controls has **6px corners** (`rounded-md`, 0.375rem) in every theme. No pill, circle or larger radius. Icon-only buttons too, unless they are status dots, which stay round.
 - **No shadows**, as principle 1 says. No control, and no other element on any page, has a box shadow or drop-shadow filter in any theme or state (hover, focus, active, open). Focus is shown with an outline ring, not a shadow. Dusk's pixel glow and sunrise stay, because they are overlays and gradients, not shadows.
 - **Hover tips** (owner's request, 2026-12-15: "get rid of them entirely"). The browser draws an element's title as its own tooltip, with a shadow, so the console draws titles itself: the same text in a flat bubble with a 1px line, under the element or above it, after a short rest of the pointer. The sidebar's links show their names this way only in the rail, where the names are hidden. A unit test fails on any shadow in the console's styles and components.
@@ -378,7 +380,7 @@ The owner found a service page on a phone hard to use: the service's buttons sat
 - The bell's panel is the title and Channels over a hairline, then rows with no boxes: each deployment is two lines, the service with its project and the status in colored text, then the message alone and when it finished ("Today, 8:55 PM"). The environment, short commit and how it started are the row's hover title; the full date is the time's. The unread dot sits in the row's left margin. An invitation keeps "Role: …" and "Expires: …", its time in the same short form.
 
 **Not built yet.**
-- An app's pull request previews (33.1) have no control-plane side yet. A development server shows them so they can be worked on. A production build leaves them out: no Previews tab, and their addresses answer "Page not found". They come back once their backend exists (`lib/unfinished.ts`). Infrastructure → Firewall was left out the same way until its rules reached the routers in 1.4.3 (37.2, 37.3); it is in every build since.
+- A page whose control-plane side isn't built yet is shown by a development server only, so it can be worked on; a production build leaves it out and its address answers "Page not found" (`lib/unfinished.ts`). Nothing is held back now. Infrastructure → Firewall was until its rules reached the routers in 1.4.3 (37.2, 37.3), and an app's pull request previews until their backend arrived in 1.4.5 (33.1).
 
 **Acceptance**
 - At 375px, on every page with a title row, every visible button in that row is on the same line as the title.

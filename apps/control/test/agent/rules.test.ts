@@ -424,6 +424,10 @@ describe("the capability catalog (spec 20)", () => {
       "read_service_logs",
       "compare_service_status",
       "analyze_logs",
+      // 33.1 pull request previews
+      "list_previews",
+      "remove_preview",
+      "turn_on_previews",
       // 20.9 servers, 20.10 SSH keys, 20.11 Git providers
       "list_servers",
       "read_server",

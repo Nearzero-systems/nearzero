@@ -1271,6 +1271,18 @@
     font-size: 12px;
   }
 
+  /* An address or value shown with Copy (a service address, a connection string, a secret, a
+     command, an invitation link) wraps at any character instead of being cut, so it reads
+     whole. Hostnames in the Domains table keep their ellipsis and tooltip (spec 32.28a). */
+  .nz-url > .nz-url-text,
+  code.nz-url-text,
+  .nz-domain-fact .nz-url-text {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
   .nz-kbd {
     display: inline-flex;
     padding: 0 4px;

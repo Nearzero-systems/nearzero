@@ -1,6 +1,7 @@
 ---
 import OpenOnPhoneDialog from "../../../../../../../../../components/previews/OpenOnPhoneDialog.astro";
 import PreviewDeployment from "../../../../../../../../../components/previews/PreviewDeployment.astro";
+import PreviewDialogs from "../../../../../../../../../components/previews/PreviewDialogs.astro";
 import Button from "../../../../../../../../../components/ui/Button.astro";
 import EmptyState from "../../../../../../../../../components/ui/EmptyState.astro";
 import Icon from "../../../../../../../../../components/ui/Icon.astro";
@@ -14,22 +15,20 @@ import { dashboardContext } from "../../../../../../../../../lib/page.ts";
 import {
   agoLabel,
   hasPreviews,
-  memoryLabel,
+  isLive,
+  loadPreviews,
   PREVIEW_STATUS,
-  previewOf,
-  tookLabel,
+  previewLine,
   wantsSample,
 } from "../../../../../../../../../lib/previews.ts";
 import { loadProjectPage, loadService } from "../../../../../../../../../lib/project-page.ts";
 import { projectsPath, servicePath } from "../../../../../../../../../lib/routes.ts";
 import { fullDate } from "../../../../../../../../../lib/time.ts";
-import { SHOW_UNFINISHED } from "../../../../../../../../../lib/unfinished.ts";
 
-// A preview's own page (board PreviewDetail, PhonePreview): back to the app's Previews tab, the
-// preview's status, Open on phone (a QR code of its address), Redeploy and Visit; its facts; a
-// framed picture of its page; and its deployment's steps and build log. No servers here. Previews
-// aren't available yet, so every address here is the dashboard's "Page not found" (404), except
-// the development sample (?sample on a dev server, lib/previews.ts).
+// A preview's own page (spec 33.1): back to the app's Previews tab, the preview's status, Open on
+// phone (a QR code of its address), Redeploy, Visit and Remove; its facts; and its last deploy
+// with a link to the log. A pull request that never had a preview, or one out of sight, is the
+// dashboard's "Page not found" (404).
 const ctx = await dashboardContext(Astro);
 if (ctx instanceof Response) return ctx;
 const page = await loadProjectPage(Astro, ctx);
@@ -39,36 +38,26 @@ if (service instanceof Response) return service;
 const { project, environment } = page;
 const slug = ctx.workspace.slug;
 const number = Number(Astro.params.number);
-const preview =
-  SHOW_UNFINISHED && /^[1-9][0-9]{0,8}$/.test(Astro.params.number ?? "") && hasPreviews(service)
-    ? previewOf(service, number, Astro.url)
+const view =
+  /^[1-9][0-9]{0,8}$/.test(Astro.params.number ?? "") && hasPreviews(service)
+    ? await loadPreviews(ctx.data, service, Astro.url).catch(() => null)
     : null;
+const preview =
+  view?.open.find((item) => item.number === number) ??
+  view?.closed.find((item) => item.number === number) ??
+  null;
 if (!preview) Astro.response.status = 404;
 const sample = wantsSample(Astro.url);
 const previewsHref = `${servicePath(slug, project.id, environment.id, service.id, "previews")}${sample ? "?sample" : ""}`;
-const status = preview ? PREVIEW_STATUS[preview.status] : null;
-const url = preview ? `https://${preview.hostname}` : "";
-// The address answers when the preview is Active, or an earlier push still serves after an error.
-const live = preview?.status === "active" || preview?.failure?.previousLive === true;
+const status = preview ? PREVIEW_STATUS[preview.state] : null;
+const url = preview?.hostname ? `https://${preview.hostname}` : "";
+const live = preview ? isLive(preview) : false;
+const line = preview && view ? previewLine(preview, view.settings.limit) : null;
+const canManage = Boolean(view?.canManage && preview && preview.closedAt === null);
+const canRedeploy =
+  canManage && preview !== null && preview.state !== "waiting" && preview.state !== "not_built";
+const canRemove = canManage && preview?.serviceId !== null && preview?.serviceId !== undefined;
 const now = new Date();
-const took = preview
-  ? preview.tookMs !== null
-    ? tookLabel(preview.tookMs)
-    : preview.status === "building"
-      ? "Running"
-      : preview.status === "waiting"
-        ? "Not started"
-        : "—"
-  : "";
-const waitTitle = preview
-  ? {
-      active: "No picture yet",
-      building: "Building",
-      error: "The build failed",
-      waiting: "Waiting for a free slot",
-    }[preview.status]
-  : "";
-const picture = preview?.screenshot ?? null;
 ---
 
 {
@@ -103,26 +92,39 @@ const picture = preview?.screenshot ?? null;
           <StatusPill status={status.pill} label={status.label} kind="deploy" />
         </div>
         <div class="nz-service-actions">
-          <Button variant="outline" class="nz-head-extra" data-dialog-open="nz-preview-phone">Open on phone</Button>
-          <Button variant="outline" class="nz-head-extra" disabled title="Not available yet">Redeploy</Button>
-          {live ? (
-            <Button variant="primary" href={url} target="_blank">Visit</Button>
-          ) : (
-            <Button variant="primary" disabled title="Not live yet">Visit</Button>
+          {live && <Button variant="outline" class="nz-head-extra" data-dialog-open="nz-preview-phone">Open on phone</Button>}
+          {canRedeploy && (
+            <form class="nz-head-extra" data-api={`POST /services/{app}/previews/${preview.number}/redeploy`} data-api-toast={`Deploying the preview of #${preview.number}.`}>
+              <input type="hidden" name="app" value={service.id} />
+              <Button variant="outline" type="submit">Redeploy</Button>
+            </form>
           )}
-          <Button
-            variant="icon"
-            icon="more"
-            label={`More actions for preview #${preview.number}`}
-            popovertarget="nz-preview-more"
-            aria-haspopup="menu"
-            aria-expanded="false"
-            class="nz-head-more"
-          />
-          <Menu id="nz-preview-more" label={`More actions for preview #${preview.number}`} placement="bottom-end">
-            <MenuItem data-dialog-open="nz-preview-phone">Open on phone</MenuItem>
-            <MenuItem aria-disabled="true" title="Not available yet">Redeploy</MenuItem>
-          </Menu>
+          {live ? (
+            <Button variant="primary" href={url} target="_blank" rel="noopener noreferrer">Visit</Button>
+          ) : (
+            <Button variant="primary" disabled title="Not live">Visit</Button>
+          )}
+          {(live || canRemove) && (
+            <>
+              <Button
+                variant="icon"
+                icon="more"
+                label={`More actions for preview #${preview.number}`}
+                popovertarget="nz-preview-more"
+                aria-haspopup="menu"
+                aria-expanded="false"
+                class="nz-head-more"
+              />
+              <Menu id="nz-preview-more" label={`More actions for preview #${preview.number}`} placement="bottom-end">
+                {live && <MenuItem data-dialog-open="nz-preview-phone">Open on phone</MenuItem>}
+                {canRemove && (
+                  <MenuItem data-dialog-open="nz-preview-remove" data-preview-remove={String(preview.number)}>
+                    Remove preview
+                  </MenuItem>
+                )}
+              </Menu>
+            </>
+          )}
         </div>
       </div>
 
@@ -135,9 +137,11 @@ const picture = preview?.screenshot ?? null;
                 <dt class="nz-eyebrow">Address</dt>
                 <dd>
                   {live ? (
-                    <a class="nz-text-link nz-code" href={url} target="_blank" rel="noopener noreferrer" title={preview.hostname}>{preview.hostname}</a>
-                  ) : (
+                    <a class="nz-text-link nz-code" href={url} target="_blank" rel="noopener noreferrer" title={preview.hostname ?? undefined}>{preview.hostname}</a>
+                  ) : preview.hostname ? (
                     <span class="nz-code nz-dim" title={preview.hostname}>{preview.hostname}</span>
+                  ) : (
+                    <span class="nz-dim">None yet</span>
                   )}
                 </dd>
               </div>
@@ -147,69 +151,53 @@ const picture = preview?.screenshot ?? null;
               </div>
               <div class="nz-fact">
                 <dt class="nz-eyebrow">Pull request</dt>
-                <dd title={`#${preview.number} ${preview.title}`}>#{preview.number} {preview.title}</dd>
+                <dd title={`#${preview.number} ${preview.title}`}>
+                  {preview.url ? (
+                    <a class="nz-text-link" href={preview.url} target="_blank" rel="noopener noreferrer">#{preview.number} {preview.title}</a>
+                  ) : (
+                    <>#{preview.number} {preview.title}</>
+                  )}
+                </dd>
               </div>
               <div class="nz-fact">
                 <dt class="nz-eyebrow">Branch</dt>
-                <dd class="nz-code" title={`${preview.branch} → ${preview.base}`}>{preview.branch} → {preview.base}</dd>
+                <dd class="nz-code" title={`${preview.headBranch} → ${preview.baseBranch}`}>{preview.headBranch} → {preview.baseBranch}</dd>
               </div>
               <div class="nz-fact">
                 <dt class="nz-eyebrow">Commit</dt>
-                <dd class="nz-code">{preview.commit}</dd>
+                <dd class="nz-code" title={preview.commit}>{preview.commit.slice(0, 7)}</dd>
               </div>
             </dl>
             <dl class="nz-pv-facts nz-pv-facts--detail nz-pv-facts--below">
               <div class="nz-fact">
-                <dt class="nz-eyebrow">Created</dt>
-                <dd title={fullDate(preview.createdAt)}>{preview.author} · {agoLabel(preview.createdAt, now)}</dd>
+                <dt class="nz-eyebrow">Opened</dt>
+                <dd title={fullDate(new Date(preview.openedAt))}>{preview.author || "Someone"} · {agoLabel(new Date(preview.openedAt), now)}</dd>
               </div>
               <div class="nz-fact">
-                <dt class="nz-eyebrow">Took</dt>
-                <dd>{took}</dd>
+                <dt class="nz-eyebrow">From</dt>
+                <dd>{preview.fromFork ? "A fork" : "This repository"}</dd>
               </div>
               <div class="nz-fact">
-                <dt class="nz-eyebrow">Memory</dt>
-                <dd>{memoryLabel(preview.memoryMb)}</dd>
-              </div>
-              <div class="nz-fact">
-                <dt class="nz-eyebrow">Database</dt>
-                <dd>Its own, empty at start</dd>
+                <dt class="nz-eyebrow">Data</dt>
+                <dd>Its own volumes, empty at start</dd>
               </div>
               <div class="nz-fact">
                 <dt class="nz-eyebrow">Removed</dt>
-                <dd>When #{preview.number} closes</dd>
+                <dd>{preview.closedAt ? agoLabel(new Date(preview.closedAt), now) : `When #${preview.number} closes`}</dd>
               </div>
             </dl>
+            {line && <p class="nz-pv-note nz-dim" data-state={preview.state}>{line}</p>}
           </section>
 
-          <div class="nz-pv-split">
-            <section class="nz-card nz-pv-frame" aria-label={`Picture of preview #${preview.number}`}>
-              <div class="nz-pv-frame-bar">
-                <span class="nz-pv-frame-dots" aria-hidden="true"><span /><span /><span /></span>
-                <span class="nz-code nz-dim nz-truncate">{preview.hostname}{picture?.path ?? ""}</span>
-              </div>
-              {picture ? (
-                <img
-                  class="nz-pv-frame-img"
-                  src={picture.src}
-                  alt={`The preview's page at ${picture.path}`}
-                  decoding="async"
-                />
-              ) : (
-                <div class="nz-pv-frame-wait">
-                  {(preview.status === "building" || preview.status === "waiting") && <span class="nz-spinner" />}
-                  <span class="nz-pv-strong">{waitTitle}</span>
-                  <span class="nz-dim">The picture shows here when the preview is Active.</span>
-                </div>
-              )}
-            </section>
-            <PreviewDeployment preview={preview} />
-          </div>
+          <PreviewDeployment preview={preview} workspace={slug} now={now} sample={sample} />
         </div>
       </div>
 
       <Fragment slot="dialogs">
-        <OpenOnPhoneDialog url={url} />
+        {live && <OpenOnPhoneDialog url={url} />}
+        {canManage && view && (
+          <PreviewDialogs appId={service.id} appName={service.name} view={view} variables={[]} />
+        )}
       </Fragment>
     </ProjectLayout>
   )

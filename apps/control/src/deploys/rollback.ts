@@ -51,6 +51,12 @@ export async function requestRollback(
   if (!rollbackable(target) || !target.service_id) {
     throw new AppError("conflict", ROLLBACK_ONLY_PREVIOUS);
   }
+  if (target.preview_of) {
+    throw new AppError(
+      "conflict",
+      "A pull request preview has no earlier versions to go back to. Push to the pull request instead.",
+    );
+  }
   const service = await serviceForAction(services, actor, target.service_id, "service.deploy");
   // The Nearzero host: the workspace must still be allowed there, and an app's bind mounts must
   // be approved for this person (spec 24 G3), as for any deploy.

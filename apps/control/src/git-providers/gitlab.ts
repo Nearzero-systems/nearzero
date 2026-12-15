@@ -205,10 +205,46 @@ export class GitlabClient implements ProviderClient {
         token: secret,
         push_events: true,
         tag_push_events: options.tags,
+        // Pull request previews (spec 33.1); ignored while the app has them off.
+        merge_requests_events: true,
         enable_ssl_verification: url.startsWith("https://"),
       },
     });
     return String(answer.json?.id ?? "");
+  }
+
+  /** A note on the merge request, with the connected token (spec 33.1); see ProviderClient. */
+  async upsertPullRequestComment(
+    repository: string,
+    number: number,
+    body: string,
+    commentId: string | null,
+  ): Promise<string> {
+    const notes = this.api(
+      `/projects/${encodeURIComponent(repository)}/merge_requests/${number}/notes`,
+    );
+    const headers = { authorization: `Bearer ${await this.token()}` };
+    if (commentId) {
+      const edited = await providerRequest(this.http, LABEL, {
+        method: "PUT",
+        url: `${notes}/${encodeURIComponent(commentId)}`,
+        headers,
+        json: { body },
+        allow: [404],
+      });
+      if (edited.status !== 404) return commentId;
+    }
+    const made = await providerRequest(this.http, LABEL, {
+      method: "POST",
+      url: notes,
+      headers,
+      json: { body },
+    });
+    const id = made.json?.id;
+    if (typeof id !== "number" && typeof id !== "string") {
+      throw new ProviderError("failed", "GitLab didn't say which note it made.");
+    }
+    return String(id);
   }
 
   async removeWebhook(repository: RepositorySummary, hookId: string): Promise<void> {

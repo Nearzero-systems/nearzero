@@ -118,6 +118,7 @@ async function visibleServiceCounts(
   const rows = await db
     .selectFrom("service")
     .select(["id", "project_id", "environment_id"])
+    .where("preview_of", "is", null)
     .where("environment_id", "in", [...environmentIds])
     .execute();
   for (const row of rows) {
@@ -315,6 +316,7 @@ export async function createEnvironment(
       .selectFrom("service as s")
       .innerJoin("environment as e", "e.id", "s.environment_id")
       .select([...SERVICE_COLUMNS, "e.is_default"])
+      .where("s.preview_of", "is", null)
       .where("s.project_id", "=", projectId)
       .where("s.environment_id", "!=", environment.id)
       .orderBy("s.created_at")
@@ -509,6 +511,7 @@ export async function deleteEnvironment(
     const held = await trx
       .selectFrom("service")
       .select(["id", "project_id", "environment_id"])
+      .where("preview_of", "is", null)
       .where("environment_id", "=", row.id)
       .execute();
     // Only what the person sees is counted; anything else in it isn't theirs to remove, so the

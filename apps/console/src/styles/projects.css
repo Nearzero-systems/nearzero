@@ -956,13 +956,15 @@
     min-width: 0;
   }
 
+  /* A connection string is read and copied whole: it wraps (at any character) beside Copy. */
   .nz-conn-url .nz-url-text {
     flex: 0 1 auto;
     min-width: 0;
     margin-right: 2px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
     font-size: 12px;
   }
 
@@ -1262,6 +1264,12 @@
 
     .nz-summary-row--lean > .nz-fact:first-child {
       grid-column: 1 / -1;
+    }
+
+    /* Half a phone's width: the source wraps whole instead of being cut. */
+    .nz-fact--source > :last-child {
+      white-space: normal;
+      overflow-wrap: anywhere;
     }
 
     /* Phones: the description takes the whole first line; the pill moves beside the time. */

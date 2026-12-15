@@ -28,10 +28,12 @@ import { type AgentStack, startAgentStack } from "../test-support/agent-stack.ts
 import { settled, shadowsMidway } from "../test-support/motion-probe.ts";
 import type { ApiSession } from "../test-support/stack.ts";
 import { controlProblems, hoverProblems, metadataProblems } from "./controls.ts";
+import { FitLog } from "./fit.ts";
 import { menuProblems, phonePageProblems } from "./phone.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const SHOTS = resolve(ROOT, "test-artifacts", "m11b");
+const fits = new FitLog(resolve(ROOT, "test-artifacts", "sweep-fit-agent.txt"));
 const THEMES = ["light", "dark", "dusk"] as const;
 const VIEWPORTS = [
   { width: 375, height: 812 },
@@ -68,8 +70,10 @@ function fail(where: string, message: string): void {
 /** Checks inside the page: layout, header, controls, and contrast in Dark and Dusk. */
 function inspect(args: { contrast: boolean; floor: number }) {
   const problems: string[] = [];
-  const describe = (el: Element) =>
-    `<${el.tagName.toLowerCase()}.${String(el.className).split(" ")[0]}> "${(el.textContent ?? "").trim().slice(0, 32)}"`;
+  const describe = (el: Element) => {
+    const name = el.getAttribute("aria-label") ?? el.getAttribute("title");
+    return `<${el.tagName.toLowerCase()}.${String(el.className).split(" ")[0]}> "${(el.textContent ?? "").trim().slice(0, 32)}"${name ? ` [${name}]` : ""}`;
+  };
   const visible = (el: Element) =>
     el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
     el.getBoundingClientRect().width > 0 &&
@@ -86,6 +90,9 @@ function inspect(args: { contrast: boolean; floor: number }) {
   }
   for (const el of document.querySelectorAll(".nz-btn, .nz-starter, .nz-tab")) {
     if (!visible(el) || el.closest(".nz-nav[data-state='closed'], [inert]")) continue;
+    // An icon button has no label to be narrower than; its hover tip (an ::after above it)
+    // overflows on purpose.
+    if (!(el.textContent ?? "").trim()) continue;
     if (el.scrollWidth > el.clientWidth + 1)
       problems.push(`control narrower than its label: ${describe(el)}`);
   }
@@ -250,6 +257,7 @@ async function sweep(
             for (const problem of result.problems) fail(current, problem);
             // Spec 21.9a: 4px by 8px fields and buttons (the message box included) with 6px
             // corners, none taller than its content, and no shadows at rest, focused or hovered.
+            await fits.check(page, `${route.name} as ${route.as}`, `${theme} ${viewport.width}`);
             const controls = await page.evaluate(controlProblems, { dialogs: true });
             for (const problem of [...controls.problems, ...controls.shadows]) {
               fail(current, problem);
@@ -430,12 +438,18 @@ async function main(): Promise<void> {
     await browser.close();
     await agent.stop();
   }
+  await fits.write();
   if (failures.length > 0) {
     const unique = [...new Set(failures)];
     failures.length = 0;
     failures.push(...unique);
     console.log(`\n${failures.length} problem(s):`);
     for (const failure of failures.slice(0, 200)) console.log(`  ✗ ${failure}`);
+    // All of them, when there are more than the 200 above.
+    await Bun.write(
+      resolve(ROOT, "test-artifacts", "sweep-problems-agent.txt"),
+      `${failures.map((failure) => `  ✗ ${failure}`).join("\n")}\n`,
+    );
     process.exit(1);
   }
   console.log("\nNo problems found.");

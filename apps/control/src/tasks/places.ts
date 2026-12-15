@@ -93,6 +93,7 @@ export async function loadServiceRef(
       "p.name as project_name",
       "e.name as environment_name",
     ])
+    .where("s.preview_of", "is", null)
     .where("s.workspace_id", "=", workspaceId)
     .where("s.id", "=", serviceId)
     .executeTakeFirst();
@@ -281,6 +282,7 @@ export async function placeChoices(
       "p.name as project_name",
       "e.name as environment_name",
     ])
+    .where("s.preview_of", "is", null)
     .where("s.workspace_id", "=", actor.workspace.id)
     .where("s.deleting_run_id", "is", null)
     .orderBy("p.name")
@@ -351,6 +353,7 @@ export async function canUseTasks(
   const rows = await services.db
     .selectFrom("service")
     .select(["id", "kind", "project_id", "environment_id"])
+    .where("preview_of", "is", null)
     .where("workspace_id", "=", actor.workspace.id)
     .where("deleting_run_id", "is", null)
     .execute();

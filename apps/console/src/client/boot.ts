@@ -38,6 +38,7 @@ import { initPrefetch } from "./prefetch.ts";
 import { initPreviews } from "./previews.ts";
 import { initProfile } from "./profile.ts";
 import { initProjectsList } from "./projects.ts";
+import { initReveal } from "./reveal.ts";
 import { initRouterFiles } from "./router-files.ts";
 import { initServerDialog } from "./server-dialog.ts";
 import { watchServersOnPage } from "./server-state.ts";
@@ -95,6 +96,8 @@ if (step === "reload") {
 
 function boot(): void {
   initMotion();
+  // Whatever a page shows in place fades in (spec 21.7).
+  initReveal();
   initTheme();
   initDialogs();
   initMenus();

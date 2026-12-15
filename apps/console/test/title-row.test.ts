@@ -87,12 +87,13 @@ describe("a service page's title row (spec 21.15)", () => {
 
   test("the deployment and preview pages put their extras under More too", () => {
     const deploymentMenu = between(deployment, '<Menu id="nz-deployment-more"', "</Menu>");
-    expect(deploymentMenu).toContain("Open service");
+    expect(deploymentMenu).toContain("{openLabel}");
+    expect(deployment).toContain('deployment?.preview ? "Open preview" : "Open service"');
     expect(deploymentMenu).toContain('data-service-action="rollback"');
     expect(extras(deployment, "data-service-action")).toEqual(["rollback"]);
     const previewMenu = between(preview, '<Menu id="nz-preview-more"', "</Menu>");
     expect(previewMenu).toContain('data-dialog-open="nz-preview-phone"');
-    expect(previewMenu).toContain('aria-disabled="true"');
+    expect(previewMenu).toContain('data-dialog-open="nz-preview-remove"');
   });
 });
 

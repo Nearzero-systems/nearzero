@@ -14,7 +14,7 @@ The look rules of 21 apply, phone width included (21.8, 32.9). Until 1.2.0-dev i
 - **Turning it on.** An app built from a Git repository has a "Pull request previews" setting, off by default. It works with GitHub, GitLab, Bitbucket and Gitea (16). The settings are:
   - **Base branches**, the pull requests that get a preview. The default is the app's own branch.
   - **Most previews at once**, 1–10. The default is 3.
-  - **Variables.** A preview gets a copy of the app's environment variables. Each variable can be marked "Not shared with previews", and secrets marked that way never reach a preview.
+  - **Variables.** A preview gets a copy of the app's environment variables. Each variable can be marked "Not shared with previews", and secrets marked that way never reach a preview. Mounted secret files can be marked the same way.
 - **Pull requests from forks are off by default.** A preview runs the pull request's code with the app's variables, so a pull request from a fork is built only when "Allow previews of pull requests from forks" is on. When it is off, the pull request shows "Not built: pull request from a fork."
 - **What happens.**
   - Opening a pull request, or pushing to it, builds and deploys a preview on the app's server. The rollout rule of 6 applies.
@@ -35,6 +35,7 @@ The look rules of 21 apply, phone width included (21.8, 32.9). Until 1.2.0-dev i
   - A push to the pull request updates the same preview and the same comment.
   - Closing the pull request leaves no container, hostname, certificate or volume of the preview on the server.
   - A pull request from a fork is not built while the setting is off.
+- **Status (2026-12-16).** Built for 1.4.5 on branch `pr-previews`: all of the above, the API in docs/api/previews.md. A review then tightened it: only reopening brings back a closed pull request; forks, base branches and previews being on are checked again whenever a preview would start and when the app's settings or source change; a closed pull request lets go of its service at once, so reopening gets a fresh one; changing or disconnecting the app's repository, or deleting its Git account, removes its previews; a preview's deploy cancelled on Deployments sets its state, and Redeploy and Rollback live on the Previews tab only; a removal that gave up is queued again; health watch leaves previews alone; and the public comment never carries a build error or a server's name. **Open:** the router keeps and renews a removed preview's certificate (10.1). Taking it out needs the router stopped, a short outage for every app on the server, so the owner decides between removing them in one batch with a router restart, removing them when the runner updates, or accepting it.
 
 ## 33.2 Rollbacks
 

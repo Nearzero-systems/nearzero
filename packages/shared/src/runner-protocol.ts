@@ -504,6 +504,14 @@ export const commandParamsSchemas = {
       .regex(/^[0-9a-f]{7,64}$/)
       .optional(),
     tag: z.string().min(1).max(255).optional(),
+    /**
+     * Where the host keeps `commit` when it isn't on `branch` (a pull request preview's
+     * `refs/pull/42/head`, spec 33.1): fetched when the commit can't be fetched by itself.
+     */
+    ref: z
+      .string()
+      .regex(/^refs\/[A-Za-z0-9._/-]{1,240}$/)
+      .optional(),
     /** A secret; written to a 0600 file for the fetch only. */
     sshPrivateKey: z.string().max(16_384).optional(),
     /**

@@ -193,12 +193,15 @@ describe("the Firewall keeps its rules (spec 37.2)", () => {
     expect(shown && "hiddenDomains" in ruleToConfig(shown)).toBe(false);
   });
 
-  test("Firewall is in the menu of a production build, and Previews stays out", () => {
+  test("Firewall and an app's Previews are in a production build", () => {
     const nav = read("components/shell/nav-items.ts");
     expect(nav).not.toContain("SHOW_UNFINISHED");
     expect(nav).toContain('key: "firewall"');
     expect(read("lib/firewall-page.ts")).not.toContain("SHOW_UNFINISHED");
-    expect(read("lib/unfinished.ts")).toContain("pull request previews");
+    const service =
+      "pages/[workspace]/dashboard/projects/[project]/[environment]/services/[service]";
+    expect(read(`${service}/[...tab].astro`)).not.toContain("SHOW_UNFINISHED");
+    expect(read(`${service}/previews/[number].astro`)).not.toContain("SHOW_UNFINISHED");
   });
 
   test("controls say why they are off: no right to change, or not available (countries)", () => {

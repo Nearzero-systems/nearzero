@@ -719,6 +719,19 @@
     overflow-wrap: anywhere;
   }
 
+  /* Phones: labels take only the room the longest needs, and an address wraps whole beside its
+     Copy and Visit instead of being cut to its first letters. */
+  @media (max-width: 639.98px) {
+    .nz-deployment-facts {
+      grid-template-columns: auto minmax(0, 1fr);
+    }
+
+    .nz-deployment-facts .nz-url-text {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+  }
+
   /* A database's earlier version points to Restore on its Backups tab (spec 33.2). */
   .nz-deployment-note {
     margin: 0 0 12px;

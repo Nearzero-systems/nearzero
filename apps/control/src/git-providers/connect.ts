@@ -57,6 +57,7 @@ import {
   usableProvider,
   viewOf,
 } from "./records.ts";
+import { reconcileAfterSourceChange } from "./sources.ts";
 
 /**
  * Connecting, editing, testing, sharing and deleting Git providers (spec 16.1–16.5). Every
@@ -1107,6 +1108,12 @@ export async function deleteProvider(
     name: row.name,
     servicesWithoutSource: usage.serviceIds.length,
   });
+  // Apps without an account have no previews any more: theirs are removed (spec 33.1).
+  for (const serviceId of usage.serviceIds) {
+    await reconcileAfterSourceChange(services, serviceId).catch((error) => {
+      services.log.warn("couldn't remove an app's previews", { serviceId, error });
+    });
+  }
   return {
     deleted: true,
     message:

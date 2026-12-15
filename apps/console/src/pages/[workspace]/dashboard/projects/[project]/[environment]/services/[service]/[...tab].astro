@@ -18,7 +18,7 @@ import ServiceHeader from "../../../../../../../../components/services/ServiceHe
 import ServiceVariables from "../../../../../../../../components/services/ServiceVariables.astro";
 import ProjectLayout from "../../../../../../../../layouts/ProjectLayout.astro";
 import { dashboardContext } from "../../../../../../../../lib/page.ts";
-import { hasPreviews, previewsOf, usedSlots } from "../../../../../../../../lib/previews.ts";
+import { hasPreviews, loadPreviews, usedSlots } from "../../../../../../../../lib/previews.ts";
 import { loadProjectPage, loadService } from "../../../../../../../../lib/project-page.ts";
 import { isDatabase, isRoutable } from "../../../../../../../../lib/projects.ts";
 import {
@@ -28,7 +28,6 @@ import {
   type ServiceTab,
   servicePath,
 } from "../../../../../../../../lib/routes.ts";
-import { SHOW_UNFINISHED } from "../../../../../../../../lib/unfinished.ts";
 
 // A service's page (spec 6.2–6.10 applications, 7.2 Compose, 8.2 databases, 21.10). Applications
 // and databases have the service strips and tabs; Compose is one page of sections with its own
@@ -48,13 +47,10 @@ const group =
       ? "compose"
       : "database";
 // The Backups tab only for people who may see this service's backups (spec 6.2, 8.3); Previews
-// only for an app that builds from a Git repository, and on development servers only until
-// previews exist (lib/unfinished.ts).
+// only for an app that builds from a Git repository (spec 33.1).
 const canSeeBackups = service.can.backups !== false;
 const tabs: readonly ServiceTab[] = SERVICE_TABS[group].filter(
-  (key) =>
-    (key !== "backups" || canSeeBackups) &&
-    (key !== "previews" || (SHOW_UNFINISHED && hasPreviews(service))),
+  (key) => (key !== "backups" || canSeeBackups) && (key !== "previews" || hasPreviews(service)),
 );
 const tab = (Astro.params.tab ?? "overview") as ServiceTab;
 if (!tabs.includes(tab)) {
@@ -62,7 +58,8 @@ if (!tabs.includes(tab)) {
 }
 const servicesHref = projectPath(slug, project.id, environment.id, "services");
 const sharedHref = projectPath(slug, project.id, environment.id, "variables");
-const needsVariables = tab === "variables" || service.kind === "compose";
+const needsVariables =
+  tab === "variables" || service.kind === "compose" || (tab === "previews" && service.can.deploy);
 const routable = isRoutable(service);
 const database = isDatabase(service);
 const overview = tab === "overview";
@@ -100,13 +97,23 @@ const suggestion =
 const manager = ctx.access.role === "owner" || ctx.access.role === "admin";
 const canManageDestinations =
   manager || ctx.access.capabilities.includes("backups.manage-destinations");
-// Previews: none yet (lib/previews.ts); the tab counts the open ones once there are some.
-const previews = tabs.includes("previews") ? previewsOf(service, Astro.url) : null;
+// Previews (spec 33.1): the tab counts the ones holding a slot while previews are on.
+const previews = tabs.includes("previews")
+  ? await loadPreviews(ctx.data, service, Astro.url).catch(() => null)
+  : null;
+// The names "Not shared with previews" offers: the app's own and the environment's shared ones.
+const variableNames =
+  tab === "previews" && variables
+    ? [
+        ...variables.own.variables.map((variable) => variable.name),
+        ...(variables.shared?.variables.map((variable) => variable.name) ?? []),
+      ]
+    : [];
 const items = tabs.map((key) => ({
   label: SERVICE_TAB_LABELS[key],
   href: `${servicePath(slug, project.id, environment.id, service.id, key)}${key === "previews" && previews?.sample ? "?sample" : ""}`,
   current: key === tab,
-  count: key === "previews" && previews?.enabled ? usedSlots(previews) : undefined,
+  count: key === "previews" && previews?.settings.enabled ? usedSlots(previews) : undefined,
 }));
 const title = tab === "overview" ? service.name : `${SERVICE_TAB_LABELS[tab]} · ${service.name}`;
 ---
@@ -172,6 +179,7 @@ const title = tab === "overview" ? service.name : `${SERVICE_TAB_LABELS[tab]} ·
         view={previews}
         workspace={slug}
         variablesHref={servicePath(slug, project.id, environment.id, service.id, "variables")}
+        variables={variableNames}
       />
     )
   }

@@ -1,3 +1,4 @@
+import type { PreviewsResponse } from "@nearzero/shared";
 import { ApiError } from "../api-error.ts";
 import { ControlClient } from "../control-client.ts";
 import { startDeploy } from "../deploys.ts";
@@ -108,6 +109,9 @@ export function projectsData(ctx: DataContext): ProjectData {
         api.get<{ service: Dated<ServiceDetail> }>(`/services/${id(serviceId)}`),
       );
       return raw ? serviceFrom<ServiceDetail>(raw.service) : null;
+    },
+    previews(serviceId) {
+      return orNull(api.get<PreviewsResponse>(`/services/${id(serviceId)}/previews`));
     },
     async environmentVariables(environmentId): Promise<EnvironmentVariablesView> {
       try {

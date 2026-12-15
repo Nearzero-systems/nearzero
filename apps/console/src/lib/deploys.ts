@@ -274,6 +274,7 @@ export const TRIGGER_LABELS: Record<string, string> = {
   redeploy: "redeploy",
   reload: "reload",
   rollback: "rollback",
+  preview: "preview",
 };
 
 /**
@@ -310,8 +311,13 @@ export function deployDescription(
  * The trigger word lists show after the commit (spec 11.1, 32.18): "push", "redeploy", "Agent";
  * none for a manual deploy, the usual case.
  */
-export function listTrigger(trigger: string | null | undefined): string | null {
+export function listTrigger(
+  trigger: string | null | undefined,
+  preview?: { number: number } | null,
+): string | null {
   if (!trigger || trigger === "manual") return null;
+  // A pull request preview's deploy names its pull request (spec 33.1, 11.1).
+  if (trigger === "preview" && preview) return `Preview #${preview.number}`;
   return TRIGGER_LABELS[trigger] ?? trigger;
 }
 

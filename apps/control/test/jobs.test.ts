@@ -514,6 +514,8 @@ describe("lanes (R2-15, R4-03, B1-12)", () => {
     expect(w.kindsOf("setup")).toEqual(["servers.setup", "servers.runner-update"]);
     expect([...w.kindsOf("delete")].sort()).toEqual([
       "deletion.remove-services",
+      // A closed pull request's preview (spec 33.1).
+      "previews.remove",
       "servers.remove",
       "servers.uninstall-nearzero",
       "servers.uninstall-runner",

@@ -388,13 +388,9 @@
     min-width: 0;
   }
 
+  /* As tall as their padding and line give (spec 21.9); the row centers them on the 28px parts. */
   .nz-logs-find .nz-input {
     width: 100%;
-    height: 28px;
-  }
-
-  .nz-logs-tools .nz-select {
-    height: 28px;
   }
 
   .nz-logs-levels {

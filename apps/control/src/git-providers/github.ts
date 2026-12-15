@@ -219,6 +219,45 @@ export class GithubClient implements ProviderClient {
     });
   }
 
+  private async send(method: "POST" | "PATCH", path: string, json: unknown, allow: number[] = []) {
+    return providerRequest(this.http, LABEL, {
+      method,
+      url: `${GITHUB_API}${path}`,
+      headers: {
+        accept: "application/vnd.github+json",
+        authorization: `Bearer ${await this.token()}`,
+        "x-github-api-version": "2022-11-28",
+      },
+      json,
+      allow,
+    });
+  }
+
+  /** Through the app, with its pull request access (spec 33.1); see ProviderClient. */
+  async upsertPullRequestComment(
+    repository: string,
+    number: number,
+    body: string,
+    commentId: string | null,
+  ): Promise<string> {
+    const repo = repository.split("/").map(encodeURIComponent).join("/");
+    if (commentId) {
+      const edited = await this.send(
+        "PATCH",
+        `/repos/${repo}/issues/comments/${encodeURIComponent(commentId)}`,
+        { body },
+        [404, 410],
+      );
+      if (edited.status !== 404 && edited.status !== 410) return commentId;
+    }
+    const made = await this.send("POST", `/repos/${repo}/issues/${number}/comments`, { body });
+    const id = made.json?.id;
+    if (typeof id !== "number" && typeof id !== "string") {
+      throw new ProviderError("failed", "GitHub didn't say which comment it made.");
+    }
+    return String(id);
+  }
+
   async whoAmI(): Promise<string> {
     const answer = await this.get("/installation/repositories?per_page=1");
     const first = answer.json?.repositories?.[0]?.owner?.login;

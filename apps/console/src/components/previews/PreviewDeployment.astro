@@ -1,77 +1,83 @@
 ---
 import { durationLabel } from "../../lib/deploys.ts";
-import { type Preview, stepLabel } from "../../lib/previews.ts";
-import Icon from "../ui/Icon.astro";
+import { agoLabel, type Preview } from "../../lib/previews.ts";
+import { dashboardPath } from "../../lib/routes.ts";
+import { fullDate } from "../../lib/time.ts";
+import Button from "../ui/Button.astro";
 
 /**
- * A preview's "Deployment" card (board PreviewDetail, PhonePreview): its four steps (Queued,
- * Build, Start and health check, Address and certificate), each done, running, failed or still to
- * come with how long it took, and the build log under the step it belongs to, in the console's
- * log style (.nz-log). A note says what a new push does.
+ * A preview's "Last deploy" card (spec 33.1, 11.4): its status, when it started, how long it took,
+ * why it failed, and its log on the deployment's own page. A note says what a new push does.
  */
 interface Props {
   preview: Preview;
+  workspace: string;
+  now: Date;
+  /** The development sample (?sample): its deployments don't exist, so there is no log to open. */
+  sample?: boolean;
 }
 
-const { preview } = Astro.props;
-// The log sits under the step that is running or failed, else under Build.
-const current = preview.steps.findIndex(
-  (step) => step.state === "running" || step.state === "failed",
-);
-const logAt = current === -1 ? 1 : current;
-const states = {
-  done: "Done",
-  running: "Running",
+const { preview, workspace, now, sample = false } = Astro.props;
+const deployment = preview.lastDeployment;
+const labels: Record<string, string> = {
+  queued: "Queued",
+  building: "Deploying",
+  active: "Live",
   failed: "Failed",
-  waiting: "Not started",
-} as const;
+  cancelled: "Cancelled",
+  previous: "Replaced",
+  removed: "Removed",
+};
+const took =
+  deployment?.startedAt && deployment.finishedAt
+    ? durationLabel(Date.parse(deployment.finishedAt) - Date.parse(deployment.startedAt), false)
+    : null;
 ---
 
 <section class="nz-card nz-pv-deploy" aria-labelledby="nz-preview-deploy">
   <div class="nz-pv-card-head">
-    <h2 class="nz-pv-title" id="nz-preview-deploy">Deployment</h2>
-    <span class="nz-dim">{stepLabel(preview)}</span>
-  </div>
-  <ol class="nz-pv-steps">
+    <h2 class="nz-pv-title" id="nz-preview-deploy">Last deploy</h2>
     {
-      preview.steps.map((step, i) => (
-        <li class="nz-pv-step" data-state={step.state}>
-          <div class="nz-pv-step-row">
-            <span class="nz-pv-step-mark">
-              {step.state === "done" && <Icon name="check" size={14} />}
-              {step.state === "running" && <span class="nz-spinner" />}
-              {step.state === "failed" && <Icon name="close" size={14} />}
-              {step.state === "waiting" && <span class="nz-pv-step-dot" />}
-            </span>
-            <span class="nz-pv-step-name">
-              {step.name}
-              <span class="nz-visually-hidden">: {states[step.state]}</span>
-            </span>
-            <span class="nz-pv-step-time nz-code nz-dim">
-              {step.state === "done" || step.state === "failed"
-                ? step.tookMs !== null
-                  ? durationLabel(step.tookMs, false)
-                  : ""
-                : step.state === "running"
-                  ? "running"
-                  : ""}
-            </span>
-          </div>
-          {i === logAt && preview.log.length > 0 && (
-            <div class="nz-log nz-pv-log" role="log" aria-label={`Build log of preview #${preview.number}`} tabindex="0">
-              {preview.log.map((line) => (
-                <div class="nz-log-line nz-log-line--timed" data-level={line.failure ? "error" : undefined}>
-                  <span class="nz-log-time">{line.at}</span>
-                  <span class="nz-log-msg">{line.text}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </li>
-      ))
+      deployment &&
+        (sample ? (
+          <Button variant="outline" disabled title="The sample has no log">
+            Open log
+          </Button>
+        ) : (
+          <Button
+            variant="outline"
+            href={`${dashboardPath(workspace, "deployments")}/${encodeURIComponent(deployment.id)}`}
+          >
+            Open log
+          </Button>
+        ))
     }
-  </ol>
-  <p class="nz-pv-deploy-note nz-dim">
-    A new push builds again. This version keeps serving until the new one is Active.
+  </div>
+  {
+    deployment ? (
+      <dl class="nz-pv-facts nz-pv-facts--detail">
+        <div class="nz-fact">
+          <dt class="nz-eyebrow">Status</dt>
+          <dd>{labels[deployment.status] ?? deployment.status}</dd>
+        </div>
+        <div class="nz-fact">
+          <dt class="nz-eyebrow">Started</dt>
+          <dd title={fullDate(new Date(deployment.createdAt))}>
+            {agoLabel(new Date(deployment.createdAt), now)}
+          </dd>
+        </div>
+        <div class="nz-fact">
+          <dt class="nz-eyebrow">Took</dt>
+          <dd>{took ?? (deployment.status === "building" || deployment.status === "queued" ? "Running" : "—")}</dd>
+        </div>
+      </dl>
+    ) : (
+      <p class="nz-dim">No deploy yet.</p>
+    )
+  }
+  {deployment?.error && <p class="nz-pv-fail nz-code">{deployment.error}</p>}
+  <p class="nz-small nz-dim nz-pv-deploy-note">
+    A push to the pull request deploys its newest commit here. Closing the pull request removes the
+    preview's container, address and volumes.
   </p>
 </section>

@@ -188,6 +188,7 @@ export async function updateDefault(
   const held = await services.db
     .selectFrom("service")
     .select(["id", "project_id", "environment_id"])
+    .where("preview_of", "is", null)
     .where("environment_id", "=", env.id)
     .execute();
   if (held.some((service) => !actor.access.can("service.see", serviceTarget(service)))) {

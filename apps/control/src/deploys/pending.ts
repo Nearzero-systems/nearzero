@@ -156,6 +156,7 @@ export async function deployedServicesIn(db: Db, environmentId: string): Promise
   const row = await db
     .selectFrom("service as s")
     .select(sql<number>`count(*)::int`.as("count"))
+    .where("s.preview_of", "is", null)
     .where("s.environment_id", "=", environmentId)
     .where("s.kind", "!=", "compose")
     .where((eb) =>

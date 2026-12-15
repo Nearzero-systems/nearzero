@@ -14,6 +14,7 @@ import { UNSEEN_WORDS } from "../access/redact.ts";
 import { recordAudit } from "../audit/audit.ts";
 import { hasDeployedVersion } from "../deploys/pending.ts";
 import { portConflicts } from "../deploys/pipeline.ts";
+import { reconcileAfterSourceChange } from "../git-providers/sources.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { serviceTarget } from "../projects/objects.ts";
 import {
@@ -95,6 +96,10 @@ async function save(
     target: { kind: "service", id: serviceId },
     details,
   });
+  // A new source: an app's pull request previews are checked again (spec 33.1).
+  if (action === "service.source-changed" && saved.kind === "application") {
+    await reconcileAfterSourceChange(services, serviceId);
+  }
   return serviceView(saved, actor.access);
 }
 
@@ -517,6 +522,7 @@ export async function shareableVolumes(
   let query = services.db
     .selectFrom("service")
     .select(["id", "name", "settings"])
+    .where("preview_of", "is", null)
     .where("workspace_id", "=", actor.workspace.id)
     .where("environment_id", "=", row.environment_id)
     .where("kind", "=", "application")

@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Db } from "../db/database.ts";
 import { DeferJob, defineJob } from "../jobs/definition.ts";
 import type { Logger } from "../log.ts";
+import { afterPreviewDeploy } from "../previews/lifecycle.ts";
 import { HOST_TARGET } from "../runners/hub.ts";
 import { Cancelled, ServerOps } from "../service-runtime/server-ops.ts";
 import type { ControlServices } from "../services.ts";
@@ -164,6 +165,10 @@ export function runDeployJob(services: ControlServices) {
         log.warn("a deploy's last log lines couldn't be saved", { deploymentId, error });
       });
       await record(db, log, deploymentId, outcome);
+      // A pull request preview says how it went on its pull request (spec 33.1).
+      await afterPreviewDeploy(services, deploymentId).catch((error) => {
+        log.warn("a preview's state couldn't be updated", { deploymentId, error });
+      });
     },
   });
 }

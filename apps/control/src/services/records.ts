@@ -81,6 +81,8 @@ export const SERVICE_COLUMNS = [
   "s.public_port",
   "s.public_port_note",
   "s.deleting_run_id",
+  "s.preview_of",
+  "s.preview_number",
   "s.created_at",
   "s.updated_at",
 ] as const;
@@ -103,6 +105,8 @@ const SERVICE_RETURNING = [
   "public_port",
   "public_port_note",
   "deleting_run_id",
+  "preview_of",
+  "preview_number",
   "created_at",
   "updated_at",
 ] as const;
@@ -220,6 +224,8 @@ interface NewService {
   placement: Placement;
   createdBy: string | null;
   make(context: KindContext): MadeSettings;
+  /** A pull request preview's app and number (spec 33.1, 42). */
+  preview?: { of: string; number: number };
 }
 
 /**
@@ -263,6 +269,9 @@ async function insertService(
       public_port: publicPort,
       public_port_note: note,
       created_by: record.createdBy,
+      ...(record.preview
+        ? { preview_of: record.preview.of, preview_number: record.preview.number }
+        : {}),
     })
     .returning(SERVICE_RETURNING)
     .executeTakeFirstOrThrow();
@@ -313,6 +322,61 @@ export async function insertCopy(
   return copy;
 }
 
+/**
+ * A pull request preview's own service (spec 33.1, 42): the app's name, environment, server and
+ * the settings given (the pull request's branch, no published ports, its own volumes), its own
+ * app name, and the app's sealed secrets (file mounts) sealed again for it. Listed nowhere.
+ */
+export async function insertPreviewService(
+  db: Db,
+  services: ControlServices,
+  app: ServiceRow,
+  input: { number: number; settings: Record<string, unknown> },
+): Promise<ServiceRow> {
+  const environment = await db
+    .selectFrom("environment")
+    .select(["id", "project_id", "workspace_id", "name"])
+    .where("id", "=", app.environment_id)
+    .executeTakeFirstOrThrow();
+  const sealed = await db
+    .selectFrom("service")
+    .select("secrets_sealed")
+    .where("id", "=", app.id)
+    .executeTakeFirst();
+  let secrets: Record<string, unknown> | null = null;
+  if (sealed?.secrets_sealed) {
+    const opened = services.secrets.open(sealed.secrets_sealed, secretsContext(app.id));
+    if (opened.ok) secrets = JSON.parse(opened.value) as Record<string, unknown>;
+  }
+  // Only the files the preview mounts: one marked "Not shared with previews" never reaches it.
+  if (secrets && typeof secrets.files === "object" && secrets.files !== null) {
+    const mounts = Array.isArray(input.settings.mounts)
+      ? (input.settings.mounts as { type?: unknown; id?: unknown }[])
+      : [];
+    const kept = new Set(mounts.filter((m) => m.type === "file").map((m) => String(m.id)));
+    secrets = {
+      ...secrets,
+      files: Object.fromEntries(
+        Object.entries(secrets.files as Record<string, unknown>).filter(([id]) => kept.has(id)),
+      ),
+    };
+  }
+  const suffix = `-pr${input.number}`;
+  const appNameBase = `${app.app_name_base.slice(0, 50 - suffix.length).replace(/-+$/, "")}${suffix}`;
+  return insertService(db, services, {
+    environment,
+    copyGroupId: randomUUID(),
+    kind: app.kind,
+    name: app.name,
+    description: "",
+    appNameBase,
+    placement: app.server_id,
+    createdBy: null,
+    make: () => ({ settings: input.settings, secrets: secrets as MadeSettings["secrets"] }),
+    preview: { of: app.id, number: input.number },
+  });
+}
+
 export function serviceVariablesOwner(row: { id: string; workspace_id: string }) {
   return { kind: "service" as const, id: row.id, workspaceId: row.workspace_id };
 }
@@ -341,6 +405,7 @@ async function nameTaken(db: Db, environmentId: string, name: string): Promise<b
   const row = await db
     .selectFrom("service")
     .select("id")
+    .where("preview_of", "is", null)
     .where("environment_id", "=", environmentId)
     .where((eb) => eb(eb.fn("lower", ["name"]), "=", name.toLowerCase()))
     .executeTakeFirst();
@@ -721,6 +786,7 @@ export async function listServices(
   const rows = await services.db
     .selectFrom("service as s")
     .select(SERVICE_COLUMNS)
+    .where("s.preview_of", "is", null)
     .where("s.workspace_id", "=", actor.workspace.id)
     .where("s.environment_id", "=", environmentId)
     .orderBy((eb) => eb.fn("lower", ["s.name"]))

@@ -56,6 +56,8 @@ export interface GitServiceHookTable {
   secret_sealed: string;
   remote_hook_id: string | null;
   registered_url: string | null;
+  /** The webhook also sends pull request events (spec 33.1). */
+  pull_requests: Generated<boolean>;
   status: ColumnType<"registered" | "manual", "registered" | "manual" | undefined>;
   message: string | null;
   created_at: DbTime;

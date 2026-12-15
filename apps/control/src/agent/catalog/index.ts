@@ -2,6 +2,7 @@ import type { AnyCapability } from "../capability.ts";
 import { appCapabilities } from "./apps.ts";
 import { deployCapabilities } from "./deploys.ts";
 import { netCheckCapabilities } from "./net-checks.ts";
+import { previewCapabilities } from "./previews.ts";
 import { projectCapabilities } from "./projects.ts";
 import { researchFileCapabilities } from "./research-files.ts";
 import { runServerCommandCapability } from "./server-commands.ts";
@@ -20,6 +21,7 @@ const CATALOG: readonly AnyCapability[] = [
   readServiceCapability,
   ...moreServiceCapabilities,
   ...deployCapabilities,
+  ...previewCapabilities,
   ...serverCapabilities,
   runServerCommandCapability,
   ...netCheckCapabilities,

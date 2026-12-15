@@ -58,6 +58,16 @@ export interface ProviderClient {
    */
   allRepositories?(max: number): Promise<RepositoryScope>;
   getRepository(fullName: string): Promise<RepositorySummary>;
+  /**
+   * Keeps Nearzero's one comment on a pull request (spec 33.1): edits `commentId` when it still
+   * exists, else writes a new one. Returns the comment's id. Hosts that can't, leave it out.
+   */
+  upsertPullRequestComment?(
+    repository: string,
+    number: number,
+    body: string,
+    commentId: string | null,
+  ): Promise<string>;
   listBranches(
     repository: RepositorySummary,
     cap: number,

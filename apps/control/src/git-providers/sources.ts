@@ -250,6 +250,8 @@ async function saveSettings(
     target: { kind: "service", id: row.id },
     details,
   });
+  // Previews of another repository, branch or account go (spec 33.1).
+  if (row.kind === "application") await reconcileAfterSourceChange(services, row.id);
   return serviceView(saved, actor.access);
 }
 
@@ -442,7 +444,8 @@ async function registerHook(
     existing.status === "registered" &&
     existing.provider_id === provider.id &&
     existing.repository === repository.fullName &&
-    existing.registered_url === url
+    existing.registered_url === url &&
+    existing.pull_requests
   ) {
     return {
       mode: "webhook",
@@ -487,6 +490,7 @@ async function registerHook(
       secret_sealed: services.secrets.seal(secret, hookSealContext(service.id)),
       remote_hook_id: remoteId,
       registered_url: status === "registered" ? url : null,
+      pull_requests: status === "registered",
       status,
       message,
     })
@@ -498,6 +502,7 @@ async function registerHook(
         secret_sealed: services.secrets.seal(secret, hookSealContext(service.id)),
         remote_hook_id: remoteId,
         registered_url: status === "registered" ? url : null,
+        pull_requests: status === "registered",
         status,
         message,
         updated_at: sql<Date>`now()`,
@@ -531,6 +536,37 @@ export async function reregisterHook(
   );
   await removeHook(services, row.id);
   return { push: await registerHook(services, actor, row, provider, repository, source) };
+}
+
+/**
+ * Before previews are turned on for an app on GitLab, Gitea or Bitbucket: a webhook Nearzero
+ * registered before 33.1 sends pushes only, so it is registered again to send pull requests too.
+ * Null when nothing was needed; else what happened, for the person turning previews on.
+ */
+export async function pullRequestHookNote(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  row: ServiceRow,
+): Promise<string | null> {
+  const source = providerSourceOf(row.settings);
+  if (!source?.providerId || !isHookKind(source.provider)) return null;
+  const label = GIT_PROVIDER_LABELS[source.provider];
+  const existing = await hookRow(services, row.id);
+  if (existing?.status === "registered" && existing.pull_requests) return null;
+  try {
+    const provider = await usableProvider(services, actor, source.providerId);
+    const repository = await withProvider(services, provider, (client) =>
+      client.getRepository(source.repository),
+    );
+    await removeHook(services, row.id);
+    const push = await registerHook(services, actor, row, provider, repository, source);
+    return push.status === "registered"
+      ? null
+      : `Pull requests reach Nearzero only through the webhook on ${label}. ${push.message}`;
+  } catch (error) {
+    if (!(error instanceof AppError) && !(error instanceof ProviderError)) throw error;
+    return `Pull requests reach Nearzero only through the webhook on ${label}, which couldn't be registered again: ${(error as Error).message}`;
+  }
 }
 
 export async function disconnectSource(
@@ -689,4 +725,16 @@ export async function gitSourceView(
     },
     can,
   };
+}
+
+/**
+ * Checks an app's pull request previews again after its source changed (previews/lifecycle.ts,
+ * loaded when needed: it builds on this module).
+ */
+export async function reconcileAfterSourceChange(
+  services: ControlServices,
+  appId: string,
+): Promise<void> {
+  const { reconcilePreviews } = await import("../previews/lifecycle.ts");
+  await reconcilePreviews(services, appId);
 }

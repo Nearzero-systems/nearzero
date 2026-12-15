@@ -1056,6 +1056,12 @@
     max-width: none;
   }
 
+  /* With a project and an environment the three names come first: only the last crumb, the
+     environment switcher, keeps its chevron (the others still open their menus when tapped). */
+  .nz-header-left:has(.nz-crumb--env) .nz-crumb:not(.nz-crumb--env) > svg {
+    display: none;
+  }
+
   .nz-strip--settings {
     min-height: 0;
     padding: 16px;

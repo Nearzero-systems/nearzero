@@ -718,7 +718,11 @@ describe("the Agent chat", () => {
     expect(await layer.getAttribute("data-open")).toBe("false");
     await phone.page.waitForTimeout(220);
     expect(
-      await phone.page.evaluate(() => document.activeElement?.getAttribute("title") ?? null),
+      await phone.page.evaluate(() => {
+        const active = document.activeElement;
+        // While the mouse rests on the button, its hover tip holds the title (hover-tips.ts).
+        return active?.getAttribute("title") ?? active?.getAttribute("data-nz-title") ?? null;
+      }),
     ).toBe("Chat history");
     const after = await reachChat(phone.page, ".nz-chat-bar button");
     expect(after).toEqual(before);

@@ -38,6 +38,12 @@ export function controlProblems(options: { dialogs: boolean }): {
     '.nz-btn, input[type="submit"], input[type="button"], input[type="reset"], button[aria-haspopup], a[aria-haspopup], button[popovertarget], .nz-chip, .nz-newapp-provider-btn, .nz-log-failure';
   const CLICKABLE = 'button, a[role="button"], [role="button"]';
   const EXEMPT_ROLES = new Set(["switch", "checkbox", "radio", "slider"]);
+  /**
+   * Round by the owner's request (spec 35.2): the Agent box's "+", Deep research, Send and Stop,
+   * and the suggested follow-ups' pills.
+   */
+  const ROUND =
+    ".nz-composer-row > .nz-btn--icon, .nz-composer-row > .nz-toggle, .nz-composer .nz-send, .nz-suggestion";
   const problems: string[] = [];
   const shadows = new Set<string>();
   const unchecked = new Set<string>();
@@ -144,7 +150,7 @@ export function controlProblems(options: { dialogs: boolean }): {
         style.borderBottomRightRadius,
         style.borderBottomLeftRadius,
       ];
-      if (!corners.every((corner) => near(corner, 6))) {
+      if (!el.matches(ROUND) && !corners.every((corner) => near(corner, 6))) {
         problems.push(`corners ${corners.join(" ")}, not 6px: ${describe(el)}${where}`);
       }
       if (el.matches("button, a, [role='button'], input") && iconOnly(el)) continue;

@@ -72,11 +72,14 @@ export function registerProjectObjects(registry: ObjectRegistry): void {
       if (wanted.length === 0) return [];
       const rows = await db
         .selectFrom("service")
-        .select(["id", "project_id", "environment_id"])
+        .select(["id", "project_id", "environment_id", "preview_of"])
         .where("workspace_id", "=", workspaceId)
         .where("id", "in", wanted)
         .execute();
-      return rows.map(serviceTarget);
+      return rows.map((row) => ({
+        ...serviceTarget(row),
+        ...(row.preview_of ? { previewOf: row.preview_of } : {}),
+      }));
     },
   });
 }

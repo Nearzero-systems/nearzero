@@ -5,6 +5,7 @@ import type {
   Capability,
   InvitableRole,
   PendingChanges,
+  PreviewsResponse,
   Role,
   StoppedThing,
 } from "@nearzero/shared";
@@ -623,6 +624,8 @@ export interface ProjectData {
   environments(projectId: string): Promise<{ list: EnvironmentView[]; canCreate: boolean }>;
   services(environmentId: string): Promise<{ list: ServiceView[]; canCreate: boolean }>;
   service(serviceId: string): Promise<ServiceDetail | null>;
+  /** An app's pull request previews (spec 33.1); null when it is out of sight. */
+  previews(serviceId: string): Promise<PreviewsResponse | null>;
   environmentVariables(environmentId: string): Promise<EnvironmentVariablesView>;
   serviceVariables(serviceId: string): Promise<ServiceVariablesView>;
   /** Where a new service can go (spec 08 8.1, 06 6.1). */

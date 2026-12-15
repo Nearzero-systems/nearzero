@@ -64,7 +64,13 @@ function SessionsSheet() {
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    const opener = document.activeElement;
+    // What opened the list: the history button, which the chat behind the list going inert may
+    // already have taken focus from by now.
+    const active = document.activeElement;
+    const opener =
+      active instanceof HTMLElement && active !== document.body
+        ? active
+        : document.querySelector<HTMLElement>("[data-sheet-opener]");
     panel.current?.querySelector<HTMLElement>("a, button")?.focus();
     const onKey = (event: KeyboardEvent) => {
       // A dialog opened over the list (the phone menu sheet, from the header) closes first:
@@ -80,9 +86,7 @@ function SessionsSheet() {
       // message box, after picking a session or starting a new one).
       const active = document.activeElement;
       const lost = !active || active === document.body || panel.current?.contains(active);
-      if (lost && opener instanceof HTMLElement && opener !== document.body && opener.isConnected) {
-        opener.focus({ preventScroll: true });
-      }
+      if (lost && opener?.isConnected) opener.focus({ preventScroll: true });
     };
   }, [open, store]);
   return (
@@ -146,6 +150,7 @@ function Chat() {
           type="button"
           className="nz-btn nz-btn--icon"
           title="Chat history"
+          data-sheet-opener
           onClick={() => store.setSheet(true)}
         >
           <Icon name="history" />

@@ -295,6 +295,7 @@ export async function visibleServices(ctx: AgentContext): Promise<ServiceRef[]> 
       "e.name as environment_name",
       "v.name as server_name",
     ])
+    .where("s.preview_of", "is", null)
     .where("s.workspace_id", "=", ctx.actor.workspace.id)
     .orderBy("p.created_at")
     .orderBy("e.created_at")

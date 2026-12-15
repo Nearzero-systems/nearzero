@@ -267,9 +267,16 @@ export async function startServerRemoval(
       .where("state", "=", "running")
       .executeTakeFirst();
     if (updating) throw new AppError("conflict", deleteWhileRunnerUpdateMessage(server.name));
-    const ids = (
-      await trx.selectFrom("service").select("id").where("server_id", "=", serverId).execute()
-    ).map((item) => item.id);
+    const ids =
+      // A preview goes with its app (spec 33.1), never as a service of its own.
+      (
+        await trx
+          .selectFrom("service")
+          .select("id")
+          .where("server_id", "=", serverId)
+          .where("preview_of", "is", null)
+          .execute()
+      ).map((item) => item.id);
     if (ids.length > 0 && options.onlyEmpty) await options.onlyEmpty(ids);
     const candidates =
       ids.length === 0 ? [] : await chosenCandidates(trx, actor.workspace.id, ids, { lock: true });

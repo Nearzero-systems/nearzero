@@ -69,6 +69,8 @@ export interface DeploymentView {
   log: { lines: number; bytes: number; truncated: boolean };
   /** For a rollback (spec 33.2a), the earlier deployment it went back to; null otherwise. */
   rollbackOf: { id: string; commit: string | null; title: string } | null;
+  /** A pull request preview's deploy (spec 33.1): its app and pull request, "Preview #42". */
+  preview: { appId: string; number: number } | null;
   /** `rollback`: "Redeploy this version" (33.2), on an earlier successful app or Compose version. */
   can: { cancel: boolean; redeploy: boolean; rollback: boolean };
 }

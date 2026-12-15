@@ -248,9 +248,54 @@ export class BitbucketClient implements ProviderClient {
       method: "POST",
       url: `${BITBUCKET_API}/repositories/${encodePath(repository.fullName)}/hooks`,
       headers: { authorization: this.authorization() },
-      json: { description: "Nearzero deploys", url, active: true, secret, events: ["repo:push"] },
+      json: {
+        description: "Nearzero deploys",
+        url,
+        active: true,
+        secret,
+        // Pull request previews (spec 33.1); ignored while the app has them off.
+        events: [
+          "repo:push",
+          "pullrequest:created",
+          "pullrequest:updated",
+          "pullrequest:fulfilled",
+          "pullrequest:rejected",
+        ],
+      },
     });
     return String(answer.json?.uuid ?? "");
+  }
+
+  /** A comment on the pull request, with the connected token (spec 33.1); see ProviderClient. */
+  async upsertPullRequestComment(
+    repository: string,
+    number: number,
+    body: string,
+    commentId: string | null,
+  ): Promise<string> {
+    const comments = `${BITBUCKET_API}/repositories/${encodePath(repository)}/pullrequests/${number}/comments`;
+    const headers = { authorization: this.authorization() };
+    if (commentId) {
+      const edited = await providerRequest(this.http, LABEL, {
+        method: "PUT",
+        url: `${comments}/${encodeURIComponent(commentId)}`,
+        headers,
+        json: { content: { raw: body } },
+        allow: [404],
+      });
+      if (edited.status !== 404) return commentId;
+    }
+    const made = await providerRequest(this.http, LABEL, {
+      method: "POST",
+      url: comments,
+      headers,
+      json: { content: { raw: body } },
+    });
+    const id = made.json?.id;
+    if (typeof id !== "number" && typeof id !== "string") {
+      throw new ProviderError("failed", "Bitbucket didn't say which comment it made.");
+    }
+    return String(id);
   }
 
   async removeWebhook(repository: RepositorySummary, hookId: string): Promise<void> {

@@ -327,6 +327,49 @@ describe("interface motion (spec 21.7)", () => {
     await context.close();
   }, 120_000);
 
+  test("something a page shows in place fades in with a 4px rise; never under reduced motion", async () => {
+    // A note a script un-hides after the page has settled, as a form's message is shown.
+    const showNote = (page: Page) =>
+      page.evaluate(async () => {
+        const note = document.createElement("p");
+        note.hidden = true;
+        note.textContent = "Saved.";
+        document.querySelector("[data-page-content]")?.append(note);
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        note.hidden = false;
+        await new Promise((done) => setTimeout(done, 0));
+        const shown = note.getAnimations().map((animation) => {
+          const effect = animation.effect as KeyframeEffect;
+          const [from] = effect.getKeyframes();
+          return {
+            duration: effect.getTiming().duration,
+            easing: effect.getTiming().easing,
+            transform: String(from?.transform),
+            opacity: String(from?.opacity),
+          };
+        });
+        // Hiding is instant.
+        note.hidden = true;
+        await new Promise((done) => setTimeout(done, 0));
+        const hidden = note.getAnimations().filter((a) => a.playState === "running").length;
+        note.remove();
+        return { shown, hidden };
+      });
+    const { context, page } = await newPage();
+    await open(page, `/${agent.workspace}/dashboard/projects`);
+    expect(await finiteAnimations(page)).toEqual([]);
+    expect(await showNote(page)).toEqual({
+      shown: [{ duration: 180, easing: "ease-out", transform: "translateY(4px)", opacity: "0" }],
+      hidden: 0,
+    });
+    await context.close();
+
+    const reduced = await newPage({ reduced: true });
+    await open(reduced.page, `/${agent.workspace}/dashboard/projects`);
+    expect(await showNote(reduced.page)).toEqual({ shown: [], hidden: 0 });
+    await reduced.context.close();
+  }, 120_000);
+
   test("acceptance: the durations while each part moves, with no shadow mid-animation", async () => {
     const { context, page } = await newPage();
     const midway: string[] = [];

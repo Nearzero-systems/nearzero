@@ -564,6 +564,12 @@
       display: none;
     }
 
+    /* The type line and the service's own name in full: it wraps at a hyphen, never cut. */
+    .nz-service-kind {
+      white-space: normal;
+      overflow-wrap: break-word;
+    }
+
     .nz-select-bar {
       width: auto;
       max-width: none;

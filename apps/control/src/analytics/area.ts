@@ -292,6 +292,7 @@ async function serviceViews(
       "p.name as project",
       "e.name as environment",
     ])
+    .where("s.preview_of", "is", null)
     .where("s.id", "in", unique)
     .execute();
   for (const row of rows) {

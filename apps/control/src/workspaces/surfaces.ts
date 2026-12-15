@@ -60,6 +60,7 @@ export async function workspaceSurfaces(
     services.db
       .selectFrom("service")
       .select(["id", "project_id", "environment_id"])
+      .where("preview_of", "is", null)
       .where("workspace_id", "=", workspaceId)
       .execute(),
     services.db.selectFrom("server").select("id").where("workspace_id", "=", workspaceId).execute(),

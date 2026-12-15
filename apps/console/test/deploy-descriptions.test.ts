@@ -52,6 +52,9 @@ describe("a deployment's description (spec 32.18)", () => {
     expect(listTrigger("agent")).toBe("Agent");
     expect(listTrigger("manual")).toBeNull();
     expect(listTrigger(null)).toBeNull();
+    // A pull request preview's deploy names its pull request (spec 33.1).
+    expect(listTrigger("preview", { number: 42 })).toBe("Preview #42");
+    expect(listTrigger("preview")).toBe("preview");
   });
 });
 

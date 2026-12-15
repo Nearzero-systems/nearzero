@@ -51,6 +51,7 @@ export const DEPLOY_TRIGGERS = [
   "redeploy",
   "reload",
   "rollback",
+  "preview",
 ] as const;
 export type DeployTrigger = (typeof DEPLOY_TRIGGERS)[number];
 
@@ -64,6 +65,7 @@ export const DEPLOY_TRIGGER_LABELS: Record<DeployTrigger, string> = {
   redeploy: "Redeploy",
   reload: "Reload",
   rollback: "Rollback",
+  preview: "Preview",
 };
 
 /** Each service keeps its newest deployments with their logs; a deleted service's for 30 days. */

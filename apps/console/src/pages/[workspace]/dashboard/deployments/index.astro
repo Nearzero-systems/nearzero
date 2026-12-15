@@ -100,7 +100,7 @@ const rowFacts = (item: DeploymentView): [string, string][] =>
     ["Environment", item.environment.name],
     ["Branch", item.source.branch ?? null],
     ["Commit", item.shortCommit],
-    ["Started by", listTrigger(item.trigger)],
+    ["Started by", listTrigger(item.trigger, item.preview)],
   ].filter((fact): fact is [string, string] => Boolean(fact[1]));
 ---
 
@@ -201,7 +201,7 @@ const rowFacts = (item: DeploymentView): [string, string][] =>
                   >
                     <td class="nz-deploy-service-cell">
                       <a class="nz-row-link nz-deploy-cell" href={`${base}/${encodeURIComponent(item.id)}`}>
-                        <span class="nz-truncate nz-deploy-service" title={item.service.name}>{item.service.name}</span>
+                        <span class="nz-truncate nz-deploy-service" title={item.preview ? `${item.service.name}, preview of pull request #${item.preview.number}` : item.service.name}>{item.service.name}{item.preview && <span class="nz-dim"> #{item.preview.number}</span>}</span>
                         <span class="nz-truncate nz-deploy-project" title={item.project.name}>{item.project.name}</span>
                       </a>
                     </td>

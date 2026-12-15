@@ -39,6 +39,8 @@ export interface GitFetch {
   branch: string;
   commit?: string;
   tag?: string;
+  /** Where the host keeps `commit` off the branch, a pull request's ref (spec 33.1). */
+  ref?: string;
   sshPrivateKey?: string;
   /** A connected provider's short-lived credentials for an HTTPS URL (never in the URL). */
   httpAuth?: { username: string; password: string };
@@ -336,13 +338,15 @@ export async function fetchRepository(spec: GitFetch, context: GitContext): Prom
         true,
       );
     } catch (error) {
-      // Some hosts don't serve single commits; fall back to the branch and look for it there.
+      // Some hosts don't serve single commits; fall back to the branch (or the pull request's
+      // ref) and look for it there.
       if (!spec.commit) throw error;
+      const fallback = spec.ref ?? `refs/heads/${spec.branch}`;
       context.onOutput(
-        `The host didn't serve commit ${shown} directly; fetching ${spec.branch}.\n`,
+        `The host didn't serve commit ${shown} directly; fetching ${spec.ref ?? spec.branch}.\n`,
       );
       await git(
-        ["fetch", "--depth", "50", "--no-tags", "origin", `refs/heads/${spec.branch}`],
+        ["fetch", "--depth", "50", "--no-tags", "origin", fallback],
         "Fetching the repository",
         false,
         true,

@@ -825,11 +825,19 @@ export function Conversation({
     const content = contentRef.current;
     if (!content || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
+      // With nothing left to scroll (a step folded, a wider window) there is no "latest" to
+      // jump to: it follows again and "Jump to latest" goes.
+      const element = scrollerRef.current;
+      if (!following.current && element && element.scrollHeight <= element.clientHeight + 1) {
+        following.current = true;
+        store.setAway(false);
+      }
       if (following.current) toBottom();
     });
     observer.observe(content);
+    if (scrollerRef.current) observer.observe(scrollerRef.current);
     return () => observer.disconnect();
-  }, [toBottom]);
+  }, [toBottom, store]);
 
   const setFollowing = (on: boolean) => {
     following.current = on;

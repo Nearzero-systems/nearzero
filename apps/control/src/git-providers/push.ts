@@ -7,6 +7,8 @@ import {
 import { sql } from "kysely";
 import { recordAudit } from "../audit/audit.ts";
 import { pushDeploysPaused, requestDeploy } from "../deploys/queue.ts";
+import { isPullRequestCall, parsePullRequest } from "../previews/events.ts";
+import { handlePullRequest, type PullRequestEvent } from "../previews/lifecycle.ts";
 import { isOurId } from "../projects/objects.ts";
 import { readAppSettings } from "../service-runtime/app-settings.ts";
 import type { ControlServices } from "../services.ts";
@@ -154,7 +156,9 @@ export async function handleGithubWebhook(
     });
     return { status: 200, body: { ok: true } };
   }
-  if (event !== "push") return { status: 200, body: { ok: true, ignored: event } };
+  if (event !== "push" && event !== "pull_request") {
+    return { status: 200, body: { ok: true, ignored: event } };
+  }
   const installation = (body as { installation?: { id?: number } }).installation?.id;
   if (row.installation_id && installation && Number(row.installation_id) !== installation) {
     return { status: 200, body: { ok: true, ignored: "another installation" } };
@@ -162,6 +166,18 @@ export async function handleGithubWebhook(
   const delivery = headers.get("x-github-delivery");
   if (await deliveredBefore(services, row.id, delivery)) {
     return { status: 200, body: { ok: true, duplicate: true } };
+  }
+  if (event === "pull_request") {
+    // Pull request previews (spec 33.1): opened, pushed to, retitled or closed.
+    const pullRequest = parsePullRequest("github", body, headers);
+    if (!pullRequest) return { status: 200, body: { ok: true, ignored: "pull_request action" } };
+    try {
+      const previews = await handlePullRequest(services, row, pullRequest);
+      return { status: 200, body: { ok: true, previews } };
+    } catch (error) {
+      await forgetDelivery(services, row.id, delivery).catch(() => {});
+      throw error;
+    }
   }
   let results: ServiceResult[];
   try {
@@ -211,6 +227,8 @@ async function deployMatchingServices(
     .select(["id", "workspace_id", "settings", "deleting_run_id"])
     .where("workspace_id", "=", provider.workspace_id)
     .where("kind", "in", ["application", "compose"])
+    // A preview deploys on its pull request's events, never on a push (spec 33.1).
+    .where("preview_of", "is", null)
     .where(sql<boolean>`settings -> 'source' ->> 'type' = 'provider'`)
     .where(sql<boolean>`settings -> 'source' ->> 'providerId' = ${provider.id}`)
     .execute();
@@ -283,6 +301,8 @@ async function deployMatchingServices(
 
 export type ProviderCallVerdict =
   | { kind: "generic" }
+  /** A pull request event, for previews (spec 33.1); null when it is none a preview acts on. */
+  | { kind: "pull_request"; event: PullRequestEvent | null }
   | { kind: "ignored"; message: string }
   | { kind: "deploy"; commit: string | null; tag: string | null; title: string | null };
 
@@ -322,6 +342,9 @@ export async function providerCallVerdict(
   }
   if (!verifyProviderCall(source.provider, hook.secret, raw, headers)) {
     throw new AppError("unauthenticated", SIGNATURE_REFUSED);
+  }
+  if (isPullRequestCall(source.provider, body, headers)) {
+    return { kind: "pull_request", event: parsePullRequest(source.provider, body, headers) };
   }
   const parsed = parsePushes(source.provider, body, headers);
   if (parsed.event === "ping") return { kind: "ignored", message: pingAnswer() };

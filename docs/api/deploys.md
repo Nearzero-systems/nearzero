@@ -22,8 +22,8 @@ Per-service logs, containers and terminals follow the service's own rights above
 ```ts
 type DeploymentStatus = "queued" | "building" | "active" | "previous" | "not_running" | "failed" | "cancelled" | "removed";
 // Labels (DEPLOYMENT_STATUS_LABELS): Queued, Building, Active, Previous version, Not running, Failed, Cancelled, Removed.
-type DeployTrigger = "push" | "tag" | "webhook" | "manual" | "agent" | "redeploy" | "reload" | "rollback";
-// Labels (DEPLOY_TRIGGER_LABELS): …, "Rollback" (spec 33.2).
+type DeployTrigger = "push" | "tag" | "webhook" | "manual" | "agent" | "redeploy" | "reload" | "rollback" | "preview";
+// Labels (DEPLOY_TRIGGER_LABELS): …, "Rollback" (spec 33.2), "Preview" (a pull request preview's deploy, 33.1; the console shows "Preview #42").
 
 interface DeploymentView {
   id: string; status: DeploymentStatus; statusLabel: string; trigger: DeployTrigger;
@@ -44,6 +44,7 @@ interface DeploymentView {
   can: { cancel: boolean; redeploy: boolean; rollback: boolean };
   // rollback: a "previous" deployment of an app or Compose service, for someone with deploy rights (33.2a)
   rollbackOf: { id: string; commit: string | null; title: string } | null;
+  preview: { appId: string; number: number } | null;   // a pull request preview's deploy (33.1, previews.md)
   // a rollback's target: the deployment it went back to; null for other triggers, or once the target was pruned
 }
 ```

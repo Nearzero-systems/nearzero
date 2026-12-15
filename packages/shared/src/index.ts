@@ -18,6 +18,8 @@ export * from "./monitoring-rules.ts";
 export * from "./notification-rules.ts";
 export * from "./notifications.ts";
 export * from "./pending-changes.ts";
+export * from "./preview-rules.ts";
+export * from "./previews.ts";
 export * from "./projects.ts";
 export * from "./proxies.ts";
 export * from "./request-origin.ts";

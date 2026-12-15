@@ -6,6 +6,7 @@ import { PushDeploysPaused, pushDeploysPaused, requestDeploy } from "../deploys/
 import { providerCallVerdict } from "../git-providers/push.ts";
 import type { AppEnv } from "../http/context.ts";
 import { type AttemptLimit, isLimited, recordAttempt } from "../identity/attempts.ts";
+import { handlePullRequestForApp } from "../previews/lifecycle.ts";
 import { readAppSettings } from "../service-runtime/app-settings.ts";
 import type { ControlServices } from "../services.ts";
 import { classifyCall, decideCall, pingAnswer, type SourceForCall } from "./calls.ts";
@@ -106,6 +107,18 @@ export function webhookRoutes(services: ControlServices): Hono<AppEnv> {
     // A service linked to GitLab, Bitbucket or Gitea whose webhook has its own secret accepts
     // only calls carrying it, checked on the raw bytes before anything else (spec 16.6, G4).
     const provider = await providerCallVerdict(services, service, c.req.raw.headers, raw, body);
+    // A pull request opened, pushed to or closed: the app's previews (spec 33.1), whatever
+    // Autodeploy says about pushes.
+    if (provider.kind === "pull_request") {
+      if (!provider.event) {
+        return c.json({
+          deployed: false,
+          message: "Nothing for a preview in this pull request event.",
+        });
+      }
+      const preview = await handlePullRequestForApp(services, service.id, provider.event);
+      return c.json({ deployed: false, message: preview.message, previews: [preview] });
+    }
     const settings = readAppSettings(service.settings);
     const call = provider.kind === "generic" ? classifyCall(c.req.raw.headers, body) : null;
     const off = !settings.deploy.autodeploy

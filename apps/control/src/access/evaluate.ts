@@ -99,6 +99,7 @@ export function sourceCovers(source: GrantSource, target: AccessTarget): boolean
     }
     case "service": {
       if (source.allProjects || source.services.has(target.id)) return true;
+      if (target.previewOf !== undefined && source.services.has(target.previewOf)) return true;
       if (
         target.environmentId !== undefined &&
         coversWholeEnvironment(source, target.environmentId)

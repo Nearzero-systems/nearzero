@@ -1,8 +1,24 @@
+import { formBody, sendForm } from "./api.ts";
+
 /**
- * The Previews tab's search (board Main): instant, over each open pull request's number, title,
+ * The Previews tab (spec 33.1). Its search: instant, over each open pull request's number, title,
  * branch and author; "#42" and "42" both find #42. The count beside "Open pull requests" reads
- * "2 of 4" while a search hides some, and a line says when nothing matches.
+ * "2 of 4" while a search hides some, and a line says when nothing matches. Its settings form
+ * sends the base branches typed with commas as a list, and Remove names the pull request in the
+ * remove dialog's form.
  */
+
+/** "main, release" or "main release" as ["main", "release"], without blanks or repeats. */
+export function branchesOf(text: string): string[] {
+  return [
+    ...new Set(
+      text
+        .split(/[\s,]+/)
+        .map((branch) => branch.trim())
+        .filter(Boolean),
+    ),
+  ];
+}
 
 function apply(root: HTMLElement, value: string): void {
   const query = value.trim().toLowerCase().replace(/^#/, "");
@@ -23,6 +39,23 @@ function apply(root: HTMLElement, value: string): void {
 }
 
 export function initPreviews(): void {
+  document.addEventListener("submit", (event) => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement) || !form.matches("[data-preview-settings]")) return;
+    event.preventDefault();
+    if (form.hasAttribute("data-busy")) return;
+    const body = formBody(form);
+    body.baseBranches = branchesOf(String(body.baseBranches ?? ""));
+    void sendForm(form, body);
+  });
+  document.addEventListener("click", (event) => {
+    const opener = (event.target as Element | null)?.closest<HTMLElement>("[data-preview-remove]");
+    if (!opener) return;
+    const field = document.querySelector<HTMLInputElement>("[data-preview-remove-number]");
+    if (field) field.value = opener.dataset.previewRemove ?? "";
+    const title = document.getElementById("nz-preview-remove-title");
+    if (title) title.textContent = `Remove the preview of #${opener.dataset.previewRemove}?`;
+  });
   document.addEventListener("input", (event) => {
     const input = event.target;
     if (!(input instanceof HTMLInputElement) || !input.matches("[data-preview-search]")) return;

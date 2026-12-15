@@ -66,6 +66,14 @@ const sourceKind = facts
         ? "Docker"
         : "Not set yet";
 const branch = facts?.branch || shownSource.branch || null;
+// The summary's short form of a Git URL, "github.com/acme/api"; the full address is in its tip.
+const shortRepository =
+  repository && shownSource.type === "git"
+    ? repository
+        .replace(/^[a-z+]+:\/\//i, "")
+        .replace(/^[^@/]+@/, "")
+        .replace(/\.git$/, "")
+    : repository;
 const tabs = [
   ...providers.map((name) => ({ id: name.toLowerCase(), label: name })),
   { id: "image", label: "Image" },
@@ -97,7 +105,7 @@ const tabs = [
             </span>
           </InfoTip>
         </span>
-        <span class="nz-truncate" title={repository ?? sourceKind}>{repository ? `${sourceKind} · ${repository}` : sourceKind}</span>
+        <span class="nz-truncate" title={repository ?? sourceKind}>{shortRepository ? `${sourceKind} · ${shortRepository}` : sourceKind}</span>
       </div>
     </div>
   </section>

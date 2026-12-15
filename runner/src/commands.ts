@@ -590,6 +590,7 @@ const handlers: { [K in CommandKind]: Handler<K> } = {
         branch: params.branch,
         ...(params.commit ? { commit: params.commit } : {}),
         ...(params.tag ? { tag: params.tag } : {}),
+        ...(params.ref ? { ref: params.ref } : {}),
         ...(params.sshPrivateKey ? { sshPrivateKey: params.sshPrivateKey } : {}),
         ...(params.httpAuth ? { httpAuth: params.httpAuth } : {}),
         submodules: params.submodules,

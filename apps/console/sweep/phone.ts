@@ -153,6 +153,9 @@ export function phoneProblems(): string[] {
       // A label that is the control's own (a switch's or a checkbox's) takes its taps.
       const label = hit.closest("label");
       if (label && (label.contains(el) || (el.id && label.htmlFor === el.id))) continue;
+      // The Agent's "Jump to latest" floats over the thread once it is scrolled up (35.2):
+      // what passes under it scrolls clear of it.
+      if (hit.closest(".nz-jump") && el.closest(".nz-chat-scroll")) continue;
       problems.push(`covered control${where}: ${describe(el)} under ${describe(hit)}`);
     }
   };
