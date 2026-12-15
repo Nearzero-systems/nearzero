@@ -2,7 +2,7 @@
   "name": "@nearzero/shared",
   "version": "1.4.4",
   "private": true,
-  "license": "Apache-2.0",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",

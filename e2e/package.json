@@ -2,7 +2,7 @@
   "name": "@nearzero/e2e",
   "version": "1.4.4",
   "private": true,
-  "license": "Apache-2.0",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
     "test": "bun test ./smoke/stack.e2e.ts --timeout=60000",

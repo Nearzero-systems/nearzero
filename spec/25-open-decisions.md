@@ -66,7 +66,7 @@ Today the control plane uses Postgres and Redis. **Recommendation:** Postgres on
 
 ## D2. License for future paid parts
 
-The core stays Apache 2.0. If paid features come later, they need a license that lets people read the source but stops others from selling them as a competing service.
+The core is AGPL 3.0 (AGPL-3.0-only, spec 41; it was Apache 2.0 up to 1.4.4). If paid features come later, they need a license that lets people read the source but stops others from selling them as a competing service.
 
 | Option | What it allows | What it forbids | Notes |
 | --- | --- | --- | --- |
@@ -74,10 +74,10 @@ The core stays Apache 2.0. If paid features come later, they need a license that
 | Elastic License 2.0 | Use, modify, redistribute | Providing it as a managed service; working around license keys; removing notices | Permanent; well known and simple; no conversion to open source |
 | Business Source License 1.1 | Like FSL, with a configurable "additional use grant" and change date | Production use beyond the grant until the change date | More knobs, more room for confusion |
 
-**Recommendation:** FSL-1.1 with Apache 2.0 as the future license, for paid parts only, kept in their own clearly named top-level directory and package so the boundary is obvious from the repository layout. Have a lawyer confirm the choice, the wording of the boundary, and the contribution terms (DCO sign-off for the Apache core; a contributor agreement only if paid parts accept outside contributions).
+**Recommendation:** FSL-1.1 with Apache 2.0 as the future license, for paid parts only, kept in their own clearly named top-level directory and package so the boundary is obvious from the repository layout. Have a lawyer confirm the choice, the wording of the boundary, and the contribution terms (DCO sign-off for the AGPL core; a contributor agreement only if paid parts accept outside contributions).
 
 Rules regardless of the choice:
-- The `LICENSE` file at the root stays the plain Apache 2.0 text. A preamble that mixes licenses into that file stops code hosts from detecting the license.
+- The `LICENSE` file at the root stays the plain AGPL 3.0 text. A preamble that mixes licenses into that file stops code hosts from detecting the license.
 - Paid parts carry their own license file in their own directory.
 - Public copy never calls a source-available part "open source".
 

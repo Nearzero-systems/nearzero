@@ -78,7 +78,7 @@ It uses your workspace's own OpenRouter key, with Sonnet 4.5 as the default mode
 
 ## Open source, and yours to keep
 
-- **Apache 2.0.** Use it, change it and run it anywhere, for free. No trial, no seats, no lock-in.
+- **AGPL 3.0.** Use it, change it and run it anywhere, for free. No trial, no seats, no lock-in. If you offer a changed version to other people, over a network too, you share your changes under the same license.
 - **Nothing is metered.** Your bill is the servers you picked, and teammates are free.
 - **Plain Docker underneath.** Your apps are ordinary containers, so you can leave whenever you like.
 - **No telemetry.** Nearzero collects no usage data.
@@ -126,4 +126,4 @@ bun run dev                                      # control plane on :4100, conso
 
 ## License
 
-Copyright 2026 Nearzero Systems. Licensed under the Apache License 2.0; see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).
+Copyright 2026 Nearzero Systems. Licensed under the GNU Affero General Public License v3.0 (AGPL-3.0-only); see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE). Releases up to and including 1.4.4 were published under the Apache License 2.0 and stay under it.

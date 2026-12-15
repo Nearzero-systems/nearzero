@@ -17,6 +17,7 @@ Older comments, test names and specs cite "punch list N" or a round's item numbe
 ## Commits
 
 - **Sign off every commit** under the [Developer Certificate of Origin](https://developercertificate.org/): `git commit --signoff` adds `Signed-off-by: Your Name <you@example.com>`. CI refuses pull requests with unsigned commits.
+- **Contributions are under the project's license**, the GNU Affero General Public License v3.0 (AGPL-3.0-only, see `LICENSE`).
 - **No AI tool attribution.** Commit messages, pull requests and code carry no `Co-authored-by`, "Generated with" or similar trailers naming an AI tool. CI checks this too.
 - **Say which spec sections a commit implements**, for example `Implements spec 23.3 (migrations run at start)`.
 - Write messages for people: what changed and why, in plain words.

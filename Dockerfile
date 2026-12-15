@@ -115,7 +115,7 @@ LABEL org.opencontainers.image.title="Nearzero" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}" \
       org.opencontainers.image.source="${SOURCE}" \
-      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
       dev.nearzero.managed="true" \
       dev.nearzero.component="control"
 

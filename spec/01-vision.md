@@ -24,7 +24,7 @@ Not for 1.0: large fleets with autoscaling, Kubernetes users, multi-region high 
 
 - Managed platforms are easy until the bill grows; a bare server is cheap until it breaks at night. Nearzero keeps the server's price and removes the night shift.
 - Deploy panels make deploying simpler but leave the operations to you. Nearzero's Agent does the operations work itself, on your servers, under your rules.
-- Open source under Apache 2.0. Anything paid later lives in clearly separate parts (see the license decision in [25-open-decisions.md](25-open-decisions.md)).
+- Open source under AGPL 3.0 (spec 41; releases up to 1.4.4 were Apache 2.0). Anything paid later lives in clearly separate parts (see the license decision in [25-open-decisions.md](25-open-decisions.md)).
 - Honest claims only. Product copy never promises something the product does not do (for example: no one-click rollbacks, no template catalog, no pull-request previews, no network charts, no app CLI, unless a later release builds them).
 
 ## 1.4 What 1.0 must do on day one

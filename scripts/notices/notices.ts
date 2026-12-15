@@ -346,7 +346,7 @@ export function renderNotices(input: NoticesInput): string {
     heading("THIRD-PARTY NOTICES", RULE),
     "",
     wrap(
-      "Nearzero is licensed under the Apache License, Version 2.0: see LICENSE and NOTICE, which sit beside this file in the image (/app) and in the source repository. The image and each GitHub release also carry the third-party software listed here, each under its own license, whose full text follows its entry.",
+      "Nearzero is licensed under the GNU Affero General Public License, version 3 (AGPL-3.0-only): see LICENSE and NOTICE, which sit beside this file in the image (/app) and in the source repository. The image and each GitHub release also carry the third-party software listed here, each under its own license, whose full text follows its entry.",
     ),
     "",
     wrap(
