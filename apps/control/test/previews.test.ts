@@ -8,7 +8,12 @@ import {
   test,
 } from "bun:test";
 import { createHmac } from "node:crypto";
-import { NEARZERO_LABELS, PREVIEW_FORK_NOT_BUILT, previewLabel } from "@nearzero/shared";
+import {
+  NEARZERO_LABELS,
+  PREVIEW_FORK_NOT_BUILT,
+  PREVIEW_NO_ADDRESS,
+  previewLabel,
+} from "@nearzero/shared";
 import { sql } from "kysely";
 import {
   listPreviewsCapability,
@@ -17,6 +22,7 @@ import {
 } from "../src/agent/catalog/previews.ts";
 import { HostnameProviders } from "../src/deploys/hostnames.ts";
 import { listenWait } from "../src/deploys/listen-check.ts";
+import { RUN_DEPLOY_JOB, recoverQueue } from "../src/deploys/queue.ts";
 import { registerDomainHostnames } from "../src/domains/hostname-provider.ts";
 import { type DnsLookup, LookupError } from "../src/domains/settings.ts";
 import { forgetInstallationTokens } from "../src/git-providers/github.ts";
@@ -220,6 +226,9 @@ interface PullRequest {
   base?: string;
   fork?: boolean;
   title?: string;
+  /** When GitHub last changed the pull request, as the event says. */
+  updatedAt?: string;
+  repository?: string;
 }
 
 function pullRequestEvent(pr: PullRequest) {
@@ -231,14 +240,15 @@ function pullRequestEvent(pr: PullRequest) {
       title: pr.title ?? "Add the header",
       html_url: `https://github.com/acme/web/pull/${pr.number}`,
       user: { login: "maya" },
+      ...(pr.updatedAt ? { updated_at: pr.updatedAt } : {}),
       head: {
         ref: pr.branch ?? `feature-${pr.number}`,
         sha: pr.sha,
-        repo: { full_name: pr.fork ? "stranger/web" : "acme/web" },
+        repo: { full_name: pr.fork ? "stranger/web" : (pr.repository ?? "acme/web") },
       },
-      base: { ref: pr.base ?? "main", repo: { full_name: "acme/web" } },
+      base: { ref: pr.base ?? "main", repo: { full_name: pr.repository ?? "acme/web" } },
     },
-    repository: { id: 1, full_name: "acme/web" },
+    repository: { id: 1, full_name: pr.repository ?? "acme/web" },
     installation: { id: hosts.github.installationId },
   };
 }
@@ -282,15 +292,18 @@ describe("pull request previews (spec 33.1)", () => {
     const previewId = row?.service_id as string;
     expect(previewId).toBeTruthy();
 
-    // Its own address under the platform domain, routed to its own container.
-    const host = `${previewLabel(42, "web")}.${DOMAIN}`;
-    expect(host).toBe(`pr-42-web.${DOMAIN}`);
+    // Its own address under the platform domain, routed to its own container. On the Nearzero
+    // host every workspace shares that parent, so a random part follows the name.
+    expect(previewLabel(42, "web")).toBe("pr-42-web");
     const hostnames = await h.test.db
       .selectFrom("hostname")
       .select(["host", "service_id"])
       .where("service_id", "=", previewId)
       .execute();
-    expect(hostnames).toEqual([{ host, service_id: previewId }]);
+    expect(hostnames).toHaveLength(1);
+    const host = hostnames[0]?.host as string;
+    expect(host).toMatch(/^pr-42-web-[a-z][a-z0-9]{5}\.apps\.example\.com$/);
+    expect(hostnames[0]?.service_id).toBe(previewId);
 
     // The deploy ran the pull request's commit, with the trigger "preview".
     const deployments = await h.test.db
@@ -738,6 +751,285 @@ describe("pull request previews (spec 33.1)", () => {
   });
 });
 
+describe("pull request previews: what each event and save leaves (spec 33.1)", () => {
+  const on = {
+    enabled: true,
+    baseBranches: [],
+    limit: 3,
+    forks: false,
+    notShared: ["STRIPE_SECRET"],
+  };
+
+  test("moved to a branch without previews, it stays down when the settings are saved", async () => {
+    const { id, providerId } = await previewedApp();
+    await send(providerId, pullRequestEvent({ number: 30, sha: "a".repeat(40) }));
+    await runJobs();
+    await send(
+      providerId,
+      pullRequestEvent({ action: "edited", number: 30, sha: "a".repeat(40), base: "develop" }),
+    );
+    await runJobs();
+    expect(await previewRow(id, 30)).toMatchObject({ state: "removed", base_branch: "develop" });
+    expect((await owner.put(`/services/${id}/previews`, { ...on, limit: 4 })).status).toBe(200);
+    await runJobs();
+    expect(await previewRow(id, 30)).toMatchObject({ state: "removed", service_id: null });
+  });
+
+  test("a push while previews were off: turning them on deploys that commit", async () => {
+    const { id, providerId } = await previewedApp();
+    await send(providerId, pullRequestEvent({ number: 31, sha: "a".repeat(40) }));
+    await runJobs();
+    await owner.put(`/services/${id}/previews`, { ...on, enabled: false });
+    await runJobs();
+    await send(
+      providerId,
+      pullRequestEvent({ action: "synchronize", number: 31, sha: "b".repeat(40) }),
+    );
+    expect(await previewRow(id, 31)).toMatchObject({
+      state: "removed",
+      head_commit: "b".repeat(40),
+    });
+    await owner.put(`/services/${id}/previews`, on);
+    await runJobs();
+    const row = await previewRow(id, 31);
+    expect(row).toMatchObject({ state: "ready", head_commit: "b".repeat(40) });
+    const deployments = await h.test.db
+      .selectFrom("deployment")
+      .select("requested_commit")
+      .where("service_id", "=", row?.service_id as string)
+      .execute();
+    expect(deployments).toEqual([{ requested_commit: "b".repeat(40) }]);
+  });
+
+  test("the app builds another repository: its pull request hears so, and stays down after", async () => {
+    const { id, providerId } = await previewedApp();
+    await send(providerId, pullRequestEvent({ number: 32, sha: "a".repeat(40) }));
+    await runJobs();
+    const moved = await owner.put(`/services/${id}/git-source`, {
+      providerId,
+      repository: "acme/api",
+    });
+    expect(moved.status).toBe(200);
+    await runJobs();
+    expect(await previewRow(id, 32)).toMatchObject({
+      state: "removed",
+      note: "This app now builds another repository.",
+    });
+    // Said on the pull request's own repository, without naming the new one.
+    const comments = [...hosts.github.comments.values()].filter((c) => c.number === 32);
+    expect(comments.length).toBeGreaterThan(0);
+    for (const comment of comments) {
+      expect(comment.repository).toBe("acme/web");
+      expect(comment.body).not.toContain("acme/api");
+    }
+    // Closed meanwhile, unheard: building acme/web again doesn't bring it back.
+    await send(providerId, pullRequestEvent({ action: "closed", number: 32, sha: "a".repeat(40) }));
+    expect(
+      (await owner.put(`/services/${id}/git-source`, { providerId, repository: "acme/web" }))
+        .status,
+    ).toBe(200);
+    await runJobs();
+    expect(await previewRow(id, 32)).toMatchObject({ state: "removed", service_id: null });
+  });
+
+  test("a renamed repository is still the same one", async () => {
+    const { id, providerId } = await previewedApp();
+    const answer = await send(
+      providerId,
+      pullRequestEvent({ number: 33, sha: "a".repeat(40), repository: "acme/web-renamed" }),
+    );
+    expect(answer.status).toBe(200);
+    await runJobs();
+    expect(await previewRow(id, 33)).toMatchObject({ state: "ready", repository_id: "1" });
+  });
+
+  test("a late delivery changes nothing; a repeated one deploys nothing new", async () => {
+    const { id, providerId } = await previewedApp();
+    await send(
+      providerId,
+      pullRequestEvent({ number: 34, sha: "b".repeat(40), updatedAt: "2026-12-16T10:05:00Z" }),
+    );
+    await runJobs();
+    // An older push, delivered after the newer one.
+    await send(
+      providerId,
+      pullRequestEvent({
+        action: "synchronize",
+        number: 34,
+        sha: "a".repeat(40),
+        updatedAt: "2026-12-16T10:00:00Z",
+      }),
+    );
+    // The newest one again.
+    await send(
+      providerId,
+      pullRequestEvent({
+        action: "synchronize",
+        number: 34,
+        sha: "b".repeat(40),
+        updatedAt: "2026-12-16T10:05:00Z",
+      }),
+    );
+    await runJobs();
+    const row = await previewRow(id, 34);
+    expect(row).toMatchObject({ state: "ready", head_commit: "b".repeat(40) });
+    const deployments = await h.test.db
+      .selectFrom("deployment")
+      .select("requested_commit")
+      .where("service_id", "=", row?.service_id as string)
+      .execute();
+    expect(deployments).toEqual([{ requested_commit: "b".repeat(40) }]);
+  });
+
+  test("a preview deploys only its pull request's commits, and has no previews itself", async () => {
+    const { id, providerId } = await previewedApp();
+    await send(providerId, pullRequestEvent({ number: 35, sha: "a".repeat(40) }));
+    await runJobs();
+    const previewId = (await previewRow(id, 35))?.service_id as string;
+    const deploy = await owner.post(`/services/${previewId}/deployments`, {});
+    expect(deploy.status).toBe(409);
+    expect(deploy.body.error.message).toContain("Previews tab");
+    const turned = await owner.put(`/services/${previewId}/previews`, on);
+    expect(turned.status).toBe(409);
+    expect(turned.body.error.message).toBe("A pull request preview has no previews of its own.");
+  });
+
+  test("a deploy Nearzero stopped during ends as failed on the preview too", async () => {
+    const { id, providerId } = await previewedApp();
+    await send(providerId, pullRequestEvent({ number: 37, sha: "a".repeat(40) }));
+    const row = await previewRow(id, 37);
+    expect(row).toMatchObject({ state: "building" });
+    // As if the control plane stopped mid deploy, after every attempt of its job.
+    await h.test.db
+      .updateTable("deployment")
+      .set({ status: "building" })
+      .where("service_id", "=", row?.service_id as string)
+      .execute();
+    await h.test.db.deleteFrom("job").where("kind", "=", RUN_DEPLOY_JOB).execute();
+    await recoverQueue(h.test.db);
+    expect(await previewRow(id, 37)).toMatchObject({ state: "failed" });
+  });
+
+  test("a preview that lost its address gets no automatic one at its next deploy", async () => {
+    const { id, providerId } = await previewedApp();
+    await send(providerId, pullRequestEvent({ number: 38, sha: "a".repeat(40) }));
+    await runJobs();
+    const previewId = (await previewRow(id, 38))?.service_id as string;
+    await h.test.db.deleteFrom("hostname").where("service_id", "=", previewId).execute();
+    expect((await owner.post(`/services/${id}/previews/38/redeploy`, {})).status).toBe(200);
+    await runJobs();
+    expect(await previewRow(id, 38)).toMatchObject({
+      state: "ready",
+      note: PREVIEW_NO_ADDRESS,
+    });
+    expect(
+      await h.test.db
+        .selectFrom("hostname")
+        .select("host")
+        .where("service_id", "=", previewId)
+        .execute(),
+    ).toEqual([]);
+  });
+
+  test("someone given the app sees its previews' deployments", async () => {
+    const { id, providerId } = await previewedApp();
+    await send(providerId, pullRequestEvent({ number: 39, sha: "a".repeat(40) }));
+    await runJobs();
+    const previewId = (await previewRow(id, 39))?.service_id as string;
+    const deployment = await h.test.db
+      .selectFrom("deployment")
+      .select("id")
+      .where("service_id", "=", previewId)
+      .executeTakeFirstOrThrow();
+    const member = await addMember(h, owner, "member@example.com", {
+      capabilities: [],
+      scope: { serviceIds: [id] },
+    });
+    expect((await member.get(`/deployments/${deployment.id}`)).status).toBe(200);
+    const other = await addMember(h, owner, "other@example.com");
+    expect((await other.get(`/deployments/${deployment.id}`)).status).toBe(404);
+  });
+
+  test("the app's settings and files as they are now reach the preview's next deploy", async () => {
+    const { id, providerId } = await previewedApp();
+    const row = await h.test.db
+      .selectFrom("service")
+      .select("settings")
+      .where("id", "=", id)
+      .executeTakeFirstOrThrow();
+    const settings = row.settings as Record<string, unknown>;
+    await h.test.db
+      .updateTable("service")
+      .set({
+        settings: JSON.stringify({
+          ...settings,
+          mounts: [
+            ...(settings.mounts as unknown[]),
+            { type: "file", id: "keyfile1", containerPath: "/run/key.pem" },
+          ],
+        }),
+        secrets_sealed: h.services.secrets.seal(
+          JSON.stringify({ files: { keyfile1: "PRIVATE" } }),
+          secretsContext(id),
+        ),
+      })
+      .where("id", "=", id)
+      .execute();
+    await send(providerId, pullRequestEvent({ number: 36, sha: "a".repeat(40) }));
+    await runJobs();
+    const previewId = (await previewRow(id, 36))?.service_id as string;
+    const before = await h.test.db
+      .selectFrom("service")
+      .select("secrets_sealed")
+      .where("id", "=", previewId)
+      .executeTakeFirstOrThrow();
+    expect(
+      h.services.secrets.open(before.secrets_sealed as string, secretsContext(previewId)),
+    ).toMatchObject({ ok: true, value: expect.stringContaining("PRIVATE") });
+
+    // The key is marked Not shared, and the app's volume goes, after the preview started.
+    await owner.put(`/services/${id}/previews`, {
+      ...on,
+      notShared: ["STRIPE_SECRET", "/run/key.pem"],
+    });
+    const now = await h.test.db
+      .selectFrom("service")
+      .select("settings")
+      .where("id", "=", id)
+      .executeTakeFirstOrThrow();
+    const appSettings = now.settings as { mounts: { type: string }[] };
+    await h.test.db
+      .updateTable("service")
+      .set({
+        settings: JSON.stringify({
+          ...appSettings,
+          mounts: appSettings.mounts.filter((mount) => mount.type !== "volume"),
+        }),
+      })
+      .where("id", "=", id)
+      .execute();
+    await send(
+      providerId,
+      pullRequestEvent({ action: "synchronize", number: 36, sha: "b".repeat(40) }),
+    );
+    await runJobs();
+    expect(await previewRow(id, 36)).toMatchObject({ state: "ready" });
+    const after = await h.test.db
+      .selectFrom("service")
+      .select(["settings", "secrets_sealed"])
+      .where("id", "=", previewId)
+      .executeTakeFirstOrThrow();
+    const mounts = (after.settings as { mounts: { id: string }[] }).mounts.map((m) => m.id);
+    expect(mounts).not.toContain("keyfile1");
+    expect(mounts).not.toContain("datamount1");
+    const opened = h.services.secrets.open(
+      after.secrets_sealed as string,
+      secretsContext(previewId),
+    );
+    expect(opened.ok && opened.value.includes("PRIVATE")).toBe(false);
+  });
+});
+
 describe("pull request previews on Gitea, through the app's own webhook (spec 33.1, 16.6)", () => {
   test("an old push-only webhook is registered again; a signed pull request deploys and comments", async () => {
     const connected = await owner.post("/git-providers/gitea", {
@@ -816,7 +1108,9 @@ describe("pull request previews on Gitea, through the app's own webhook (spec 33
     expect(runner.serviceContainers(row?.service_id as string)).toHaveLength(1);
     const comments = [...hosts.giteaComments.values()];
     expect(comments).toHaveLength(1);
-    expect(comments[0]?.body).toContain(`**Ready** at https://pr-4-web.${DOMAIN}`);
+    expect(comments[0]?.body).toMatch(
+      /\*\*Ready\*\* at https:\/\/pr-4-web-[a-z0-9]{6}\.apps\.example\.com/,
+    );
 
     await call(event("closed", "4".repeat(40)));
     await runJobs();
@@ -862,7 +1156,7 @@ describe("the Agent and previews (spec 33.1)", () => {
         expect.objectContaining({
           pullRequest: "#3 Add the header",
           status: "Ready",
-          address: `https://pr-3-web.${DOMAIN}`,
+          address: expect.stringMatching(/^https:\/\/pr-3-web-[a-z0-9]{6}\.apps\.example\.com$/),
         }),
       ],
     });

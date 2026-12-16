@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { PREVIEW_REMOVED_BY_PERSON } from "@nearzero/shared/browser";
 import {
   agoLabel,
   branchList,
+  canRedeployPreview,
   isFilePath,
   notSharedLabel,
   previewFiles,
@@ -75,5 +77,50 @@ describe("pull request previews in the console (spec 33.1)", () => {
     expect(branchList(["main"])).toBe("main");
     const now = new Date("2026-12-16T01:00:00.000Z");
     expect(agoLabel(new Date("2026-12-16T00:59:30.000Z"), now)).not.toBe("");
+  });
+
+  test("Redeploy is offered only where the API takes it", () => {
+    const view = (change: Record<string, unknown> = {}) =>
+      ({
+        settings: { enabled: true, baseBranches: [], limit: 3, forks: false, notShared: [] },
+        appBranch: "main",
+        available: true,
+        reason: null,
+        canManage: true,
+        notice: null,
+        open: [],
+        closed: [],
+        branches: ["main"],
+        sample: false,
+        ...change,
+      }) as Parameters<typeof canRedeployPreview>[0];
+    expect(canRedeployPreview(view(), preview())).toBe(true);
+    expect(canRedeployPreview(view({ canManage: false }), preview())).toBe(false);
+    expect(canRedeployPreview(view({ available: false }), preview())).toBe(false);
+    expect(
+      canRedeployPreview(
+        view({
+          settings: { enabled: false, baseBranches: [], limit: 3, forks: false, notShared: [] },
+        }),
+        preview(),
+      ),
+    ).toBe(false);
+    for (const state of ["waiting", "not_built"]) {
+      expect(canRedeployPreview(view(), preview({ state }))).toBe(false);
+    }
+    expect(canRedeployPreview(view(), preview({ closedAt: "2026-12-16T00:00:00.000Z" }))).toBe(
+      false,
+    );
+    // Removed by a person: Redeploy brings it back. Taken down by the settings: it doesn't.
+    const removed = { state: "removed", serviceId: null, note: PREVIEW_REMOVED_BY_PERSON };
+    expect(canRedeployPreview(view(), preview(removed))).toBe(true);
+    expect(canRedeployPreview(view(), preview({ ...removed, baseBranch: "develop" }))).toBe(false);
+    expect(canRedeployPreview(view(), preview({ ...removed, fromFork: true }))).toBe(false);
+    expect(
+      canRedeployPreview(
+        view(),
+        preview({ ...removed, note: "This app now builds another repository." }),
+      ),
+    ).toBe(false);
   });
 });

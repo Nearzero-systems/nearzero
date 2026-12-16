@@ -1766,9 +1766,19 @@ export async function assignPreviewAddress(
   const target = (await describeTarget(services, targetOfService(service))) as TargetInfo;
   const parent = automaticParent(services, target);
   if (!parent) return null;
+  // A label stays within 63 characters with what is added to it. On the Nearzero host every
+  // workspace shares the parent, so a short random part keeps one workspace's pr-1-web from
+  // taking another's; under a server's own hostname the name alone, then -2, -3...
+  const fit = (tail: string) => `${label.slice(0, 63 - tail.length).replace(/-+$/, "")}${tail}`;
   function* names(): Generator<string> {
+    if (target.host) {
+      for (;;) {
+        const random = generatedLabel(services.domains.random(GENERATED_LABEL_LENGTH));
+        yield `${fit(`-${random.slice(0, 6)}`)}.${parent}`;
+      }
+    }
     yield `${label}.${parent}`;
-    for (let n = 2; ; n++) yield `${label}-${n}.${parent}`;
+    for (let n = 2; ; n++) yield `${fit(`-${n}`)}.${parent}`;
   }
   const host = await freeName(services.db, names());
   if (!host) throw new AppError("conflict", "Couldn't find a free hostname. Try again.");

@@ -30,6 +30,7 @@ import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { defineJob } from "../jobs/definition.ts";
 import { JobQueue } from "../jobs/queue.ts";
 import type { Logger } from "../log.ts";
+import { serviceTarget } from "../projects/objects.ts";
 import { HOST_TARGET } from "../runners/hub.ts";
 import { reasonOf } from "../service-runtime/server-ops.ts";
 import type { ControlServices } from "../services.ts";
@@ -269,7 +270,8 @@ export interface AnalyticsServiceView {
 /**
  * Names the services requests went to (spec 32.33). Someone who isn't an instance administrator
  * gets names only for services they can see ("Another service" otherwise); a service that is
- * gone is a "Removed service".
+ * gone is a "Removed service". A pull request preview is named after its app, "web (preview
+ * #42)", seen by whoever sees the app, and links nowhere: it has no page of its own (33.1).
  */
 async function serviceViews(
   services: ControlServices,
@@ -291,31 +293,27 @@ async function serviceViews(
       "s.environment_id",
       "p.name as project",
       "e.name as environment",
+      "s.preview_of",
+      "s.preview_number",
     ])
-    .where("s.preview_of", "is", null)
     .where("s.id", "in", unique)
     .execute();
   for (const row of rows) {
     const here = row.workspace_id === actor.workspace.id;
     const visible =
-      actor.isInstanceAdmin ||
-      (here &&
-        actor.access.can("service.see", {
-          kind: "service",
-          id: row.id,
-          projectId: row.project_id,
-          environmentId: row.environment_id,
-        }));
+      actor.isInstanceAdmin || (here && actor.access.can("service.see", serviceTarget(row)));
+    // A preview counts in its project but has no page to link to (no environment id).
+    const linked = here && row.preview_of === null;
     views.set(
       row.id,
       visible
         ? {
             id: row.id,
-            name: row.name,
+            name: row.preview_of ? `${row.name} (preview #${row.preview_number})` : row.name,
             project: row.project,
             environment: row.environment,
             projectId: here ? row.project_id : null,
-            environmentId: here ? row.environment_id : null,
+            environmentId: linked ? row.environment_id : null,
             // Groups another workspace's services by their own project, for instance
             // administrators who see them, without linking to it from this workspace.
             projectKey: row.project_id,
@@ -370,19 +368,12 @@ export async function analyticsHosts(
   const rows = await services.db
     .selectFrom("hostname as h")
     .innerJoin("service as s", "s.id", "h.service_id")
-    .select(["h.host", "s.id", "s.project_id", "s.environment_id"])
+    .select(["h.host", "s.id", "s.project_id", "s.environment_id", "s.preview_of"])
     .where("h.workspace_id", "=", actor.workspace.id)
     .execute();
   return new Set(
     rows
-      .filter((row) =>
-        actor.access.can("service.see", {
-          kind: "service",
-          id: row.id,
-          projectId: row.project_id,
-          environmentId: row.environment_id,
-        }),
-      )
+      .filter((row) => actor.access.can("service.see", serviceTarget(row)))
       .map((row) => row.host.toLowerCase()),
   );
 }

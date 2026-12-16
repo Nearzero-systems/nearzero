@@ -260,9 +260,13 @@
       text-align: right;
     }
 
-    .nz-session-row:has(.nz-session-more):hover .nz-session-time,
-    .nz-session-row:has(.nz-session-more):focus-within .nz-session-time,
-    .nz-session-row:has(.nz-session-more[aria-expanded="true"]) .nz-session-time {
+    /* Only the short time it shows: the words a screen reader reads ("4 minutes ago") stay in
+       the link's name while it has focus. */
+    .nz-session-row:has(.nz-session-more):hover .nz-session-time [data-session-time],
+    .nz-session-row:has(.nz-session-more):focus-within .nz-session-time [data-session-time],
+    .nz-session-row:has(.nz-session-more[aria-expanded="true"])
+      .nz-session-time
+      [data-session-time] {
       visibility: hidden;
     }
   }

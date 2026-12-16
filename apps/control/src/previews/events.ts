@@ -52,7 +52,17 @@ function complete(event: Partial<PullRequestEvent>): PullRequestEvent | null {
     fromFork: event.fromFork ?? false,
     // A host that leaves the state out: open unless the event closes it.
     open: event.action !== "closed" && event.open !== false,
+    updatedAt: event.updatedAt ?? null,
   };
+}
+
+/** A time the host wrote, or null; GitLab sometimes writes "2026-12-03 17:23:34 UTC". */
+function timeOf(value: unknown): Date | null {
+  const text = str(value);
+  if (!text) return null;
+  const iso = text.replace(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) UTC$/, "$1T$2Z");
+  const time = Date.parse(iso);
+  return Number.isNaN(time) ? null : new Date(time);
 }
 
 /** The pull request's state as the host words it: true for open, false for closed or merged. */
@@ -96,6 +106,7 @@ function githubLike(body: Json): PullRequestEvent | null {
     author: str(obj(pr.user).login) ?? str(obj(pr.user).username) ?? "",
     url: str(pr.html_url),
     open: openState(pr.state, "open") !== false && pr.merged !== true,
+    updatedAt: timeOf(pr.updated_at),
     // A fork whose repository was deleted has no head repository: still a fork.
     fromFork:
       headName === null || (baseName !== null && headName.toLowerCase() !== baseName.toLowerCase()),
@@ -134,6 +145,7 @@ function gitlab(body: Json): PullRequestEvent | null {
     author: str(obj(body.user).username) ?? "",
     url: str(attrs.url),
     open: openState(attrs.state, "opened") !== false,
+    updatedAt: timeOf(attrs.updated_at),
     fromFork: sourceId !== null && targetId !== null && sourceId !== targetId,
   });
 }
@@ -168,6 +180,7 @@ function bitbucket(body: Json, eventKey: string): PullRequestEvent | null {
     author: str(obj(pr.author).nickname) ?? str(obj(pr.author).display_name) ?? "",
     url: str(obj(obj(pr.links).html).href),
     open: openState(pr.state, "open") !== false,
+    updatedAt: timeOf(pr.updated_on),
     fromFork:
       sourceRepo !== null &&
       destinationRepo !== null &&

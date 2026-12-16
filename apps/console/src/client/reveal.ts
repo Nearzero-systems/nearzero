@@ -6,9 +6,10 @@
  *
  * Left alone: a page's first paint and a page swapped in by in-app navigation (until it has been
  * drawn twice; the page has its own rise), anything already moving on its own (tab panels,
- * dialogs, menus, toasts), anything not drawn, an element marked `data-no-reveal` and what is
- * inside it, and everything under reduced motion. An element with a transform of its own only
- * fades, so it never jumps from where it sits.
+ * dialogs, menus, toasts), what a dialog or popover shows as it opens (it arrives with it),
+ * anything not drawn, an element marked `data-no-reveal` and what is inside it (a chart's
+ * crosshair and tooltip, which follow the pointer), and everything under reduced motion. An
+ * element with a transform of its own only fades, so it never jumps from where it sits.
  */
 
 const DURATION = 180;
@@ -34,13 +35,23 @@ function settleSoon(): void {
 
 /** Parts that move on their own when shown: tab panels (panel-fade.ts), dialogs, menus, toasts. */
 const OWN_MOTION =
-  ".nz-tab-panels > *, dialog, [popover], [role='menu'], [role='listbox'], [role='status'].nz-toast";
+  ".nz-tab-panels > *, [role='tabpanel'], dialog, [popover], [role='menu'], [role='listbox'], [role='status'].nz-toast";
+
+/** When each dialog or popover last opened: what it shows as it opens arrives with it. */
+const openedAt = new WeakMap<Element, number>();
+const OPENING_MS = 300;
+
+function opening(element: HTMLElement): boolean {
+  const host = element.closest("dialog, [popover]");
+  if (!host) return false;
+  return performance.now() - (openedAt.get(host) ?? Number.NEGATIVE_INFINITY) < OPENING_MS;
+}
 
 function reveal(element: HTMLElement): void {
   if (element.hidden || !element.isConnected || element.closest("[data-no-reveal]")) return;
   if (element.matches(OWN_MOTION)) return;
   // A dialog being opened (dialogs.ts): its contents arrive with it.
-  if (element.closest("[data-motion-pause]")) return;
+  if (element.closest("[data-motion-pause]") || opening(element)) return;
   // Not drawn: an ancestor is hidden, or it is display: contents.
   if (element.getClientRects().length === 0) return;
   if (element.getAnimations().some((animation) => animation.playState === "running")) return;
@@ -65,13 +76,30 @@ export function initReveal(): void {
     quiet = true;
   });
   document.addEventListener("astro:page-load", settleSoon);
+  // Popovers say when they open; toggle doesn't bubble, so it is heard on the way down.
+  document.addEventListener(
+    "toggle",
+    (event) => {
+      if ((event as ToggleEvent).newState === "open" && event.target instanceof Element) {
+        openedAt.set(event.target, performance.now());
+      }
+    },
+    true,
+  );
   if (document.readyState === "complete") settleSoon();
   else window.addEventListener("load", settleSoon, { once: true });
 
   const observer = new MutationObserver((records) => {
-    // Hiding is instant: an element hidden again in the middle of its fade stops fading.
     for (const record of records) {
       const element = record.target;
+      // A dialog opening (showModal sets open), often just after its parts were un-hidden.
+      if (record.attributeName === "open") {
+        if (element instanceof HTMLDialogElement && record.oldValue === null && element.open) {
+          openedAt.set(element, performance.now());
+        }
+        continue;
+      }
+      // Hiding is instant: an element hidden again in the middle of its fade stops fading.
       if (element instanceof HTMLElement && record.oldValue === null && element.hidden) {
         fading.get(element)?.cancel();
       }
@@ -82,6 +110,7 @@ export function initReveal(): void {
     const shown = new Set<HTMLElement>();
     for (const record of records) {
       const element = record.target;
+      if (record.attributeName !== "hidden") continue;
       // It had the attribute before this change and doesn't now: it was just shown.
       if (element instanceof HTMLElement && record.oldValue !== null && !element.hidden) {
         shown.add(element);
@@ -102,7 +131,7 @@ export function initReveal(): void {
   observer.observe(document.documentElement, {
     subtree: true,
     attributes: true,
-    attributeFilter: ["hidden"],
+    attributeFilter: ["hidden", "open"],
     attributeOldValue: true,
   });
 }

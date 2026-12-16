@@ -553,6 +553,10 @@ export async function pullRequestHookNote(
   const label = GIT_PROVIDER_LABELS[source.provider];
   const existing = await hookRow(services, row.id);
   if (existing?.status === "registered" && existing.pull_requests) return null;
+  // One added by hand keeps its secret: registering again would change it and stop pushes too.
+  if (existing?.status === "manual") {
+    return `Pull requests reach Nearzero only through the webhook on ${label}. On the webhook you added, also tick ${PULL_REQUEST_EVENTS[source.provider]}.`;
+  }
   try {
     const provider = await usableProvider(services, actor, source.providerId);
     const repository = await withProvider(services, provider, (client) =>
@@ -589,6 +593,13 @@ export async function disconnectSource(
   );
   return { service, message: "Repository disconnected" };
 }
+
+/** What a webhook added by hand must also send for previews (33.1). */
+const PULL_REQUEST_EVENTS: Record<HookKind, string> = {
+  gitlab: "Merge request events",
+  gitea: "Pull Request events (under Custom events)",
+  bitbucket: "Pull request Created, Updated, Merged and Declined",
+};
 
 function manualSteps(kind: HookKind, trigger: "push" | "tag"): string[] {
   switch (kind) {

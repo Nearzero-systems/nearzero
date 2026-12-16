@@ -67,7 +67,7 @@ const gitUsersText = (key: SshKeyRecord): string =>
               <td>
                 <span class="font-medium nz-block nz-truncate" title={`${key.type === "rsa" ? "RSA" : "ED25519"} · ${key.fingerprint}`}>{key.name}</span>
               </td>
-              <td class="nz-dim"><span class="nz-block break-words">{key.description}</span></td>
+              <td class="nz-dim"><span class="nz-block whitespace-normal break-words">{key.description}</span></td>
               <td class="nz-dim" title={fullDate(new Date(key.createdAt))}>{relativeTime(new Date(key.createdAt), now)}</td>
               <td class="nz-col-actions">
                 {!canManage && (

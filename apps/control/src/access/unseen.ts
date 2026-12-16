@@ -70,13 +70,13 @@ export async function loadUnseen(db: Db, access: WorkspaceAccess): Promise<Unsee
       .execute(),
     db
       .selectFrom("service")
-      .select(["id", "name", "project_id", "environment_id"])
+      .select(["id", "name", "project_id", "environment_id", "preview_of"])
       .where("workspace_id", "=", workspaceId)
       .execute(),
     db
       .selectFrom("hostname as h")
       .innerJoin("service as s", "s.id", "h.service_id")
-      .select(["h.host", "s.id", "s.project_id", "s.environment_id"])
+      .select(["h.host", "s.id", "s.project_id", "s.environment_id", "s.preview_of"])
       .where("h.workspace_id", "=", workspaceId)
       .execute(),
     db
@@ -134,12 +134,19 @@ export async function loadUnseen(db: Db, access: WorkspaceAccess): Promise<Unsee
       environment.name,
     );
   }
-  const serviceOf = (row: { id: string; project_id: string; environment_id: string }) =>
+  const serviceOf = (row: {
+    id: string;
+    project_id: string;
+    environment_id: string;
+    preview_of: string | null;
+  }) =>
     ({
       kind: "service",
       id: row.id,
       projectId: row.project_id,
       environmentId: row.environment_id,
+      // A preview is seen by whoever sees its app (33.1).
+      ...(row.preview_of ? { previewOf: row.preview_of } : {}),
     }) satisfies AccessTarget;
   for (const service of services) add(serviceOf(service), UNSEEN_WORDS.service, service.name);
   for (const hostname of hostnames) add(serviceOf(hostname), UNSEEN_WORDS.hostname, hostname.host);

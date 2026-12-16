@@ -192,7 +192,9 @@ export function showErrors(form: HTMLFormElement, error: ApiError): void {
 }
 
 function setBusy(form: HTMLFormElement, busy: boolean): void {
-  for (const button of form.querySelectorAll<HTMLButtonElement>('button[type="submit"]')) {
+  // form.elements also holds submit buttons outside the form that name it (form="...").
+  for (const button of form.elements) {
+    if (!(button instanceof HTMLButtonElement) || button.type !== "submit") continue;
     if (busy) button.setAttribute("aria-disabled", "true");
     else button.removeAttribute("aria-disabled");
   }

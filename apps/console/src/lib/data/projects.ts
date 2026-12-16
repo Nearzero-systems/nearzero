@@ -110,8 +110,9 @@ export function projectsData(ctx: DataContext): ProjectData {
       );
       return raw ? serviceFrom<ServiceDetail>(raw.service) : null;
     },
-    previews(serviceId) {
-      return orNull(api.get<PreviewsResponse>(`/services/${id(serviceId)}/previews`));
+    previews(serviceId, number) {
+      const query = number === undefined ? "" : `?number=${number}`;
+      return orNull(api.get<PreviewsResponse>(`/services/${id(serviceId)}/previews${query}`));
     },
     async environmentVariables(environmentId): Promise<EnvironmentVariablesView> {
       try {

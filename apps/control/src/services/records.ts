@@ -34,7 +34,7 @@ import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { environmentTarget, serviceTarget } from "../projects/objects.ts";
 import { grantToCreator, refreshAccess } from "../projects/scope.ts";
 import { refuseWhileDeleting } from "../server-setup/removing.ts";
-import { visibleMounts } from "../service-runtime/app-settings.ts";
+import { mountVolume, readAppSettings, visibleMounts } from "../service-runtime/app-settings.ts";
 import type { ControlServices } from "../services.ts";
 import { cloneUpload } from "../sources/uploads.ts";
 import { readVariables, writeVariables } from "../variables/store.ts";
@@ -338,29 +338,7 @@ export async function insertPreviewService(
     .select(["id", "project_id", "workspace_id", "name"])
     .where("id", "=", app.environment_id)
     .executeTakeFirstOrThrow();
-  const sealed = await db
-    .selectFrom("service")
-    .select("secrets_sealed")
-    .where("id", "=", app.id)
-    .executeTakeFirst();
-  let secrets: Record<string, unknown> | null = null;
-  if (sealed?.secrets_sealed) {
-    const opened = services.secrets.open(sealed.secrets_sealed, secretsContext(app.id));
-    if (opened.ok) secrets = JSON.parse(opened.value) as Record<string, unknown>;
-  }
-  // Only the files the preview mounts: one marked "Not shared with previews" never reaches it.
-  if (secrets && typeof secrets.files === "object" && secrets.files !== null) {
-    const mounts = Array.isArray(input.settings.mounts)
-      ? (input.settings.mounts as { type?: unknown; id?: unknown }[])
-      : [];
-    const kept = new Set(mounts.filter((m) => m.type === "file").map((m) => String(m.id)));
-    secrets = {
-      ...secrets,
-      files: Object.fromEntries(
-        Object.entries(secrets.files as Record<string, unknown>).filter(([id]) => kept.has(id)),
-      ),
-    };
-  }
+  const secrets = await previewSecrets(db, services, app.id, input.settings.mounts);
   const suffix = `-pr${input.number}`;
   const appNameBase = `${app.app_name_base.slice(0, 50 - suffix.length).replace(/-+$/, "")}${suffix}`;
   return insertService(db, services, {
@@ -375,6 +353,84 @@ export async function insertPreviewService(
     make: () => ({ settings: input.settings, secrets: secrets as MadeSettings["secrets"] }),
     preview: { of: app.id, number: input.number },
   });
+}
+
+/**
+ * A preview's secrets: its app's, with only the files the preview mounts, so one marked "Not
+ * shared with previews" never reaches it (33.1).
+ */
+async function previewSecrets(
+  db: Db,
+  services: ControlServices,
+  appId: string,
+  mounts: unknown,
+): Promise<Record<string, unknown> | null> {
+  const sealed = await db
+    .selectFrom("service")
+    .select("secrets_sealed")
+    .where("id", "=", appId)
+    .executeTakeFirst();
+  if (!sealed?.secrets_sealed) return null;
+  const opened = services.secrets.open(sealed.secrets_sealed, secretsContext(appId));
+  if (!opened.ok) return null;
+  const secrets = JSON.parse(opened.value) as Record<string, unknown>;
+  if (typeof secrets.files !== "object" || secrets.files === null) return secrets;
+  const list = Array.isArray(mounts) ? (mounts as { type?: unknown; id?: unknown }[]) : [];
+  const kept = new Set(list.filter((m) => m.type === "file").map((m) => String(m.id)));
+  return {
+    ...secrets,
+    files: Object.fromEntries(
+      Object.entries(secrets.files as Record<string, unknown>).filter(([id]) => kept.has(id)),
+    ),
+  };
+}
+
+/**
+ * Before each deploy of a preview: its settings and mounted files as its app has them now (its
+ * build, its variables' files), less anything marked "Not shared with previews" since it started
+ * (33.1). A volume the app no longer has is removed from the server by that deploy.
+ */
+export async function refreshPreviewSettings(
+  db: Db,
+  services: ControlServices,
+  appId: string,
+  previewId: string,
+  fresh: Record<string, unknown>,
+): Promise<void> {
+  const preview = await db
+    .selectFrom("service")
+    .select(["settings", "app_name"])
+    .where("id", "=", previewId)
+    .where("preview_of", "=", appId)
+    .executeTakeFirst();
+  if (!preview) return;
+  const volumes = (settings: Record<string, unknown>) =>
+    readAppSettings(settings)
+      .mounts.filter((mount) => mount.type === "volume")
+      .map((mount) => mountVolume(preview.app_name, mount));
+  const current = preview.settings ?? {};
+  const kept = new Set(volumes(fresh));
+  const settings = {
+    ...fresh,
+    pendingVolumeRemovals: [
+      ...new Set([
+        ...readAppSettings(current).pendingVolumeRemovals,
+        ...volumes(current).filter((name) => !kept.has(name)),
+      ]),
+    ],
+  };
+  const secrets = await previewSecrets(db, services, appId, fresh.mounts);
+  await db
+    .updateTable("service")
+    .set({
+      settings: JSON.stringify(settings),
+      secrets_sealed: secrets
+        ? services.secrets.seal(JSON.stringify(secrets), secretsContext(previewId))
+        : null,
+      updated_at: new Date(),
+    })
+    .where("id", "=", previewId)
+    .execute();
 }
 
 export function serviceVariablesOwner(row: { id: string; workspace_id: string }) {

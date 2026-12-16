@@ -100,6 +100,10 @@ export function previewLimitNote(limit: number): string {
   return `No preview: this app already has ${limit} open ${limit === 1 ? "preview" : "previews"}.`;
 }
 
+/** A preview a person removed: the pull request stays open, and a push or Redeploy brings it back. */
+export const PREVIEW_REMOVED_BY_PERSON =
+  "Removed in Nearzero. A push to the pull request deploys it again.";
+
 export const PREVIEW_NO_ADDRESS =
   "No address: this app's server has no automatic hostname, because Nearzero has no platform domain. The preview runs, but nothing routes to it.";
 

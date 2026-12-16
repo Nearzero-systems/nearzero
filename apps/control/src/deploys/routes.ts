@@ -18,7 +18,7 @@ import { hostDeployPrecheck } from "../service-runtime/host-mounts.ts";
 import { serviceForAction } from "../service-runtime/runtime.ts";
 import type { ControlServices } from "../services.ts";
 import { deployBus, readLogPieces, readLogText } from "./log.ts";
-import { cancelDeployment, requestDeploy } from "./queue.ts";
+import { cancelDeployment, PREVIEW_DEPLOYS_ONLY, requestDeploy } from "./queue.ts";
 import {
   canSeeDeployment,
   DEPLOYMENT_COLUMNS,
@@ -86,9 +86,6 @@ export async function startServiceDeploy(
 }
 
 const NOT_A_SERVICE_ID = "That isn't a service's id. Choose the service from the list.";
-
-const PREVIEW_FROM_ITS_TAB =
-  "A pull request preview is redeployed from its app's Previews tab, or by a push to the pull request.";
 
 export function deployRoutes(services: ControlServices): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
@@ -411,7 +408,7 @@ export function deployRoutes(services: ControlServices): Hono<AppEnv> {
     if (isDatabaseKind(row.service_kind)) {
       throw new AppError("conflict", "Databases are deployed from their own page.");
     }
-    if (row.preview_of) throw new AppError("conflict", PREVIEW_FROM_ITS_TAB);
+    if (row.preview_of) throw new AppError("conflict", PREVIEW_DEPLOYS_ONLY);
     if (row.status === "building")
       throw new AppError("conflict", "This deployment is still building.");
     const started = await startServiceDeploy(services, actor, row.service_id, {

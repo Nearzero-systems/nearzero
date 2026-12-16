@@ -8,6 +8,7 @@ import {
   test,
 } from "bun:test";
 import { ANALYTICS_MESSAGES } from "@nearzero/shared";
+import { sql } from "kysely";
 import { readerFor } from "../src/analytics/reader.ts";
 import { HOST_TARGET } from "../src/runners/hub.ts";
 import { defaultObjects } from "../src/services.ts";
@@ -235,5 +236,45 @@ describe("which service each request went to (spec 32.33)", () => {
     expect(text).not.toContain("api-internal");
     expect(text).not.toContain(api);
     expect(text).not.toContain("198.51.100.23");
+  });
+
+  test("a pull request preview counts as its app's, named as a preview and never linked (33.1)", async () => {
+    const made = await sql<{ id: string }>`
+      insert into service (workspace_id, project_id, environment_id, kind, name, app_name_base,
+        app_name, server_id, settings, preview_of, preview_number)
+      select workspace_id, project_id, environment_id, kind, name, app_name_base || '-pr7',
+        app_name || '-pr7', server_id, settings, id, 7
+      from service where id = ${web}
+      returning id`.execute(h.test.db);
+    const preview = made.rows[0]?.id as string;
+    await h.test.db
+      .insertInto("hostname")
+      .values({
+        workspace_id: workspaceId,
+        host: "pr-7-web.example.org",
+        source: "own",
+        service_id: preview,
+        target: "host",
+        dns: null as never,
+      })
+      .execute();
+    log += `${line("pr-7-web.example.org", "/preview", 6, preview)}\n`;
+    // Someone given only the app sees its preview too.
+    const member = await addMember(h, owner, "member@example.com", {
+      capabilities: ["analytics.see"],
+      scope: { serviceIds: [web] },
+    });
+    const reply = await member.get("/analytics?range=24h");
+    expect(reply.status).toBe(200);
+    expect(reply.body.stats.requests).toBe(3);
+    const entry = reply.body.table.entries.find(
+      (item: { path: string }) => item.path === "/preview",
+    );
+    expect(entry.service).toMatchObject({
+      id: preview,
+      name: "web (preview #7)",
+      projectId,
+      environmentId: null,
+    });
   });
 });

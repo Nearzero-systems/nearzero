@@ -731,6 +731,9 @@ export interface PullRequestPreviewTable {
   author: ColumnType<string, string | undefined, string>;
   url: string | null;
   repository: string | null;
+  repository_id: string | null;
+  /** When the host last changed the pull request, by the newest event applied (0999). */
+  event_at: Date | null;
   from_fork: ColumnType<boolean, boolean | undefined, boolean>;
   state: PreviewStateColumn;
   note: string | null;

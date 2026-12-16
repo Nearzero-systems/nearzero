@@ -118,7 +118,7 @@ async function routerFilesFor<T extends { name: string }>(
     ids.length > 0
       ? await services.db
           .selectFrom("service")
-          .select(["id", "project_id", "environment_id"])
+          .select(["id", "project_id", "environment_id", "preview_of"])
           .where("workspace_id", "=", actor.workspace.id)
           .where("id", "in", [...new Set(ids)])
           .execute()

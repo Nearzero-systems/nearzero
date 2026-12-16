@@ -362,6 +362,30 @@ describe("interface motion (spec 21.7)", () => {
       shown: [{ duration: 180, easing: "ease-out", transform: "translateY(4px)", opacity: "0" }],
       hidden: 0,
     });
+    // A part a dialog un-hides as it opens, and a tab panel, arrive without a fade of their own.
+    const quietParts = await page.evaluate(async () => {
+      const dialog = document.createElement("dialog");
+      const part = document.createElement("p");
+      part.hidden = true;
+      part.textContent = "Loading.";
+      dialog.append(part);
+      const panel = document.createElement("section");
+      panel.setAttribute("role", "tabpanel");
+      panel.hidden = true;
+      panel.textContent = "Checks";
+      document.querySelector("[data-page-content]")?.append(dialog, panel);
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      part.hidden = false;
+      dialog.showModal();
+      panel.hidden = false;
+      await new Promise((done) => setTimeout(done, 0));
+      const counts = [part.getAnimations().length, panel.getAnimations().length];
+      dialog.close();
+      dialog.remove();
+      panel.remove();
+      return counts;
+    });
+    expect(quietParts).toEqual([0, 0]);
     await context.close();
 
     const reduced = await newPage({ reduced: true });

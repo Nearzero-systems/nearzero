@@ -63,9 +63,15 @@ const needsVariables =
 const routable = isRoutable(service);
 const database = isDatabase(service);
 const overview = tab === "overview";
-const [variables, server, hostnames, deployments, connection, webhook, sshKeys] = await Promise.all(
-  [
-    needsVariables ? ctx.data.serviceVariables(service.id) : Promise.resolve(null),
+// Previews (spec 33.1): the tab counts the ones holding a slot while previews are on.
+const [variables, server, hostnames, deployments, connection, webhook, sshKeys, previews] =
+  await Promise.all([
+    needsVariables
+      ? // On the Previews tab they only offer names for "Not shared": the tab works without them.
+        tab === "previews" && service.kind !== "compose"
+        ? ctx.data.serviceVariables(service.id).catch(() => null)
+        : ctx.data.serviceVariables(service.id)
+      : Promise.resolve(null),
     // The database's runtime server, in its Settings. A project's pages name no server
     // anywhere else: not on the Overview, not beside the kept images (spec 33.2a).
     database && tab === "settings" && service.serverId
@@ -82,8 +88,8 @@ const [variables, server, hostnames, deployments, connection, webhook, sshKeys] 
     (service.kind === "application" && overview) || service.kind === "compose"
       ? ctx.data.sshKeys().catch(() => null)
       : Promise.resolve(null),
-  ],
-);
+    tabs.includes("previews") ? loadPreviews(ctx.data, service, Astro.url) : Promise.resolve(null),
+  ]);
 // The Advanced tab's "Volume of another app" (31b G2-08).
 const shareable =
   tab === "advanced" && service.kind === "application" && service.can.configure
@@ -97,10 +103,6 @@ const suggestion =
 const manager = ctx.access.role === "owner" || ctx.access.role === "admin";
 const canManageDestinations =
   manager || ctx.access.capabilities.includes("backups.manage-destinations");
-// Previews (spec 33.1): the tab counts the ones holding a slot while previews are on.
-const previews = tabs.includes("previews")
-  ? await loadPreviews(ctx.data, service, Astro.url).catch(() => null)
-  : null;
 // The names "Not shared with previews" offers: the app's own and the environment's shared ones.
 const variableNames =
   tab === "previews" && variables

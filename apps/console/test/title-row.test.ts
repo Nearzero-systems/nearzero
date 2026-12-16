@@ -94,6 +94,10 @@ describe("a service page's title row (spec 21.15)", () => {
     const previewMenu = between(preview, '<Menu id="nz-preview-more"', "</Menu>");
     expect(previewMenu).toContain('data-dialog-open="nz-preview-phone"');
     expect(previewMenu).toContain('data-dialog-open="nz-preview-remove"');
+    // On desktop each of them is a button of its own, Remove included.
+    expect(extras(preview, "data-dialog-open")).toEqual(["nz-preview-phone", "nz-preview-remove"]);
+    expect(extras(preview, "form")).toEqual(["nz-preview-redeploy"]);
+    expect(previewMenu).toContain('form="nz-preview-redeploy"');
   });
 });
 

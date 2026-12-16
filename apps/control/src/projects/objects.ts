@@ -26,16 +26,22 @@ export function environmentTarget(row: { id: string; project_id: string }): Acce
   return { kind: "environment", id: row.id, projectId: row.project_id };
 }
 
+/**
+ * A service as an access target. A pull request preview's carries its app (`preview_of`), so
+ * whoever was given the app is given its previews too (spec 33.1).
+ */
 export function serviceTarget(row: {
   id: string;
   project_id: string;
   environment_id: string;
+  preview_of?: string | null;
 }): AccessTarget {
   return {
     kind: "service",
     id: row.id,
     projectId: row.project_id,
     environmentId: row.environment_id,
+    ...(row.preview_of ? { previewOf: row.preview_of } : {}),
   };
 }
 
@@ -76,10 +82,7 @@ export function registerProjectObjects(registry: ObjectRegistry): void {
         .where("workspace_id", "=", workspaceId)
         .where("id", "in", wanted)
         .execute();
-      return rows.map((row) => ({
-        ...serviceTarget(row),
-        ...(row.preview_of ? { previewOf: row.preview_of } : {}),
-      }));
+      return rows.map(serviceTarget);
     },
   });
 }

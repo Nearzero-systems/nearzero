@@ -3,6 +3,7 @@ import {
   PREVIEW_FORK_NOT_BUILT,
   PREVIEW_FORK_UNREACHABLE,
   PREVIEW_NO_ADDRESS,
+  PREVIEW_REMOVED_BY_PERSON,
   previewBases,
   previewLabel,
   previewLimitNote,
@@ -20,7 +21,12 @@ import type { ProviderRow } from "../git-providers/records.ts";
 import { type ProviderSource, providerSourceOf } from "../git-providers/sources.ts";
 import { defineJob } from "../jobs/definition.ts";
 import { JobQueue } from "../jobs/queue.ts";
-import { insertPreviewService, SERVICE_COLUMNS, type ServiceRow } from "../services/records.ts";
+import {
+  insertPreviewService,
+  refreshPreviewSettings,
+  SERVICE_COLUMNS,
+  type ServiceRow,
+} from "../services/records.ts";
 import type { ControlServices } from "../services.ts";
 import { commentBody } from "./comment.ts";
 
@@ -56,6 +62,11 @@ export interface PullRequestEvent {
    * merged one is false, so it never brings the preview back.
    */
   open: boolean;
+  /**
+   * When the host last changed the pull request, as this event says, or null. An event older
+   * than the newest one applied (a late or repeated delivery) changes nothing.
+   */
+  updatedAt: Date | null;
 }
 
 export interface PreviewResult {
@@ -189,6 +200,8 @@ const SOURCE_GONE =
 const PREVIEWS_OFF = "Previews are off for this app.";
 const LEFTOVER =
   "The previous preview of this pull request is still being removed. This one starts right after.";
+/** Said on the pull request too, so it never names the repository the app builds now. */
+const OTHER_REPOSITORY = "This app now builds another repository.";
 
 /**
  * Why a pull request can't have a preview now, or null when it can: the app's source, previews
@@ -197,7 +210,7 @@ const LEFTOVER =
  */
 function refusal(
   app: ServiceRow,
-  row: Pick<PreviewRow, "base_branch" | "from_fork" | "head_ref" | "repository">,
+  row: Pick<PreviewRow, "base_branch" | "from_fork" | "head_ref" | "repository" | "repository_id">,
 ): { state: "removed" | "not_built"; note: string } | null {
   const settings = readPreviewSettings(app.settings?.previews);
   const source = providerSourceOf(app.settings);
@@ -205,9 +218,12 @@ function refusal(
     return { state: "removed", note: SOURCE_GONE };
   }
   if (!settings.enabled) return { state: "removed", note: PREVIEWS_OFF };
-  if (row.repository && row.repository.toLowerCase() !== source.repository.toLowerCase()) {
-    return { state: "removed", note: `This app now builds ${source.repository}.` };
-  }
+  // By the host's id when both are known: a renamed repository is still the same one.
+  const elsewhere =
+    row.repository_id && source.repositoryId
+      ? row.repository_id !== source.repositoryId
+      : row.repository !== null && row.repository.toLowerCase() !== source.repository.toLowerCase();
+  if (elsewhere) return { state: "removed", note: OTHER_REPOSITORY };
   if (!previewBases(settings, source.branch).includes(row.base_branch)) {
     return { state: "removed", note: `Pull requests to ${row.base_branch} get no previews.` };
   }
@@ -250,10 +266,15 @@ async function applyEvent(
   const settings = readPreviewSettings(app.settings?.previews);
   const source = providerSourceOf(app.settings);
   const existing = await previewRow(services.db, app.id, event.number);
+  // A late or repeated delivery, older than an event already applied: nothing changes.
+  if (existing?.event_at && event.updatedAt && event.updatedAt < existing.event_at) {
+    return answer(existing.state, "An older event than one already applied; nothing changed.");
+  }
   // Closed or merged, also an edit or a late delivery about one that is: its preview goes.
   if (event.action === "closed" || !event.open) {
     if (!existing || existing.closed_at) return answer("ignored", "No open preview.");
-    await closePreview(services, app, existing, "The pull request was closed.");
+    const saved = await recordEvent(services.db, existing, event);
+    await closePreview(services, app, saved, "The pull request was closed.");
     await promoteWaiting(services, app);
     return answer("removed", "The preview is being removed.");
   }
@@ -263,12 +284,16 @@ async function applyEvent(
   }
   const bases = source ? previewBases(settings, source.branch) : [];
   if (!settings.enabled || !bases.includes(event.baseBranch)) {
+    // What the pull request is now (its commit, its base) is kept all the same, so turning
+    // previews on, or a base branch added, starts from it and not from an older one.
+    const saved =
+      existing && !existing.closed_at ? await recordEvent(services.db, existing, event) : null;
     // A pull request moved to another base, or previews turned off: an open preview goes.
-    if (existing && !existing.closed_at && existing.state !== "removed") {
+    if (saved && saved.state !== "removed") {
       await closePreview(
         services,
         app,
-        existing,
+        saved,
         settings.enabled
           ? `The pull request now targets ${event.baseBranch}, which gets no previews.`
           : PREVIEWS_OFF,
@@ -291,6 +316,19 @@ async function applyEvent(
   if (event.action === "edited" && existing && !existing.closed_at && !retargeted) {
     return answer(row.state, "Saved the pull request's new title.");
   }
+  // The commit its preview already has (a repeated delivery, or a host that says "updated" for a
+  // new title too): nothing to deploy.
+  if (
+    (event.action === "updated" || event.action === "opened") &&
+    existing &&
+    !existing.closed_at &&
+    !retargeted &&
+    existing.service_id &&
+    existing.head_commit === event.headCommit &&
+    (existing.state === "building" || existing.state === "ready")
+  ) {
+    return answer(row.state, "The preview already has this commit.");
+  }
   const refused = refusal(app, row);
   if (refused) {
     await refuse(services, app, row, refused);
@@ -308,8 +346,36 @@ async function applyEvent(
     await setState(services, app, row, "waiting", LEFTOVER);
     return answer("waiting", LEFTOVER);
   }
-  await startPreview(services, app, row);
-  return answer("building", "The preview is deploying.");
+  const failed = await tryStart(services, app, row);
+  return failed ? answer("failed", failed) : answer("building", "The preview is deploying.");
+}
+
+/** What the event says about the pull request, kept without changing its preview. */
+async function recordEvent(db: Db, row: PreviewRow, event: PullRequestEvent): Promise<PreviewRow> {
+  return (await db
+    .updateTable("pull_request_preview")
+    .set(eventValues(event))
+    .where("id", "=", row.id)
+    .returningAll()
+    .executeTakeFirstOrThrow()) as PreviewRow;
+}
+
+function eventValues(event: PullRequestEvent) {
+  return {
+    title: event.title.slice(0, 300),
+    head_branch: event.headBranch.slice(0, 255),
+    base_branch: event.baseBranch.slice(0, 255),
+    head_commit: event.headCommit,
+    head_ref: event.headRef,
+    author: event.author.slice(0, 100),
+    url: event.url,
+    repository: event.repository.fullName?.slice(0, 255) ?? null,
+    repository_id: event.repository.id?.slice(0, 100) ?? null,
+    from_fork: event.fromFork,
+    updated_at: new Date(),
+    // Only ever the host's own time, so events are compared with events.
+    ...(event.updatedAt ? { event_at: event.updatedAt } : {}),
+  };
 }
 
 /** Saves what the event says about the pull request, reopening a closed one. */
@@ -319,18 +385,7 @@ async function saveEvent(
   event: PullRequestEvent,
   existing: PreviewRow | undefined,
 ): Promise<PreviewRow> {
-  const values = {
-    title: event.title.slice(0, 300),
-    head_branch: event.headBranch.slice(0, 255),
-    base_branch: event.baseBranch.slice(0, 255),
-    head_commit: event.headCommit,
-    head_ref: event.headRef,
-    author: event.author.slice(0, 100),
-    url: event.url,
-    repository: event.repository.fullName?.slice(0, 255) ?? null,
-    from_fork: event.fromFork,
-    updated_at: new Date(),
-  };
+  const values = eventValues(event);
   if (existing) {
     // Reopened, or pushed to after its preview was taken down; an edit alone keeps its place.
     const reopened =
@@ -371,15 +426,56 @@ async function slotsUsed(db: Db, appId: string): Promise<number> {
   return row.n;
 }
 
-/** An earlier preview of this pull request whose service is still being removed. */
+/**
+ * An earlier preview of this pull request whose service is still being removed. Its removal is
+ * queued again if it gave up, so the pull request isn't kept waiting for good.
+ */
 async function leftover(db: Db, appId: string, number: number): Promise<boolean> {
   const row = await db
     .selectFrom("service")
     .select("id")
     .where("preview_of", "=", appId)
     .where("preview_number", "=", number)
+    .where(({ not, exists, selectFrom }) =>
+      not(
+        exists(
+          selectFrom("pull_request_preview as p")
+            .select("p.id")
+            .whereRef("p.service_id", "=", "service.id"),
+        ),
+      ),
+    )
     .executeTakeFirst();
-  return row !== undefined;
+  if (!row) return false;
+  await enqueueRemoval(db, { serviceId: row.id, appId, number });
+  return true;
+}
+
+/**
+ * Starts a preview; the reason when it couldn't (its server being deleted, say), saved as its
+ * state, so one that can't start never holds up the others or the webhook.
+ */
+async function tryStart(
+  services: ControlServices,
+  app: ServiceRow,
+  row: PreviewRow,
+): Promise<string | null> {
+  try {
+    await startPreview(services, app, row);
+    return null;
+  } catch (error) {
+    services.log.warn("a preview couldn't start", {
+      appId: app.id,
+      number: row.number,
+      error: (error as Error).message,
+    });
+    const reason =
+      error instanceof AppError
+        ? error.message
+        : "The preview couldn't start. Redeploy it to try again.";
+    await setState(services, app, row, "failed", reason);
+    return reason;
+  }
 }
 
 /** The names a preview never gets: variables and mounted files marked "Not shared". */
@@ -459,17 +555,18 @@ async function deployPreview(
   app: ServiceRow,
   row: PreviewRow,
   serviceId: string,
-  note: string | null = row.note?.startsWith("No address") ? row.note : null,
+  given?: string | null,
 ): Promise<void> {
-  // The preview builds the pull request's branch from now on.
-  await services.db
-    .updateTable("service")
-    .set({
-      settings: sql`jsonb_set(settings, '{source,branch}', to_jsonb(${row.head_branch}::text))`,
-    })
-    .where("id", "=", serviceId)
-    .where(sql<boolean>`settings -> 'source' is not null`)
-    .execute();
+  // The pull request's branch, with the app's settings and files as they are now: a build
+  // command changed since, or a file marked "Not shared with previews", applies here too.
+  await refreshPreviewSettings(
+    services.db,
+    services,
+    app.id,
+    serviceId,
+    previewSettings(app.settings ?? {}, row.head_branch),
+  );
+  const note = given === undefined ? await addressNote(services.db, serviceId, row.note) : given;
   try {
     await requestDeploy(services.db, {
       serviceId,
@@ -502,6 +599,16 @@ async function setState(
     .returningAll()
     .executeTakeFirstOrThrow()) as PreviewRow;
   await sayOnPullRequest(services, app, saved);
+}
+
+/** Why a preview has no address, while it has none; null once it has one. */
+async function addressNote(
+  db: Db,
+  serviceId: string,
+  previous: string | null,
+): Promise<string | null> {
+  if (await previewHost(db, serviceId)) return null;
+  return previous?.startsWith("No address") ? previous : PREVIEW_NO_ADDRESS;
 }
 
 /** The preview's address, while it has one. */
@@ -545,8 +652,9 @@ async function sayOnPullRequest(
       appName: app.name,
       limit: settings.limit,
     });
+    // The pull request's own repository, which the app may no longer build.
     const id = await client.upsertPullRequestComment(
-      source.repository,
+      row.repository ?? source.repository,
       row.number,
       body,
       row.comment_id,
@@ -647,7 +755,7 @@ export async function promoteWaiting(services: ControlServices, app: ServiceRow)
       continue;
     }
     if (await leftover(services.db, app.id, row.number)) continue;
-    await startPreview(services, app, row);
+    await tryStart(services, app, row);
   }
 }
 
@@ -690,7 +798,7 @@ export async function afterPreviewDeploy(
       .where("status", "in", ["queued", "building"])
       .executeTakeFirst();
     if (newer) return;
-    const address = row.note?.startsWith("No address") ? row.note : null;
+    const address = await addressNote(services.db, serviceId, row.note);
     if (deployment.status === "active") {
       await setState(services, app, row, "ready", address);
     } else if (deployment.status === "failed") {
@@ -758,27 +866,33 @@ export async function removePreview(
     if (!row || row.closed_at || !row.service_id) {
       throw new AppError("not_found", "This pull request has no preview running.");
     }
-    await closePreview(
-      services,
-      app,
-      row,
-      "Removed in Nearzero. A push to the pull request deploys it again.",
-      { keepOpen: true },
-    );
+    await closePreview(services, app, row, PREVIEW_REMOVED_BY_PERSON, { keepOpen: true });
     await promoteWaiting(services, app);
   });
 }
 
-/** Notes of previews taken down by the app's settings or source, not by a person. */
+/**
+ * Notes of previews taken down by the preview settings, not by a person or a change of source.
+ * Only these come back by themselves: while an app builds another repository (or none), its old
+ * pull requests' events don't reach it, so one may have closed meanwhile; those come back with
+ * their next push instead.
+ */
 function removedBySettings(note: string | null): boolean {
   if (note === null) return false;
   return (
     note === PREVIEWS_OFF ||
-    note === SOURCE_GONE ||
-    note.startsWith("This app now builds ") ||
     note.startsWith("Pull requests to ") ||
     note.startsWith("The pull request now targets ")
   );
+}
+
+/** Back in line without a word on the pull request: it starts at once, or says why it waits. */
+async function requeue(db: Db, row: PreviewRow): Promise<void> {
+  await db
+    .updateTable("pull_request_preview")
+    .set({ state: "waiting", note: null, updated_at: new Date() })
+    .where("id", "=", row.id)
+    .execute();
 }
 
 /**
@@ -799,12 +913,14 @@ export async function reconcilePreviews(services: ControlServices, appId: string
       .where("closed_at", "is", null)
       .orderBy("opened_at")
       .execute()) as PreviewRow[];
+    const requeued: string[] = [];
     for (const row of open) {
       const refused = refusal(app, row);
       if (row.state === "removed") {
         // Back in line once the settings that took it down allow it again.
         if (!refused && removedBySettings(row.note)) {
-          await setState(services, app, row, "waiting", null);
+          await requeue(services.db, row);
+          requeued.push(row.id);
         }
         continue;
       }
@@ -813,7 +929,8 @@ export async function reconcilePreviews(services: ControlServices, appId: string
           await refuse(services, app, row, refused);
         }
       } else if (row.state === "not_built") {
-        await setState(services, app, row, "waiting", null);
+        await requeue(services.db, row);
+        requeued.push(row.id);
       }
     }
     // Preview services no open pull request holds: a removal that used up its attempts.
@@ -840,6 +957,19 @@ export async function reconcilePreviews(services: ControlServices, appId: string
       });
     }
     await promoteWaiting(services, app);
+    // Those back in line that didn't start say why they wait.
+    const limit = readPreviewSettings(app.settings?.previews).limit;
+    for (const id of requeued) {
+      const row = (await services.db
+        .selectFrom("pull_request_preview")
+        .selectAll()
+        .where("id", "=", id)
+        .where("state", "=", "waiting")
+        .executeTakeFirst()) as PreviewRow | undefined;
+      if (!row) continue;
+      const blocked = (await slotsUsed(services.db, app.id)) < limit;
+      await setState(services, app, row, "waiting", blocked ? LEFTOVER : previewLimitNote(limit));
+    }
   });
 }
 
@@ -853,16 +983,20 @@ export async function teardownPreviewsOf(
   appId: string,
   signal: AbortSignal,
 ): Promise<string | null> {
-  const previews = await services.db
-    .selectFrom("service")
-    .select("id")
-    .where("preview_of", "=", appId)
-    .execute();
-  for (const preview of previews) {
-    const failed = await removePreviewService(services, teardown, preview.id, signal);
-    if (failed) return failed;
-  }
-  return null;
+  // Under the app's lock: an event already deciding over its previews finishes first, and any
+  // after it sees the app being deleted, so no preview is made behind this removal.
+  return withAppLock(appId, async () => {
+    const previews = await services.db
+      .selectFrom("service")
+      .select("id")
+      .where("preview_of", "=", appId)
+      .execute();
+    for (const preview of previews) {
+      const failed = await removePreviewService(services, teardown, preview.id, signal);
+      if (failed) return failed;
+    }
+    return null;
+  });
 }
 
 /** Tears one preview's service down and deletes it; the reason when the server refused. */

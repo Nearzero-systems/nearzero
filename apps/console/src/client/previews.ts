@@ -1,4 +1,5 @@
 import { formBody, sendForm } from "./api.ts";
+import { showToast } from "./toasts.ts";
 
 /**
  * The Previews tab (spec 33.1). Its search: instant, over each open pull request's number, title,
@@ -47,6 +48,14 @@ export function initPreviews(): void {
     const body = formBody(form);
     body.baseBranches = branchesOf(String(body.baseBranches ?? ""));
     void sendForm(form, body);
+  });
+  // What the person must still do, like ticking pull request events on a webhook added by hand
+  // (33.1): the save answers it once, so it stays until closed.
+  document.addEventListener("nz:api-success", (event) => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement) || !form.matches("[data-preview-settings]")) return;
+    const notice = (event as CustomEvent<{ notice?: unknown }>).detail?.notice;
+    if (typeof notice === "string" && notice !== "") showToast(notice, { persist: true });
   });
   document.addEventListener("click", (event) => {
     const opener = (event.target as Element | null)?.closest<HTMLElement>("[data-preview-remove]");

@@ -14,12 +14,14 @@ interface Props {
   href: string;
   limit: number;
   canManage: boolean;
+  /** Whether Redeploy is offered (canRedeployPreview). */
+  canRedeploy: boolean;
   /** The app's id, for the Redeploy call. */
   appId: string;
   now: Date;
 }
 
-const { preview, href, limit, canManage, appId, now } = Astro.props;
+const { preview, href, limit, canManage, canRedeploy, appId, now } = Astro.props;
 const status = PREVIEW_STATUS[preview.state];
 const ago = agoLabel(new Date(preview.updatedAt), now);
 const meta = `${preview.headBranch} · ${preview.author || "someone"} · ${ago}`;
@@ -28,8 +30,6 @@ const live = isLive(preview);
 const search = [`#${preview.number}`, preview.title, preview.headBranch, preview.author]
   .join(" ")
   .toLowerCase();
-// Redeploy builds the newest commit again; a fork's pull request can't while forks are off.
-const canRedeploy = canManage && preview.state !== "waiting" && preview.state !== "not_built";
 const canRemove = canManage && preview.serviceId !== null;
 ---
 
@@ -70,7 +70,7 @@ const canRemove = canManage && preview.serviceId !== null;
           {canRedeploy && (
             <form data-api={`POST /services/{app}/previews/${preview.number}/redeploy`} data-api-toast={`Deploying the preview of #${preview.number}.`}>
               <input type="hidden" name="app" value={appId} />
-              <Button type="submit" variant="ghost">Redeploy</Button>
+              <Button type="submit" variant="ghost" aria-label={`Redeploy the preview of #${preview.number}`}>Redeploy</Button>
             </form>
           )}
           {canRemove && (
@@ -78,6 +78,7 @@ const canRemove = canManage && preview.serviceId !== null;
               variant="ghost"
               data-dialog-open="nz-preview-remove"
               data-preview-remove={preview.number}
+              aria-label={`Remove the preview of #${preview.number}`}
             >
               Remove
             </Button>

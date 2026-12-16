@@ -1,6 +1,7 @@
 import type { PreviewsResponse, PreviewView } from "@nearzero/shared";
 import {
   DEFAULT_PREVIEW_SETTINGS,
+  PREVIEW_REMOVED_BY_PERSON,
   PREVIEW_STATE_LABELS,
   type PreviewState,
   previewLimitNote,
@@ -40,6 +41,25 @@ export interface PreviewsView extends PreviewsResponse {
   sample: boolean;
 }
 
+/**
+ * Whether Redeploy is offered: as the API takes it (it answers 409 otherwise). Previews on and
+ * possible for the app; an open pull request whose preview was built (not waiting, not a fork
+ * left unbuilt); and, once removed, only one a person removed, to a base branch that still gets
+ * previews. One the settings or a change of repository took down comes back by itself or not at
+ * all.
+ */
+export function canRedeployPreview(view: PreviewsView, preview: PreviewView): boolean {
+  if (!view.canManage || !view.available || !view.settings.enabled) return false;
+  if (preview.closedAt !== null) return false;
+  if (preview.state === "waiting" || preview.state === "not_built") return false;
+  if (preview.state !== "removed") return true;
+  return (
+    preview.note === PREVIEW_REMOVED_BY_PERSON &&
+    view.branches.includes(preview.baseBranch) &&
+    (!preview.fromFork || view.settings.forks)
+  );
+}
+
 /** The branch an application builds from Git, or null when it doesn't build from a repository. */
 export function previewBranch(service: Pick<ServiceDetail, "kind" | "settings">): string | null {
   if (service.kind !== "application") return null;
@@ -76,12 +96,15 @@ export async function loadPreviews(
   data: Pick<ConsoleData, "previews">,
   service: ServiceDetail,
   url: URL,
+  /** A preview's own page: its pull request, however long ago it closed. */
+  number?: number,
 ): Promise<PreviewsView> {
   // Spelled out (not wantsSample) so a production build drops the sample entirely.
   if (import.meta.env.DEV && url.searchParams.has("sample")) {
     return withBranches(sampleView(service, url.searchParams.get("sample") === "off"), true);
   }
-  const response = await data.previews(service.id);
+  // Unreadable (the control plane busy or down): the tab says so instead of standing empty.
+  const response = await data.previews(service.id, number).catch(() => null);
   if (response) return withBranches(response, false);
   return withBranches(
     {

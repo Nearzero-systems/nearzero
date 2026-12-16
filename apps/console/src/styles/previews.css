@@ -424,13 +424,14 @@
     .nz-pv-card[data-status="waiting"],
     .nz-pv-card[data-status="not_built"] {
       border: 0;
-      border-bottom: 1px solid var(--nz-line);
       border-radius: 0;
       background: transparent;
     }
 
-    .nz-pv-card:last-child {
-      border-bottom: 0;
+    /* A line between cards, counting only those the search leaves shown, so the list's own
+       border is never doubled. */
+    .nz-pv-card:not([hidden]) ~ .nz-pv-card {
+      border-top: 1px solid var(--nz-line);
     }
   }
 }

@@ -76,7 +76,13 @@ const fields: [string, string | null][] = deployment
       ["Branch", source.branch ?? null],
       ["Path", source.path ?? null],
       ["Commit", deployment.commit],
-      ["Trigger", triggerLabel(deployment.trigger)],
+      // A pull request preview's deploy names its pull request, as the list does (33.1).
+      [
+        "Trigger",
+        deployment.preview
+          ? `Preview #${deployment.preview.number}`
+          : triggerLabel(deployment.trigger),
+      ],
       ["Project", deployment.project.name],
       ["Environment", deployment.environment.name],
       ["Server", deployment.server.name],

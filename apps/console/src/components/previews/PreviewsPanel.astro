@@ -2,6 +2,7 @@
 import type { ServiceDetail } from "../../lib/data/index.ts";
 import {
   branchList,
+  canRedeployPreview,
   notSharedLabel,
   PREVIEW_STATUS,
   type PreviewsView,
@@ -116,7 +117,7 @@ const notShared = view.settings.notShared.length;
             <h2 class="nz-pv-title" id="nz-previews-open">
               Open pull requests
             </h2>
-            <span class="nz-pv-count nz-code" data-preview-count>
+            <span class="nz-pv-count nz-code" data-preview-count aria-live="polite">
               {view.open.length}
             </span>
             {view.open.length > 0 && (
@@ -141,12 +142,13 @@ const notShared = view.settings.notShared.length;
                     href={previewPath(workspace, service, preview.number, view.sample)}
                     limit={view.settings.limit}
                     canManage={view.canManage}
+                    canRedeploy={canRedeployPreview(view, preview)}
                     appId={service.id}
                     now={now}
                   />
                 ))}
               </div>
-              <p class="nz-pv-none nz-dim" data-preview-no-match hidden>
+              <p class="nz-pv-none nz-dim" data-preview-no-match role="status" hidden>
                 No open pull request matches.
               </p>
             </>
@@ -166,7 +168,11 @@ const notShared = view.settings.notShared.length;
             text={`Turned on, each pull request to ${branches} gets its own deploy of ${service.name} with its variables and none of its data, at its own address. It is removed when the pull request closes.`}
           >
             {view.canManage ? (
-              <Button variant="primary" data-dialog-open="nz-preview-settings">
+              <Button
+                variant="primary"
+                data-dialog-open="nz-preview-settings"
+                data-dialog-fill={JSON.stringify({ enabled: "true" })}
+              >
                 Turn on previews
               </Button>
             ) : (

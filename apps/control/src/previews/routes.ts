@@ -31,19 +31,24 @@ function iso(value: Date | string | null): string | null {
 
 /** Why an app can't have previews, or null when it can. */
 export function previewsUnavailable(row: ServiceRow): string | null {
+  if (row.preview_of) return "A pull request preview has no previews of its own.";
   if (row.kind !== "application") return "Only applications have pull request previews.";
   // A deleted Git account leaves the repository without an account: no previews either.
   if (!providerSourceOf(row.settings)?.providerId) return PREVIEWS_NEED_PROVIDER;
   return null;
 }
 
-/** An app's previews: open ones in the order they opened, then the last closed ones. */
+/**
+ * An app's previews: open ones in the order they opened, then the last closed ones, and the
+ * pull request `include` names when it closed before those (its own page, from an old deploy).
+ */
 export async function previewsOf(
   db: Db,
   app: ServiceRow,
   actor: WorkspaceActor,
   canManage: boolean,
   notice: string | null = null,
+  include: number | null = null,
 ): Promise<PreviewsResponse> {
   const settings = readPreviewSettings(app.settings?.previews);
   // A deploy's error may name the app's server: not to someone who can't see it (32.11).
@@ -128,7 +133,7 @@ export async function previewsOf(
     closed: all
       .filter((p) => p.closedAt !== null)
       .sort((a, b) => (b.closedAt ?? "").localeCompare(a.closedAt ?? ""))
-      .slice(0, CLOSED_SHOWN),
+      .filter((p, index) => index < CLOSED_SHOWN || p.number === include),
   };
 }
 
@@ -180,6 +185,7 @@ export async function savePreviewSettings(
   input: z.output<typeof previewSettingsRequestSchema>,
 ): Promise<PreviewsResponse> {
   const row = await appToManage(services, actor, serviceId);
+  const wasOn = readPreviewSettings(row.settings?.previews).enabled;
   const previews = {
     enabled: input.enabled,
     baseBranches: [...new Set(input.baseBranches)],
@@ -202,8 +208,10 @@ export async function savePreviewSettings(
     target: { kind: "service", id: row.id },
     details: previews,
   });
-  // On GitLab, Gitea and Bitbucket the app's webhook must send pull requests too.
-  const notice = previews.enabled ? await pullRequestHookNote(services, actor, saved) : null;
+  // On GitLab, Gitea and Bitbucket the app's webhook must send pull requests too: looked at as
+  // previews turn on, not at every save, so a webhook is never registered again and again.
+  const notice =
+    previews.enabled && !wasOn ? await pullRequestHookNote(services, actor, saved) : null;
   await reconcilePreviews(services, row.id);
   return previewsOf(services.db, saved, actor, true, notice);
 }
@@ -215,7 +223,10 @@ export function previewRoutes(services: ControlServices): Hono<AppEnv> {
     const actor = await workspaceActorFor(c, services);
     const row = await serviceForAction(services, actor, c.req.param("serviceId"), "service.see");
     const canManage = actor.access.can("service.deploy", serviceTarget(row));
-    return c.json(await previewsOf(services.db, row, actor, canManage));
+    // ?number=42: that pull request too, however long ago it closed.
+    const asked = Number(c.req.query("number"));
+    const include = Number.isSafeInteger(asked) && asked > 0 ? asked : null;
+    return c.json(await previewsOf(services.db, row, actor, canManage, null, include));
   });
 
   // Turning previews on or off and their settings: people who can deploy the app (33.1).

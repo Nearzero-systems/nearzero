@@ -87,8 +87,12 @@ export function runDeployJob(services: ControlServices) {
       if (started.resumed) {
         const saved = await savedOutcome(db, deploymentId);
         if (saved) {
-          // The deploy itself ended before; only its record is written again.
+          // The deploy itself ended before; only its record is written again, and a preview's
+          // state with it (33.1).
           await record(db, log, deploymentId, saved);
+          await afterPreviewDeploy(services, deploymentId).catch((error) => {
+            log.warn("a preview's state couldn't be updated", { deploymentId, error });
+          });
           return;
         }
       }

@@ -160,6 +160,19 @@ export async function enqueueRun(db: Db, deploymentId: string): Promise<number |
 }
 
 /** Asks for a deploy of a service. */
+export const PREVIEW_DEPLOYS_ONLY =
+  "A pull request preview is redeployed from its app's Previews tab, or by a push to the pull request.";
+
+/**
+ * Told when a deploy ends outside its job (recoverQueue finishing one Nearzero stopped during),
+ * so a pull request preview's state follows (33.1). Set once at startup (jobs/catalog.ts).
+ */
+let endedOutsideJob: ((deploymentId: string) => Promise<void>) | null = null;
+
+export function whenDeployEndsOutsideJob(hook: (deploymentId: string) => Promise<void>): void {
+  endedOutsideJob = hook;
+}
+
 export async function requestDeploy(db: Db, request: DeployRequest): Promise<DeployRequestResult> {
   const result = await db.transaction().execute(async (trx) => {
     // Nothing is deployed to a server being deleted (spec 32.29b), from anywhere: its row is
@@ -199,6 +212,12 @@ export async function requestDeploy(db: Db, request: DeployRequest): Promise<Dep
       throw new AppError("not_found", "This service doesn't exist in this workspace any more.");
     }
     if (service.deleting_run_id) throw new AppError("conflict", DELETING_REFUSAL);
+    // A preview deploys its pull request's commits only (33.1): a manual deploy, a reload or a
+    // move would build or start something the pull request doesn't say, or replace its waiting
+    // deploy and lose the commit.
+    if (service.preview_of && request.trigger !== "preview") {
+      throw new AppError("conflict", PREVIEW_DEPLOYS_ONLY);
+    }
     const open = await trx
       .selectFrom("deployment as d")
       .select(DEPLOYMENT_COLUMNS)
@@ -598,13 +617,14 @@ export async function finishDeployment(
   // The waiting deploy starts first, so a notification that fails never holds up the queue.
   if (next) await enqueueRun(db, next);
   // "Deploy succeeded" / "Deploy failed" for notification channels (spec 15.3); once per outcome.
-  // A preview says how it went on its pull request instead (spec 33.1).
+  // A preview's deploys never alert, whatever started them: it says how they went on its pull
+  // request instead (spec 33.1).
   const preview = await db
     .selectFrom("deployment")
-    .select("trigger")
+    .select("preview_of")
     .where("id", "=", deploymentId)
     .executeTakeFirst();
-  if (outcome.status !== "cancelled" && preview?.trigger !== "preview") {
+  if (outcome.status !== "cancelled" && !preview?.preview_of) {
     await emitDeployEvent(db, silentLogger, deploymentId).catch(() => {});
   }
 }
@@ -819,6 +839,7 @@ export async function recoverQueue(db: Db): Promise<number> {
         error: "Nearzero stopped during this deploy and couldn't finish it. Deploy again.",
       },
     );
+    await endedOutsideJob?.(row.id).catch(() => {});
   }
   return stranded.length + abandoned.length;
 }

@@ -197,7 +197,20 @@ export async function hostnamesForDeploy(
   }
   rows = await rowsOf(services, service.id);
 
-  if (rows.length === 0 && !(await declined(services, service.id))) {
+  // A pull request preview only ever has the address it was given (pr-42-web under the server's
+  // automatic hostname, spec 33.1): never an automatic one, which could be a name in the
+  // person's own DNS zone that looks like the app's.
+  const preview =
+    rows.length === 0
+      ? await services.db
+          .selectFrom("service")
+          .select("preview_of")
+          .where("id", "=", service.id)
+          .executeTakeFirst()
+      : undefined;
+  if (preview?.preview_of) {
+    notes.push("This preview has no address, so nothing routes to it.");
+  } else if (rows.length === 0 && !(await declined(services, service.id))) {
     if (base.kind === "none") {
       const record = wildcardRecord(services, target);
       notes.push(

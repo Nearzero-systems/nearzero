@@ -14,6 +14,7 @@ import ProjectLayout from "../../../../../../../../../layouts/ProjectLayout.astr
 import { dashboardContext } from "../../../../../../../../../lib/page.ts";
 import {
   agoLabel,
+  canRedeployPreview,
   hasPreviews,
   isLive,
   loadPreviews,
@@ -40,7 +41,7 @@ const slug = ctx.workspace.slug;
 const number = Number(Astro.params.number);
 const view =
   /^[1-9][0-9]{0,8}$/.test(Astro.params.number ?? "") && hasPreviews(service)
-    ? await loadPreviews(ctx.data, service, Astro.url).catch(() => null)
+    ? await loadPreviews(ctx.data, service, Astro.url, number).catch(() => null)
     : null;
 const preview =
   view?.open.find((item) => item.number === number) ??
@@ -54,9 +55,11 @@ const url = preview?.hostname ? `https://${preview.hostname}` : "";
 const live = preview ? isLive(preview) : false;
 const line = preview && view ? previewLine(preview, view.settings.limit) : null;
 const canManage = Boolean(view?.canManage && preview && preview.closedAt === null);
+// As the API takes it (redeployPreview answers 409 otherwise).
 const canRedeploy =
-  canManage && preview !== null && preview.state !== "waiting" && preview.state !== "not_built";
+  canManage && view !== null && preview !== null && canRedeployPreview(view, preview);
 const canRemove = canManage && preview?.serviceId !== null && preview?.serviceId !== undefined;
+const extras = live || canRedeploy || canRemove;
 const now = new Date();
 ---
 
@@ -91,20 +94,25 @@ const now = new Date();
           </h1>
           <StatusPill status={status.pill} label={status.label} kind="deploy" />
         </div>
+        {canRedeploy && (
+          <form id="nz-preview-redeploy" hidden data-api={`POST /services/{app}/previews/${preview.number}/redeploy`} data-api-toast={`Deploying the preview of #${preview.number}.`}>
+            <input type="hidden" name="app" value={service.id} />
+          </form>
+        )}
         <div class="nz-service-actions">
           {live && <Button variant="outline" class="nz-head-extra" data-dialog-open="nz-preview-phone">Open on phone</Button>}
           {canRedeploy && (
-            <form class="nz-head-extra" data-api={`POST /services/{app}/previews/${preview.number}/redeploy`} data-api-toast={`Deploying the preview of #${preview.number}.`}>
-              <input type="hidden" name="app" value={service.id} />
-              <Button variant="outline" type="submit">Redeploy</Button>
-            </form>
+            <Button variant="outline" class="nz-head-extra" type="submit" form="nz-preview-redeploy">Redeploy</Button>
+          )}
+          {canRemove && (
+            <Button variant="outline" class="nz-head-extra" data-dialog-open="nz-preview-remove" data-preview-remove={String(preview.number)}>Remove</Button>
           )}
           {live ? (
             <Button variant="primary" href={url} target="_blank" rel="noopener noreferrer">Visit</Button>
           ) : (
             <Button variant="primary" disabled title="Not live">Visit</Button>
           )}
-          {(live || canRemove) && (
+          {extras && (
             <>
               <Button
                 variant="icon"
@@ -117,8 +125,11 @@ const now = new Date();
               />
               <Menu id="nz-preview-more" label={`More actions for preview #${preview.number}`} placement="bottom-end">
                 {live && <MenuItem data-dialog-open="nz-preview-phone">Open on phone</MenuItem>}
+                {canRedeploy && (
+                  <MenuItem type="submit" form="nz-preview-redeploy">Redeploy</MenuItem>
+                )}
                 {canRemove && (
-                  <MenuItem data-dialog-open="nz-preview-remove" data-preview-remove={String(preview.number)}>
+                  <MenuItem danger data-dialog-open="nz-preview-remove" data-preview-remove={String(preview.number)}>
                     Remove preview
                   </MenuItem>
                 )}

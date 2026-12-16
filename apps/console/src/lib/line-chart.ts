@@ -133,7 +133,7 @@ export function chartHtml(spec: ChartSpec, label: string): string {
     `<div class="nz-chart-legend">${legend}</div>`,
     `<div class="nz-chart-body">`,
     `<div class="nz-chart-y" aria-hidden="true"><span>${escapeText(valueText(max, spec.unit))}</span><span>${escapeText(valueText(max / 2, spec.unit))}</span><span>0</span></div>`,
-    `<div class="nz-chart-plot">${svg(spec, max)}<span class="nz-chart-cross" hidden></span><span class="nz-chart-tip" role="status" hidden></span></div>`,
+    `<div class="nz-chart-plot">${svg(spec, max)}<span class="nz-chart-cross" hidden data-no-reveal></span><span class="nz-chart-tip" role="status" hidden data-no-reveal></span></div>`,
     "</div>",
     `<div class="nz-chart-x" aria-hidden="true">${ticks
       .map((index, order) => {

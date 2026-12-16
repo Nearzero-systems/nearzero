@@ -148,6 +148,7 @@ export function deploymentView(
           id: row.service_id,
           project_id: row.project_id,
           environment_id: row.environment_id,
+          preview_of: row.preview_of,
         })
       : null;
   const canDeploy = actor !== null && target !== null && actor.access.can("service.deploy", target);
@@ -288,6 +289,7 @@ export function canSeeDeployment(actor: WorkspaceActor, row: DeploymentRow): boo
       id: row.service_id,
       project_id: row.project_id,
       environment_id: row.environment_id,
+      preview_of: row.preview_of,
     }),
   );
 }
@@ -297,7 +299,7 @@ export async function visibleServiceIds(db: Db, actor: WorkspaceActor): Promise<
   if (isWorkspaceAdmin(actor.role)) return null;
   const rows = await db
     .selectFrom("service")
-    .select(["id", "project_id", "environment_id"])
+    .select(["id", "project_id", "environment_id", "preview_of"])
     .where("workspace_id", "=", actor.workspace.id)
     .execute();
   return rows

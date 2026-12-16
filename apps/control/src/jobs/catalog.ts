@@ -5,10 +5,11 @@ import { backupTickJob } from "../backups/scheduler.ts";
 import { removeServicesJob } from "../deletion/job.ts";
 import { healthWatchJob } from "../deploys/health-watch.ts";
 import { runDeployJob } from "../deploys/job.ts";
+import { whenDeployEndsOutsideJob } from "../deploys/queue.ts";
 import { pruneDeploymentsJob } from "../deploys/retention.ts";
 import { pruneIdentityRecords } from "../identity/maintenance.ts";
 import { finalizeJob, moveJob } from "../migration/move-job.ts";
-import { removePreviewJob } from "../previews/lifecycle.ts";
+import { afterPreviewDeploy, removePreviewJob } from "../previews/lifecycle.ts";
 import { pruneServerMetrics } from "../runners/metrics.ts";
 import { cleanupRunJob, cleanupTickJob } from "../server-setup/cleanup.ts";
 import { runSetupJob } from "../server-setup/job.ts";
@@ -29,6 +30,8 @@ import { pruneFinishedJobs } from "./prune-finished-jobs.ts";
  * tears them down from their servers through the runner (service-runtime/teardown.ts).
  */
 export function createJobCatalog(services: ControlServices): AnyJobDefinition[] {
+  // A preview's state follows a deploy that ends outside its job too (33.1).
+  whenDeployEndsOutsideJob((deploymentId) => afterPreviewDeploy(services, deploymentId));
   return [
     pruneFinishedJobs,
     pruneIdentityRecords,
