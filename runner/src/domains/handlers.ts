@@ -23,6 +23,9 @@ export const domainHandlers: { [K in DomainCommandKind]: Handler<K> } = {
   "certificates.status": async (_params, context) => runtime(context).status(),
   "certificates.retry": async (params, context) => runtime(context).retry(params.hostname),
   "certificates.contact": async (params, context) => runtime(context).setContact(params.email),
+  // Kept for the router's next planned restart, never one of its own (spec 33.1, retired.ts).
+  "certificates.retire": async (params, context) =>
+    runtime(context).retired.retire(params.hostnames),
   "certificates.uploads": async (params, context) =>
     runtime(context).setUploads(params.certificates),
   "dns.apply": async (params, context) => runtime(context).dns.apply(params.corefile, params.zones),

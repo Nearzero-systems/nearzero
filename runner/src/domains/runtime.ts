@@ -9,13 +9,15 @@ import type { Router } from "../router/router.ts";
 import { parseAcmeLine, readStoredCertificates } from "./acme.ts";
 import { AttemptTracker } from "./attempts.ts";
 import { BuiltinDns } from "./dns-server.ts";
+import { RETIRED_FILE, RetiredCertificates } from "./retired.ts";
 import { UploadedCertificates } from "./uploads.ts";
 
 /**
  * Certificates and the built-in DNS server on this server (spec 10.7, 10.8): the back-off that
  * holds hostnames after failed validations or a rate limit, uploaded certificates, reading the
- * router's certificate store and log, and (on the host) the DNS server. Attached to the router,
- * which asks it about every hostname before it lets the router ask Let's Encrypt.
+ * router's certificate store and log, the certificates of addresses Nearzero took away (spec
+ * 33.1, retired.ts), and (on the host) the DNS server. Attached to the router, which asks it
+ * about every hostname before it lets the router ask Let's Encrypt.
  */
 
 export const DEFAULT_DNS_IMAGE = "coredns/coredns:1.15.0";
@@ -24,6 +26,8 @@ export interface DomainsSettings {
   stateFile: string | null;
   /** Where the certificate contact email from the control plane is kept (spec 10.1). */
   contactFile: string | null;
+  /** Where addresses Nearzero took away wait for the router's next planned restart (33.1). */
+  retiredFile: string | null;
   dns: {
     directory: string;
     hostDirectory: string | null;
@@ -51,6 +55,7 @@ export function domainsSettings(
   return {
     stateFile: stateDirectory ? join(stateDirectory, "certificates.json") : null,
     contactFile: stateDirectory ? join(stateDirectory, "certificate-contact.json") : null,
+    retiredFile: stateDirectory ? join(stateDirectory, RETIRED_FILE) : null,
     dns: {
       directory: text(env, "NEARZERO_DNS_DIR") ?? "/etc/nearzero/dns",
       hostDirectory: text(env, "NEARZERO_DNS_HOST_DIR"),
@@ -68,6 +73,7 @@ export class DomainsRuntime {
   readonly tracker: AttemptTracker;
   readonly uploads: UploadedCertificates;
   readonly dns: BuiltinDns;
+  readonly retired: RetiredCertificates;
   readonly #docker: DockerClient;
   readonly #router: Router;
   readonly #log: Log;
@@ -88,6 +94,12 @@ export class DomainsRuntime {
     this.#contactFile = options.settings.contactFile;
     this.tracker = new AttemptTracker(options.settings.stateFile);
     this.uploads = new UploadedCertificates(options.router.settings.directory);
+    this.retired = new RetiredCertificates({
+      docker: options.docker,
+      router: options.router,
+      log: options.log,
+      file: options.settings.retiredFile,
+    });
     const dnsSettings = options.settings.dns;
     this.dns = new BuiltinDns(options.docker, options.log, {
       directory: dnsSettings.directory,
@@ -123,6 +135,7 @@ export class DomainsRuntime {
     await this.tracker.load();
     await this.uploads.load();
     await this.loadContact();
+    await this.retired.load();
     void this.#follow();
   }
 

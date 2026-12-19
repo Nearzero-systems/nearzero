@@ -421,6 +421,57 @@ describe("pull request previews (spec 33.1)", () => {
     expect(await previewRow(id, 42)).toMatchObject({ state: "removed", service_id: null });
     expect(commentsOn(42)).toHaveLength(1);
     expect(commentsOn(42)[0]?.body).toContain("**Removed**");
+    // Its address is retired on its server once its route is gone, so the router's certificate
+    // for it goes at the router's next planned restart.
+    expect(runner.commandsOf("certificates.retire").map((c) => c.params)).toEqual([
+      { hostnames: [host] },
+    ]);
+    const kinds = runner.commands.map((c) => c.kind);
+    expect(kinds.lastIndexOf("certificates.retire")).toBeGreaterThan(
+      kinds.lastIndexOf("router.remove"),
+    );
+  });
+
+  test("a runner that doesn't know retiring certificates, or fails it, still removes the preview", async () => {
+    const { id, providerId } = await previewedApp();
+    const refusals = [
+      Object.assign(
+        new Error(
+          'This runner (version 1.4.5) doesn\'t know the command "certificates.retire". Update the runner.',
+        ),
+        { code: "unsupported" },
+      ),
+      Object.assign(new Error("Docker isn't reachable."), { code: "docker_unavailable" }),
+    ];
+    try {
+      for (const [index, refusal] of refusals.entries()) {
+        const number = 50 + index;
+        runner.extraHandlers.set("certificates.retire", async () => {
+          throw refusal;
+        });
+        await send(providerId, pullRequestEvent({ number, sha: "a".repeat(40) }));
+        await runJobs();
+        const previewId = (await previewRow(id, number))?.service_id as string;
+        expect(previewId).toBeTruthy();
+        await send(providerId, pullRequestEvent({ action: "closed", number, sha: "a".repeat(40) }));
+        await runJobs();
+        expect(runner.commandsOf("certificates.retire")).toHaveLength(index + 1);
+        expect(runner.serviceContainers(previewId)).toHaveLength(0);
+        expect(
+          await h.test.db.selectFrom("service").select("id").where("id", "=", previewId).execute(),
+        ).toEqual([]);
+        expect(await previewRow(id, number)).toMatchObject({ state: "removed", service_id: null });
+        expect(commentsOn(number).at(-1)?.body).toContain("**Removed**");
+      }
+      const removals = await h.test.db
+        .selectFrom("job")
+        .select("state")
+        .where("kind", "=", "previews.remove")
+        .execute();
+      expect(removals.map((job) => job.state)).toEqual(["succeeded", "succeeded"]);
+    } finally {
+      runner.extraHandlers.delete("certificates.retire");
+    }
   });
 
   test("a pull request from a fork isn't built while forks are off", async () => {
@@ -748,6 +799,11 @@ describe("pull request previews (spec 33.1)", () => {
     await runJobs();
     expect(runner.serviceContainers(previewId)).toHaveLength(0);
     expect(await h.test.db.selectFrom("service").select("id").execute()).toEqual([]);
+    // Its address is retired too; the app's own hostnames never are.
+    const retired = runner.commandsOf("certificates.retire").map((c) => c.params.hostnames);
+    expect(retired).toEqual([
+      [expect.stringMatching(/^pr-11-web-[a-z][a-z0-9]{5}\.apps\.example\.com$/)],
+    ]);
   });
 });
 

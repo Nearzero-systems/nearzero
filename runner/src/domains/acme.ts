@@ -15,23 +15,80 @@ import { type DockerClient, DockerError } from "../docker/client.ts";
 
 export const ACME_STORE_PATH = "/certificates/acme.json";
 
-/** The first regular file in a tar archive (Docker's archive endpoint returns one). */
-export function firstTarFile(tar: Uint8Array): Uint8Array | null {
+/** A file read out of a tar archive, with the mode and owner it has where it was read. */
+export interface TarFile {
+  content: Uint8Array;
+  /** Permission bits only (0o7777). */
+  mode: number;
+  uid: number;
+  gid: number;
+}
+
+/** A number field of a tar header: octal text, or base-256 when its first byte's top bit is set. */
+function tarNumber(field: Uint8Array): number {
+  const first = field[0] ?? 0;
+  if ((first & 0x80) !== 0) {
+    let value = first & 0x7f;
+    for (const byte of field.subarray(1)) value = value * 256 + byte;
+    return value;
+  }
+  const text = new TextDecoder().decode(field).replace(/\0.*$/, "").trim();
+  return text ? Number.parseInt(text, 8) : 0;
+}
+
+/** The records of a PAX extended header ("27 uid=1000000\n" each), by key. */
+function paxRecords(data: Uint8Array): Map<string, string> {
+  const records = new Map<string, string>();
+  const text = new TextDecoder().decode(data);
+  let at = 0;
+  while (at < text.length) {
+    const space = text.indexOf(" ", at);
+    const length = Number.parseInt(text.slice(at, space), 10);
+    if (space < 0 || !Number.isInteger(length) || length <= 0) break;
+    const record = text.slice(space + 1, at + length).replace(/\n$/, "");
+    const equals = record.indexOf("=");
+    if (equals > 0) records.set(record.slice(0, equals), record.slice(equals + 1));
+    at += length;
+  }
+  return records;
+}
+
+/**
+ * The first regular file in a tar archive (Docker's archive endpoint returns one), with its mode
+ * and owner; a PAX header before it (owners too large for the header) is read for them.
+ */
+export function firstTarEntry(tar: Uint8Array): TarFile | null {
   let offset = 0;
-  const decoder = new TextDecoder();
+  let pax = new Map<string, string>();
   while (offset + 512 <= tar.length) {
     const header = tar.subarray(offset, offset + 512);
     if (header.every((byte) => byte === 0)) return null;
-    const size = Number.parseInt(
-      decoder.decode(header.subarray(124, 136)).replace(/\0.*$/, "").trim() || "0",
-      8,
-    );
+    const size = tarNumber(header.subarray(124, 136));
     const type = String.fromCharCode(header[156] ?? 0);
     const start = offset + 512;
-    if (type === "0" || type === "\0") return tar.subarray(start, start + size);
+    const data = tar.subarray(start, start + size);
+    if (type === "0" || type === "\0") {
+      const owner = (key: string, field: Uint8Array) => {
+        const value = Number(pax.get(key));
+        return pax.has(key) && Number.isSafeInteger(value) ? value : tarNumber(field);
+      };
+      return {
+        content: data,
+        mode: tarNumber(header.subarray(100, 108)) & 0o7777,
+        uid: owner("uid", header.subarray(108, 116)),
+        gid: owner("gid", header.subarray(116, 124)),
+      };
+    }
+    // A PAX header describes the entry right after it only.
+    pax = type === "x" ? paxRecords(data) : new Map();
     offset = start + Math.ceil(size / 512) * 512;
   }
   return null;
+}
+
+/** The first regular file in a tar archive (Docker's archive endpoint returns one). */
+export function firstTarFile(tar: Uint8Array): Uint8Array | null {
+  return firstTarEntry(tar)?.content ?? null;
 }
 
 interface AcmeFile {
@@ -72,6 +129,48 @@ export function certificatesIn(json: string): StoredCertificate[] {
     }
   }
   return out;
+}
+
+/**
+ * The store without the certificates whose names (main and SANs) are all in `retired` (spec
+ * 33.1: addresses Nearzero took away that no route uses). Everything else stays as it was: the
+ * accounts, other resolvers and every other certificate. An entry whose names can't be read is
+ * kept. `removed` lists the names of each certificate taken out. Throws for a document that
+ * isn't a store, so nothing is written over it.
+ */
+export function withoutRetired(
+  store: unknown,
+  retired: ReadonlySet<string>,
+): { store: Record<string, unknown>; removed: string[][] } {
+  if (typeof store !== "object" || store === null || Array.isArray(store)) {
+    throw new Error("The router's certificate store isn't a JSON object.");
+  }
+  const removed: string[][] = [];
+  const out: Record<string, unknown> = {};
+  for (const [name, resolver] of Object.entries(store)) {
+    const certificates = (resolver as { Certificates?: unknown } | null)?.Certificates;
+    if (!Array.isArray(certificates)) {
+      out[name] = resolver;
+      continue;
+    }
+    const kept = certificates.filter((entry: unknown) => {
+      const domain = (entry as { domain?: { main?: unknown; sans?: unknown } } | null)?.domain;
+      const names = [
+        ...(typeof domain?.main === "string" ? [domain.main] : []),
+        ...(Array.isArray(domain?.sans) ? domain.sans : []),
+      ]
+        .filter((value): value is string => typeof value === "string" && value !== "")
+        .map((value) => value.toLowerCase());
+      if (names.length === 0 || !names.every((value) => retired.has(value))) return true;
+      removed.push([...new Set(names)]);
+      return false;
+    });
+    out[name] =
+      kept.length === certificates.length
+        ? resolver
+        : { ...(resolver as Record<string, unknown>), Certificates: kept };
+  }
+  return { store: out, removed };
 }
 
 /** Reads the router's certificate store. A store that doesn't exist yet holds nothing. */

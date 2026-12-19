@@ -21,6 +21,7 @@ import type { ProviderRow } from "../git-providers/records.ts";
 import { type ProviderSource, providerSourceOf } from "../git-providers/sources.ts";
 import { defineJob } from "../jobs/definition.ts";
 import { JobQueue } from "../jobs/queue.ts";
+import { RunnerCommandError } from "../runners/hub.ts";
 import {
   insertPreviewService,
   refreshPreviewSettings,
@@ -1024,6 +1025,13 @@ async function removePreviewService(
     .where("id", "=", serviceId)
     .executeTakeFirst();
   if (!service?.preview_of) return null;
+  // Its address, read while it is there: the service's hostnames go with it.
+  const addresses = await services.db
+    .selectFrom("hostname")
+    .select(["host", "target"])
+    .where("service_id", "=", service.id)
+    .where("source", "in", ["platform", "server"])
+    .execute();
   const result = await teardown.remove(
     {
       serviceId: service.id,
@@ -1041,7 +1049,43 @@ async function removePreviewService(
   );
   if (!result.removed) return result.reason;
   await services.db.deleteFrom("service").where("id", "=", service.id).execute();
+  await retireAddresses(services, addresses, signal);
   return null;
+}
+
+/**
+ * Tells each server's runner the addresses Nearzero gave a preview and took away (spec 33.1), so
+ * their certificates leave the router's store at its next planned restart (the runner never
+ * restarts it for this). Best effort: the preview is already gone, and a runner from 1.4.5 or
+ * before, which answers "unsupported", or one that can't be reached, leaves the certificate.
+ */
+async function retireAddresses(
+  services: ControlServices,
+  addresses: readonly { host: string; target: string }[],
+  signal: AbortSignal,
+): Promise<void> {
+  const byTarget = new Map<string, string[]>();
+  for (const { host, target } of addresses) {
+    byTarget.set(target, [...(byTarget.get(target) ?? []), host.toLowerCase()]);
+  }
+  for (const [target, hostnames] of byTarget) {
+    try {
+      await services.runners.command(
+        target,
+        "certificates.retire",
+        { hostnames },
+        { timeoutMs: 30_000, signal },
+      );
+    } catch (error) {
+      const older = error instanceof RunnerCommandError && error.runnerCode === "unsupported";
+      services.log[older ? "info" : "warn"](
+        older
+          ? "the server's runner is older than retiring certificates; the preview's certificate stays in its router"
+          : "couldn't tell the server's runner a preview's address was taken away; its certificate stays in its router",
+        { target, hostnames, error: (error as Error).message },
+      );
+    }
+  }
 }
 
 /**
