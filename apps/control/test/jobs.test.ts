@@ -523,10 +523,13 @@ describe("lanes (R2-15, R4-03, B1-12)", () => {
     expect(w.kindsOf("cleanup")).toEqual(["servers.docker-cleanup"]);
     expect(w.kindsOf("deploy")).toEqual(["deploys.run"]);
     expect(w.kindsOf("work")).toEqual(["migration.move", "migration.finalize"]);
-    // Every lane group but the scheduler's has the configured count, its own.
+    // Screenshots of deployed sites, on fewer lanes of their own (spec 43).
+    expect(w.kindsOf("screenshot")).toEqual(["screenshots.capture"]);
+    // Every lane group but the scheduler's and the screenshots' has the configured count, its own.
     for (const group of ["backup", "task", "setup", "delete", "cleanup", "work"] as const)
       expect(w.lanesOf(group)).toBe(4);
     expect(w.lanesOf("schedule")).toBe(2);
+    expect(w.lanesOf("screenshot")).toBe(2);
   });
 
   test("while 4 task runs are running, a database backup due now starts at once (R4-03)", async () => {

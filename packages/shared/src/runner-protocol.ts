@@ -8,6 +8,7 @@ import { COMPOSE_STREAMING_COMMANDS, composeCommandSchemas } from "./runner-comp
 import { domainCommandSchemas } from "./runner-domains.ts";
 import { firewallCommandSchemas } from "./runner-firewall.ts";
 import { migrationCommandSchemas } from "./runner-migration.ts";
+import { screenshotCommandSchemas } from "./runner-screenshots.ts";
 import { TASK_STREAMING_COMMANDS, taskCommandSchemas } from "./runner-tasks.ts";
 import { uninstallCommandSchemas } from "./runner-uninstall.ts";
 
@@ -606,6 +607,8 @@ export const commandParamsSchemas = {
   ...routerFirewallCommandSchemas,
   // Removing Nearzero from a server it manages (spec 32.10; runner-uninstall.ts).
   ...uninstallCommandSchemas,
+  // Screenshots of deployed sites (spec 43; runner-screenshots.ts).
+  ...screenshotCommandSchemas,
 } as const;
 
 /** One listening TCP socket: its port and the address it is bound to, as text (32.27b). */

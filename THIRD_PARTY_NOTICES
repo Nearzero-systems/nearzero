@@ -3871,3 +3871,10 @@ Terms
   docker-cli-compose, docker-cli-buildx, git, openssh-client) with their dependencies. Each is under
   its own license, as Alpine Linux packages it; in the image, `apk info --license <package>` names
   it.
+- The screenshot image (nearzero-shot, the same version), which the runners run to take screenshots
+  of deployed sites: Nearzero's own code on oven/bun:1.3.10-alpine, with no npm packages, and the
+  Alpine Linux packages its Dockerfile adds (chromium, font-noto, font-noto-cjk, font-noto-emoji,
+  font-liberation) with their dependencies. Chromium is under a BSD license and carries the licenses
+  of the code it includes; the Noto and Liberation fonts are under the SIL Open Font License 1.1.
+  Each package's license is named by `apk info --license <package>` in that image, which carries
+  this file too.

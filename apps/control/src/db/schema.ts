@@ -46,6 +46,7 @@ export interface Database {
   // Deployments, their logs, deploy webhooks and uploads (0200).
   deployment: DeploymentTable;
   pull_request_preview: PullRequestPreviewTable;
+  service_screenshot: ServiceScreenshotTable;
   deployment_log: DeploymentLogTable;
   deploy_webhook: DeployWebhookTable;
   source_upload: SourceUploadTable;
@@ -742,4 +743,16 @@ export interface PullRequestPreviewTable {
   opened_at: ColumnType<Date, Date | string | undefined, Date | string>;
   updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
   closed_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+}
+
+/** The newest screenshot of a service (spec 43; migration 1000). */
+export interface ServiceScreenshotTable {
+  service_id: string;
+  /** The deploy it shows; null once retention removed that deployment. */
+  deployment_id: string | null;
+  content_type: string;
+  bytes: Buffer;
+  width: number;
+  height: number;
+  taken_at: DbTime;
 }

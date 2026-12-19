@@ -17,6 +17,7 @@ import { portConflicts } from "../deploys/pipeline.ts";
 import { reconcileAfterSourceChange } from "../git-providers/sources.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { serviceTarget } from "../projects/objects.ts";
+import { screenshotOf } from "../screenshots/records.ts";
 import {
   type ServiceRow,
   type ServiceView,
@@ -100,7 +101,7 @@ async function save(
   if (action === "service.source-changed" && saved.kind === "application") {
     await reconcileAfterSourceChange(services, serviceId);
   }
-  return serviceView(saved, actor.access);
+  return serviceView(saved, actor.access, await screenshotOf(services.db, serviceId));
 }
 
 type GitUrlRequest = Extract<AppSourceRequest, { type: "git" }>;

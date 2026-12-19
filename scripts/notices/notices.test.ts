@@ -310,6 +310,7 @@ describe("THIRD_PARTY_NOTICES", () => {
     countryTable: "Country table: regional internet registries' delegation statistics\n",
     bunVersion: "1.3.10",
     alpinePackages: ["docker-cli", "git"],
+    shotImage: { bunVersion: "1.3.10", alpinePackages: ["chromium", "font-noto"] },
   };
 
   test("lists every package with its version, license, places and text, sorted", () => {
@@ -340,6 +341,10 @@ describe("THIRD_PARTY_NOTICES", () => {
     expect(text).toContain("Country table: regional internet registries' delegation statistics");
     expect(text).toContain("https://github.com/oven-sh/bun/blob/bun-v1.3.10/LICENSE.md");
     expect(text).toContain("(docker-cli, git)");
+    // The screenshot image, with the packages its own Dockerfile adds (spec 43).
+    const flat = text.replace(/\s+/g, " ");
+    expect(flat).toContain("The screenshot image (nearzero-shot, the same version)");
+    expect(flat).toContain("(chromium, font-noto)");
   });
 
   test("the same input always makes the same file, whatever order it comes in", () => {

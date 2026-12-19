@@ -24,6 +24,7 @@ import { notificationRoutes } from "./notifications/routes.ts";
 import { previewRoutes } from "./previews/routes.ts";
 import { projectAreaRoutes } from "./projects/area.ts";
 import { runnerGatewayRoutes } from "./runners/gateway.ts";
+import { screenshotRoutes } from "./screenshots/routes.ts";
 import { serverSetupRoutes } from "./server-setup/routes.ts";
 import { serverRoutes } from "./servers/routes.ts";
 import { UPLOAD_PATH } from "./service-runtime/routes.ts";
@@ -114,6 +115,8 @@ export function createApp({ db, log, services, options }: AppDependencies): Hono
   api.route("/", domainRoutes(shared));
   api.route("/", deployAreaRoutes(shared));
   api.route("/", previewRoutes(shared));
+  // Screenshots of deployed sites (spec 43).
+  api.route("/", screenshotRoutes(shared));
   api.route("/", gitProviderRoutes(shared));
   api.route("/", backupRoutes(shared));
   api.route("/", agentRoutes(shared));

@@ -32,6 +32,8 @@ export interface JobContext {
  * - "setup": server setups;
  * - "delete": deleting services and servers, and removing a server's runner;
  * - "cleanup": the daily Docker cleanup of each server;
+ * - "screenshot": screenshots of deployed sites (spec 43), fewer lanes, so they never crowd out
+ *   anything that matters more;
  * - "work": anything else long (moving a 0.1.x install).
  */
 export const JOB_LANES = [
@@ -42,6 +44,7 @@ export const JOB_LANES = [
   "setup",
   "delete",
   "cleanup",
+  "screenshot",
   "work",
 ] as const;
 export type JobLane = (typeof JOB_LANES)[number];

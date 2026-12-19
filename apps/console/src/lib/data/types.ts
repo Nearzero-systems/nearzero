@@ -408,6 +408,12 @@ export interface ServiceView {
   };
   /** The last finished deploy and the one in progress (docs/api/deploys.md, Shapes). */
   deploy?: ServiceDeploySummary;
+  /**
+   * The newest screenshot of the app (docs/api/screenshots.md): its image is
+   * `/api/v1/services/<id>/screenshot?v=<takenAt>`. Null before the first one and for databases
+   * and Compose stacks; absent from older answers.
+   */
+  screenshot?: { takenAt: string; width: number; height: number } | null;
 }
 
 export interface ServiceCopy {

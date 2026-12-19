@@ -73,6 +73,9 @@ interface ServiceView {
   deleting: boolean;
   createdAt: string; updatedAt: string;
   can: { configure: boolean; delete: boolean; deploy: boolean; variables: boolean };
+  screenshot: { takenAt: string; width: number; height: number } | null;   // the app's newest screenshot
+                                 // (screenshots.md), image at GET /services/:id/screenshot?v=<takenAt>;
+                                 // null before the first one, and always for databases and Compose
 }
 ```
 

@@ -11,6 +11,7 @@ import type { Db } from "../db/database.ts";
 import { JobQueue } from "../jobs/queue.ts";
 import { type Logger, silentLogger } from "../log.ts";
 import { emitDeployEvent } from "../notifications/emit.ts";
+import { queueScreenshot } from "../screenshots/capture.ts";
 import { refuseWhileDeleting } from "../server-setup/removing.ts";
 import { runnerUpdateRunning } from "../server-setup/runner-update.ts";
 import { HOST_NAME } from "../servers/targets.ts";
@@ -544,6 +545,8 @@ export async function finishDeployment(
   deploymentId: string,
   outcome: DeployOutcome,
 ): Promise<void> {
+  // Whether this call made the deployment live (a repeated call for one that ended doesn't).
+  let wentLive = false;
   const next = await db.transaction().execute(async (trx) => {
     const row = await trx
       .selectFrom("deployment")
@@ -583,6 +586,7 @@ export async function finishDeployment(
         .execute();
       if (outcome.status === "active" && row.service_id) {
         await pausePushesOnActive(trx, row.service_id, row);
+        wentLive = true;
       }
     }
     if (!row.service_id) return null;
@@ -616,6 +620,8 @@ export async function finishDeployment(
   });
   // The waiting deploy starts first, so a notification that fails never holds up the queue.
   if (next) await enqueueRun(db, next);
+  // A screenshot of an app that went live, a few seconds from now (spec 43); never fails.
+  if (wentLive) await queueScreenshot(db, deploymentId);
   // "Deploy succeeded" / "Deploy failed" for notification channels (spec 15.3); once per outcome.
   // A preview's deploys never alert, whatever started them: it says how they went on its pull
   // request instead (spec 33.1).

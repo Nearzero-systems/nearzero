@@ -37,6 +37,8 @@ interface PreviewView {
   openedAt: string; updatedAt: string; closedAt: string | null;
   place: number | null;              // its place in line while it waits (1 is next)
   lastDeployment: { id: string; status: string; createdAt: string; startedAt: string | null; finishedAt: string | null; error: string | null } | null;
+  screenshot: { takenAt: string; width: number; height: number } | null;  // the preview service's newest screenshot
+                                     // (screenshots.md), image at GET /services/<serviceId>/screenshot?v=<takenAt>
   // `note` and `lastDeployment.error` name the app's server only for people who can see it (32.11).
 }
 
@@ -78,6 +80,7 @@ interface PreviewsResponse {
 - **The app's source**: changing its repository, disconnecting it or deleting its Git account removes its previews.
 - **The comment**: one comment per pull request, edited in place: Building (with the address to come), Ready (address and commit), Failed (no build output: the log is on the Previews tab), Waiting (the limit note), Not built, Removed. GitHub writes it as the App; the other hosts with the connected token. A failure to write it is logged and never fails the preview.
 - **Deployments**: a preview's deploys are on the Deployments page with "Preview #42" (`DeploymentView.preview: { appId, number }`), and link to the preview's page. They don't notify like the app's own deploys.
+- **Screenshots**: a preview's live deploy gets a screenshot like any app's (spec 43, [screenshots.md](screenshots.md)), shown as `PreviewView.screenshot`; whoever sees the app sees it.
 - **The app's deletion** (or its project's or environment's) removes its previews first.
 
 ## The Agent
