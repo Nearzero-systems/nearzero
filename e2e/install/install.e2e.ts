@@ -977,7 +977,7 @@ describe("removing Nearzero 0.1.x before installing 1.0 (spec 32.8)", () => {
     await log("5-legacy-install-stops", result.out);
     expect(result.code).toBe(1);
     expect(result.out).toContain(
-      "This server runs Nearzero 0.1.80. Moving it to Nearzero 1.0 isn't available, so nothing was changed.",
+      `This server runs Nearzero 0.1.80. Moving it to Nearzero ${VERSION} isn't available, so nothing was changed.`,
     );
     expect(result.out).toContain(
       "  curl -fsSL https://cdn.nearzero.dev/uninstall.sh | sudo bash -s -- --remove-0.1.x",
@@ -1000,7 +1000,7 @@ describe("removing Nearzero 0.1.x before installing 1.0 (spec 32.8)", () => {
       await log("5-legacy-install-stops-without-env", result.out);
       expect(result.code).toBe(1);
       expect(result.out).toContain(
-        "This server runs Nearzero 0.1.x. Moving it to Nearzero 1.0 isn't available, so nothing was changed.",
+        `This server runs Nearzero 0.1.x. Moving it to Nearzero ${VERSION} isn't available, so nothing was changed.`,
       );
       expect(result.out).toContain("Nearzero 0.1.x has on this server:");
       expect(result.out).toMatch(/^ {2}Containers: .*nearzero-traefik/m);
@@ -1062,7 +1062,7 @@ describe("removing Nearzero 0.1.x before installing 1.0 (spec 32.8)", () => {
     expect(result.out).toContain("✓ Removed Nearzero 0.1.x");
     expect(result.out).toContain("Kept:\n  the volume nz1-u3-shared, used by nz1-u3-mine");
     expect(result.out).toContain(
-      "Install Nearzero 1.0 with: curl -fsSL https://cdn.nearzero.dev/install.sh | sudo bash",
+      "Install the latest Nearzero with: curl -fsSL https://cdn.nearzero.dev/install.sh | sudo bash",
     );
     expect(result.out).not.toContain("releases/");
     // 0.1.x's parts are gone, and so is the Swarm it set up.

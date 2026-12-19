@@ -1674,7 +1674,7 @@ describe("uninstall.sh and Nearzero 0.1.x (spec 32.8)", () => {
       }
       expect(result.out).toContain("✓ Removed Nearzero 0.1.x");
       expect(result.out).toContain(
-        "Install Nearzero 1.0 with: curl -fsSL https://cdn.nearzero.dev/install.sh | sudo bash",
+        "Install the latest Nearzero with: curl -fsSL https://cdn.nearzero.dev/install.sh | sudo bash",
       );
       expect(result.out).not.toContain("releases/");
     } finally {
@@ -1911,7 +1911,7 @@ nearzero_runner|nearzero|||true"`,
         `  Folders: ${root}/opt/nearzero, ${root}/etc/nearzero/compose\n`,
       );
       expect(result.out).toContain("✓ Removed Nearzero 0.1.x");
-      expect(result.out).toContain("Nearzero 1.0 is on this server too.");
+      expect(result.out).toContain("Nearzero 1.x is on this server too.");
       expect(result.out).toContain("✓ Removed Nearzero\n");
       expect(
         (await Bun.$`test -e ${join(root, "etc/nearzero")}`.nothrow().quiet()).exitCode,
@@ -1989,7 +1989,7 @@ nearzero_runner|nearzero|||true"`,
       );
       expect(result.code).toBe(0);
       expect(result.out).toContain("✓ Removed Nearzero 0.1.x");
-      expect(result.out).not.toContain("Nearzero 1.0 is on this server too.");
+      expect(result.out).not.toContain("Nearzero 1.x is on this server too.");
       expect(result.out).not.toContain("✓ Removed Nearzero\n");
       for (const path of [
         "etc/nearzero/runner.env",

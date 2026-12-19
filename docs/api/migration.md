@@ -129,7 +129,7 @@ Inside the control-plane container (`nearzero-control`, also `bun apps/control/s
 
 Spec 32.8 replaced the move (29.2) with a stop. **Found** is unchanged: `/opt/nearzero/.env` (or the install folder's) names a `0.1.*` version; or, for releases before the final one (which write no version), it names no version, lacks 1.0's marker `NEARZERO_EDITION=1` (every 1.0 install writes it) and a 0.1.x control plane is running or present: a container or Swarm service named `nearzero…` without 1.0's `dev.nearzero.managed` or `dev.nearzero.component` label. Another version is a 1.0 install.
 
-When found, the installer stops before reading the settings, asking, writing or starting anything, dry runs included: "This server runs Nearzero <version>. Moving it to Nearzero 1.0 isn't available, so nothing was changed." It says 1.0 installs once 0.1.x is removed and prints `curl -fsSL https://cdn.nearzero.dev/uninstall.sh | sudo bash -s -- --remove-0.1.x` (with `NEARZERO_INSTALL_DIR=<folder>` after `sudo` for another folder). It prints no address of a 0.1.x release.
+When found, the installer stops before reading the settings, asking, writing or starting anything, dry runs included: "This server runs Nearzero <version>. Moving it to Nearzero <this installer's version> isn't available, so nothing was changed." It says that version installs once 0.1.x is removed and prints `curl -fsSL https://cdn.nearzero.dev/uninstall.sh | sudo bash -s -- --remove-0.1.x` (with `NEARZERO_INSTALL_DIR=<folder>` after `sudo` for another folder). It prints no address of a 0.1.x release.
 
 A run that stopped half way (state `moving`) is refused with "Go back to 0.1.x with: sudo nearzero migrate rollback. Then run this install command again."
 

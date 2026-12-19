@@ -820,7 +820,7 @@ nzu_anything_installed() {
 
 nzu_confirm() {
   local answer nothing="nothing was removed"
-  [ "$NZU_LEGACY_REMOVED" = 1 ] && nothing="Nearzero 1.0 wasn't removed"
+  [ "$NZU_LEGACY_REMOVED" = 1 ] && nothing="Nearzero 1.x wasn't removed"
   if ! (exec 3</dev/tty) 2>/dev/null; then
     nzu_die "No terminal to confirm on, so $nothing." \
       "To remove Nearzero without the question, run: $NZU_COMMAND_URL -s -- --yes"
@@ -836,7 +836,7 @@ nzu_confirm() {
   case "$answer" in
     y | Y | yes | Yes | YES) return 0 ;;
   esac
-  if [ "$NZU_LEGACY_REMOVED" = 1 ]; then nzu_say "Nearzero 1.0 wasn't removed."; else nzu_say "Nothing was removed."; fi
+  if [ "$NZU_LEGACY_REMOVED" = 1 ]; then nzu_say "Nearzero 1.x wasn't removed."; else nzu_say "Nothing was removed."; fi
   exit 1
 }
 
@@ -1496,7 +1496,7 @@ nzu_servers_unreachable() {
   fi
   nzu_ask "Remove Nearzero from this server anyway?" && return 0
   [ "$NZU_DATABASE_STARTED" = 1 ] && docker stop "$NZU_DATABASE" >/dev/null 2>&1
-  if [ "$NZU_LEGACY_REMOVED" = 1 ]; then nzu_say "Nearzero 1.0 wasn't removed."; else nzu_say "Nothing was removed."; fi
+  if [ "$NZU_LEGACY_REMOVED" = 1 ]; then nzu_say "Nearzero 1.x wasn't removed."; else nzu_say "Nothing was removed."; fi
   exit 1
 }
 
@@ -1618,11 +1618,11 @@ main() {
     if ! nzu_anything_installed; then
       nzu_kept_backups_note
       nzu_say ""
-      nzu_say "Install Nearzero 1.0 with: $NZU_INSTALL_COMMAND"
+      nzu_say "Install the latest Nearzero with: $NZU_INSTALL_COMMAND"
       exit 0
     fi
     nzu_say ""
-    nzu_say "Nearzero 1.0 is on this server too."
+    nzu_say "Nearzero 1.x is on this server too."
   elif [ "$remove_legacy" = 1 ] || [ "$only_legacy" = 1 ]; then
     nzu_say "Nearzero 0.1.x isn't on this server."
   fi

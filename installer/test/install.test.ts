@@ -14,6 +14,10 @@ import {
 } from "../scripts/files.ts";
 import { runBash } from "./support/bash.ts";
 
+/** The version this installer installs: its NZ_VERSION line, which the 0.1.x message names. */
+const INSTALLER_VERSION =
+  /^NZ_VERSION="([^"]+)"$/m.exec(readFileSync(PATHS.install, "utf8"))?.[1] ?? "missing";
+
 /**
  * install.sh in dry-run mode (spec 03 3.1, 3.2): settings checks, the saved-settings rules on
  * reruns and the plan it would write. Dry runs change nothing and need neither root nor Docker.
@@ -659,17 +663,17 @@ describe("finding a 0.1.x install (spec 29.2, 32.8)", () => {
   const LEGACY = (version: string) =>
     `NEARZERO_VERSION=${version}\nNEARZERO_PUBLIC_IP=192.0.3.10\nNEARZERO_PLATFORM_DOMAIN=apps.example.com\nREDIS_URL=redis://redis:6379\n`;
 
-  test("any 0.1.x release stops the run, saying 1.0 installs once 0.1.x is removed and how", async () => {
+  test("any 0.1.x release stops the run, saying this version installs once 0.1.x is removed and how", async () => {
     for (const version of ["0.1.70", "0.1.80"]) {
       const installDir = await mkdtemp(join(dir, "legacy-"));
       await writeFile(join(installDir, ".env"), LEGACY(version));
       const run = await dryRun({ NEARZERO_INSTALL_DIR: installDir });
       expect(run.code).toBe(1);
       expect(run.out).toContain(
-        `This server runs Nearzero ${version}. Moving it to Nearzero 1.0 isn't available, so nothing was changed.`,
+        `This server runs Nearzero ${version}. Moving it to Nearzero ${INSTALLER_VERSION} isn't available, so nothing was changed.`,
       );
       expect(run.out).toContain(
-        "Nearzero 1.0 installs once 0.1.x is removed. This command removes 0.1.x and everything it deployed on this server, which deletes its data and apps:",
+        `Nearzero ${INSTALLER_VERSION} installs once 0.1.x is removed. This command removes 0.1.x and everything it deployed on this server, which deletes its data and apps:`,
       );
       // Installed in another folder, the uninstaller is told where (0.1.x's command doesn't say).
       expect(run.out).toContain(
@@ -780,7 +784,7 @@ describe("finding a 0.1.x install (spec 29.2, 32.8)", () => {
       const containers = await detect(root, 'CONTAINERS="c2|nearzero-traefik|||||||"');
       expect(containers.code).toBe(1);
       expect(containers.out).toContain(
-        "This server runs Nearzero 0.1.x. Moving it to Nearzero 1.0 isn't available, so nothing was changed.",
+        `This server runs Nearzero 0.1.x. Moving it to Nearzero ${INSTALLER_VERSION} isn't available, so nothing was changed.`,
       );
       expect(containers.out).toContain("  Containers: nearzero-traefik\n");
       expect(containers.out).toContain(

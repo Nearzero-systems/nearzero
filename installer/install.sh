@@ -2759,9 +2759,9 @@ nz_legacy_detect() {
   while IFS= read -r line; do
     found+=("  $line")
   done < <(nzu_legacy_lines)
-  nz_stop "This server runs Nearzero ${NZ_LEGACY_VERSION:-0.1.x}. Moving it to Nearzero 1.0 isn't available, so nothing was changed." \
+  nz_stop "This server runs Nearzero ${NZ_LEGACY_VERSION:-0.1.x}. Moving it to Nearzero $NZ_VERSION isn't available, so nothing was changed." \
     "Nearzero 0.1.x has on this server:" "${found[@]}" \
-    "Nearzero 1.0 installs once 0.1.x is removed. This command removes 0.1.x and everything it deployed on this server, which deletes its data and apps:" \
+    "Nearzero $NZ_VERSION installs once 0.1.x is removed. This command removes 0.1.x and everything it deployed on this server, which deletes its data and apps:" \
     "  $(nz_legacy_removal_command)" \
     "Then run this install command again."
 }
