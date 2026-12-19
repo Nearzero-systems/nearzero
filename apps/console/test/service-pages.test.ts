@@ -120,3 +120,53 @@ describe("Source code (spec 42.6)", () => {
     expect(read("pages/[workspace]/dashboard/settings/index.astro")).toContain("AGPL 3.0");
   });
 });
+
+describe("nothing pushes a page sideways or hides what it says (review fixes, spec 42)", () => {
+  const components = read("styles/components.css");
+  const previews = read("styles/previews.css");
+  const pages = read("styles/pages.css");
+  const list = read("components/projects/ServicesList.astro");
+
+  test("a long source or branch wraps instead of staying on one line", () => {
+    expect(components).not.toMatch(/\.nz-hero-source > \.nz-src \{\s*white-space: nowrap;/);
+    expect(components).toMatch(/\.nz-src\.nz-src--flow \{[^}]*display: block;/);
+    expect(
+      read(
+        "pages/[workspace]/dashboard/projects/[project]/[environment]/services/[service]/previews/[number].astro",
+      ),
+    ).toContain('class="nz-src nz-src--flow"');
+    const facts = between(previews, ".nz-pv-bar-facts > li {", "}");
+    expect(facts).not.toContain("nowrap");
+    expect(facts).toContain("overflow-wrap: anywhere;");
+  });
+
+  test("a card wraps its last deploy's message rather than cutting it", () => {
+    expect(pages).toMatch(
+      /\.nz-service-card \.nz-service-deploy-message \{[^}]*white-space: normal;/,
+    );
+  });
+
+  test("a card's Visit opens the address the service page's Visit opens, path and all", () => {
+    const section = read(
+      "pages/[workspace]/dashboard/projects/[project]/[environment]/[section].astro",
+    );
+    expect(section).toContain("liveUrl(list?.hostnames ?? [])");
+    expect(list).toContain('href={addresses[service.id] ?? undefined} target="_blank"');
+    expect(list).not.toMatch(/https:\/\/\$\{addresses/);
+  });
+
+  test("a card names the branch its last deploy came from, and a failure even without a time", () => {
+    expect(list).toContain("const branch = last ? (last.branch ?? null) : branchOf(service);");
+    expect(list).toContain("{(last?.finishedAt || branch || failed) && (");
+    expect(read("../../control/src/deploys/records.ts")).toContain(
+      "branch: branchOfSource(row.source),",
+    );
+  });
+
+  test("Last deploy says how long ago, and a screenshot that failed early still gives way", () => {
+    expect(read("components/services/AppOverview.astro")).toContain("{agoLabel(lastAt)}");
+    expect(read("client/shots.ts")).toContain(
+      "if (image.complete && image.naturalWidth === 0) giveUp(image);",
+    );
+  });
+});

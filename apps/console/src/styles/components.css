@@ -1410,9 +1410,24 @@
     line-height: 16px;
   }
 
-  .nz-hero-sub > .nz-src,
-  .nz-hero-source > .nz-src {
-    white-space: nowrap;
+  /*
+   * A source that names two branches ("head → base") flows as text, so on a phone a long
+   * branch wraps under the first instead of pushing the page sideways; its icons sit in the line.
+   */
+  .nz-src.nz-src--flow {
+    display: block;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-src--flow > svg {
+    display: inline-block;
+    margin-right: 6px;
+    vertical-align: -2px;
+  }
+
+  .nz-src--flow > .nz-pv-into {
+    margin: 0 6px;
   }
 
   .nz-hero--plain {

@@ -45,7 +45,7 @@ interface Props {
   afterDelete?: string;
   /** The Overview's card: its title and the "View all" link. */
   heading?: { title: string; href: string };
-  /** The Services page's cards: each routable service's first address. */
+  /** The Services page's cards: each routable service's address as its page's Visit opens it. */
   addresses?: Record<string, string | null>;
   /** The Services page's cards: each application's screenshot address (lib/screenshots.ts). */
   shots?: Record<string, string | null>;
@@ -138,7 +138,7 @@ const kindLine = (service: ServiceView) => {
             <Menu id={menuId} label={`Actions for ${service.name}`} placement="bottom-end">
               <MenuItem icon="arrow-right" href={hrefs[service.id]}>Open service</MenuItem>
               {addresses[service.id] && (
-                <MenuItem icon="external" href={`https://${addresses[service.id]}`} target="_blank">
+                <MenuItem icon="external" href={addresses[service.id] ?? undefined} target="_blank">
                   Visit
                 </MenuItem>
               )}
@@ -185,8 +185,10 @@ const kindLine = (service: ServiceView) => {
         );
         if (cards) {
           const source = sourceOf(service);
-          const branch = branchOf(service);
-          const address = addresses[service.id] ?? null;
+          // The branch the last deploy came from; before any, the one it builds from.
+          const branch = last ? (last.branch ?? null) : branchOf(service);
+          const failed = last !== null && !last.succeeded;
+          const address = addresses[service.id]?.replace(/^https?:\/\//, "") ?? null;
           return (
             <div class="nz-service-row nz-service-card" data-service-row={service.id}>
               <div class="nz-service-media">
@@ -241,9 +243,9 @@ const kindLine = (service: ServiceView) => {
                   ) : (
                     <span class="nz-service-deploy-title nz-dim">Not deployed yet</span>
                   )}
-                  {(last?.finishedAt || branch) && (
+                  {(last?.finishedAt || branch || failed) && (
                     <span class="nz-service-deploy-when">
-                      {last && !last.succeeded && <span class="nz-service-failed">{last.statusLabel}</span>}
+                      {failed && <span class="nz-service-failed">{last?.statusLabel}</span>}
                       {last?.finishedAt && <Time date={last.finishedAt} now={now} />}
                       {branch && (
                         <>

@@ -637,8 +637,16 @@
     margin-top: auto;
   }
 
+  /* A card has room to wrap the last deploy's message, so nothing is cut off (spec 42.2). */
   .nz-service-card .nz-service-deploy-title {
-    align-items: center;
+    align-items: baseline;
+  }
+
+  .nz-service-card .nz-service-deploy-message {
+    min-width: 0;
+    overflow: visible;
+    overflow-wrap: anywhere;
+    white-space: normal;
   }
 
   .nz-service-card .nz-service-deploy-when {

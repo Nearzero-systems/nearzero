@@ -17,6 +17,7 @@ import PageHead from "../../../../../../components/ui/PageHead.astro";
 import VariablesPanel from "../../../../../../components/variables/VariablesPanel.astro";
 import ProjectLayout from "../../../../../../layouts/ProjectLayout.astro";
 import type { EnvironmentVariablesView, ServiceView } from "../../../../../../lib/data/index.ts";
+import { liveUrl } from "../../../../../../lib/deploys.ts";
 import { canvasHostname } from "../../../../../../lib/domains.ts";
 import { dashboardContext } from "../../../../../../lib/page.ts";
 import { loadProjectPage } from "../../../../../../lib/project-page.ts";
@@ -83,11 +84,9 @@ const hostnames = Object.fromEntries(
   ]),
 );
 const routable = services.filter(isRoutable);
+// Each card's address: the one the service page's Visit opens (liveUrl), with its path.
 const addresses = Object.fromEntries(
-  Object.entries(hostnames).map(([id, list]) => [
-    id,
-    (list.find((item) => item.state === "live") ?? list[0])?.host ?? null,
-  ]),
+  hostnameLists.map(([id, list]) => [id, liveUrl(list?.hostnames ?? [])]),
 );
 const shots =
   section === "services"

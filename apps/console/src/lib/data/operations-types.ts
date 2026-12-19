@@ -121,6 +121,8 @@ export interface ServiceDeploySummary {
     title: string;
     commit: string | null;
     shortCommit: string | null;
+    /** The branch its code came from; missing from an older control plane. */
+    branch?: string | null;
     finishedAt: string | null;
   } | null;
   inProgress: { id: string; status: "queued" | "building" } | null;

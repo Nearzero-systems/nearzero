@@ -53,7 +53,7 @@ interface DeploymentView {
 
 ```ts
 interface ServiceDeploySummary {
-  last: { id; status: DeploymentStatus; statusLabel; succeeded: boolean; title; commit; shortCommit; finishedAt } | null;
+  last: { id; status: DeploymentStatus; statusLabel; succeeded: boolean; title; commit; shortCommit; branch: string | null; finishedAt } | null;
   // the newest finished deployment; cancelled ones don't count; succeeded is false only for "failed"
   inProgress: { id; status: "queued" | "building" } | null;   // building wins over the one waiting behind it
 }

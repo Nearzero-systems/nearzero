@@ -84,12 +84,14 @@
     list-style: none;
   }
 
+  /* A long list of branches wraps rather than running out of the bar on a phone. */
   .nz-pv-bar-facts > li {
     display: inline-flex;
     align-items: center;
     gap: 6px;
+    min-width: 0;
     color: var(--nz-text-dim);
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .nz-pv-bar-facts > li > svg {
