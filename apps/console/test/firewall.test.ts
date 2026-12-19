@@ -5,6 +5,7 @@ import { defaultFirewallConfig, type FirewallView } from "@nearzero/shared";
 import {
   addressMatches,
   appliesTo,
+  canDelete,
   draftChanges,
   draftChangesText,
   firewallChecks,
@@ -12,6 +13,9 @@ import {
   inList,
   isAddressOrRange,
   NO_COUNTS_NOTE,
+  ruleCode,
+  ruleRowHtml,
+  ruleSentence,
   ruleToConfig,
   whatHappens,
 } from "../src/lib/firewall.ts";
@@ -218,5 +222,95 @@ describe("the Firewall keeps its rules (spec 37.2)", () => {
     ]) {
       expect(read(page), page).not.toContain("NOT_AVAILABLE}");
     }
+  });
+});
+
+describe("the Rules page reads in plain words (spec 37.2)", () => {
+  test("each rule says what it does, on which domains, and the code it answers", () => {
+    const config = defaultFirewallConfig();
+    const rate = config.rules.find((rule) => rule.kind === "rate-limit");
+    if (rate) rate.on = true;
+    const state = firewallState("web-2", freshView({ draft: config }));
+    const rule = (kind: string) => {
+      const found = state.draft.find((item) => item.kind === kind);
+      if (!found) throw new Error(`no ${kind} rule`);
+      return found;
+    };
+    expect(ruleSentence(rule("blocked-addresses"), [], null)).toBe(
+      "Refuses the addresses you block, before any other rule. None are blocked yet.",
+    );
+    expect(
+      ruleSentence(rule("blocked-addresses"), [{ value: "203.0.113.9", note: "" }], null),
+    ).toBe("Refuses 1 blocked address on every domain, before any other rule.");
+    expect(ruleSentence(rule("ip-address"), [], "192.0.2.10")).toContain(
+      "Refuses requests sent to 192.0.2.10 instead of a domain",
+    );
+    expect(ruleSentence(rule("ip-address"), [], null)).toContain("the server's own address");
+    const limit = rule("rate-limit");
+    expect(ruleSentence(limit, [], null)).toBe(
+      `Each address gets ${limit.perSecond} requests a second, in bursts of up to ${limit.burst}, on every domain. More get 429 Too Many Requests.`,
+    );
+    expect(ruleCode(rule("blocked-addresses"))).toBe(403);
+    expect(ruleCode(rule("scanner-paths"))).toBe(404);
+    expect(ruleCode(limit)).toBe(429);
+    // Only the kinds New rule adds can be deleted; one of each other kind is kept.
+    expect(canDelete({ kind: "rate-limit" })).toBe(true);
+    expect(canDelete({ kind: "allow-only" })).toBe(true);
+    expect(canDelete({ kind: "blocked-addresses" })).toBe(false);
+    expect(canDelete({ kind: "ip-address" })).toBe(false);
+  });
+
+  test("a rule's row has its switch and a menu, with Delete rule apart and in red", () => {
+    const state = firewallState("web-2", freshView());
+    const limit = state.draft.find((rule) => rule.kind === "rate-limit");
+    if (!limit) throw new Error("no rate limit rule");
+    const options = { editable: true, blocked: [], serverAddress: null };
+    const row = ruleRowHtml(limit, 6, options);
+    expect(row).toContain(`data-fw-toggle="${limit.id}"`);
+    expect(row).toContain(`data-fw-edit="${limit.id}"`);
+    expect(row).toContain(`popovertarget="nz-fw-rule-menu-${limit.id}"`);
+    expect(row).toMatch(
+      /<hr class="nz-menu-sep" \/><button[^>]*nz-menu-item--danger[^>]*data-fw-delete=/,
+    );
+    expect(row).toContain('data-code="429"');
+    // No counts yet: no column of dashes.
+    expect(row).not.toContain("nz-fw-rule-count");
+    // Without the right to change it, Delete rule says why it is off.
+    expect(ruleRowHtml(limit, 6, { ...options, editable: false })).not.toContain("data-fw-delete");
+    // The built in rule has no switch and nothing to edit or delete.
+    const ip = state.draft.find((rule) => rule.kind === "ip-address");
+    if (!ip) throw new Error("no IP address rule");
+    const builtIn = ruleRowHtml(ip, 3, options);
+    expect(builtIn).toContain("Always on");
+    expect(builtIn).not.toContain("data-fw-toggle");
+    expect(builtIn).not.toContain("popovertarget");
+  });
+
+  test("the overview's checks say which are on, and link to where each is set", () => {
+    const checks = firewallChecks(firewallState("web-2", freshView()));
+    expect(checks.map((check) => check.name)).toEqual([
+      "Blocked addresses",
+      "IP address requests",
+      "Allow lists",
+      "Scanner paths",
+      "Rate limit",
+      "Your apps",
+    ]);
+    expect(checks.map((check) => check.state)).toEqual([
+      "on",
+      "always",
+      "off",
+      "off",
+      "off",
+      "end",
+    ]);
+    expect(checks.map((check) => check.section)).toEqual([
+      "addresses",
+      "rules",
+      "rules",
+      "rules",
+      "rules",
+      null,
+    ]);
   });
 });

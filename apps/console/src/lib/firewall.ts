@@ -1,5 +1,5 @@
 import type { FirewallConfig, FirewallRuleConfig, FirewallView } from "@nearzero/shared";
-import { iconSvg } from "./icons.ts";
+import { type IconName, iconSvg } from "./icons.ts";
 
 /**
  * The Firewall pages' data (Infrastructure → Firewall). `firewallState` draws a server's
@@ -128,6 +128,8 @@ export interface FirewallClientData {
   allowed: FirewallAddress[];
   defaults: FirewallState["defaults"];
   counted: boolean;
+  /** The Addresses tab, for the blocked addresses rule's menu. */
+  addressesHref: string;
 }
 
 export const NOT_AVAILABLE = "Not available yet";
@@ -380,22 +382,117 @@ export function whatHappens(rule: FirewallRule): string {
   }
 }
 
+/** The status code a rule answers with: what its badge on the Rules page shows. */
+export function ruleCode(rule: FirewallRule): number {
+  switch (rule.kind) {
+    case "allow-only":
+      return rule.answer;
+    case "scanner-paths":
+      return 404;
+    case "rate-limit":
+    case "at-once":
+      return 429;
+    default:
+      return 403;
+  }
+}
+
+const CODE_NAMES: Record<number, string> = {
+  403: "403 Forbidden",
+  404: "404 Not Found",
+  429: "429 Too Many Requests",
+};
+
+/** "on every domain", "on shop.example.com", "on a.example.com, b.example.com and 2 more". */
+function scope(rule: FirewallRule): string {
+  if (rule.domains.length === 0 && (rule.hiddenDomains ?? 0) === 0) return "on every domain";
+  return `on ${appliesTo(rule)}`;
+}
+
+/**
+ * What a rule does, in one plain sentence (the Rules page's line under each name): who it stops,
+ * on which domains, and what they get.
+ */
+export function ruleSentence(
+  rule: FirewallRule,
+  blocked: readonly FirewallAddress[],
+  serverAddress: string | null,
+): string {
+  switch (rule.kind) {
+    case "blocked-addresses":
+      return blocked.length === 0
+        ? "Refuses the addresses you block, before any other rule. None are blocked yet."
+        : `Refuses ${plural(blocked.length, "blocked address", "blocked addresses")} on every domain, before any other rule.`;
+    case "blocked-countries":
+      return rule.countries.length === 0
+        ? "Refuses visitors from the countries you choose. Not available yet."
+        : `Refuses visitors from ${firstFew(rule.countries)}. Not available yet.`;
+    case "ip-address":
+      return `Refuses requests sent to ${serverAddress ?? "the server's own address"} instead of a domain, and keeps them out of the request log.`;
+    case "allow-only": {
+      const everyoneElse = `Everyone else gets ${CODE_NAMES[rule.answer] ?? rule.answer}.`;
+      if (rule.domains.length === 0 && (rule.hiddenDomains ?? 0) === 0)
+        return `Lets only the addresses you list open the domains you pick. ${everyoneElse}`;
+      const who =
+        rule.addresses.length === 0 ? "No address" : `Only ${addressCount(rule.addresses)}`;
+      return `${who} may open ${appliesTo(rule)}. ${everyoneElse}`;
+    }
+    case "scanner-paths":
+      return rule.paths.length === 0
+        ? "Answers 404 Not Found to the paths you list, before any app sees them."
+        : `Answers 404 Not Found to ${firstFew(rule.paths)} ${scope(rule)}, before any app sees them.`;
+    case "rate-limit":
+      return `Each address gets ${rule.perSecond} requests a second, in bursts of up to ${rule.burst}, ${scope(rule)}. More get 429 Too Many Requests.`;
+    case "at-once":
+      return `Each address may have ${rule.atOnce} requests open at once ${scope(rule)}. More get 429 Too Many Requests.`;
+  }
+}
+
+/** Rules people add with New rule, which they can also delete (one of each other kind is kept). */
+export function canDelete(rule: Pick<FirewallRule, "kind">): boolean {
+  return NEW_RULE_KINDS.includes(rule.kind);
+}
+
+const regionNames = (() => {
+  try {
+    return new Intl.DisplayNames(["en"], { type: "region" });
+  } catch {
+    return null;
+  }
+})();
+
+/** "NL" → "Netherlands"; the code itself when the name isn't known. */
+export function countryName(code: string): string {
+  if (!/^[A-Z]{2}$/.test(code)) return code;
+  try {
+    return regionNames?.of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
 export interface FirewallCheck {
   step: number;
   name: string;
   sub: string;
   value: number | null;
   verb: string;
+  /** On, off, always on (built in), or the end of the path (your apps). */
+  state: "on" | "off" | "always" | "end";
+  /** The tab where it is set; null for your apps. */
+  section: "rules" | "addresses" | null;
 }
 
-/** The six checks every request meets, in order (the Overview's strip). */
+/** The six checks every request meets, in order (the Overview's path). */
 export function firewallChecks(state: FirewallState): FirewallCheck[] {
   const rule = (kind: RuleKind) => state.draft.filter((item) => item.kind === kind && item.on);
   const counts = state.counts?.byCheck;
   const allowDomains = [...new Set(rule("allow-only").flatMap((item) => item.domains))];
-  const scanner = rule("scanner-paths")[0];
-  const rate = rule("rate-limit")[0];
+  // What a check is set to, on or off: its state says which.
+  const scanner = state.draft.find((item) => item.kind === "scanner-paths");
+  const rate = state.draft.find((item) => item.kind === "rate-limit");
   const reached = state.counts ? state.counts.total - state.counts.stopped : null;
+  const onOff = (on: boolean) => (on ? "on" : "off");
   return [
     {
       step: 1,
@@ -406,34 +503,44 @@ export function firewallChecks(state: FirewallState): FirewallCheck[] {
           : `${plural(state.blocked.length, "address", "addresses")}, checked first`,
       value: counts?.[0] ?? null,
       verb: "refused",
+      state: onOff(rule("blocked-addresses").length > 0),
+      section: "addresses",
     },
     {
       step: 2,
       name: "IP address requests",
-      sub: "Built in since 1.4.0",
+      sub: "Requests without a domain",
       value: counts?.[1] ?? null,
       verb: "refused",
+      state: "always",
+      section: "rules",
     },
     {
       step: 3,
-      name: "Allow-only domains",
-      sub: allowDomains.length === 0 ? "None chosen" : firstFew(allowDomains, 1),
+      name: "Allow lists",
+      sub: allowDomains.length === 0 ? "No domain guarded" : firstFew(allowDomains, 1),
       value: counts?.[2] ?? null,
       verb: "refused",
+      state: onOff(allowDomains.length > 0),
+      section: "rules",
     },
     {
       step: 4,
       name: "Scanner paths",
-      sub: scanner ? plural(scanner.paths.length, "path", "paths") : "Off",
+      sub: scanner ? plural(scanner.paths.length, "path", "paths") : "No rule",
       value: counts?.[3] ?? null,
       verb: "answered 404",
+      state: onOff(rule("scanner-paths").length > 0),
+      section: "rules",
     },
     {
       step: 5,
       name: "Rate limit",
-      sub: rate ? `${rate.perSecond} a second per address` : "Off",
+      sub: rate ? `${rate.perSecond} a second per address` : "No rule",
       value: counts?.[4] ?? null,
       verb: "slowed (429)",
+      state: onOff(rule("rate-limit").length > 0),
+      section: "rules",
     },
     {
       step: 6,
@@ -444,6 +551,8 @@ export function firewallChecks(state: FirewallState): FirewallCheck[] {
           : "What gets through",
       value: reached,
       verb: "reached them",
+      state: "end",
+      section: null,
     },
   ];
 }
@@ -598,31 +707,47 @@ function warnLabel(text: string): string {
   return `<span class="nz-pill" data-status="warn" data-kind="label">${escapeHtml(text)}</span>`;
 }
 
+/** A menu item as components/ui/MenuItem.astro draws one, for rows drawn from strings. */
+function menuItemHtml(text: string, icon: IconName, attributes: string, danger = false): string {
+  return `<button type="button" class="nz-menu-item${danger ? " nz-menu-item--danger" : ""}" role="menuitem" ${attributes}>${iconSvg(icon)}<span class="nz-truncate">${escapeHtml(text)}</span></button>`;
+}
+
+function menuLinkHtml(text: string, icon: IconName, href: string): string {
+  return `<a href="${escapeHtml(href)}" class="nz-menu-item" role="menuitem">${iconSvg(icon)}<span class="nz-truncate">${escapeHtml(text)}</span></a>`;
+}
+
 export interface RowOptions {
   editable: boolean;
   blocked: readonly FirewallAddress[];
   serverAddress: string | null;
   change?: RuleChange["change"];
+  /** The server counts requests: each row says what its rule stopped. */
+  counted?: boolean;
+  /** Where the blocked addresses are kept (the Addresses tab). */
+  addressesHref?: string;
 }
 
-/** One row of the Rules table. */
+/**
+ * One rule on the Rules page (spec 37.2): its place in the order, its name (which opens the
+ * editor) with Edited or New, what it does in a sentence, the status code it answers with, what
+ * it stopped in the last 24 hours when the server counts, its switch, and a ⋯ menu (Edit rule,
+ * the blocked addresses, Delete rule for the kinds New rule adds).
+ */
 export function ruleRowHtml(rule: FirewallRule, order: number, options: RowOptions): string {
+  const id = escapeHtml(rule.id);
+  const name = escapeHtml(rule.name);
   const label =
     options.change === "edited"
       ? warnLabel("Edited")
       : options.change === "new"
         ? warnLabel("New")
         : "";
-  const name = rule.builtIn
-    ? `<span class="nz-fw-rule-name">${escapeHtml(rule.name)}</span>`
-    : `<button type="button" class="nz-fw-rule-name nz-fw-link" data-fw-edit="${escapeHtml(rule.id)}" aria-label="Edit ${escapeHtml(rule.name)}">${escapeHtml(rule.name)}</button>`;
-  const applies =
-    rule.kind === "ip-address" && options.serverAddress
-      ? `${escapeHtml(appliesTo(rule))}<span class="nz-fw-sub nz-code">${escapeHtml(options.serverAddress)}</span>`
-      : escapeHtml(appliesTo(rule));
+  const title = rule.builtIn
+    ? `<span class="nz-fw-rule-name">${name}</span>`
+    : `<button type="button" class="nz-fw-rule-name nz-fw-link" data-fw-edit="${id}" aria-label="Edit ${name}">${name}</button>`;
   const toggle = rule.builtIn
-    ? `<span class="nz-dim">Always on</span>`
-    : `<input type="checkbox" role="switch" class="nz-switch" data-fw-toggle="${escapeHtml(rule.id)}" aria-label="${escapeHtml(rule.name)}"${rule.on ? " checked" : ""}${
+    ? `<span class="nz-fw-always">Always on</span>`
+    : `<input type="checkbox" role="switch" class="nz-switch" data-fw-toggle="${id}" aria-label="${name}"${rule.on ? " checked" : ""}${
         // Blocked countries waits for the router's lists to be measured (spec 37.3).
         rule.kind === "blocked-countries"
           ? ` disabled title="${NOT_AVAILABLE}"`
@@ -630,15 +755,46 @@ export function ruleRowHtml(rule: FirewallRule, order: number, options: RowOptio
             ? ""
             : ` disabled title="${NO_EDIT}"`
       } />`;
+  const items: string[] = [];
+  if (!rule.builtIn) {
+    items.push(
+      menuItemHtml(options.editable ? "Edit rule" : "Open rule", "edit", `data-fw-edit="${id}"`),
+    );
+  }
+  if (rule.kind === "blocked-addresses" && options.addressesHref) {
+    items.push(menuLinkHtml("Open blocked addresses", "arrow-right", options.addressesHref));
+  }
+  if (canDelete(rule)) {
+    items.push(
+      '<hr class="nz-menu-sep" />',
+      menuItemHtml(
+        "Delete rule",
+        "trash",
+        options.editable ? `data-fw-delete="${id}"` : `disabled title="${NO_EDIT}"`,
+        true,
+      ),
+    );
+  }
+  const menuId = `nz-fw-rule-menu-${id}`;
+  const menu =
+    items.length > 0
+      ? `<button type="button" class="nz-btn nz-btn--icon" popovertarget="${menuId}" aria-haspopup="menu" aria-expanded="false" aria-label="More for ${name}" title="More for ${name}">${iconSvg("more")}</button><div id="${menuId}" popover="auto" role="menu" aria-label="${name}" class="nz-pop" data-placement="bottom-end" data-menu>${items.join("")}</div>`
+      : "";
+  const code = ruleCode(rule);
+  const count = !options.counted
+    ? ""
+    : rule.last24h === null
+      ? `<span class="nz-fw-rule-count nz-dim" title="Nothing counted for this rule">—</span>`
+      : `<span class="nz-fw-rule-count"><strong>${shortCount(rule.last24h)}</strong> <span class="nz-dim">in 24 h</span></span>`;
   return [
-    `<tr data-fw-rule="${escapeHtml(rule.id)}"${options.change ? ` data-change="${options.change}"` : ""}>`,
-    `<td class="nz-fw-order">${order}</td>`,
-    `<td class="nz-fw-rule-cell">${name}<span class="nz-fw-sub">${escapeHtml(ruleSummary(rule, options.blocked))}${label ? ` ${label}` : ""}</span></td>`,
-    `<td class="nz-fw-wrap">${applies}</td>`,
-    `<td class="nz-fw-wrap nz-dim">${escapeHtml(whatHappens(rule))}</td>`,
-    `<td class="nz-fw-num">${fullCount(rule.last24h)}</td>`,
-    `<td class="nz-fw-on">${toggle}</td>`,
-    "</tr>",
+    `<li class="nz-fw-rule${options.counted ? " nz-fw-rule--counted" : ""}" data-fw-rule="${id}" data-on="${rule.on ? "true" : "false"}"${options.change ? ` data-change="${options.change}"` : ""}>`,
+    `<span class="nz-fw-rule-order" aria-hidden="true">${order}</span>`,
+    `<div class="nz-fw-rule-main"><p class="nz-fw-rule-title">${title}${label}</p>`,
+    `<p class="nz-fw-rule-text">${escapeHtml(ruleSentence(rule, options.blocked, options.serverAddress))}</p></div>`,
+    `<div class="nz-fw-rule-side">${count}<span class="nz-fw-code" data-code="${code}" title="${escapeHtml(whatHappens(rule))}">${code}</span></div>`,
+    `<span class="nz-fw-rule-switch">${toggle}</span>`,
+    `<span class="nz-fw-rule-menu">${menu}</span>`,
+    "</li>",
   ].join("");
 }
 
@@ -651,7 +807,7 @@ export function addressRowHtml(
     ? `<button type="button" class="nz-btn nz-btn--icon" data-fw-remove="${escapeHtml(options.list)}" data-index="${options.index}" aria-label="Remove ${escapeHtml(entry.value)}" title="Remove">${iconSvg("close")}</button>`
     : `<button type="button" class="nz-btn nz-btn--icon" disabled aria-label="Remove ${escapeHtml(entry.value)}" title="${NO_EDIT}">${iconSvg("close")}</button>`;
   return [
-    `<li class="nz-fw-address">`,
+    `<li class="nz-fw-address" data-search="${escapeHtml(`${entry.value} ${entry.note}`.toLowerCase())}">`,
     `<span class="nz-code nz-fw-address-value">${escapeHtml(entry.value)}</span>`,
     `<span class="nz-fw-address-note nz-dim">${escapeHtml(entry.note)}</span>`,
     remove,

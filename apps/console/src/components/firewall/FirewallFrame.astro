@@ -24,9 +24,10 @@ import PageHead from "../ui/PageHead.astro";
 
 /**
  * The frame every Firewall page shares: the title row with the Server dropdown (each server's
- * router checks its own requests) and Strict mode at the right (spec 21.15), the four tabs under
- * it, what the server runs ("Published 3 minutes ago by Dana", "Applying…"), the bar with the
- * draft's unpublished changes, Discard and Publish (spec 37.2), and the Strict mode dialog.
+ * router checks its own requests) and Strict mode at the right (spec 21.15), with a dot while
+ * it is on; the four tabs, and beside them what the server runs ("● Published 3 minutes ago by
+ * Dana", "Applying…"); the bar with the draft's unpublished changes, Discard and Publish (spec
+ * 37.2), which says they aren't live until published; and the Strict mode dialog.
  * Without a server there is nothing to set: it says where servers are added.
  *
  * The draft as a whole is embedded as JSON (`data-fw-state`): every page saves its part of it
@@ -81,13 +82,23 @@ const strictUntil = view?.strictUntil ? new Date(view.strictUntil) : null;
 const status = !view
   ? null
   : view.publishedAt
-    ? `Published ${relativeTime(new Date(view.publishedAt), now)}${view.publishedBy ? ` by ${view.publishedBy}` : ""}.`
+    ? `Published ${relativeTime(new Date(view.publishedAt), now)}${view.publishedBy ? ` by ${view.publishedBy}` : ""}`
     : "Not published yet: the server runs only the built in rule.";
 const applying = view?.applying
   ? view.applyError
     ? `Not applied yet: ${view.applyError}`
     : "Applying…"
   : null;
+// The dot beside it: live, nothing published, applying, or a change the server refused.
+const live = !view
+  ? "idle"
+  : view.applying
+    ? view.applyError
+      ? "fail"
+      : "run"
+    : view.publishedAt
+      ? "ok"
+      : "idle";
 const savedBy =
   view?.draft && view.draftSavedAt
     ? `Saved ${relativeTime(new Date(view.draftSavedAt), now)}${view.draftSavedBy ? ` by ${view.draftSavedBy}` : ""}.`
@@ -148,6 +159,7 @@ const canManageServers =
               data-on={strictUntil ? "true" : undefined}
               title={strictUntil ? `Strict mode: on until ${calendarTime(strictUntil, now)}` : "Strict mode: off"}
             >
+              {strictUntil && <span class="nz-btn-dot" aria-hidden="true" />}
               {strictUntil ? "Strict mode on" : "Strict mode"}
             </Button>
           )}
@@ -156,27 +168,41 @@ const canManageServers =
           <>
             <div class="nz-fw-head">
               <LinkTabs label="Firewall sections" items={tabs} class="nz-fw-tabs" />
+              {status ? (
+                <p class="nz-fw-live" data-state={live}>
+                  <span class="nz-fw-live-dot" aria-hidden="true"></span>
+                  <span class="nz-fw-status" data-fw-status>
+                    {status}{applying && <> <span class="nz-fw-applying" data-fw-applying>{applying}</span></>}
+                  </span>
+                </p>
+              ) : page.sample ? (
+                <p class="nz-fw-live" data-state="idle">
+                  <span class="nz-fw-live-dot" aria-hidden="true"></span>
+                  <span class="nz-fw-status">Sample data: nothing is sent to the server</span>
+                </p>
+              ) : null}
             </div>
             <script type="application/json" data-fw-state set:html={frameJson} />
             <div class="nz-fw-frame-bar">
-              {status && (
-                <p class="nz-dim nz-fw-status" data-fw-status>
-                  {status}{applying && <> <span class="nz-fw-applying" data-fw-applying>{applying}</span></>}
-                </p>
-              )}
-              <div class="nz-fw-unpublished" data-fw-bar hidden={changes.length === 0}>
-                <p class="min-w-0">
-                  <strong data-fw-bar-count>{changesText.count}:</strong>{" "}
-                  <span class="nz-dim" data-fw-bar-text>{changesText.sentence}</span>{" "}
-                  <span class="nz-dim" data-fw-bar-saved>{savedBy}</span>
-                </p>
+              <section class="nz-fw-unpublished" data-fw-bar hidden={changes.length === 0} aria-label="Unpublished changes">
+                <span class="nz-fw-unpublished-dot" aria-hidden="true"></span>
+                <div class="nz-fw-unpublished-text">
+                  <p>
+                    <strong data-fw-bar-count>{changesText.count}:</strong>{" "}
+                    <span>not live on {server.name} until you publish.</span>
+                  </p>
+                  <p class="nz-dim">
+                    <span data-fw-bar-text>{changesText.sentence}</span>{" "}
+                    <span data-fw-bar-saved>{savedBy}</span>
+                  </p>
+                </div>
                 <div class="nz-fw-bar-actions">
                   <Button variant="outline" data-fw-discard disabled={!editable} title={editable ? undefined : NO_EDIT}>Discard</Button>
                   <Button variant="primary" data-fw-publish disabled={!editable} title={editable ? undefined : NO_EDIT}>
                     Publish to {server.name}
                   </Button>
                 </div>
-              </div>
+              </section>
             </div>
             <slot />
           </>

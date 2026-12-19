@@ -41,6 +41,7 @@ const { serverName, domains, addressesHref, editable } = Astro.props;
         as="select"
         options={NEW_RULE_KINDS.map((kind) => ({ value: kind, label: KIND_LABELS[kind] }))}
       />
+      <p class="nz-hint nz-fw-kind-hint" data-fw-kind-hint></p>
     </div>
     <Field id="nz-fw-name" name="name" label="Name" autocomplete="off" maxlength={80} />
     <div data-field data-fw-group="domains">
@@ -96,7 +97,7 @@ const { serverName, domains, addressesHref, editable } = Astro.props;
       <label class="nz-label" for="nz-fw-countries-input">Countries</label>
       <div class="nz-fw-chips" data-fw-chips="countries">
         <ul class="nz-fw-chip-list" data-fw-chip-list></ul>
-        <input id="nz-fw-countries-input" class="nz-fw-chip-input" placeholder="Add a two-letter code, like NL" autocomplete="off" spellcheck="false" maxlength={2} />
+        <input id="nz-fw-countries-input" class="nz-fw-chip-input" placeholder="Add a two letter code, like NL" autocomplete="off" spellcheck="false" maxlength={2} />
       </div>
       <p class="nz-hint">Countries come from where each address block is registered, so a VPN can show another one.</p>
       <p class="nz-field-error" data-fw-chip-error hidden></p>

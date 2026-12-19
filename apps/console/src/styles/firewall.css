@@ -1,8 +1,10 @@
 /*
- * Infrastructure → Firewall: the server switcher and tabs, the Overview's six checks, chart and
- * cards, the Rules table with its unpublished changes and editor, the Addresses lists and the
- * Settings cards. Flat, 1px lines, 6px corners; every color is a theme token, so Light, Dark and
- * Dusk each render right. Phones stack, and the rule editor takes the whole page there.
+ * Infrastructure → Firewall (spec 37.2): the server switcher and Strict mode, the tabs with what
+ * the server runs beside them, the bar with the draft's unpublished changes, the Overview's
+ * request path and traffic, the Rules list with its editor, the Addresses lists and the Settings
+ * cards. Flat, 1px lines, 6px corners; every color is a theme token, so Light, Dark and Dusk each
+ * render right. Nothing is cut short: names, sentences and addresses wrap. Phones stack, and the
+ * rule editor takes the whole page there.
  */
 @layer components {
   /* The sidebar's shield pulses while hovered, like the Projects grid (styles/motion.css). */
@@ -10,8 +12,7 @@
     animation: var(--nz-icon-pulse, none) 360ms ease-in-out;
   }
 
-  /* ---------- The title row holds "Server", its dropdown and Strict mode (spec 21.15); the
-     tabs sit in the strip under it ---------- */
+  /* ---------- The title row holds "Server", its dropdown and Strict mode (spec 21.15) ---------- */
   .nz-fw-title .nz-page-actions {
     flex: 0 1 auto;
     min-width: 0;
@@ -35,9 +36,17 @@
     min-width: 6rem;
   }
 
+  [data-fw-strict-button] {
+    gap: 6px;
+  }
+
+  /* ---------- The tabs, and what the server runs at their right ---------- */
   .nz-fw-head {
     display: flex;
-    flex-direction: column;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 16px;
     min-width: 0;
     padding: 8px 12px;
     border-bottom: 1px solid var(--nz-line);
@@ -46,6 +55,101 @@
 
   .nz-fw-tabs {
     max-width: 100%;
+  }
+
+  .nz-fw-live {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    margin: 0;
+    color: var(--nz-text-dim);
+    font-size: 12px;
+    line-height: 18px;
+  }
+
+  .nz-fw-live-dot {
+    width: 6px;
+    height: 6px;
+    flex: none;
+    border-radius: 9999px;
+    background: var(--nz-idle-dot);
+  }
+
+  .nz-fw-live[data-state="ok"] .nz-fw-live-dot {
+    background: var(--nz-ok-dot);
+  }
+
+  .nz-fw-live[data-state="run"] .nz-fw-live-dot {
+    background: var(--nz-run-dot);
+  }
+
+  .nz-fw-live[data-state="fail"] .nz-fw-live-dot {
+    background: var(--nz-fail-dot);
+  }
+
+  .nz-fw-status {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-fw-applying {
+    color: var(--nz-warn);
+  }
+
+  /* ---------- The draft's bar: what changed, that it isn't live yet, Discard and Publish ---------- */
+  .nz-fw-frame-bar {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 12px 0;
+  }
+
+  .nz-fw-frame-bar:not(:has(> :not([hidden]))) {
+    display: none;
+  }
+
+  .nz-fw-unpublished {
+    display: flex;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--nz-pending-line);
+    border-radius: 6px;
+    background: var(--nz-card);
+  }
+
+  .nz-fw-unpublished[hidden] {
+    display: none;
+  }
+
+  .nz-fw-unpublished-dot {
+    width: 8px;
+    height: 8px;
+    flex: none;
+    align-self: flex-start;
+    margin-top: 5px;
+    border-radius: 9999px;
+    background: var(--nz-warn-dot);
+  }
+
+  .nz-fw-unpublished-text {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-fw-unpublished strong {
+    font-weight: 600;
+  }
+
+  .nz-fw-bar-actions {
+    display: flex;
+    flex: none;
+    gap: 8px;
   }
 
   /* ---------- Shared ---------- */
@@ -68,6 +172,33 @@
     font-weight: 400;
   }
 
+  /* A card's head: its title and a line under it, with any control at the right. */
+  .nz-fw-card-head {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 12px;
+  }
+
+  .nz-fw-card-head--row {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px 16px;
+  }
+
+  .nz-fw-card-head--row > .min-w-0 {
+    display: flex;
+    flex: 1 1 16rem;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .nz-fw-card-head--row > .nz-btn {
+    flex: none;
+  }
+
   .nz-fw-num {
     text-align: right;
     font-variant-numeric: tabular-nums;
@@ -85,47 +216,13 @@
     margin: 0;
   }
 
-  /* ---------- Overview: the summary card and its six checks ---------- */
-  .nz-fw-summary {
+  /* ---------- Overview: how requests are checked ---------- */
+  .nz-fw-path {
     overflow: hidden;
   }
 
-  .nz-fw-summary-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px 12px;
-    padding: 12px;
+  .nz-fw-path > .nz-fw-card-head {
     border-bottom: 1px solid var(--nz-line);
-  }
-
-  .nz-fw-summary-head .nz-fw-card-title {
-    overflow-wrap: anywhere;
-  }
-
-  .nz-fw-summary-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-  }
-
-  /* "2 unpublished changes": a dashed outline that opens Rules. */
-  .nz-fw-changes {
-    display: inline-flex;
-    align-items: center;
-    height: 26px;
-    padding: 0 8px;
-    border: 1px dashed var(--nz-line-strong);
-    border-radius: 6px;
-    color: var(--nz-text);
-    font-weight: 500;
-    white-space: nowrap;
-  }
-
-  .nz-fw-changes:hover {
-    background: var(--nz-hover);
   }
 
   .nz-fw-checks {
@@ -142,32 +239,73 @@
     flex-direction: column;
     gap: 2px;
     min-width: 0;
-    padding: 12px;
+    padding: 12px 14px 14px;
   }
 
-  /* The last step is where requests end up: a quiet fill sets it apart. */
-  .nz-fw-check[data-last] {
+  .nz-fw-check + .nz-fw-check {
+    border-left: 1px solid var(--nz-line);
+  }
+
+  /* Where requests end up: a quiet fill sets it apart. */
+  .nz-fw-check[data-state="end"] {
     background: var(--nz-muted);
   }
 
-  .nz-fw-check-name {
+  .nz-fw-check:has(.nz-fw-check-link):hover {
+    background: var(--nz-hover);
+  }
+
+  .nz-fw-check-top {
     display: flex;
-    gap: 6px;
-    min-width: 0;
-    font-weight: 500;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 20px;
+    margin-bottom: 6px;
   }
 
   .nz-fw-step {
+    display: inline-grid;
     flex: none;
-    color: var(--nz-text-faint);
-    font-weight: 400;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border: 1px solid var(--nz-line-strong);
+    border-radius: 9999px;
+    color: var(--nz-text-dim);
+    font-size: 11px;
+    line-height: 1;
     font-variant-numeric: tabular-nums;
   }
 
+  .nz-fw-check-name {
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+
+  /* The name is the link; it covers the whole step, so the step opens where it is set. */
+  .nz-fw-check-link {
+    color: inherit;
+  }
+
+  .nz-fw-check-link::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+
+  .nz-fw-check-link:focus-visible {
+    outline: 0;
+  }
+
+  .nz-fw-check:has(.nz-fw-check-link:focus-visible) {
+    outline: 2px solid var(--nz-focus-ring);
+    outline-offset: -2px;
+  }
+
   .nz-fw-check-sub {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    color: var(--nz-text-dim);
+    overflow-wrap: anywhere;
   }
 
   .nz-fw-check-value {
@@ -175,7 +313,8 @@
     flex-wrap: wrap;
     align-items: baseline;
     gap: 0 6px;
-    margin-top: 10px;
+    margin-top: auto;
+    padding-top: 10px;
   }
 
   .nz-fw-check-value strong {
@@ -185,14 +324,19 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* The arrow from one step to the next, in a small round on the line between them. */
   .nz-fw-check-next {
     position: absolute;
-    top: 13px;
+    top: calc(50% - 8px);
     right: -8px;
     z-index: 1;
-    width: 14px;
-    height: 14px;
+    width: 16px;
+    height: 16px;
+    padding: 2px;
+    border-radius: 9999px;
+    background: var(--nz-card);
     color: var(--nz-text-faint);
+    pointer-events: none;
   }
 
   .nz-fw-source {
@@ -220,12 +364,103 @@
       border-top: 1px solid var(--nz-line);
     }
 
+    .nz-fw-check:nth-child(4) {
+      border-left: 0;
+    }
+
     .nz-fw-check:nth-child(3) .nz-fw-check-next {
       display: none;
     }
   }
 
-  /* ---------- Overview: the chart and the three cards ---------- */
+  /* ---------- Overview: traffic ---------- */
+  .nz-fw-traffic {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  .nz-fw-section-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    padding-top: 4px;
+  }
+
+  .nz-fw-section-title {
+    margin: 0;
+    font-size: 12px;
+    line-height: 18px;
+    font-weight: 600;
+  }
+
+  .nz-fw-kpis {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    margin: 0;
+    border: 1px solid var(--nz-card-line);
+    border-radius: 6px;
+    background: var(--nz-card);
+  }
+
+  .nz-fw-kpi {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: 12px;
+  }
+
+  .nz-fw-kpi + .nz-fw-kpi {
+    border-left: 1px solid var(--nz-line);
+  }
+
+  .nz-fw-kpi dt {
+    color: var(--nz-text-dim);
+  }
+
+  .nz-fw-kpi dd {
+    margin: 0;
+  }
+
+  .nz-fw-kpi-value {
+    margin-top: 4px;
+    font-size: 20px;
+    line-height: 26px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-fw-kpi-value--text {
+    font-size: 16px;
+  }
+
+  .nz-fw-kpi[data-tone="stopped"] .nz-fw-kpi-value {
+    color: var(--nz-fail-text);
+  }
+
+  .nz-fw-kpi-note {
+    color: var(--nz-text-dim);
+    overflow-wrap: anywhere;
+  }
+
+  @media (max-width: 1023.98px) {
+    .nz-fw-kpis {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .nz-fw-kpi:nth-child(3) {
+      border-left: 0;
+    }
+
+    .nz-fw-kpi:nth-child(n + 3) {
+      border-top: 1px solid var(--nz-line);
+    }
+  }
+
   .nz-fw-chart {
     position: relative;
     padding: 12px;
@@ -273,16 +508,20 @@
     padding: 12px 12px 8px;
   }
 
+  .nz-fw-top > .nz-fw-none {
+    margin: 0;
+    padding: 0 12px 12px;
+  }
+
   .nz-fw-top .nz-table-wrap {
+    border: 0;
     border-top: 1px solid var(--nz-line);
+    border-radius: 0;
+    background: transparent;
   }
 
   .nz-fw-top .nz-table td {
     vertical-align: middle;
-  }
-
-  .nz-fw-empty {
-    padding: 16px 12px 24px;
   }
 
   .nz-fw-each-name {
@@ -290,6 +529,18 @@
     align-items: center;
     gap: 6px;
     min-width: 0;
+  }
+
+  .nz-fw-traffic-none {
+    padding: 12px;
+  }
+
+  .nz-fw-empty {
+    padding: 28px 12px 24px;
+  }
+
+  .nz-fw-empty .nz-empty-text {
+    max-width: 34rem;
   }
 
   @media (max-width: 1279.98px) {
@@ -302,54 +553,7 @@
     }
   }
 
-  /* ---------- What the server runs, and the draft's bar (every tab) ---------- */
-  .nz-fw-frame-bar {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding: 12px 12px 0;
-  }
-
-  .nz-fw-frame-bar:not(:has(> :not([hidden]))) {
-    display: none;
-  }
-
-  .nz-fw-status {
-    margin: 0;
-    font-size: 12px;
-  }
-
-  .nz-fw-applying {
-    color: var(--nz-warn);
-  }
-
   /* ---------- Rules ---------- */
-  .nz-fw-unpublished {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px 12px;
-    padding: 8px 12px;
-    border: 1px dashed var(--nz-line-strong);
-    border-radius: 6px;
-    background: var(--nz-card);
-  }
-
-  .nz-fw-unpublished[hidden] {
-    display: none;
-  }
-
-  .nz-fw-unpublished strong {
-    font-weight: 500;
-  }
-
-  .nz-fw-bar-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
   .nz-fw-rules-layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -368,51 +572,77 @@
     min-width: 0;
   }
 
-  .nz-fw-rules-table .nz-table td {
-    vertical-align: top;
+  .nz-fw-rules {
+    overflow: hidden;
   }
 
-  .nz-fw-rules-table .nz-fw-rule-cell,
-  .nz-fw-rules-table .nz-fw-wrap {
-    min-width: 9rem;
-    white-space: normal;
+  .nz-fw-rule-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--nz-line);
   }
 
-  .nz-fw-rules-table .nz-fw-rule-cell {
-    min-width: 12rem;
+  /* One rule: its place, its name and sentence, its code (and what it stopped), its switch and
+     its menu, each in a column of its own so every row lines up. */
+  .nz-fw-rule {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr) 3rem 4.5rem 26px;
+    grid-template-areas: "order main side switch menu";
+    align-items: start;
+    gap: 4px 12px;
+    padding: 12px;
   }
 
-  .nz-fw-rules-table th.nz-fw-order,
-  .nz-fw-rules-table td.nz-fw-order {
-    width: 3.5rem;
+  .nz-fw-rule--counted {
+    grid-template-columns: 20px minmax(0, 1fr) 10rem 4.5rem 26px;
   }
 
-  .nz-fw-rules-table td.nz-fw-order {
-    color: var(--nz-text-dim);
-  }
-
-  .nz-fw-rules-table .nz-fw-on {
-    width: 5.5rem;
-    text-align: right;
-  }
-
-  .nz-fw-rules-table td.nz-fw-on .nz-switch {
-    vertical-align: middle;
+  .nz-fw-rule + .nz-fw-rule {
+    border-top: 1px solid var(--nz-line);
   }
 
   /* The rule in the editor: a filled row with a 2px accent line at its start. */
-  .nz-fw-rules-table tr[data-editing] td {
-    background: var(--nz-hover);
-  }
-
-  .nz-fw-rules-table tr[data-editing] td:first-child {
+  .nz-fw-rule[data-editing] {
+    background-color: var(--nz-hover);
     background-image: linear-gradient(var(--nz-accent), var(--nz-accent));
     background-repeat: no-repeat;
     background-size: 2px 100%;
   }
 
+  .nz-fw-rule-order {
+    display: inline-grid;
+    grid-area: order;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border: 1px solid var(--nz-line-strong);
+    border-radius: 9999px;
+    color: var(--nz-text-dim);
+    font-size: 11px;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .nz-fw-rule-main {
+    display: flex;
+    grid-area: main;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .nz-fw-rule-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    min-height: 20px;
+  }
+
   .nz-fw-rule-name {
     font-weight: 500;
+    overflow-wrap: anywhere;
   }
 
   .nz-fw-link {
@@ -431,38 +661,81 @@
     text-underline-offset: 2px;
   }
 
-  .nz-fw-sub {
-    display: block;
-    margin-top: 2px;
+  .nz-fw-rule-text {
+    max-width: 56rem;
     color: var(--nz-text-dim);
+    overflow-wrap: anywhere;
   }
 
-  .nz-fw-sub .nz-pill {
-    margin-left: 4px;
-    vertical-align: middle;
-  }
-
-  .nz-fw-new {
+  .nz-fw-rule-side {
     display: flex;
-    flex-wrap: wrap;
+    grid-area: side;
     align-items: center;
-    gap: 8px 12px;
+    justify-content: flex-end;
+    gap: 12px;
+    min-height: 20px;
   }
 
-  .nz-fw-publish {
-    padding: 12px;
+  .nz-fw-rule-count {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
   }
 
-  .nz-fw-publish ol {
+  .nz-fw-rule-count strong {
+    font-weight: 600;
+  }
+
+  /* The status code a rule answers with, in a small outlined label. */
+  .nz-fw-code {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    height: 18px;
+    padding: 0 5px;
+    border: 1px solid var(--nz-line-strong);
+    border-radius: 4px;
+    color: var(--nz-text-dim);
+    font-family: var(--nz-font-code);
+    font-size: 11px;
+    line-height: 16px;
+  }
+
+  .nz-fw-rule-switch {
+    display: flex;
+    grid-area: switch;
+    align-items: center;
+    justify-content: flex-end;
+    min-height: 20px;
+  }
+
+  .nz-fw-always {
+    color: var(--nz-text-dim);
+    white-space: nowrap;
+  }
+
+  .nz-fw-rule-menu {
+    display: flex;
+    grid-area: menu;
+    justify-content: flex-end;
+    margin: -3px 0;
+  }
+
+  .nz-fw-how .nz-fold-body {
+    padding: 0 12px 12px 34px;
+  }
+
+  .nz-fw-how-steps {
     display: flex;
     flex-direction: column;
     gap: 6px;
-    margin: 8px 0 0;
+    margin: 0;
     padding-left: 18px;
+    color: var(--nz-text-dim);
     list-style: decimal;
   }
 
-  .nz-fw-publish strong {
+  .nz-fw-how-steps strong {
+    color: var(--nz-text);
     font-weight: 500;
   }
 
@@ -652,14 +925,17 @@
 
   .nz-fw-address-value,
   .nz-fw-address-note {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .nz-fw-address-note {
     max-width: 12rem;
     text-align: right;
+  }
+
+  .nz-fw-kind-hint:empty {
+    display: none;
   }
 
   .nz-fw-address--empty {
@@ -769,20 +1045,49 @@
     overflow: hidden;
   }
 
-  .nz-fw-list-head {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 12px;
+  .nz-fw-filter {
+    flex: 0 1 10rem;
+    width: 10rem;
+    min-width: 6rem;
   }
 
+  /* The add row: the address, its note and Block or Allow, as fields. */
   .nz-fw-list-add {
-    padding: 4px 8px 4px 0;
-    border-top: 1px solid var(--nz-line);
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) auto;
+    gap: 8px;
+    padding: 0 12px 12px;
   }
 
   .nz-fw-list-error {
     padding: 0 12px 8px;
+  }
+
+  .nz-fw-list .nz-fw-address {
+    grid-template-columns: minmax(8rem, 13rem) minmax(0, 1fr) 26px;
+    gap: 12px;
+    min-height: 36px;
+    padding: 4px 6px 4px 12px;
+  }
+
+  .nz-fw-list .nz-fw-address-note {
+    max-width: none;
+    text-align: left;
+  }
+
+  .nz-fw-list .nz-fw-address--empty {
+    display: block;
+    padding: 12px;
+  }
+
+  .nz-fw-address[hidden],
+  .nz-fw-list-none[hidden] {
+    display: none;
+  }
+
+  .nz-fw-list-none {
+    padding: 10px 12px;
+    border-top: 1px solid var(--nz-line);
   }
 
   /* ---------- Settings ---------- */
@@ -790,23 +1095,30 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
-    max-width: 48rem;
+    max-width: 64rem;
   }
 
+  /* A setting: its title and words at the left, its fields at the right, on wide screens. */
   .nz-fw-setting {
+    display: grid;
+    grid-template-columns: minmax(0, 17rem) minmax(0, 1fr);
+    gap: 12px 32px;
+    min-width: 0;
+    padding: 16px;
+  }
+
+  .nz-fw-setting-head {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .nz-fw-setting-body {
     display: flex;
     flex-direction: column;
     gap: 12px;
     min-width: 0;
-    padding: 12px;
-  }
-
-  .nz-fw-setting > .nz-fw-list-head {
-    padding: 0;
-  }
-
-  .nz-fw-setting > .nz-fw-foot {
-    margin-top: 0;
   }
 
   .nz-fw-choices {
@@ -861,9 +1173,73 @@
     display: none;
   }
 
+  /* Whether strict mode is on now, with the button that turns it on or off. */
+  .nz-fw-strict-now {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    padding: 8px 10px;
+    border: 1px solid var(--nz-line);
+    border-radius: 6px;
+  }
+
+  .nz-fw-strict-now > p {
+    display: flex;
+    flex: 1 1 14rem;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    margin: 0;
+  }
+
+  .nz-fw-strict-dot {
+    width: 6px;
+    height: 6px;
+    flex: none;
+    border-radius: 9999px;
+    background: var(--nz-idle-dot);
+  }
+
+  .nz-fw-strict-now[data-on] {
+    border-color: var(--nz-pending-line);
+    background: var(--nz-pending-fill);
+  }
+
+  .nz-fw-strict-now[data-on] .nz-fw-strict-dot {
+    background: var(--nz-warn-dot);
+  }
+
+  /* Save, with what saving does. */
   .nz-fw-save {
     display: flex;
-    justify-content: flex-end;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    padding: 12px 16px;
+  }
+
+  .nz-fw-save > p {
+    flex: 1 1 20rem;
+    min-width: 0;
+    margin: 0;
+  }
+
+  .nz-fw-save > .nz-btn {
+    flex: none;
+  }
+
+  @media (max-width: 1023.98px) {
+    .nz-fw-setting {
+      grid-template-columns: minmax(0, 1fr);
+      padding: 12px;
+    }
+
+    .nz-fw-save {
+      padding: 12px;
+    }
   }
 
   /* ---------- Phones and narrow tablets ---------- */
@@ -884,52 +1260,86 @@
       width: auto;
     }
 
-    .nz-fw-summary-actions,
-    .nz-fw-summary-actions .nz-range-group {
+    .nz-fw-unpublished {
+      flex-wrap: wrap;
+    }
+
+    .nz-fw-unpublished-text {
+      flex-basis: calc(100% - 20px);
+    }
+
+    .nz-fw-bar-actions {
       width: 100%;
     }
 
-    .nz-fw-summary-actions .nz-range-group .nz-segment {
+    .nz-fw-bar-actions > .nz-btn {
       flex: 1;
       justify-content: center;
     }
 
-    /* The checks become rows: the step and name with its line at the left, the count at the
-       right. */
+    .nz-fw-section-head .nz-range-group {
+      width: 100%;
+    }
+
+    .nz-fw-section-head .nz-range-group .nz-segment {
+      flex: 1;
+      justify-content: center;
+    }
+
+    /* The checks become a list: the step, its name and state, its line and its count. */
     .nz-fw-checks {
       grid-template-columns: minmax(0, 1fr);
     }
 
     .nz-fw-check {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      column-gap: 12px;
+      grid-template-columns: 20px minmax(0, 1fr) auto;
+      grid-template-areas:
+        "step name state"
+        "step sub value";
+      gap: 2px 10px;
       padding: 10px 12px;
     }
 
     .nz-fw-check + .nz-fw-check,
     .nz-fw-check:nth-child(n + 4) {
       border-top: 1px solid var(--nz-line);
+      border-left: 0;
+    }
+
+    .nz-fw-check-top {
+      display: contents;
+    }
+
+    .nz-fw-step {
+      grid-area: step;
+    }
+
+    .nz-fw-check-top > .nz-pill {
+      grid-area: state;
+      justify-self: end;
+    }
+
+    .nz-fw-check-name {
+      grid-area: name;
+      align-self: center;
     }
 
     .nz-fw-check-sub {
-      grid-column: 1;
-      padding-left: 14px;
+      grid-area: sub;
     }
 
     .nz-fw-check-value {
-      grid-column: 2;
-      grid-row: 1 / span 2;
-      flex-direction: column;
-      align-items: flex-end;
-      justify-content: center;
-      margin-top: 0;
+      grid-area: value;
+      justify-content: flex-end;
+      margin: 0;
+      padding: 0;
       text-align: right;
     }
 
     .nz-fw-check-value strong {
       font-size: 12px;
-      line-height: 16px;
+      line-height: 18px;
     }
 
     .nz-fw-check-next {
@@ -949,9 +1359,127 @@
       grid-template-columns: minmax(0, 1fr);
     }
 
+    /* Most stopped addresses: two lines a row, Block at the right. */
+    .nz-fw-top-table thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .nz-fw-top-table tr {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto auto;
+      grid-template-areas:
+        "address address requests action"
+        "country by by action";
+      align-items: center;
+      gap: 2px 8px;
+      padding: 8px 12px;
+      border-top: 1px solid var(--nz-line);
+    }
+
+    .nz-fw-top-table tbody tr:first-child {
+      border-top: 0;
+    }
+
+    .nz-fw-top-table .nz-table td {
+      display: block;
+      padding: 0;
+      border: 0;
+      white-space: normal;
+    }
+
+    .nz-fw-top-address {
+      grid-area: address;
+    }
+
+    .nz-fw-top-requests {
+      grid-area: requests;
+    }
+
+    .nz-fw-top-country {
+      grid-area: country;
+      color: var(--nz-text-dim);
+    }
+
+    .nz-fw-top-by {
+      grid-area: by;
+      overflow-wrap: anywhere;
+    }
+
+    .nz-fw-top-by::before {
+      content: "· ";
+    }
+
+    .nz-fw-top-action {
+      grid-area: action;
+    }
+
+    /* A rule: its place, name, switch and menu on top; its sentence; its code and count. */
+    .nz-fw-rule,
+    .nz-fw-rule--counted {
+      grid-template-columns: 20px minmax(0, 1fr) auto 26px;
+      grid-template-areas:
+        "order main switch menu"
+        "order side side side";
+      gap: 6px 10px;
+    }
+
+    .nz-fw-rule-side {
+      justify-content: flex-start;
+    }
+
+    .nz-fw-code {
+      order: -1;
+    }
+
+    .nz-fw-card-head--row > .nz-fw-filter {
+      flex: 1 1 100%;
+      width: 100%;
+    }
+
+    .nz-fw-list-add {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .nz-fw-list-value {
+      grid-column: 1 / -1;
+    }
+
+    .nz-fw-list .nz-fw-address {
+      grid-template-columns: minmax(0, 1fr) 26px;
+      gap: 0 8px;
+    }
+
+    .nz-fw-list .nz-fw-address-value {
+      grid-column: 1;
+    }
+
+    .nz-fw-list .nz-fw-address-note {
+      grid-column: 1;
+      grid-row: 2;
+    }
+
+    .nz-fw-list .nz-fw-address-note:empty {
+      display: none;
+    }
+
+    .nz-fw-list .nz-fw-address > .nz-btn {
+      grid-column: 2;
+      grid-row: 1 / span 2;
+    }
+
     .nz-fw-pair,
     .nz-fw-pair.nz-fw-triple {
       grid-template-columns: minmax(0, 1fr);
+    }
+
+    .nz-fw-save > .nz-btn {
+      width: 100%;
+      justify-content: center;
     }
 
     .nz-fw-rules-layout[data-editing] {

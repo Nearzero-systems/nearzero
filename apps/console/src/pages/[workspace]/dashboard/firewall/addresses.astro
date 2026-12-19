@@ -5,29 +5,34 @@ import { addressRowHtml, NO_EDIT, plural } from "../../../../lib/firewall.ts";
 import { firewallPage } from "../../../../lib/firewall-page.ts";
 
 // Firewall → Addresses: the chosen server's blocked addresses (refused by its router, spec 37.3) and
-// allowed ones (never slowed or blocked), each with a note, to add and remove. Each change is
-// saved as the server's draft and applies on Publish (client/firewall.ts). Only people who
-// manage the server may change them (spec 37.2).
+// allowed ones (never slowed or blocked), each with a note, to add and remove, and a filter once a
+// list is long. Each change is saved as the server's draft and applies on Publish
+// (client/firewall.ts). Only people who manage the server may change them (spec 37.2).
 const page = await firewallPage(Astro, "addresses");
 if (page instanceof Response) return page;
 const { server, state } = page;
 const editable = page.sample || state?.view?.canEdit === true;
+/** A list this long gets a filter in its head. */
+const FILTER_FROM = 8;
 const lists = state
   ? [
       {
         id: "blocked",
         title: "Blocked addresses",
-        text: "The router answers them 403 Forbidden before any other rule, so they never reach an app.",
-        empty: "No blocked addresses.",
+        text: "Answered 403 Forbidden by the router before any other rule, so they never reach an app.",
+        empty: "No blocked addresses. Block one here, or from Most stopped addresses on Overview.",
         button: "Block",
+        placeholder: "Address or range, like 203.0.113.7",
         entries: state.blocked,
       },
       {
         id: "allowed",
         title: "Allowed addresses",
-        text: "Blocked ranges, rate limits and strict mode leave them alone. An allow list still applies.",
-        empty: "No allowed addresses.",
+        text: "Never blocked, rate limited or slowed by strict mode. An allow list still applies to them.",
+        empty:
+          "No allowed addresses. Add your office, a VPN or uptime checks so limits leave them alone.",
         button: "Allow",
+        placeholder: "Address or range, like 198.51.100.0/24",
         entries: state.allowed,
       },
     ]
@@ -39,17 +44,30 @@ const lists = state
     <div class="nz-body nz-fw-body nz-fw-lists" data-fw-addresses data-fw-editable={editable ? "true" : undefined}>
       {lists.map((list) => (
         <section class="nz-card nz-fw-list" aria-labelledby={`nz-fw-${list.id}-title`} data-fw-list={list.id}>
-          <div class="nz-fw-list-head">
-            <h2 class="nz-fw-card-title" id={`nz-fw-${list.id}-title`}>
-              {list.title} <span class="nz-count" data-fw-list-count>{list.entries.length}</span>
-            </h2>
-            <p class="nz-dim">{list.text}</p>
+          <div class="nz-fw-card-head nz-fw-card-head--row">
+            <div class="min-w-0">
+              <h2 class="nz-fw-card-title" id={`nz-fw-${list.id}-title`}>
+                {list.title} <span class="nz-count" data-fw-list-count>{list.entries.length}</span>
+              </h2>
+              <p class="nz-dim">{list.text}</p>
+            </div>
+            {list.entries.length >= FILTER_FROM && (
+              <input
+                type="search"
+                class="nz-input nz-input--search nz-fw-filter"
+                placeholder="Filter"
+                aria-label={`Filter ${list.title.toLowerCase()}`}
+                autocomplete="off"
+                spellcheck="false"
+                data-fw-filter
+              />
+            )}
           </div>
-          <form class="nz-fw-address-add nz-fw-list-add" data-scripted data-fw-add-form={list.id} novalidate>
+          <form class="nz-fw-list-add" data-scripted data-fw-add-form={list.id} novalidate>
             <label class="nz-visually-hidden" for={`nz-fw-${list.id}-value`}>Address or range</label>
-            <input id={`nz-fw-${list.id}-value`} class="nz-fw-bare-input nz-code" name="value" placeholder="An address or a range" autocomplete="off" spellcheck="false" />
+            <input id={`nz-fw-${list.id}-value`} class="nz-input nz-code nz-fw-list-value" name="value" placeholder={list.placeholder} autocomplete="off" spellcheck="false" disabled={!editable} />
             <label class="nz-visually-hidden" for={`nz-fw-${list.id}-note`}>Note</label>
-            <input id={`nz-fw-${list.id}-note`} class="nz-fw-bare-input" name="note" placeholder="Note" autocomplete="off" maxlength={200} />
+            <input id={`nz-fw-${list.id}-note`} class="nz-input nz-fw-list-note" name="note" placeholder="Note" autocomplete="off" maxlength={200} disabled={!editable} />
             <Button variant="outline" type="submit" disabled={!editable} title={editable ? undefined : NO_EDIT}>{list.button}</Button>
           </form>
           <p class="nz-field-error nz-fw-list-error" data-fw-add-error hidden></p>
@@ -58,10 +76,11 @@ const lists = state
               ? list.entries.map((entry, index) => addressRowHtml(entry, { list: list.id, editable, index })).join("")
               : `<li class="nz-fw-address nz-fw-address--empty nz-dim">${list.empty}</li>`
           } />
+          <p class="nz-dim nz-fw-list-none" data-fw-filter-none hidden>No address in this list matches.</p>
         </section>
       ))}
       <p class="nz-dim nz-fw-note">
-        Lists are kept per server. {plural(state.blocked.length + state.allowed.length, "address", "addresses")} on {server.name}.
+        Lists are kept per server: {plural(state.blocked.length + state.allowed.length, "address", "addresses")} on {server.name}.
       </p>
       <script type="application/json" data-fw-lists set:html={JSON.stringify({ blocked: state.blocked, allowed: state.allowed, editable }).replaceAll("<", "\\u003c")} />
     </div>

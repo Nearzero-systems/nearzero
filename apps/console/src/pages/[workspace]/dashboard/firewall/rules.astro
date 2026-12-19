@@ -2,10 +2,10 @@
 import FirewallFrame from "../../../../components/firewall/FirewallFrame.astro";
 import RuleEditor from "../../../../components/firewall/RuleEditor.astro";
 import Button from "../../../../components/ui/Button.astro";
-import TableWrap from "../../../../components/ui/TableWrap.astro";
+import Fold from "../../../../components/ui/Fold.astro";
 import {
   type FirewallClientData,
-  NO_COUNTS_NOTE,
+  NO_EDIT,
   ruleChanges,
   ruleRowHtml,
 } from "../../../../lib/firewall.ts";
@@ -13,8 +13,9 @@ import { firewallPage } from "../../../../lib/firewall-page.ts";
 import { settingsPath, settingsVisibility } from "../../../../lib/routes.ts";
 
 // Firewall → Rules: the chosen server's rules in the order they run (the draft, when there is
-// one), each with what it covers, what it does, what it stopped and its switch; New rule; what
-// Publish does; and the rule editor. Editing happens on the page and is saved as the server's
+// one), each with what it does in a sentence, the status code it answers with, what it stopped
+// once the server counts, its switch and a ⋯ menu; New rule in the card's head; how publishing
+// works, folded; and the rule editor. Editing happens on the page and is saved as the server's
 // draft (client/firewall.ts); the frame has the unpublished changes, Discard and Publish. Only
 // people who manage the server may change it (spec 37.2).
 const page = await firewallPage(Astro, "rules");
@@ -30,6 +31,8 @@ const rows = state
           blocked: state.blocked,
           serverAddress: server?.address ?? null,
           change: changes.find((item) => item.id === rule.id)?.change,
+          counted: state.counts !== null,
+          addressesHref: page.href("addresses"),
         }),
       )
       .join("")
@@ -49,6 +52,7 @@ const data: FirewallClientData | null =
         allowed: state.allowed,
         defaults: state.defaults,
         counted: state.counts !== null,
+        addressesHref: page.href("addresses"),
       }
     : null;
 const routerFiles = settingsVisibility(page.ctx.access)["router-files"]
@@ -64,50 +68,45 @@ const json = data ? JSON.stringify(data).replaceAll("<", "\\u003c") : "";
       <script type="application/json" data-fw-data set:html={json} />
       <div class="nz-fw-rules-layout" data-fw-layout>
         <div class="nz-fw-rules-main">
-          <TableWrap label="Rules, in the order they run" class="nz-fw-rules-table">
-            <thead>
-              <tr>
-                <th scope="col" class="nz-fw-order">Order</th>
-                <th scope="col">Rule</th>
-                <th scope="col">Applies to</th>
-                <th scope="col">What happens</th>
-                <th scope="col" class="nz-fw-num">Last 24 h</th>
-                <th scope="col" class="nz-fw-on">On</th>
-              </tr>
-            </thead>
-            <tbody data-fw-rows set:html={rows} />
-          </TableWrap>
-          <div class="nz-fw-new">
-            <Button variant="outline" data-fw-new>New rule</Button>
-            <p class="nz-dim">Rules run top to bottom. The first one that stops a request ends it, so the rest never see it.</p>
-          </div>
-          {!state.counts && <p class="nz-dim nz-fw-note">Last 24 h is empty for now. {NO_COUNTS_NOTE}</p>}
-          <section class="nz-card nz-fw-publish" aria-labelledby="nz-fw-publish-title">
-            <h2 class="nz-fw-card-title" id="nz-fw-publish-title">What Publish does</h2>
-            <ol>
-              <li>
-                <strong>Blocked addresses</strong> become the router's first check, so those
-                requests are answered 403 Forbidden before any other rule or app sees them.
-              </li>
-              <li>
-                <strong>Domains, paths and limits</strong> go to the router as{" "}
-                <code>nearzero-firewall.yml</code>. The router reloads the file by itself in about a
-                second: nothing restarts and no request is lost. Only a change to where addresses
-                come from (Settings) restarts the router, for a few seconds.
-              </li>
-              <li>
-                <strong>If the server's runner is away</strong>, the change waits and applies when it
-                comes back.{" "}
-                {routerFiles ? (
-                  <>
-                    <a class="nz-text-link" href={routerFiles}>Settings → Router files</a> shows the file, read-only.
-                  </>
-                ) : (
-                  "Settings → Router files shows the file, read-only."
-                )}
-              </li>
-            </ol>
+          <section class="nz-card nz-fw-rules" aria-labelledby="nz-fw-rules-title">
+            <div class="nz-fw-card-head nz-fw-card-head--row">
+              <div class="min-w-0">
+                <h2 class="nz-fw-card-title" id="nz-fw-rules-title">
+                  Rules <span class="nz-count" data-fw-rule-count>{state.draft.length}</span>
+                </h2>
+                <p class="nz-dim">Checked top to bottom. The first rule that stops a request ends it, so the rest never see it.</p>
+              </div>
+              <Button variant="outline" data-fw-new disabled={!editable} title={editable ? undefined : NO_EDIT}>New rule</Button>
+            </div>
+            <ol class="nz-fw-rule-list" data-fw-rows aria-label="Rules, in the order they run" set:html={rows} />
           </section>
+          <div class="nz-folds nz-fw-how">
+            <Fold title="How publishing works">
+              <ol class="nz-fw-how-steps">
+                <li>
+                  <strong>Blocked addresses</strong> become the router's first check, so those
+                  requests are answered 403 Forbidden before any other rule or app sees them.
+                </li>
+                <li>
+                  <strong>Domains, paths and limits</strong> go to the router as{" "}
+                  <code>nearzero-firewall.yml</code>. The router reloads the file by itself in about a
+                  second: nothing restarts and no request is lost. Only a change to where addresses
+                  come from (Settings) restarts the router, for a few seconds.
+                </li>
+                <li>
+                  <strong>If the server's runner is away</strong>, the change waits and applies when it
+                  comes back.{" "}
+                  {routerFiles ? (
+                    <>
+                      <a class="nz-text-link" href={routerFiles}>Settings → Router files</a> shows the file, read only.
+                    </>
+                  ) : (
+                    "Settings → Router files shows the file, read only."
+                  )}
+                </li>
+              </ol>
+            </Fold>
+          </div>
         </div>
         <RuleEditor
           serverName={server.name}

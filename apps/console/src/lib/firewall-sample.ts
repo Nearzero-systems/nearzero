@@ -123,7 +123,7 @@ function sampleCounts(range: FirewallRange, servers: { id: string }[]): Firewall
         address: "203.0.113.5",
         country: "DE",
         requests: scale(214),
-        stoppedBy: "Allow-only",
+        stoppedBy: "Allow list",
         blocked: false,
       },
     ],

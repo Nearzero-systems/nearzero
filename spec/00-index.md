@@ -56,6 +56,7 @@ Status: draft for the owner's review, written 2026-11-25 against the behavior of
 | 38 | [38-structured-log-lines.md](38-structured-log-lines.md) | After 1.4.3 (2026-12-15): a structured logger's JSON lines drawn as their level, request, message and short fields, opening to every field; one Logs toolbar with Show, a level filter and a live dot |
 | 39 | [39-automatic-hostnames-readable.md](39-automatic-hostnames-readable.md) | After 1.4.3 (2026-12-15): Automatic hostnames easier to read: "DNS for each server" with an ⓘ and a line at a glance, rows that need something first, one aligned line per server with an ⓘ, and the record as a small table only where something needs doing |
 | 41 | [41-agpl-license.md](41-agpl-license.md) | After 1.4.4 (2026-12-16): Nearzero's license moves from Apache 2.0 to AGPL 3.0 (AGPL-3.0-only) |
+| 44 | [44-firewall-redesign.md](44-firewall-redesign.md) | After 1.4.5 (2026-12-19): the Firewall's four tabs redesigned: one unpublished changes bar, the checks in order on Overview, rules as plain sentences with a ⋯ menu and Delete rule, real fields on Addresses, Settings as two column cards |
 
 ## Changes from today's product at a glance
 

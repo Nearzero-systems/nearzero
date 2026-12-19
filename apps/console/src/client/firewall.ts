@@ -2,6 +2,7 @@ import type { FirewallConfig, FirewallView } from "@nearzero/shared";
 import {
   addressRowHtml,
   blankRule,
+  canDelete,
   draftChanges,
   draftChangesText,
   type FirewallAddress,
@@ -221,6 +222,8 @@ function renderRules(page: RulesPage): void {
           blocked: data.blocked,
           serverAddress: data.serverAddress,
           change: changes.find((item) => item.id === rule.id)?.change,
+          counted: data.counted,
+          addressesHref: data.addressesHref,
         }),
       )
       .join("");
@@ -234,6 +237,36 @@ function renderRules(page: RulesPage): void {
     '.nz-fw-tabs a[href*="/firewall/rules"] .nz-count',
   );
   if (tab) tab.textContent = String(data.draft.length);
+  const count = page.root.querySelector("[data-fw-rule-count]");
+  if (count) count.textContent = String(data.draft.length);
+}
+
+/**
+ * Delete rule (a rule New rule adds): it leaves the draft, so Discard brings it back and Publish
+ * takes it off the server. The focus goes to the rule now in its place, else New rule.
+ */
+function deleteRule(page: RulesPage, id: string): void {
+  if (!page.data.editable) return;
+  const index = page.data.draft.findIndex((rule) => rule.id === id);
+  const rule = page.data.draft[index];
+  if (!rule || !canDelete(rule)) return;
+  page.data.draft.splice(index, 1);
+  if (page.editing?.rule.id === id) closeEditor(page);
+  else renderRules(page);
+  const next = page.data.draft[index] ?? page.data.draft[index - 1];
+  const focus =
+    (next
+      ? page.root.querySelector<HTMLElement>(
+          `[data-fw-rule="${CSS.escape(next.id)}"] [popovertarget]`,
+        )
+      : null) ?? page.root.querySelector<HTMLElement>("[data-fw-new]");
+  focus?.focus();
+  void saveDraft(
+    (draft) => {
+      draft.rules = page.data.draft.map(ruleToConfig);
+    },
+    `${rule.name} deleted. Publish to take it off ${frameState()?.serverName ?? "the server"}.`,
+  );
 }
 
 /** Saves the Rules page's rules as the draft's. */
@@ -383,9 +416,18 @@ function testedText(page: RulesPage, rule: FirewallRule, isNew: boolean): string
   return `${refused} ${fromList === 0 ? "None came from an address in the list." : `${plural(fromList, "came", "came")} from addresses in the list.`}`;
 }
 
+/** What each kind New rule offers does, under its dropdown. */
+const KIND_HINTS: Partial<Record<RuleKind, string>> = {
+  "allow-only": "Only the addresses you list may open the domains you pick.",
+  "rate-limit": "Slows any one address that sends too many requests a second.",
+  "at-once": "Caps how many requests one address may have open at the same time.",
+};
+
 function showGroups(editor: HTMLElement, kind: RuleKind, isNew: boolean): void {
   const shown = new Set(GROUPS[kind]);
   if (isNew) shown.add("kind");
+  const kindHint = editor.querySelector("[data-fw-kind-hint]");
+  if (kindHint) kindHint.textContent = KIND_HINTS[kind] ?? "";
   for (const group of editor.querySelectorAll<HTMLElement>("[data-fw-group]")) {
     const name = group.dataset.fwGroup ?? "";
     if (group.hasAttribute("data-fw-lockout")) continue;
@@ -546,7 +588,7 @@ function addChip(editor: HTMLElement, input: HTMLInputElement): boolean {
       problem = "Enter a domain, like app.example.com.";
   } else if (name === "countries") {
     value = raw.toUpperCase();
-    if (!/^[A-Z]{2}$/.test(value)) problem = "Enter a two-letter country code, like NL.";
+    if (!/^[A-Z]{2}$/.test(value)) problem = "Enter a two letter country code, like NL.";
   } else if (name === "paths") {
     if (!value.startsWith("/")) value = `/${value}`;
     if (/\s/.test(value)) problem = "A path has no spaces.";
@@ -632,10 +674,26 @@ function renderList(root: HTMLElement, data: ListsData, name: "blocked" | "allow
       : `<li class="nz-fw-address nz-fw-address--empty nz-dim">${rows.dataset.empty ?? ""}</li>`;
   const count = section.querySelector("[data-fw-list-count]");
   if (count) count.textContent = String(entries.length);
+  filterList(section);
   const tab = document.querySelector<HTMLElement>(
     '.nz-fw-tabs a[href*="/firewall/addresses"] .nz-count',
   );
   if (tab) tab.textContent = String(data.blocked.length + data.allowed.length);
+}
+
+/** A list's filter (shown on long lists): rows whose address or note has the text. */
+function filterList(section: Element): void {
+  const input = section.querySelector<HTMLInputElement>("[data-fw-filter]");
+  if (!input) return;
+  const query = input.value.trim().toLowerCase();
+  const rows = section.querySelectorAll<HTMLElement>("[data-fw-list-rows] > [data-search]");
+  let shown = 0;
+  for (const row of rows) {
+    row.hidden = query !== "" && !(row.dataset.search ?? "").includes(query);
+    if (!row.hidden) shown++;
+  }
+  const none = section.querySelector<HTMLElement>("[data-fw-filter-none]");
+  if (none) none.hidden = shown > 0 || rows.length === 0;
 }
 
 // ---------- Wiring
@@ -649,6 +707,12 @@ function onClick(event: MouseEvent): void {
     const page = rulesPage(edit);
     const rule = page?.data.draft.find((item) => item.id === edit.dataset.fwEdit);
     if (page && rule) openEditor(page, rule, false);
+    return;
+  }
+  const remove = target.closest<HTMLElement>("[data-fw-delete]");
+  if (remove) {
+    const page = rulesPage(remove);
+    if (page) deleteRule(page, remove.dataset.fwDelete ?? "");
     return;
   }
   if (target.closest("[data-fw-new]")) {
@@ -679,11 +743,11 @@ function onClick(event: MouseEvent): void {
     if (page) renderLockout(page);
     return;
   }
-  const remove = target.closest<HTMLButtonElement>("[data-fw-remove]");
-  if (remove && !remove.disabled) {
-    const index = Number(remove.dataset.index);
-    if (remove.dataset.fwRemove === "rule") {
-      const page = rulesPage(remove);
+  const removeAddress = target.closest<HTMLButtonElement>("[data-fw-remove]");
+  if (removeAddress && !removeAddress.disabled) {
+    const index = Number(removeAddress.dataset.index);
+    if (removeAddress.dataset.fwRemove === "rule") {
+      const page = rulesPage(removeAddress);
       const editor = page ? editorOf(page) : null;
       page?.editing?.rule.addresses.splice(index, 1);
       if (page) renderEditorAddresses(page);
@@ -695,8 +759,8 @@ function onClick(event: MouseEvent): void {
       );
       return;
     }
-    const found = listsOf(remove);
-    const name = remove.dataset.fwRemove === "allowed" ? "allowed" : "blocked";
+    const found = listsOf(removeAddress);
+    const name = removeAddress.dataset.fwRemove === "allowed" ? "allowed" : "blocked";
     if (found?.data.editable) {
       found.data[name].splice(index, 1);
       renderList(found.root, found.data, name);
@@ -987,6 +1051,10 @@ export function initFirewall(): void {
   document.addEventListener("input", (event) => {
     const input = event.target as HTMLElement | null;
     if (input?.matches?.("[data-fw-address-value]")) input.removeAttribute("aria-invalid");
+    if (input?.matches?.("[data-fw-filter]")) {
+      const section = input.closest("[data-fw-list]");
+      if (section) filterList(section);
+    }
   });
   // Leaving the page with the editor open (on a phone it covers the page) lets the page scroll.
   document.addEventListener("astro:after-swap", () =>

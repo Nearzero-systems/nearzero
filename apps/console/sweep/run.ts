@@ -160,6 +160,14 @@ function mainRoutes(people: People): Route[] {
     { path: `${W}/deployments/dep_1`, as: "owner", status: 404 },
     { path: `${W}/tasks`, as: "owner" },
     { path: `${W}/analytics`, as: "owner" },
+    // The Firewall (spec 37): as the API answers it, and filled with the development sample.
+    { path: `${W}/firewall`, as: "owner" },
+    { path: `${W}/firewall/rules`, as: "owner" },
+    { path: `${W}/firewall?sample`, as: "owner", shot: "m37/firewall" },
+    { path: `${W}/firewall?sample&range=7d`, as: "owner" },
+    { path: `${W}/firewall/rules?sample`, as: "owner", shot: "m37/firewall-rules" },
+    { path: `${W}/firewall/addresses?sample`, as: "owner", shot: "m37/firewall-addresses" },
+    { path: `${W}/firewall/settings?sample`, as: "owner", shot: "m37/firewall-settings" },
 
     { path: `${W}/profile`, as: "owner" },
     { path: `${W}/settings`, as: "owner" },
