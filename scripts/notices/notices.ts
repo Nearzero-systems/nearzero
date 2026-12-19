@@ -55,6 +55,11 @@ export interface NoticesInput {
   bunVersion: string;
   /** The Alpine packages the Dockerfile installs into the image. */
   alpinePackages: string[];
+  /**
+   * The screenshot image's base (container/shot/Dockerfile, spec 43): the browser the runners
+   * take screenshots of deployed sites with. It bundles no npm packages.
+   */
+  shotImage: { bunVersion: string; alpinePackages: string[] };
 }
 
 /**
@@ -442,6 +447,11 @@ export function renderNotices(input: NoticesInput): string {
     ),
     wrap(
       `Alpine Linux packages: the base image's own, and those the Dockerfile adds (${input.alpinePackages.join(", ")}) with their dependencies. Each is under its own license, as Alpine Linux packages it; in the image, \`apk info --license <package>\` names it.`,
+      "- ",
+      "  ",
+    ),
+    wrap(
+      `The screenshot image (nearzero-shot, the same version), which the runners run to take screenshots of deployed sites: Nearzero's own code on oven/bun:${input.shotImage.bunVersion}-alpine, with no npm packages, and the Alpine Linux packages its Dockerfile adds (${input.shotImage.alpinePackages.join(", ")}) with their dependencies. Chromium is under a BSD license and carries the licenses of the code it includes; the Noto and Liberation fonts are under the SIL Open Font License 1.1. Each package's license is named by \`apk info --license <package>\` in that image, which carries this file too.`,
       "- ",
       "  ",
     ),

@@ -7,6 +7,7 @@ import {
   type PreviewSettings,
   type PreviewState,
 } from "./preview-rules.ts";
+import type { ScreenshotView } from "./runner-screenshots.ts";
 
 /** PUT /services/:id/previews: an app's preview settings (spec 33.1). */
 export const previewSettingsRequestSchema = z.object({
@@ -51,6 +52,12 @@ export interface PreviewView {
     finishedAt: string | null;
     error: string | null;
   } | null;
+  /**
+   * The newest screenshot of the preview's own service (spec 43), shown from
+   * GET /services/:serviceId/screenshot; null before the first one or without a service. This
+   * control plane always sends it; optional only for answers from an older one.
+   */
+  screenshot?: ScreenshotView | null;
 }
 
 /** GET /services/:id/previews. */

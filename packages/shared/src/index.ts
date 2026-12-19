@@ -32,6 +32,7 @@ export * from "./runner-domains.ts";
 export * from "./runner-firewall.ts";
 export * from "./runner-migration.ts";
 export * from "./runner-protocol.ts";
+export * from "./runner-screenshots.ts";
 export * from "./runner-tasks.ts";
 export * from "./runner-uninstall.ts";
 export * from "./runner-update-rules.ts";

@@ -762,7 +762,7 @@ export const addMount = defineCapability({
     // The other mounts go back as the console's Mounts editor sends them (spec 32.23a): from what
     // this person is shown, with another app's volume still that app's (`of`). One they aren't
     // shown stays as it is, kept by saveMounts.
-    const mounts = row ? mountRows(serviceView(row, ctx.actor.access).settings) : [];
+    const mounts = row ? mountRows(serviceView(row, ctx.actor.access, null).settings) : [];
     const added =
       input.type === "volume"
         ? { type: "volume", name: input.name ?? "data", containerPath: input.containerPath }

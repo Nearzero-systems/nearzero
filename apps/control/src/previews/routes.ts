@@ -15,6 +15,7 @@ import { auditActor, type WorkspaceActor, workspaceActorFor } from "../http/acto
 import type { AppEnv } from "../http/context.ts";
 import { readBody } from "../http/validate.ts";
 import { serviceTarget } from "../projects/objects.ts";
+import { screenshotsOf } from "../screenshots/records.ts";
 import { serviceForAction } from "../service-runtime/runtime.ts";
 import { SERVICE_COLUMNS, type ServiceRow } from "../services/records.ts";
 import type { ControlServices } from "../services.ts";
@@ -78,6 +79,8 @@ export async function previewsOf(
     .execute();
   const serviceIds = unique.flatMap((row) => (row.service_id ? [row.service_id] : []));
   const last = new Map<string, PreviewView["lastDeployment"]>();
+  // Each preview's own screenshot (spec 43), seen by whoever sees its app.
+  const screenshots = await screenshotsOf(db, serviceIds);
   if (serviceIds.length > 0) {
     const deployments = await db
       .selectFrom("deployment")
@@ -118,6 +121,7 @@ export async function previewsOf(
       closedAt: iso(row.closed_at),
       place: open && row.state === "waiting" ? ++waiting : null,
       lastDeployment: row.service_id ? (last.get(row.service_id) ?? null) : null,
+      screenshot: row.service_id ? (screenshots.get(row.service_id) ?? null) : null,
     };
   };
   const all = unique.map(view);

@@ -11,6 +11,7 @@ import { pruneIdentityRecords } from "../identity/maintenance.ts";
 import { finalizeJob, moveJob } from "../migration/move-job.ts";
 import { afterPreviewDeploy, removePreviewJob } from "../previews/lifecycle.ts";
 import { pruneServerMetrics } from "../runners/metrics.ts";
+import { captureScreenshotJob } from "../screenshots/capture.ts";
 import { cleanupRunJob, cleanupTickJob } from "../server-setup/cleanup.ts";
 import { runSetupJob } from "../server-setup/job.ts";
 import { removeServerJob, uninstallRunnerJob } from "../server-setup/removal.ts";
@@ -66,5 +67,7 @@ export function createJobCatalog(services: ControlServices): AnyJobDefinition[] 
     // Moving a 0.1.x install to 1.0: services onto the runner, then the old workloads (spec 29).
     moveJob(services),
     finalizeJob(services),
+    // Screenshots of deployed sites, a few seconds after an app's deploy goes live (spec 43).
+    captureScreenshotJob(services),
   ];
 }

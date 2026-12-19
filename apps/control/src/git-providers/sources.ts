@@ -8,6 +8,7 @@ import {
 import { sql } from "kysely";
 import { recordAudit } from "../audit/audit.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
+import { screenshotOf } from "../screenshots/records.ts";
 import { randomToken } from "../security/tokens.ts";
 import {
   type AppSecrets,
@@ -252,7 +253,7 @@ async function saveSettings(
   });
   // Previews of another repository, branch or account go (spec 33.1).
   if (row.kind === "application") await reconcileAfterSourceChange(services, row.id);
-  return serviceView(saved, actor.access);
+  return serviceView(saved, actor.access, await screenshotOf(services.db, row.id));
 }
 
 export interface PushSetup {
@@ -653,7 +654,7 @@ export async function gitSourceView(
   serviceId: string,
 ): Promise<GitSourceView> {
   const row = await serviceForAction(services, actor, serviceId, "service.see");
-  const view = serviceView(row, actor.access);
+  const view = serviceView(row, actor.access, null);
   const can = { configure: view.can.configure, deploy: view.can.deploy };
   const source = providerSourceOf(row.settings);
   const none = {

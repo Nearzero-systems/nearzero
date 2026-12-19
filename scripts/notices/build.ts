@@ -242,15 +242,21 @@ async function builders(problems: string[]): Promise<Builder[]> {
   return result;
 }
 
-/** The Bun version and the Alpine packages the Dockerfile builds the image with. */
-async function imageBase(problems: string[]): Promise<{ bun: string; alpine: string[] }> {
-  const dockerfile = await readFile(join(ROOT, "Dockerfile"), "utf8");
+/**
+ * The Bun version and the Alpine packages a Dockerfile builds an image with: the main image's
+ * (Dockerfile) or the screenshot image's (container/shot/Dockerfile, spec 43).
+ */
+async function imageBase(
+  problems: string[],
+  path = "Dockerfile",
+): Promise<{ bun: string; alpine: string[] }> {
+  const dockerfile = await readFile(join(ROOT, path), "utf8");
   const bun = dockerfile.match(/^ARG BUN_VERSION=(\S+)$/m)?.[1] ?? "";
-  if (!bun) problems.push("The Dockerfile has no ARG BUN_VERSION=… line.");
+  if (!bun) problems.push(`${path} has no ARG BUN_VERSION=… line.`);
   const alpine = [...dockerfile.matchAll(/apk add --no-cache ([^\\&\n]+)/g)]
     .flatMap((match) => (match[1] ?? "").trim().split(/\s+/))
     .filter((name) => name && !name.startsWith("-"));
-  if (alpine.length === 0) problems.push("The Dockerfile installs no Alpine packages (apk add).");
+  if (alpine.length === 0) problems.push(`${path} installs no Alpine packages (apk add).`);
   return { bun, alpine };
 }
 
@@ -280,12 +286,14 @@ async function main(): Promise<void> {
   const packages = await npmPackages(check, problems);
   const builderList = await builders(problems);
   const base = await imageBase(problems);
+  const shot = await imageBase(problems, "container/shot/Dockerfile");
   const text = renderNotices({
     packages,
     builders: builderList,
     countryTable: await readFile(join(NOTICES, "country-table.txt"), "utf8"),
     bunVersion: base.bun,
     alpinePackages: base.alpine,
+    shotImage: { bunVersion: shot.bun, alpinePackages: shot.alpine },
   });
 
   const review = findings(packages);

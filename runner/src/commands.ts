@@ -42,6 +42,7 @@ import { systemInfo } from "./metrics.ts";
 import { migrationHandlers } from "./migration/handlers.ts";
 import { routerFirewallFor } from "./router/firewall-runtime.ts";
 import type { Router } from "./router/router.ts";
+import { screenshotHandlers } from "./screenshots/handlers.ts";
 import { type ControlFetch, fetchArchive } from "./sources/archive.ts";
 import { fetchRepository, GitError } from "./sources/git.ts";
 import { ArchiveError } from "./sources/zip.ts";
@@ -863,6 +864,8 @@ const handlers: { [K in CommandKind]: Handler<K> } = {
   },
   // Removing Nearzero from this server (spec 32.10).
   ...uninstallHandlers,
+  // Screenshots of deployed sites (spec 43).
+  ...screenshotHandlers,
 };
 
 export function handlerFor<K extends CommandKind>(kind: K): Handler<K> {

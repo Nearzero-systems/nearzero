@@ -10,6 +10,7 @@ import {
   isProductionEnvironment,
   type PendingChanges,
   publicSecretWarnings,
+  type ScreenshotView,
   SERVICE_KIND_LABELS,
   type ServiceKind,
   type ServiceStatus,
@@ -33,6 +34,7 @@ import {
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { environmentTarget, serviceTarget } from "../projects/objects.ts";
 import { grantToCreator, refreshAccess } from "../projects/scope.ts";
+import { screenshotOf, screenshotsOf } from "../screenshots/records.ts";
 import { refuseWhileDeleting } from "../server-setup/removing.ts";
 import { mountVolume, readAppSettings, visibleMounts } from "../service-runtime/app-settings.ts";
 import type { ControlServices } from "../services.ts";
@@ -149,10 +151,22 @@ export interface ServiceView {
     /** Its Backups tab (apps, databases) or Volume backups section (Compose), spec 6.2, 8.3. */
     backups: boolean;
   };
+  /**
+   * The newest screenshot of the app (spec 43), its image at GET /services/:id/screenshot; null
+   * before the first one, and always for databases and Compose stacks.
+   */
+  screenshot: ScreenshotView | null;
 }
 
-/** The one filter every service answer goes through (spec 23.4, rule 6). */
-export function serviceView(row: ServiceRow, access: WorkspaceAccess): ServiceView {
+/**
+ * The one filter every service answer goes through (spec 23.4, rule 6). `screenshot` is read
+ * apart (screenshots/records.ts), in one query for a list.
+ */
+export function serviceView(
+  row: ServiceRow,
+  access: WorkspaceAccess,
+  screenshot: ScreenshotView | null,
+): ServiceView {
   const target = serviceTarget(row);
   return {
     id: row.id,
@@ -187,6 +201,7 @@ export function serviceView(row: ServiceRow, access: WorkspaceAccess): ServiceVi
       variables: access.can("service.variables", target),
       backups: access.can("service.backups", target),
     },
+    screenshot,
   };
 }
 
@@ -726,7 +741,8 @@ export async function createServiceAt(
   });
   const notes = created.original.public_port_note ? [created.original.public_port_note] : [];
   return {
-    service: serviceView(created.original, actor.access),
+    // A new service has no screenshot yet.
+    service: serviceView(created.original, actor.access, null),
     alsoAddedTo: created.copies.map((copy) => ({
       environmentId: copy.row.environment_id,
       environmentName: copy.environmentName,
@@ -804,13 +820,14 @@ export async function getService(
       .executeTakeFirstOrThrow(),
     copiesOf(db, row),
   ]);
-  const [deploys, pending, paused] = await Promise.all([
+  const [deploys, pending, paused, screenshot] = await Promise.all([
     deploySummaries(db, [row.id]),
     pendingChanges(services, row),
     pushDeploysPausedView(db, row.id),
+    screenshotOf(db, row.id),
   ]);
   return {
-    ...serviceView(row, actor.access),
+    ...serviceView(row, actor.access, screenshot),
     deploy: deploys.get(row.id) ?? { last: null, inProgress: null },
     pendingChanges: pending,
     pushDeploysPaused: paused,
@@ -848,13 +865,14 @@ export async function listServices(
     .orderBy((eb) => eb.fn("lower", ["s.name"]))
     .execute();
   const visible = rows.filter((row) => actor.access.can("service.see", serviceTarget(row)));
-  const deploys = await deploySummaries(
-    services.db,
-    visible.map((row) => row.id),
-  );
+  const ids = visible.map((row) => row.id);
+  const [deploys, screenshots] = await Promise.all([
+    deploySummaries(services.db, ids),
+    screenshotsOf(services.db, ids),
+  ]);
   return {
     services: visible.map((row) => ({
-      ...serviceView(row, actor.access),
+      ...serviceView(row, actor.access, screenshots.get(row.id) ?? null),
       deploy: deploys.get(row.id) ?? { last: null, inProgress: null },
     })),
     can: { create: actor.access.can("service.create", target) },
@@ -903,7 +921,7 @@ export async function updateService(
       ],
     },
   });
-  return { service: serviceView(saved, actor.access), notes };
+  return { service: serviceView(saved, actor.access, await screenshotOf(db, row.id)), notes };
 }
 
 export interface DatabaseCredentials {

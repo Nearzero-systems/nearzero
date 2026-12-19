@@ -12,7 +12,10 @@ name: Release
 #      image the installer references is confirmed for both architectures;
 #   5. THIRD_PARTY_NOTICES (spec 32.16), checked against what the release really bundles; the
 #      image carries it at /app/THIRD_PARTY_NOTICES and the GitHub release attaches it;
-#   6. publishing, behind the "release" environment's approval. A version with a pre-release part
+#   6. the screenshot image (spec 43), ghcr.io/nearzero-systems/nearzero-shot at the same version,
+#      for amd64 and arm64: the browser each runner of this version takes screenshots of deployed
+#      sites with (container/shot/Dockerfile), covered by the same THIRD_PARTY_NOTICES;
+#   7. publishing, behind the "release" environment's approval. A version with a pre-release part
 #      (v1.1.0-dev, v1.2.0-rc.1) is published as a GitHub pre-release and never marked Latest; a
 #      plain version (v1.1.0) is a normal release (spec 32.17, scripts/release/version.ts).
 
@@ -130,6 +133,58 @@ jobs:
           path: digests/*
           retention-days: 1
 
+  # The screenshot image (spec 43): the browser runners of this version run to take screenshots
+  # of deployed sites, built from container/shot/Dockerfile for both architectures. A runner
+  # pulls the tag matching its own version; until this release publishes it, screenshots fail
+  # quietly and the console shows none.
+  shot-image:
+    name: Screenshot image (${{ matrix.platform }})
+    needs: version
+    strategy:
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+            arch: amd64
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: container/shot/Dockerfile
+          platforms: ${{ matrix.platform }}
+          build-args: |
+            VERSION=${{ needs.version.outputs.version }}
+            REVISION=${{ github.sha }}
+            SOURCE=${{ github.server_url }}/${{ github.repository }}
+          outputs: type=image,name=${{ needs.version.outputs.repository }}-shot,push-by-digest=true,name-canonical=true,push=true
+      - name: Keep the digest
+        run: |
+          mkdir -p digests
+          touch "digests/${DIGEST#sha256:}"
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shot-digest-${{ matrix.arch }}
+          path: digests/*
+          retention-days: 1
+
   # THIRD_PARTY_NOTICES (spec 32.16) must list what this release really bundles: the check
   # builds the console and the Bun bundles, reads which npm packages they contain, and compares
   # the committed file with one made from bun.lock, the builder pins and the license texts kept
@@ -183,6 +238,56 @@ jobs:
           cd digests
           docker buildx imagetools create --tag "$REPOSITORY:$VERSION" $(printf "$REPOSITORY@sha256:%s " *)
           docker buildx imagetools inspect "$REPOSITORY:$VERSION"
+
+  # The screenshot image's tag for both architectures; like the main image's, it waits for the
+  # notices check, since the image copies THIRD_PARTY_NOTICES.
+  shot-image-tag:
+    name: Screenshot image tag (both architectures)
+    needs: [version, shot-image, notices]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: shot-digest-*
+          path: digests
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Tag both architectures as one image, and check both are there
+        env:
+          REPOSITORY: ${{ needs.version.outputs.repository }}-shot
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          cd digests
+          docker buildx imagetools create --tag "$REPOSITORY:$VERSION" $(printf "$REPOSITORY@sha256:%s " *)
+          manifest=$(docker buildx imagetools inspect "$REPOSITORY:$VERSION")
+          echo "$manifest"
+          for platform in 'linux/amd64' 'linux/arm64(/v8)?'; do
+            grep -Eq "Platform:[[:space:]]+$platform\$" <<<"$manifest" || {
+              echo "::error::$REPOSITORY:$VERSION has no $platform image."
+              exit 1
+            }
+          done
+      # Runners pull it without signing in, and GitHub makes a new package private on its first
+      # push: until it is public, no server takes screenshots (they fail quietly). Said before
+      # Publish is approved, so it can be changed first.
+      - name: Anyone can pull it
+        env:
+          REPOSITORY: ${{ needs.version.outputs.repository }}-shot
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          docker logout ghcr.io
+          if ! docker buildx imagetools inspect "$REPOSITORY:$VERSION" > /dev/null 2>&1; then
+            echo "::warning::$REPOSITORY can't be pulled without signing in, so runners can't take screenshots. Make the package public in its settings on GitHub (Change visibility), then approve Publish."
+          fi
 
   runner:
     name: Runner binaries
@@ -322,7 +427,7 @@ jobs:
 
   publish:
     name: Publish
-    needs: [version, installer, runner, notices, deploys-suite]
+    needs: [version, installer, runner, notices, deploys-suite, shot-image-tag]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: release
