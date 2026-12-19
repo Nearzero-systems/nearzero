@@ -218,6 +218,15 @@ export class Router {
   /** Called when a hostname is released to ask Let's Encrypt. */
   onRequested: ((hostname: string) => void) | null = null;
   /**
+   * Work that needs the router stopped (editing its certificate store), done only when the runner
+   * creates, replaces, restarts or starts the router for a reason of its own: while it is
+   * stopped, just before it starts again. Nothing ever restarts the router for it, and `run`
+   * failing never keeps the router from starting. Set by domains/retired.ts (spec 33.1).
+   */
+  beforeStart: { pending(): boolean; run(): Promise<void> } | null = null;
+  /** Told the hostnames of each route written (domains/retired.ts: an address in use again). */
+  onRouted: ((hostnames: readonly string[]) => Promise<void>) | null = null;
+  /**
    * Whether the router writes its request log (spec 13.1): one JSON line per request, without
    * buffering, into `access-log/` of the router folder. Set by access-log/runtime.ts; changing it
    * changes the router's fingerprint, so the next ensure recreates it.
@@ -555,6 +564,7 @@ export class Router {
     if (current && unchanged) {
       if (!current.State.Running) {
         this.#log.info("starting the router");
+        await this.#beforeStart();
         try {
           await this.#docker.startContainer(ROUTER_CONTAINER);
         } catch (error) {
@@ -573,9 +583,7 @@ export class Router {
       } else if (ownerChanged) {
         // Traefik opens its certificate store at start; it couldn't before.
         this.#log.info("restarting the router so it can use its certificate store");
-        await this.#docker.call("POST", `/containers/${ROUTER_CONTAINER}/restart`, {
-          query: { t: 10 },
-        });
+        await this.#restart();
       }
       this.#running = true;
       this.#image = current.Config.Image;
@@ -644,6 +652,38 @@ export class Router {
     }
   }
 
+  /**
+   * The work waiting for a stopped router ({@link beforeStart}). Its failure is logged and the
+   * router starts anyway.
+   */
+  async #beforeStart(): Promise<void> {
+    const work = this.beforeStart;
+    if (!work?.pending()) return;
+    try {
+      await work.run();
+    } catch (error) {
+      this.#log.warn("the work before the router starts failed; it starts anyway", {
+        reason: (error as Error).message,
+      });
+    }
+  }
+
+  /**
+   * Restarts the router. With work waiting for a stopped router, it is stopped, the work done
+   * and the router started; otherwise Docker restarts it as before.
+   */
+  async #restart(): Promise<void> {
+    if (!this.beforeStart?.pending()) {
+      await this.#docker.call("POST", `/containers/${ROUTER_CONTAINER}/restart`, {
+        query: { t: 10 },
+      });
+      return;
+    }
+    await this.#docker.stopContainer(ROUTER_CONTAINER, 10);
+    await this.#beforeStart();
+    await this.#docker.startContainer(ROUTER_CONTAINER);
+  }
+
   /** Who holds the router's UDP port now, or null when it is free. */
   #udpHolder(): Promise<string | null> {
     return udpPortHolder(this.#docker, {
@@ -661,6 +701,8 @@ export class Router {
    */
   async #createAndStart(config: Record<string, unknown>): Promise<void> {
     await this.#docker.createContainer(ROUTER_CONTAINER, config);
+    // Created, not started; a router it replaces is stopped by now.
+    await this.#beforeStart();
     try {
       await this.#start(ROUTER_CONTAINER);
     } catch (error) {
@@ -807,6 +849,7 @@ export class Router {
         if (!route.hostnames.includes(hostname)) this.#holds.delete(hostname);
       }
       this.#routes.set(route.key, route);
+      await this.onRouted?.(route.hostnames);
       if (await this.#writeRoute(route)) written.push(route.key);
     }
     await this.#writeFirewall();

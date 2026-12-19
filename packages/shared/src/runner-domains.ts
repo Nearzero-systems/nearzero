@@ -34,6 +34,14 @@ export const domainCommandSchemas = {
    * About Nearzero (spec 10.1, 10.9). Saved by the runner; a change recreates the router.
    */
   "certificates.contact": z.object({ email: z.string().trim().max(254) }),
+  /**
+   * Addresses Nearzero gave a pull request preview and took away (spec 33.1), sent once the
+   * preview is off the server. The runner keeps them in its state folder and, the next time it
+   * restarts or recreates the router for a reason of its own, takes their certificates out of the
+   * router's store while the router is stopped. It never restarts the router for this. Runners
+   * from 1.4.5 and before answer "unsupported", and the certificate stays.
+   */
+  "certificates.retire": z.object({ hostnames: z.array(hostname).min(1).max(100) }),
   /** Makes the router hold exactly these uploaded certificates (and use them for their names). */
   "certificates.uploads": z.object({
     certificates: z
@@ -68,6 +76,17 @@ export const storedCertificateSchema = z.object({
   issuer: z.string(),
 });
 export type StoredCertificate = z.infer<typeof storedCertificateSchema>;
+
+/**
+ * What `certificates.retire` answers: the names kept for the router's next planned restart,
+ * those left out because a route on the server uses them now, and how many names wait in all.
+ */
+export const retiredCertificatesAnswerSchema = z.object({
+  retired: z.array(z.string()),
+  inUse: z.array(z.string()),
+  waiting: z.number(),
+});
+export type RetiredCertificatesAnswer = z.infer<typeof retiredCertificatesAnswerSchema>;
 
 /** What the runner knows about one hostname's Let's Encrypt attempts. */
 export const attemptRecordSchema = z.object({
