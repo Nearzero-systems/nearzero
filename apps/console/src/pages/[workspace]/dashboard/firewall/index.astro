@@ -1,108 +1,68 @@
 ---
 import FirewallFrame from "../../../../components/firewall/FirewallFrame.astro";
-import EmptyState from "../../../../components/ui/EmptyState.astro";
 import Icon from "../../../../components/ui/Icon.astro";
-import TableWrap from "../../../../components/ui/TableWrap.astro";
-import {
-  changesCount,
-  FIREWALL_RANGES,
-  firewallChecks,
-  fullCount,
-  listText,
-  NO_COUNTS_NOTE,
-  NOT_AVAILABLE,
-  ruleChanges,
-  shortCount,
-} from "../../../../lib/firewall.ts";
+import StatusPill from "../../../../components/ui/StatusPill.astro";
+import { firewallChecks, listText, shortCount } from "../../../../lib/firewall.ts";
 import { firewallPage } from "../../../../lib/firewall-page.ts";
-import { chartHtml } from "../../../../lib/line-chart.ts";
 
-// Firewall → Overview: the six checks every request meets on the chosen server, in order, with
-// what each stopped; where addresses come from; requests per hour, reached and stopped; the most
-// stopped addresses (Block, Unblock), the most refused paths, and what was stopped on each
-// server. The firewall doesn't count requests yet (spec 37.2): each place says so.
+// Firewall → Overview (spec 37.2, 44.2): how a request is checked on the chosen server, step by
+// step, each check with its switch state and a link to where it is set (and, once the server
+// counts requests, what it stopped). What the firewall saw over time is on Traffic (44.6).
 const page = await firewallPage(Astro, "overview");
 if (page instanceof Response) return page;
-const { server, servers, state } = page;
+const { state } = page;
 const counts = state?.counts ?? null;
 const checks = state ? firewallChecks(state) : [];
-const changes = state ? ruleChanges(state.published, state.draft) : [];
 const rangeText = { "1h": "the last hour", "24h": "the last 24 hours", "7d": "the last 7 days" }[
   page.range
 ];
 // On the Nearzero host the domains are this workspace's only; its router serves others too.
-const headline = server
-  ? `${server.name}${page.domains.length > 0 ? ` · ${listText(page.domains)}${page.domainsInWorkspace ? " in this workspace" : ""}` : ""}`
-  : "";
-const chart = counts
-  ? chartHtml(
-      {
-        xs: counts.chart.xs,
-        unit: "count",
-        xLabel: counts.chart.xLabel,
-        series: [
-          { label: "Reached apps", values: counts.chart.reached, tone: "accent" },
-          { label: "Stopped", values: counts.chart.stopped, tone: "danger" },
-        ],
-      },
-      counts.chart.label,
-    )
-  : "";
-const topPath = counts?.paths[0]?.requests ?? 1;
-const pathsTotal = counts ? counts.byCheck[3] : null;
-const serverCounts = servers.map((item) => ({
-  ...item,
-  stopped: counts ? (counts.servers[item.id] ?? null) : null,
-}));
-const topServer = Math.max(1, ...serverCounts.map((item) => item.stopped ?? 0));
-const quiet = serverCounts
-  .filter((item) => counts && item.stopped === null)
-  .map((item) => item.name);
+const where =
+  page.domains.length > 0
+    ? `${listText(page.domains)}${page.domainsInWorkspace ? " in this workspace" : ""}`
+    : "this server's apps";
+const stateLabels = { on: "On", off: "Off", always: "Always on" } as const;
 ---
 
 <FirewallFrame page={page}>
-  {server && state && (
+  {page.server && state && (
     <div class="nz-body nz-fw-body">
-      <section class="nz-card nz-fw-summary" aria-labelledby="nz-fw-summary-title">
-        <div class="nz-fw-summary-head">
-          <div class="min-w-0">
-            <h2 class="nz-fw-card-title" id="nz-fw-summary-title">{headline}</h2>
-            <p class="nz-dim">
-              {counts
-                ? `${fullCount(counts.stopped)} of ${shortCount(counts.total)} requests stopped in ${rangeText}, checked in this order.`
-                : `Every request is checked in this order. ${NO_COUNTS_NOTE}`}
-            </p>
-          </div>
-          {(changes.length > 0 || counts) && (
-            <div class="nz-fw-summary-actions">
-              {changes.length > 0 && (
-                <a class="nz-fw-changes" href={page.href("rules")}>{changesCount(changes)}</a>
-              )}
-              {counts && (
-                <nav class="nz-segmented nz-range-group" aria-label="Range">
-                  {FIREWALL_RANGES.map((item) => (
-                    <a
-                      class="nz-segment"
-                      href={page.href("overview", { server: server.id === servers[0]?.id ? undefined : server.id, range: item.value === "24h" ? undefined : item.value })}
-                      data-active={item.value === page.range ? "true" : undefined}
-                      aria-current={item.value === page.range ? "page" : undefined}
-                    >
-                      {item.label}
-                    </a>
-                  ))}
-                </nav>
-              )}
-            </div>
-          )}
+      <section class="nz-card nz-fw-path" aria-labelledby="nz-fw-path-title">
+        <div class="nz-fw-card-head">
+          <h2 class="nz-fw-card-title" id="nz-fw-path-title">How requests are checked</h2>
+          <p class="nz-dim">
+            Every request to {where} meets these checks in order. The first one that stops it ends
+            it, so the rest never see it.
+            {counts && (
+              <>
+                {" "}The counts are from {rangeText};{" "}
+                <a class="nz-text-link" href={page.href("traffic", { range: page.range === "24h" ? undefined : page.range })}>Traffic</a> has them over time.
+              </>
+            )}
+          </p>
         </div>
         <ol class="nz-fw-checks" aria-label="Checks, in order">
           {checks.map((check) => (
-            <li class="nz-fw-check" data-last={check.step === 6 ? "true" : undefined}>
-              <p class="nz-fw-check-name"><span class="nz-fw-step">{check.step}</span>{check.name}</p>
-              <p class="nz-fw-check-sub nz-dim">{check.sub}</p>
-              <p class="nz-fw-check-value">
-                <strong>{shortCount(check.value)}</strong> <span class="nz-dim">{check.verb}</span>
+            <li class="nz-fw-check" data-state={check.state}>
+              <div class="nz-fw-check-top">
+                <span class="nz-fw-step" aria-hidden="true">{check.step}</span>
+                {check.state !== "end" && (
+                  <StatusPill kind="text" status={check.state === "off" ? "idle" : "ok"} label={stateLabels[check.state]} />
+                )}
+              </div>
+              <p class="nz-fw-check-name">
+                {check.section ? (
+                  <a class="nz-fw-check-link" href={page.href(check.section)}>{check.name}</a>
+                ) : (
+                  check.name
+                )}
               </p>
+              <p class="nz-fw-check-sub">{check.sub}</p>
+              {counts && (
+                <p class="nz-fw-check-value">
+                  <strong>{shortCount(check.value)}</strong> <span class="nz-dim">{check.verb}</span>
+                </p>
+              )}
               {check.step < 6 && <Icon name="chevron-right" class="nz-fw-check-next" />}
             </li>
           ))}
@@ -119,103 +79,6 @@ const quiet = serverCounts
         </p>
       </section>
 
-      <section class="nz-card nz-fw-chart" aria-labelledby="nz-fw-chart-title">
-        <h2 class="nz-fw-card-title" id="nz-fw-chart-title">{counts?.chart.label ?? "Requests per hour"}</h2>
-        {counts ? <Fragment set:html={chart} /> : <p class="nz-dim nz-fw-none">{NO_COUNTS_NOTE}</p>}
-      </section>
-
-      <div class="nz-fw-grid">
-        <section class="nz-card nz-fw-top" aria-labelledby="nz-fw-top-title">
-          <h2 class="nz-fw-card-title" id="nz-fw-top-title">Most stopped addresses</h2>
-          {counts && counts.addresses.length > 0 ? (
-            <TableWrap label="Most stopped addresses" class="nz-table-wrap--flush nz-fw-top-table">
-              <thead>
-                <tr>
-                  <th scope="col">Address</th>
-                  <th scope="col">Country</th>
-                  <th scope="col" class="nz-fw-num">Requests</th>
-                  <th scope="col">Stopped by</th>
-                  <th scope="col" class="nz-col-actions"><span class="nz-visually-hidden">Action</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {counts.addresses.map((row) => (
-                  <tr data-fw-address-row={row.address}>
-                    <td class="nz-code">{row.address}</td>
-                    <td>{row.country}</td>
-                    <td class="nz-fw-num">{fullCount(row.requests)}</td>
-                    <td class="nz-dim" data-fw-stopped-by data-was={row.stoppedBy}>{row.blocked ? "Blocked address" : row.stoppedBy}</td>
-                    <td class="nz-col-actions">
-                      <button
-                        type="button"
-                        class="nz-btn nz-btn--outline"
-                        data-fw-block={row.address}
-                        data-blocked={row.blocked ? "true" : "false"}
-                        disabled={!page.sample}
-                        title={page.sample ? undefined : NOT_AVAILABLE}
-                      >
-                        {row.blocked ? "Unblock" : "Block"}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </TableWrap>
-          ) : (
-            <EmptyState title="No stopped addresses yet" text={NO_COUNTS_NOTE} class="nz-fw-empty" />
-          )}
-        </section>
-
-        <section class="nz-card nz-fw-paths" aria-labelledby="nz-fw-paths-title">
-          <h2 class="nz-fw-card-title" id="nz-fw-paths-title">Most refused paths</h2>
-          {counts && counts.paths.length > 0 ? (
-            <>
-              <ol class="nz-busy-hosts">
-                {counts.paths.map((item) => (
-                  <li>
-                    <span class="nz-busy-host">
-                      <span class="nz-code nz-truncate">{item.path}</span>
-                      <span class="nz-dim">{fullCount(item.requests)}</span>
-                      <span class="nz-busy-host-bar" style={`--share:${Math.max(2, Math.round((item.requests / topPath) * 100))}%`} aria-hidden="true"></span>
-                    </span>
-                  </li>
-                ))}
-              </ol>
-              <p class="nz-dim nz-fw-foot">{fullCount(pathsTotal)} in all, answered 404.</p>
-            </>
-          ) : (
-            <p class="nz-dim nz-fw-none">None yet. Scanner paths are answered 404 once that rule is on.</p>
-          )}
-        </section>
-
-        <section class="nz-card nz-fw-each" aria-labelledby="nz-fw-each-title">
-          <h2 class="nz-fw-card-title" id="nz-fw-each-title">Stopped on each server</h2>
-          <ol class="nz-busy-hosts">
-            {serverCounts.map((item) => (
-              <li>
-                <a class="nz-busy-host" href={page.href("overview", { server: item.id === servers[0]?.id ? undefined : item.id, range: page.sample && page.range !== "24h" ? page.range : undefined })} aria-current={item.id === server.id ? "page" : undefined}>
-                  <span class="nz-fw-each-name">
-                    <span class="nz-truncate">{item.name}</span>
-                    {item.id === server.id && <span class="nz-pill" data-kind="label">Viewing</span>}
-                  </span>
-                  <span class="nz-dim">{fullCount(item.stopped)}</span>
-                  {item.stopped !== null && (
-                    <span class="nz-busy-host-bar" style={`--share:${Math.max(2, Math.round((item.stopped / topServer) * 100))}%`} aria-hidden="true"></span>
-                  )}
-                </a>
-              </li>
-            ))}
-          </ol>
-          <p class="nz-dim nz-fw-foot">
-            Rules are set per server.
-            {counts
-              ? quiet.length > 0
-                ? ` ${listText(quiet)} ${quiet.length === 1 ? "has" : "have"} no domains, so nothing reaches ${quiet.length === 1 ? "it" : "them"}.`
-                : ""
-              : ` ${NO_COUNTS_NOTE}`}
-          </p>
-        </section>
-      </div>
     </div>
   )}
 </FirewallFrame>

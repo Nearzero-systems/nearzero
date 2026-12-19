@@ -2,20 +2,27 @@ import type { FirewallConfig, FirewallView } from "@nearzero/shared";
 import {
   addressRowHtml,
   blankRule,
+  canDelete,
   draftChanges,
   draftChangesText,
   type FirewallAddress,
   type FirewallClientData,
   type FirewallRule,
+  hasAddress,
   inList,
+  inRunOrder,
   isAddressOrRange,
+  isRuleDomain,
+  isScannerPath,
   KIND_LABELS,
   NO_COUNTS_NOTE,
   plural,
   type RuleKind,
   ruleChanges,
+  ruleProblem,
   ruleRowHtml,
   ruleToConfig,
+  SCANNER_PATH_HINT,
 } from "../lib/firewall.ts";
 import { iconSvg } from "../lib/icons.ts";
 import { asApiError, callApi, refreshPage } from "./api.ts";
@@ -214,13 +221,15 @@ function renderRules(page: RulesPage): void {
   const changes = ruleChanges(data.published, data.draft);
   const rows = page.root.querySelector<HTMLElement>("[data-fw-rows]");
   if (rows) {
-    rows.innerHTML = data.draft
+    rows.innerHTML = inRunOrder(data.draft)
       .map((rule, index) =>
         ruleRowHtml(rule, index + 1, {
           editable: data.editable,
           blocked: data.blocked,
           serverAddress: data.serverAddress,
           change: changes.find((item) => item.id === rule.id)?.change,
+          counted: data.counted,
+          addressesHref: data.addressesHref,
         }),
       )
       .join("");
@@ -234,6 +243,40 @@ function renderRules(page: RulesPage): void {
     '.nz-fw-tabs a[href*="/firewall/rules"] .nz-count',
   );
   if (tab) tab.textContent = String(data.draft.length);
+  const count = page.root.querySelector("[data-fw-rule-count]");
+  if (count) count.textContent = String(data.draft.length);
+}
+
+/**
+ * Delete rule (a rule New rule adds): it leaves the draft, so Discard brings it back and Publish
+ * takes it off the server. The focus goes to the rule now in its place, else New rule.
+ */
+function deleteRule(page: RulesPage, id: string): void {
+  if (!page.data.editable) return;
+  const shown = inRunOrder(page.data.draft);
+  const index = shown.findIndex((rule) => rule.id === id);
+  const rule = shown[index];
+  if (!rule || !canDelete(rule)) return;
+  page.data.draft = page.data.draft.filter((item) => item.id !== id);
+  if (page.editing?.rule.id === id) closeEditor(page);
+  else renderRules(page);
+  const rest = inRunOrder(page.data.draft);
+  const next = rest[index] ?? rest[index - 1];
+  const focus =
+    (next
+      ? page.root.querySelector<HTMLElement>(
+          `[data-fw-rule="${CSS.escape(next.id)}"] [popovertarget]`,
+        )
+      : null) ?? page.root.querySelector<HTMLElement>("[data-fw-new]");
+  focus?.focus();
+  void saveDraft(
+    (draft) => {
+      draft.rules = page.data.draft.map(ruleToConfig);
+    },
+    page.data.published.some((item) => item.id === id)
+      ? `${rule.name} deleted. Publish to take it off ${frameState()?.serverName ?? "the server"}.`
+      : `${rule.name} deleted.`,
+  );
 }
 
 /** Saves the Rules page's rules as the draft's. */
@@ -316,7 +359,7 @@ function removeChip(chip: Element): void {
 
 /**
  * After a list row's Remove: the focus goes to the row now in its place, else the one before,
- * else `fallback` (the field that adds to the list).
+ * else `fallback` (the field that adds to the list). Rows a filter hides are passed over.
  */
 function focusAfterRemove(
   rows: Element | null | undefined,
@@ -324,11 +367,15 @@ function focusAfterRemove(
   index: number,
   fallback: HTMLElement | null | undefined,
 ): void {
-  const button = (at: number) =>
-    rows?.querySelector<HTMLButtonElement>(
-      `[data-fw-remove="${CSS.escape(list)}"][data-index="${at}"]:not(:disabled)`,
-    ) ?? null;
-  (button(index) ?? button(index - 1) ?? fallback)?.focus();
+  const shown = Array.from(
+    rows?.querySelectorAll<HTMLButtonElement>(
+      `[data-fw-remove="${CSS.escape(list)}"]:not(:disabled)`,
+    ) ?? [],
+  ).filter((button) => !button.closest("[hidden]"));
+  const at = (button: HTMLButtonElement) => Number(button.dataset.index);
+  const after = shown.find((button) => at(button) >= index);
+  const before = [...shown].reverse().find((button) => at(button) < index);
+  (after ?? before ?? fallback)?.focus();
 }
 
 function renderEditorAddresses(page: RulesPage): void {
@@ -383,9 +430,18 @@ function testedText(page: RulesPage, rule: FirewallRule, isNew: boolean): string
   return `${refused} ${fromList === 0 ? "None came from an address in the list." : `${plural(fromList, "came", "came")} from addresses in the list.`}`;
 }
 
+/** What each kind New rule offers does, under its dropdown. */
+const KIND_HINTS: Partial<Record<RuleKind, string>> = {
+  "allow-only": "Only the addresses you list may open the domains you pick.",
+  "rate-limit": "Slows any one address that sends too many requests a second.",
+  "at-once": "Caps how many requests one address may have open at the same time.",
+};
+
 function showGroups(editor: HTMLElement, kind: RuleKind, isNew: boolean): void {
   const shown = new Set(GROUPS[kind]);
   if (isNew) shown.add("kind");
+  const kindHint = editor.querySelector("[data-fw-kind-hint]");
+  if (kindHint) kindHint.textContent = KIND_HINTS[kind] ?? "";
   for (const group of editor.querySelectorAll<HTMLElement>("[data-fw-group]")) {
     const name = group.dataset.fwGroup ?? "";
     if (group.hasAttribute("data-fw-lockout")) continue;
@@ -405,9 +461,10 @@ function fillEditor(page: RulesPage): void {
   const editing = page.editing;
   if (!editor || !editing) return;
   const { rule, isNew } = editing;
-  const order = isNew
-    ? page.data.draft.length + 1
-    : page.data.draft.findIndex((item) => item.id === rule.id) + 1;
+  const order =
+    inRunOrder(isNew ? [...page.data.draft, rule] : page.data.draft).findIndex(
+      (item) => item.id === rule.id,
+    ) + 1;
   const total = isNew ? page.data.draft.length + 1 : page.data.draft.length;
   const change = isNew
     ? "new"
@@ -455,6 +512,7 @@ function openEditor(page: RulesPage, rule: FirewallRule, isNew: boolean): void {
   if (!editor) return;
   page.editing = { rule: clone(rule), isNew };
   fillEditor(page);
+  editorError(page, null);
   editor.hidden = false;
   page.root.querySelector("[data-fw-layout]")?.setAttribute("data-editing", "true");
   document.documentElement.toggleAttribute("data-fw-editing", true);
@@ -484,6 +542,15 @@ function closeEditor(page: RulesPage): void {
   back?.focus();
 }
 
+/** The line under the editor's fields: why the rule can't be saved, or nothing. */
+function editorError(page: RulesPage, problem: string | null): void {
+  const editor = editorOf(page);
+  const error = editor ? field(editor, "[data-fw-editor-error]") : null;
+  if (!error) return;
+  error.textContent = problem ?? "";
+  error.hidden = !problem;
+}
+
 function readEditor(page: RulesPage): FirewallRule | null {
   const editor = editorOf(page);
   const editing = page.editing;
@@ -510,17 +577,8 @@ function saveEditor(page: RulesPage): void {
   const editing = page.editing;
   const editor = editorOf(page);
   if (!rule || !editing || !editor || !page.data.editable) return;
-  const error = field(editor, "[data-fw-editor-error]");
-  const problem =
-    rule.kind === "allow-only" && rule.domains.length === 0
-      ? "Pick at least one domain for this rule."
-      : rule.kind === "allow-only" && rule.addresses.length === 0
-        ? "Add at least one address, or everyone is refused."
-        : null;
-  if (error) {
-    error.textContent = problem ?? "";
-    error.hidden = !problem;
-  }
+  const problem = ruleProblem(rule);
+  editorError(page, problem);
   if (problem) return;
   if (editing.isNew) {
     page.data.draft.push(rule);
@@ -542,14 +600,14 @@ function addChip(editor: HTMLElement, input: HTMLInputElement): boolean {
   let problem: string | null = null;
   if (name === "domains") {
     value = raw.toLowerCase();
-    if (!/^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(value))
+    if (!isRuleDomain(value) || !value.includes("."))
       problem = "Enter a domain, like app.example.com.";
   } else if (name === "countries") {
     value = raw.toUpperCase();
-    if (!/^[A-Z]{2}$/.test(value)) problem = "Enter a two-letter country code, like NL.";
+    if (!/^[A-Z]{2}$/.test(value)) problem = "Enter a two letter country code, like NL.";
   } else if (name === "paths") {
     if (!value.startsWith("/")) value = `/${value}`;
-    if (/\s/.test(value)) problem = "A path has no spaces.";
+    if (!isScannerPath(value)) problem = SCANNER_PATH_HINT;
   }
   if (error) {
     error.textContent = problem ?? "";
@@ -575,7 +633,7 @@ function addAllowed(page: RulesPage): void {
     return;
   }
   const problem = isAddressOrRange(value)
-    ? rule.addresses.some((entry) => entry.value === value)
+    ? hasAddress(rule.addresses, value)
       ? "That address is in the list already."
       : null
     : "Enter an address or a range, like 192.0.2.10 or 198.51.100.0/24.";
@@ -632,10 +690,26 @@ function renderList(root: HTMLElement, data: ListsData, name: "blocked" | "allow
       : `<li class="nz-fw-address nz-fw-address--empty nz-dim">${rows.dataset.empty ?? ""}</li>`;
   const count = section.querySelector("[data-fw-list-count]");
   if (count) count.textContent = String(entries.length);
+  filterList(section);
   const tab = document.querySelector<HTMLElement>(
     '.nz-fw-tabs a[href*="/firewall/addresses"] .nz-count',
   );
   if (tab) tab.textContent = String(data.blocked.length + data.allowed.length);
+}
+
+/** A list's filter (shown on long lists): rows whose address or note has the text. */
+function filterList(section: Element): void {
+  const input = section.querySelector<HTMLInputElement>("[data-fw-filter]");
+  if (!input) return;
+  const query = input.value.trim().toLowerCase();
+  const rows = section.querySelectorAll<HTMLElement>("[data-fw-list-rows] > [data-search]");
+  let shown = 0;
+  for (const row of rows) {
+    row.hidden = query !== "" && !(row.dataset.search ?? "").includes(query);
+    if (!row.hidden) shown++;
+  }
+  const none = section.querySelector<HTMLElement>("[data-fw-filter-none]");
+  if (none) none.hidden = shown > 0 || rows.length === 0;
 }
 
 // ---------- Wiring
@@ -649,6 +723,12 @@ function onClick(event: MouseEvent): void {
     const page = rulesPage(edit);
     const rule = page?.data.draft.find((item) => item.id === edit.dataset.fwEdit);
     if (page && rule) openEditor(page, rule, false);
+    return;
+  }
+  const remove = target.closest<HTMLElement>("[data-fw-delete]");
+  if (remove) {
+    const page = rulesPage(remove);
+    if (page) deleteRule(page, remove.dataset.fwDelete ?? "");
     return;
   }
   if (target.closest("[data-fw-new]")) {
@@ -679,11 +759,11 @@ function onClick(event: MouseEvent): void {
     if (page) renderLockout(page);
     return;
   }
-  const remove = target.closest<HTMLButtonElement>("[data-fw-remove]");
-  if (remove && !remove.disabled) {
-    const index = Number(remove.dataset.index);
-    if (remove.dataset.fwRemove === "rule") {
-      const page = rulesPage(remove);
+  const removeAddress = target.closest<HTMLButtonElement>("[data-fw-remove]");
+  if (removeAddress && !removeAddress.disabled) {
+    const index = Number(removeAddress.dataset.index);
+    if (removeAddress.dataset.fwRemove === "rule") {
+      const page = rulesPage(removeAddress);
       const editor = page ? editorOf(page) : null;
       page?.editing?.rule.addresses.splice(index, 1);
       if (page) renderEditorAddresses(page);
@@ -695,8 +775,8 @@ function onClick(event: MouseEvent): void {
       );
       return;
     }
-    const found = listsOf(remove);
-    const name = remove.dataset.fwRemove === "allowed" ? "allowed" : "blocked";
+    const found = listsOf(removeAddress);
+    const name = removeAddress.dataset.fwRemove === "allowed" ? "allowed" : "blocked";
     if (found?.data.editable) {
       found.data[name].splice(index, 1);
       renderList(found.root, found.data, name);
@@ -716,6 +796,15 @@ function onClick(event: MouseEvent): void {
     const page = rulesPage(toggle);
     const rule = page?.data.draft.find((item) => item.id === toggle.dataset.fwToggle);
     if (!page || !rule || !page.data.editable) return;
+    // Turning on a rule that isn't ready (an allow list with no domain, scanner paths with no
+    // path) would be refused when saved: the editor opens on it instead, saying what it needs.
+    const problem = toggle.checked ? ruleProblem({ ...rule, on: true }) : null;
+    if (problem) {
+      toggle.checked = false;
+      openEditor(page, { ...rule, on: true }, false);
+      editorError(page, problem);
+      return;
+    }
     rule.on = toggle.checked;
     renderRules(page);
     page.root.querySelector<HTMLElement>(`[data-fw-toggle="${CSS.escape(rule.id)}"]`)?.focus();
@@ -874,7 +963,7 @@ function onSubmit(event: SubmitEvent): void {
     const error = form.parentElement?.querySelector<HTMLElement>("[data-fw-add-error]");
     const problem = !isAddressOrRange(value)
       ? "Enter an address or a range, like 192.0.2.10 or 198.51.100.0/24."
-      : found.data[addTo].some((entry) => entry.value === value)
+      : hasAddress(found.data[addTo], value)
         ? "That address is in the list already."
         : null;
     if (error) {
@@ -884,6 +973,11 @@ function onSubmit(event: SubmitEvent): void {
     if (problem) return;
     found.data[addTo].unshift({ value, note });
     form.reset();
+    // The new address shows even when a filter is on: the filter is cleared for it.
+    const filter = found.root.querySelector<HTMLInputElement>(
+      `[data-fw-list="${addTo}"] [data-fw-filter]`,
+    );
+    if (filter) filter.value = "";
     renderList(found.root, found.data, addTo);
     saveLists(found.data);
     return;
@@ -987,6 +1081,10 @@ export function initFirewall(): void {
   document.addEventListener("input", (event) => {
     const input = event.target as HTMLElement | null;
     if (input?.matches?.("[data-fw-address-value]")) input.removeAttribute("aria-invalid");
+    if (input?.matches?.("[data-fw-filter]")) {
+      const section = input.closest("[data-fw-list]");
+      if (section) filterList(section);
+    }
   });
   // Leaving the page with the editor open (on a phone it covers the page) lets the page scroll.
   document.addEventListener("astro:after-swap", () =>

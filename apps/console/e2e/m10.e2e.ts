@@ -752,7 +752,13 @@ describe("M10 through the console", () => {
     );
     expect(labels).toContain("Analytics");
     expect(labels).toContain("Firewall");
-    for (const path of ["firewall", "firewall/rules", "firewall/addresses", "firewall/settings"]) {
+    for (const path of [
+      "firewall",
+      "firewall/traffic",
+      "firewall/rules",
+      "firewall/addresses",
+      "firewall/settings",
+    ]) {
       const response = await page.goto(`${stack.consoleUrl}/acme/dashboard/${path}`);
       expect(response?.status(), path).toBe(200);
       expect((await page.locator("h1.nz-title").first().textContent())?.trim(), path).toBe(

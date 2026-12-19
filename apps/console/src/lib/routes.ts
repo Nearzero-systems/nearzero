@@ -119,9 +119,10 @@ export function servicePath(
   return dashboardPath(workspace, tab === "overview" ? base : `${base}/${tab}`);
 }
 
-/** Infrastructure → Firewall: its four tabs, each for one server (?server=). */
+/** Infrastructure → Firewall: its five tabs, each for one server (?server=). */
 export const FIREWALL_SECTIONS = [
   { key: "overview", label: "Overview", path: "" },
+  { key: "traffic", label: "Traffic", path: "traffic" },
   { key: "rules", label: "Rules", path: "rules" },
   { key: "addresses", label: "Addresses", path: "addresses" },
   { key: "settings", label: "Settings", path: "settings" },

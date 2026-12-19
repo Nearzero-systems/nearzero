@@ -16,6 +16,7 @@ export * from "./bytes.ts";
 export * from "./countries.ts";
 export * from "./deploy-rules.ts";
 export * from "./email-address.ts";
+export * from "./firewall-rules.ts";
 export * from "./git-provider-rules.ts";
 export * from "./monitoring-rules.ts";
 export * from "./notification-rules.ts";

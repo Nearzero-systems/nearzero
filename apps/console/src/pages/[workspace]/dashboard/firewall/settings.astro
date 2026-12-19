@@ -4,11 +4,13 @@ import Button from "../../../../components/ui/Button.astro";
 import Field from "../../../../components/ui/Field.astro";
 import { listText, NO_EDIT, STRICT_DURATIONS } from "../../../../lib/firewall.ts";
 import { firewallPage } from "../../../../lib/firewall-page.ts";
+import { calendarTime } from "../../../../lib/time.ts";
 
 // Firewall → Settings: where the chosen server's router takes each visitor's address from (the
 // connection, or a proxy in front such as Cloudflare, trusted only from its address ranges), the
-// strict mode limits, and the defaults new rate limits start from. Save keeps them in the
-// server's draft; they apply on Publish (spec 37.2).
+// strict mode limits with whether it is on now (and the button that turns it on or off), and the
+// defaults new rate limits start from. Each part is a card with its title and words at the left
+// on wide screens; Save keeps them in the server's draft, and they apply on Publish (spec 37.2).
 const page = await firewallPage(Astro, "settings");
 if (page instanceof Response) return page;
 const { server, state } = page;
@@ -17,6 +19,7 @@ const source = state?.source;
 const proxied = [...new Set(page.proxied.map((item) => item.by))];
 const behind = (by: string) =>
   page.proxied.filter((item) => item.by === by).map((item) => item.hostname);
+const strictUntil = state?.view?.strictUntil ? new Date(state.view.strictUntil) : null;
 ---
 
 <FirewallFrame page={page}>
@@ -24,10 +27,11 @@ const behind = (by: string) =>
     <div class="nz-body nz-fw-body">
       <form class="nz-fw-settings" data-scripted data-fw-settings-form novalidate>
         <section class="nz-card nz-fw-setting" aria-labelledby="nz-fw-source-title">
-          <div class="nz-fw-list-head">
+          <div class="nz-fw-setting-head">
             <h2 class="nz-fw-card-title" id="nz-fw-source-title">Where addresses come from</h2>
             <p class="nz-dim">Blocked addresses, allow lists and limits all count by the visitor's address.</p>
           </div>
+          <div class="nz-fw-setting-body">
           <fieldset class="nz-fw-choices">
             <legend class="nz-visually-hidden">Where addresses come from</legend>
             <label class="nz-fw-choice">
@@ -86,12 +90,23 @@ const behind = (by: string) =>
               {proxied.map((by) => `${listText(behind(by))} ${behind(by).length === 1 ? "points" : "point"} through ${by}.`).join(" ")}
             </p>
           )}
+          </div>
         </section>
 
-        <section class="nz-card nz-fw-setting" aria-labelledby="nz-fw-strict-title">
-          <div class="nz-fw-list-head">
-            <h2 class="nz-fw-card-title" id="nz-fw-strict-title">Strict mode</h2>
+        <section class="nz-card nz-fw-setting" aria-labelledby="nz-fw-strict-card-title">
+          <div class="nz-fw-setting-head">
+            <h2 class="nz-fw-card-title" id="nz-fw-strict-card-title">Strict mode</h2>
             <p class="nz-dim">The limits every domain on {server.name} gets while strict mode is on. Allowed addresses are left alone.</p>
+          </div>
+          <div class="nz-fw-setting-body">
+          <div class="nz-fw-strict-now" data-on={strictUntil ? "true" : undefined}>
+            <p>
+              <span class="nz-fw-strict-dot" aria-hidden="true"></span>
+              {strictUntil
+                ? `On now, until ${calendarTime(strictUntil, new Date())}. It turns itself off then.`
+                : "Off. Turn it on while something floods the server; it applies at once."}
+            </p>
+            <Button variant="outline" data-dialog-open="nz-fw-strict" disabled={!editable} title={editable ? undefined : NO_EDIT}>{strictUntil ? "Turn off" : "Turn on now"}</Button>
           </div>
           <div class="nz-fw-pair nz-fw-triple">
             <Field id="nz-fw-strict-second" name="strictPerSecond" label="Requests a second" type="number" min="1" max="10000" inputmode="numeric" value={String(state.strict.perSecond)} hint="Per address." />
@@ -104,26 +119,29 @@ const behind = (by: string) =>
               options={STRICT_DURATIONS.map((item) => ({ value: String(item.minutes), label: item.label, selected: item.minutes === state.strict.minutes }))}
             />
           </div>
+          </div>
         </section>
 
         <section class="nz-card nz-fw-setting" aria-labelledby="nz-fw-defaults-title">
-          <div class="nz-fw-list-head">
+          <div class="nz-fw-setting-head">
             <h2 class="nz-fw-card-title" id="nz-fw-defaults-title">Rate limit defaults</h2>
-            <p class="nz-dim">What a new Rate limit or Requests at once rule starts with. Rules keep their own once saved.</p>
+            <p class="nz-dim">What a new Rate limit or Requests at once rule starts with. Rules keep their own once saved. Over a limit, a request is answered 429 Too Many Requests.</p>
           </div>
+          <div class="nz-fw-setting-body">
           <div class="nz-fw-pair nz-fw-triple">
             <Field id="nz-fw-default-second" name="perSecond" label="Requests a second" type="number" min="1" max="10000" inputmode="numeric" value={String(state.defaults.perSecond)} hint="Per address." />
             <Field id="nz-fw-default-burst" name="burst" label="Burst" type="number" min="1" max="100000" inputmode="numeric" value={String(state.defaults.burst)} hint="Allowed at once before it slows." />
             <Field id="nz-fw-default-once" name="atOnce" label="Requests at once" type="number" min="1" max="10000" inputmode="numeric" value={String(state.defaults.atOnce)} hint="Per address." />
           </div>
-          <p class="nz-dim nz-fw-foot">Over a limit, a request is answered 429 Too Many Requests.</p>
+          </div>
         </section>
 
-        <p class="nz-dim nz-fw-foot">
-          Settings apply on Publish. Publishing a change to where addresses come from restarts the
-          server's router, so its apps don't answer for a few seconds.
-        </p>
-        <div class="nz-fw-save">
+        <div class="nz-card nz-fw-save">
+          <p class="nz-dim">
+            Saving adds these to the unpublished changes; they apply on Publish. Publishing a change
+            to where addresses come from restarts the server's router, so its apps don't answer for
+            a few seconds.
+          </p>
           <Button variant="primary" type="submit" disabled={!editable} title={editable ? undefined : NO_EDIT}>Save settings</Button>
         </div>
       </form>
