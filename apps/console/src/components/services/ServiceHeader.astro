@@ -13,19 +13,19 @@ import LiveAt from "./LiveAt.astro";
 import PendingChanges from "./PendingChanges.astro";
 
 /**
- * A service page's header (spec 6.2, 7.2, 8.2, 21.10, 21.15), as two strips: a 48px title strip
- * with a back chevron, the name (Space Grotesk 600 14px in every theme) and the actions at the
- * right, all outlined and text only (a database's Deploy is the filled grey button), then one strip
- * with the tabs. On phones the title row keeps the main action, Cancel and Visit (or Create URL);
- * Reload, Start, Stop and Terminal move under a More menu at its end. Every action asks "Confirm
- * action" first (client/deploys.ts). Visit opens the first hostname; Create
+ * A service page's header (spec 6.2, 7.2, 8.2, 21.10, 21.15, 42.1), as two strips: a 48px title
+ * strip with a back chevron, the name (Space Grotesk 600 14px in every theme) and, at the right,
+ * Visit (or Create URL) beside a ⋯ menu, then one strip with the tabs. The menu holds every other
+ * action, each with its icon, in groups: Cancel while a deploy runs; Deploy or Redeploy and
+ * Reload (redeploy); Start, Reload and Stop; Terminal. It is the same on every width. Every
+ * action asks "Confirm action" first (client/deploys.ts). Visit opens the first hostname; Create
  * URL gives the service a generated one when it has none and one can be generated. Below it, the
  * "Live at" banner shows once after the creation page or Create URL.
  *
- * With saved changes waiting for a deploy (spec 32.27c), Redeploy (a database's Deploy) becomes
- * the filled main button with a small dot, named "Redeploy (changes waiting)" for screen readers,
- * and the "changes waiting" banner shows under the strip. After a rollback, "Push deploys are
- * paused because you rolled back." shows there too, with Resume push deploys (spec 33.2).
+ * With saved changes waiting for a deploy (spec 32.27c) the ⋯ button carries a dot, its Redeploy
+ * (a database's Deploy) is named "Redeploy (changes waiting)" for screen readers, and the
+ * "changes waiting" banner under the strip offers Redeploy too. After a rollback, "Push deploys
+ * are paused because you rolled back." shows there, with Resume push deploys (spec 33.2).
  */
 interface Props {
   service: ServiceDetail;
@@ -49,16 +49,18 @@ const routable = isRoutable(service);
 const createUrl = routable && !visit && canGenerate && (hostnames?.canAdd ?? false);
 const labels = { deploy: "Deploy", redeploy: "Redeploy" } as const;
 const runtimeLabels = { start: "Start", stop: "Stop", reload: "Reload" } as const;
+const runtimeIcons = { start: "play", stop: "stop", reload: "refresh" } as const;
 const inProgress = service.deploy?.inProgress ?? null;
-// Saved changes wait for a deploy (spec 32.27c): the main action is the filled button.
+// Saved changes wait for a deploy (spec 32.27c): the menu's main action says so, and ⋯ has a dot.
 const waiting = hasPendingChanges(service) && actions.primary !== null;
 const primaryLabel = database ? "Deploy" : actions.primary ? labels[actions.primary] : "";
-const primaryVariant = waiting ? "primary" : database ? "secondary" : "outline";
 const cancel = service.can.deploy ? inProgress : null;
 const terminalLabel = database ? "Open Terminal" : "Terminal";
-// On phones the title row keeps the main action, Cancel and Visit; the rest sit under More.
-const extras = actions.redeploy || actions.runtime.length > 0 || actions.terminal;
+const deployGroup = actions.primary !== null || actions.redeploy;
+const runtimeGroup = actions.runtime.length > 0;
+const hasMenu = cancel !== null || deployGroup || runtimeGroup || actions.terminal;
 const moreId = `nz-service-more-${service.id}`;
+const moreLabel = `More actions for ${service.name}${waiting ? " (changes waiting)" : ""}`;
 ---
 
 <div class="nz-strip nz-strip--service nz-service-head nz-service-strip">
@@ -75,79 +77,12 @@ const moreId = `nz-service-more-${service.id}`;
   </div>
   <div class="nz-service-actions">
     {
-      actions.primary && (
-        <Button
-          variant={primaryVariant}
-          label={waiting ? (database ? "Deploy (changes waiting)" : PENDING_REDEPLOY_LABEL) : undefined}
-          data-service-action={actions.primary}
-          data-service-id={service.id}
-          data-confirm-text={confirmText(actions.primary, service, environment)}
-          data-confirm-label={primaryLabel}
-          data-changes-waiting={waiting ? "true" : undefined}
-          disabled={actions.busy}
-        >
-          {primaryLabel}
-          {waiting && <span class="nz-btn-dot" aria-hidden="true"></span>}
+      visit && (
+        <Button variant="primary" href={visit} target="_blank" class="nz-visit" aria-label={`Visit ${service.name}`}>
+          Visit
         </Button>
       )
     }
-    {
-      actions.redeploy && (
-        <Button
-          variant="outline"
-          class="nz-head-extra"
-          data-service-action="redeploy"
-          data-service-id={service.id}
-          data-confirm-text={confirmText("redeploy", service, environment)}
-          data-confirm-label="Reload (redeploy)"
-          disabled={actions.busy}
-        >
-          Reload (redeploy)
-        </Button>
-      )
-    }
-    {
-      actions.runtime.map((action) => (
-        <Button
-          variant="outline"
-          class="nz-head-extra"
-          data-service-action={action}
-          data-service-id={service.id}
-          data-confirm-text={confirmText(action, service, environment)}
-          data-confirm-label={runtimeLabels[action]}
-          data-confirm-danger={action === "stop" ? "true" : undefined}
-        >
-          {runtimeLabels[action]}
-        </Button>
-      ))
-    }
-    {
-      cancel && (
-        <Button
-          variant="outline"
-          data-service-action="cancel"
-          data-deployment-id={cancel.id}
-          data-confirm-text={confirmText("cancel", service, environment)}
-          data-confirm-label="Cancel deployment"
-          data-confirm-danger="true"
-        >
-          Cancel
-        </Button>
-      )
-    }
-    {
-      actions.terminal && (
-        <Button
-          variant="outline"
-          class="nz-head-extra"
-          data-terminal-open={service.id}
-          data-terminal-name={service.name}
-        >
-          {terminalLabel}
-        </Button>
-      )
-    }
-    {visit && <Button variant="outline" href={visit} target="_blank">Visit</Button>}
     {
       createUrl && (
         <Button variant="outline" data-create-url={service.id}>
@@ -156,31 +91,68 @@ const moreId = `nz-service-more-${service.id}`;
       )
     }
     {
-      extras && (
+      hasMenu && (
         <>
-          <Button
-            variant="icon"
-            icon="more"
-            label={`More actions for ${service.name}`}
-            popovertarget={moreId}
-            aria-haspopup="menu"
-            aria-expanded="false"
-            class="nz-head-more"
-          />
-          <Menu id={moreId} label={`More actions for ${service.name}`} placement="bottom-end">
+          <span class="nz-head-menu-wrap">
+            <Button
+              variant="icon"
+              icon="more"
+              label={moreLabel}
+              popovertarget={moreId}
+              aria-haspopup="menu"
+              aria-expanded="false"
+              class="nz-head-menu"
+              data-changes-waiting-menu={waiting ? "true" : undefined}
+            />
+            {waiting && <span class="nz-head-menu-dot" aria-hidden="true" />}
+          </span>
+          <Menu id={moreId} label={`Actions for ${service.name}`} placement="bottom-end" class="nz-head-actions">
+            {cancel && (
+              <MenuItem
+                icon="close"
+                danger
+                data-service-action="cancel"
+                data-deployment-id={cancel.id}
+                data-confirm-text={confirmText("cancel", service, environment)}
+                data-confirm-label="Cancel deployment"
+                data-confirm-danger="true"
+              >
+                Cancel deployment
+              </MenuItem>
+            )}
+            {cancel && (deployGroup || runtimeGroup || actions.terminal) && <hr class="nz-menu-sep" />}
+            {actions.primary && (
+              <MenuItem
+                icon="deployments"
+                class="nz-head-primary"
+                aria-label={waiting ? (database ? "Deploy (changes waiting)" : PENDING_REDEPLOY_LABEL) : undefined}
+                data-service-action={actions.primary}
+                data-service-id={service.id}
+                data-confirm-text={confirmText(actions.primary, service, environment)}
+                data-confirm-label={primaryLabel}
+                data-changes-waiting={waiting ? "true" : undefined}
+                disabled={actions.busy}
+              >
+                {primaryLabel}
+                {waiting && <span class="nz-menu-dot" aria-hidden="true" />}
+              </MenuItem>
+            )}
             {actions.redeploy && (
               <MenuItem
+                icon="refresh"
                 data-service-action="redeploy"
                 data-service-id={service.id}
                 data-confirm-text={confirmText("redeploy", service, environment)}
                 data-confirm-label="Reload (redeploy)"
-                aria-disabled={actions.busy ? "true" : undefined}
+                disabled={actions.busy}
               >
                 Reload (redeploy)
               </MenuItem>
             )}
+            {deployGroup && (runtimeGroup || actions.terminal) && <hr class="nz-menu-sep" />}
             {actions.runtime.map((action) => (
               <MenuItem
+                icon={runtimeIcons[action]}
                 danger={action === "stop"}
                 data-service-action={action}
                 data-service-id={service.id}
@@ -191,8 +163,9 @@ const moreId = `nz-service-more-${service.id}`;
                 {runtimeLabels[action]}
               </MenuItem>
             ))}
+            {runtimeGroup && actions.terminal && <hr class="nz-menu-sep" />}
             {actions.terminal && (
-              <MenuItem data-terminal-open={service.id} data-terminal-name={service.name}>
+              <MenuItem icon="terminal" data-terminal-open={service.id} data-terminal-name={service.name}>
                 {terminalLabel}
               </MenuItem>
             )}

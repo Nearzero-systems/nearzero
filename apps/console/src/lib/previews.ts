@@ -11,6 +11,7 @@ import { sourceFacts } from "./git-providers.ts";
 import type { PillStatus } from "./projects.ts";
 import { servicePath } from "./routes.ts";
 import { appSource, mountRows } from "./runtime-rules.ts";
+import type { Screenshot } from "./screenshots.ts";
 import { shortPastTime } from "./time.ts";
 
 /**
@@ -23,7 +24,8 @@ import { shortPastTime } from "./time.ts";
  * a production build) shows the sample below: example.com addresses only.
  */
 
-export type Preview = PreviewView;
+/** A pull request's preview, with its site's screenshot once the control plane gives one (spec 43). */
+export type Preview = PreviewView & { screenshot?: Screenshot | null };
 
 export const PREVIEW_STATUS: Record<PreviewState, { label: string; pill: PillStatus }> = {
   ready: { label: PREVIEW_STATE_LABELS.ready, pill: "ok" },
@@ -209,6 +211,7 @@ function sampleView(service: ServiceDetail, off: boolean): PreviewsResponse {
       title: "Checkout: Apple Pay button",
       state: "ready",
       headBranch: "feat/apple-pay",
+      screenshot: { takenAt: ago(100), width: 1280, height: 800 },
       lastDeployment: {
         id: "sample-d42",
         status: "active",

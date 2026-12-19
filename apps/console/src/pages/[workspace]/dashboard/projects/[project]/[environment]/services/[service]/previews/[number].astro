@@ -3,11 +3,13 @@ import OpenOnPhoneDialog from "../../../../../../../../../components/previews/Op
 import PreviewDeployment from "../../../../../../../../../components/previews/PreviewDeployment.astro";
 import PreviewDialogs from "../../../../../../../../../components/previews/PreviewDialogs.astro";
 import Button from "../../../../../../../../../components/ui/Button.astro";
+import CopyButton from "../../../../../../../../../components/ui/CopyButton.astro";
 import EmptyState from "../../../../../../../../../components/ui/EmptyState.astro";
 import Icon from "../../../../../../../../../components/ui/Icon.astro";
 import Menu from "../../../../../../../../../components/ui/Menu.astro";
 import MenuItem from "../../../../../../../../../components/ui/MenuItem.astro";
 import PageHead from "../../../../../../../../../components/ui/PageHead.astro";
+import SiteShot from "../../../../../../../../../components/ui/SiteShot.astro";
 import StatusPill from "../../../../../../../../../components/ui/StatusPill.astro";
 import AppShell from "../../../../../../../../../layouts/AppShell.astro";
 import ProjectLayout from "../../../../../../../../../layouts/ProjectLayout.astro";
@@ -24,11 +26,13 @@ import {
 } from "../../../../../../../../../lib/previews.ts";
 import { loadProjectPage, loadService } from "../../../../../../../../../lib/project-page.ts";
 import { projectsPath, servicePath } from "../../../../../../../../../lib/routes.ts";
+import { screenshotUrl } from "../../../../../../../../../lib/screenshots.ts";
 import { fullDate } from "../../../../../../../../../lib/time.ts";
 
-// A preview's own page (spec 33.1): back to the app's Previews tab, the preview's status, Open on
-// phone (a QR code of its address), Redeploy, Visit and Remove; its facts; and its last deploy
-// with a link to the log. A pull request that never had a preview, or one out of sight, is the
+// A preview's own page (spec 33.1, 42.3): back to the app's Previews tab, the preview's status,
+// Visit beside a ⋯ menu (Open on phone, a QR code of its address; View pull request; Redeploy;
+// Remove preview); the site's screenshot beside its facts; and its last deploy with a link to the
+// log. A pull request that never had a preview, or one out of sight, is the
 // dashboard's "Page not found" (404).
 const ctx = await dashboardContext(Astro);
 if (ctx instanceof Response) return ctx;
@@ -59,7 +63,18 @@ const canManage = Boolean(view?.canManage && preview && preview.closedAt === nul
 const canRedeploy =
   canManage && view !== null && preview !== null && canRedeployPreview(view, preview);
 const canRemove = canManage && preview?.serviceId !== null && preview?.serviceId !== undefined;
-const extras = live || canRedeploy || canRemove;
+const hasMenu = live || Boolean(preview?.url) || canRedeploy || canRemove;
+const shot =
+  preview && !preview.closedAt ? screenshotUrl(preview.serviceId, preview, sample) : null;
+const shotEmpty = !preview
+  ? ""
+  : preview.closedAt
+    ? "Removed with the pull request"
+    : preview.state === "ready"
+      ? "No screenshot yet"
+      : preview.state === "building"
+        ? "The screenshot comes once it's live"
+        : "No screenshot while it isn't live";
 const now = new Date();
 ---
 
@@ -100,19 +115,12 @@ const now = new Date();
           </form>
         )}
         <div class="nz-service-actions">
-          {live && <Button variant="outline" class="nz-head-extra" data-dialog-open="nz-preview-phone">Open on phone</Button>}
-          {canRedeploy && (
-            <Button variant="outline" class="nz-head-extra" type="submit" form="nz-preview-redeploy">Redeploy</Button>
-          )}
-          {canRemove && (
-            <Button variant="outline" class="nz-head-extra" data-dialog-open="nz-preview-remove" data-preview-remove={String(preview.number)}>Remove</Button>
-          )}
           {live ? (
             <Button variant="primary" href={url} target="_blank" rel="noopener noreferrer">Visit</Button>
           ) : (
             <Button variant="primary" disabled title="Not live">Visit</Button>
           )}
-          {extras && (
+          {hasMenu && (
             <>
               <Button
                 variant="icon"
@@ -121,15 +129,20 @@ const now = new Date();
                 popovertarget="nz-preview-more"
                 aria-haspopup="menu"
                 aria-expanded="false"
-                class="nz-head-more"
+                class="nz-head-menu"
               />
-              <Menu id="nz-preview-more" label={`More actions for preview #${preview.number}`} placement="bottom-end">
-                {live && <MenuItem data-dialog-open="nz-preview-phone">Open on phone</MenuItem>}
-                {canRedeploy && (
-                  <MenuItem type="submit" form="nz-preview-redeploy">Redeploy</MenuItem>
+              <Menu id="nz-preview-more" label={`Actions for preview #${preview.number}`} placement="bottom-end" class="nz-head-actions">
+                {live && <MenuItem icon="phone" data-dialog-open="nz-preview-phone">Open on phone</MenuItem>}
+                {preview.url && (
+                  <MenuItem icon="pull-request" href={preview.url} target="_blank">View pull request</MenuItem>
                 )}
+                {(live || preview.url) && (canRedeploy || canRemove) && <hr class="nz-menu-sep" />}
+                {canRedeploy && (
+                  <MenuItem icon="deployments" type="submit" form="nz-preview-redeploy">Redeploy</MenuItem>
+                )}
+                {canRedeploy && canRemove && <hr class="nz-menu-sep" />}
                 {canRemove && (
-                  <MenuItem danger data-dialog-open="nz-preview-remove" data-preview-remove={String(preview.number)}>
+                  <MenuItem icon="trash" danger data-dialog-open="nz-preview-remove" data-preview-remove={String(preview.number)}>
                     Remove preview
                   </MenuItem>
                 )}
@@ -141,63 +154,81 @@ const now = new Date();
 
       <div class="nz-body nz-service-body">
         <div class="nz-stack">
-          <section class="nz-card nz-summary" aria-labelledby="nz-preview-facts">
+          <section class="nz-card nz-hero" aria-labelledby="nz-preview-facts">
             <h2 class="nz-visually-hidden" id="nz-preview-facts">Preview #{preview.number}</h2>
-            <dl class="nz-pv-facts nz-pv-facts--detail">
-              <div class="nz-fact">
-                <dt class="nz-eyebrow">Address</dt>
+            {live ? (
+              <a class="nz-hero-shot" href={url} target="_blank" rel="noopener noreferrer" aria-label={`Visit ${preview.hostname}`}>
+                <SiteShot src={shot} size="hero" empty={shotEmpty} />
+              </a>
+            ) : (
+              <span class="nz-hero-shot">
+                <SiteShot src={shot} size="hero" empty={shotEmpty} />
+              </span>
+            )}
+            <dl class="nz-hero-facts">
+              <div class="nz-hero-fact nz-hero-fact--wide">
+                <dt class="nz-eyebrow">Pull request</dt>
                 <dd>
+                  {preview.url ? (
+                    <a class="nz-text-link" href={preview.url} target="_blank" rel="noopener noreferrer">{preview.title || `Pull request #${preview.number}`}</a>
+                  ) : (
+                    <span>{preview.title || `Pull request #${preview.number}`}</span>
+                  )}
+                  <span class="nz-code nz-dim"> #{preview.number}</span>
+                </dd>
+              </div>
+              <div class="nz-hero-fact nz-hero-fact--wide">
+                <dt class="nz-eyebrow">Address</dt>
+                <dd class="nz-hero-addr">
                   {live ? (
-                    <a class="nz-text-link nz-code" href={url} target="_blank" rel="noopener noreferrer" title={preview.hostname ?? undefined}>{preview.hostname}</a>
+                    <>
+                      <a class="nz-code" href={url} target="_blank" rel="noopener noreferrer">{preview.hostname}</a>
+                      <CopyButton text={url} what="address" />
+                    </>
                   ) : preview.hostname ? (
-                    <span class="nz-code nz-dim" title={preview.hostname}>{preview.hostname}</span>
+                    <span class="nz-code nz-dim">{preview.hostname}</span>
                   ) : (
                     <span class="nz-dim">None yet</span>
                   )}
                 </dd>
               </div>
-              <div class="nz-fact">
+              <div class="nz-hero-fact">
                 <dt class="nz-eyebrow">Status</dt>
                 <dd><span class="nz-fact-status" data-status={status.pill}>{status.label}</span></dd>
               </div>
-              <div class="nz-fact">
-                <dt class="nz-eyebrow">Pull request</dt>
-                <dd title={`#${preview.number} ${preview.title}`}>
-                  {preview.url ? (
-                    <a class="nz-text-link" href={preview.url} target="_blank" rel="noopener noreferrer">#{preview.number} {preview.title}</a>
-                  ) : (
-                    <>#{preview.number} {preview.title}</>
-                  )}
+              <div class="nz-hero-fact">
+                <dt class="nz-eyebrow">Opened</dt>
+                <dd title={fullDate(new Date(preview.openedAt))}>{agoLabel(new Date(preview.openedAt), now)} by {preview.author || "someone"}</dd>
+              </div>
+              <div class="nz-hero-fact nz-hero-fact--wide">
+                <dt class="nz-eyebrow">Source</dt>
+                <dd class="nz-hero-source">
+                  <span class="nz-src" title={`${preview.headBranch} into ${preview.baseBranch}`}>
+                    <Icon name="branch" size={14} />
+                    <span class="nz-code">{preview.headBranch}</span>
+                    <Icon name="arrow-right" size={12} class="nz-pv-into" />
+                    <span class="nz-code">{preview.baseBranch}</span>
+                  </span>
+                  <span class="nz-src" title={preview.commit}>
+                    <Icon name="commit" size={14} />
+                    <span class="nz-code">{preview.commit.slice(0, 7)}</span>
+                  </span>
+                  <span class="nz-src">
+                    <Icon name="repo" size={14} />
+                    <span>{preview.fromFork ? "From a fork" : "From this repository"}</span>
+                  </span>
                 </dd>
               </div>
-              <div class="nz-fact">
-                <dt class="nz-eyebrow">Branch</dt>
-                <dd class="nz-code" title={`${preview.headBranch} → ${preview.baseBranch}`}>{preview.headBranch} → {preview.baseBranch}</dd>
-              </div>
-              <div class="nz-fact">
-                <dt class="nz-eyebrow">Commit</dt>
-                <dd class="nz-code" title={preview.commit}>{preview.commit.slice(0, 7)}</dd>
-              </div>
-            </dl>
-            <dl class="nz-pv-facts nz-pv-facts--detail nz-pv-facts--below">
-              <div class="nz-fact">
-                <dt class="nz-eyebrow">Opened</dt>
-                <dd title={fullDate(new Date(preview.openedAt))}>{preview.author || "Someone"} · {agoLabel(new Date(preview.openedAt), now)}</dd>
-              </div>
-              <div class="nz-fact">
-                <dt class="nz-eyebrow">From</dt>
-                <dd>{preview.fromFork ? "A fork" : "This repository"}</dd>
-              </div>
-              <div class="nz-fact">
+              <div class="nz-hero-fact">
                 <dt class="nz-eyebrow">Data</dt>
                 <dd>Its own volumes, empty at start</dd>
               </div>
-              <div class="nz-fact">
+              <div class="nz-hero-fact">
                 <dt class="nz-eyebrow">Removed</dt>
                 <dd>{preview.closedAt ? agoLabel(new Date(preview.closedAt), now) : `When #${preview.number} closes`}</dd>
               </div>
             </dl>
-            {line && <p class="nz-pv-note nz-dim" data-state={preview.state}>{line}</p>}
+            {line && <p class="nz-hero-note" data-state={preview.state}>{line}</p>}
           </section>
 
           <PreviewDeployment preview={preview} workspace={slug} now={now} sample={sample} />

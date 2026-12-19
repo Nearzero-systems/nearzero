@@ -711,19 +711,37 @@
     margin-left: auto;
   }
 
-  /* More holds the title row's extra actions, on phones only. */
-  .nz-service-actions > .nz-btn.nz-head-more {
-    display: none;
+  /* The title row's ⋯ menu (spec 42.1): every action but Visit, the same on every width, with a
+     dot while saved changes wait for a deploy. */
+  .nz-head-menu-wrap {
+    position: relative;
+    display: inline-flex;
+    flex: none;
   }
 
-  @media (max-width: 639.98px) {
-    .nz-service-actions > .nz-btn.nz-head-extra {
-      display: none;
-    }
+  .nz-head-menu-dot {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--nz-accent);
+    pointer-events: none;
+  }
 
-    .nz-service-actions > .nz-btn.nz-head-more {
-      display: inline-flex;
-    }
+  .nz-pop.nz-head-actions {
+    min-width: 188px;
+  }
+
+  .nz-menu-dot {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-left: 8px;
+    border-radius: 999px;
+    background: var(--nz-accent);
+    vertical-align: 1px;
   }
 
   .nz-facts-grid {

@@ -288,8 +288,8 @@ describe("projects, environments, services and variables, end to end", () => {
         .locator('[data-service-action="deploy"], [data-service-action="redeploy"]')
         .count(),
     ).toBe(0);
-    // Stop is a button in the title row (and an item in its phone-only More menu).
-    expect(await page.locator('.nz-btn[data-service-action="stop"]').count()).toBe(1);
+    // Stop is an item of the title row's ⋯ menu, in red (spec 42.1).
+    expect(await page.locator('.nz-menu-item--danger[data-service-action="stop"]').count()).toBe(1);
   }, 120_000);
 
   test("Show password reveals it in the rows and URLs, percent-encoded", async () => {
@@ -700,7 +700,8 @@ describe("projects, environments, services and variables, end to end", () => {
           // A project's pages name no server: servers live under Infrastructure.
           await db`UPDATE service SET status = 'idle' WHERE id = ${service.id}`;
           await view.goto(`${base}/${service.id}`);
-          const summary = view.locator(".nz-summary");
+          // An app's summary is the card beside its screenshot (spec 42.4); a database's as before.
+          const summary = view.locator(".nz-app-hero, .nz-summary");
           expect(await summary.locator(".nz-fact", { hasText: "Server" }).count()).toBe(0);
           expect(await summary.textContent()).not.toContain(placed.server.name);
           expect(await summary.textContent()).not.toContain(placed.server.address);
@@ -713,7 +714,7 @@ describe("projects, environments, services and variables, end to end", () => {
             .locator("span")
             .nth(1);
           if (service === app.service) {
-            expect(await summary.locator(".nz-summary-row--lean > .nz-fact").count()).toBe(3);
+            expect(await summary.locator(".nz-hero-facts > .nz-hero-fact").count()).toBe(4);
             const source = summary.locator(".nz-fact--source");
             await source.locator("[data-infotip-button]").click();
             await source.locator("[data-infotip-bubble]").waitFor({ state: "visible" });
@@ -820,7 +821,7 @@ describe("projects, environments, services and variables, end to end", () => {
     // window.
     await page.setViewportSize({ width: 375, height: 800 });
     await page.goto(base);
-    const source = page.locator(".nz-summary .nz-fact--source");
+    const source = page.locator(".nz-app-hero .nz-fact--source");
     await source.locator("[data-infotip-button]").click();
     await source.locator("[data-infotip-bubble]").waitFor({ state: "visible" });
     const box = await fact.boundingBox();
@@ -969,10 +970,12 @@ describe("projects, environments, services and variables, end to end", () => {
     expect((await banner.getByRole("button").allTextContents()).map((text) => text.trim())).toEqual(
       ["Redeploy", "Reload"],
     );
+    // In the title row's ⋯ menu, which carries a dot while changes wait (spec 42.1).
     const header = page.locator("[data-service-action][data-changes-waiting]");
     expect(await header.getAttribute("aria-label")).toBe("Redeploy (changes waiting)");
-    expect(await header.getAttribute("class")).toContain("nz-btn--primary");
-    expect(await header.locator(".nz-btn-dot").count()).toBe(1);
+    expect(await header.getAttribute("class")).toContain("nz-menu-item");
+    expect(await header.locator(".nz-menu-dot").count()).toBe(1);
+    expect(await page.locator(".nz-service-actions .nz-head-menu-dot").count()).toBe(1);
 
     // The banner lines up with the Variables card under it, which is narrower than the page
     // (spec 32.28a): the same left and right edges at 1280px, and at 375px, where both run the

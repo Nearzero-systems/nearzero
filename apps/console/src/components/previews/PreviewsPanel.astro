@@ -4,7 +4,6 @@ import {
   branchList,
   canRedeployPreview,
   notSharedLabel,
-  PREVIEW_STATUS,
   type PreviewsView,
   previewFiles,
   previewPath,
@@ -12,17 +11,17 @@ import {
 } from "../../lib/previews.ts";
 import Button from "../ui/Button.astro";
 import EmptyState from "../ui/EmptyState.astro";
-import StatusPill from "../ui/StatusPill.astro";
-import TableWrap from "../ui/TableWrap.astro";
-import PreviewCard from "./PreviewCard.astro";
+import Icon from "../ui/Icon.astro";
 import PreviewDialogs from "./PreviewDialogs.astro";
+import PreviewRow from "./PreviewRow.astro";
 
 /**
- * An application's Previews tab (spec 33.1). Without a connected Git account it says why there
- * are none. With previews off it explains them, with "Turn on previews" for people who can deploy
- * the app. On: the facts (on for which branches, open slots, forks, variables not shared), the
- * open pull requests with a search over number, title, branch and author (client/previews.ts),
- * and the last closed ones with what happened to them. No servers here.
+ * An application's Previews tab (spec 33.1, 42.2). Without a connected Git account it says why
+ * there are none, under the three steps of how previews work. With previews off it shows the same
+ * steps with "Turn on previews" for people who can deploy the app. On: one line of facts (on for
+ * which branches, slots in use, forks, what isn't shared) with Settings, the open pull requests as
+ * one list with a search over number, title, branch and author (client/previews.ts), and the
+ * recently closed ones. No servers here.
  */
 interface Props {
   service: ServiceDetail;
@@ -38,6 +37,15 @@ const branches = branchList(view.branches);
 const used = usedSlots(view);
 const now = new Date();
 const notShared = view.settings.notShared.length;
+const steps = [
+  { icon: "pull-request", title: "Open a pull request", text: `to ${branches}` },
+  {
+    icon: "deployments",
+    title: "It deploys on its own",
+    text: "at its own address, linked in a comment on the pull request",
+  },
+  { icon: "trash", title: "Close or merge it", text: "and its preview is removed" },
+] as const;
 ---
 
 {
@@ -45,8 +53,18 @@ const notShared = view.settings.notShared.length;
     <section class="nz-card nz-pv-intro" aria-label="Previews">
       <EmptyState
         title="A preview for every pull request"
-        text={`Each pull request to ${branches} can get its own deploy of ${service.name}, at its own address, removed when the pull request closes.`}
+        text={`Each pull request can get its own deploy of ${service.name}, with its variables and none of its data.`}
       >
+        <ol class="nz-pv-steps">
+          {steps.map((step) => (
+            <li>
+              <Icon name={step.icon} />
+              <span>
+                <strong>{step.title}</strong> {step.text}
+              </span>
+            </li>
+          ))}
+        </ol>
         <p class="nz-small nz-dim nz-pv-soon">{view.reason}</p>
       </EmptyState>
     </section>
@@ -57,116 +75,116 @@ const notShared = view.settings.notShared.length;
           {view.notice}
         </p>
       )}
-      <section class="nz-card nz-summary" aria-labelledby="nz-previews-facts">
-        <h2 class="nz-visually-hidden" id="nz-previews-facts">
-          Previews
-        </h2>
-        <div class="nz-pv-facts">
-          <div class="nz-fact">
-            <span class="nz-eyebrow">Previews</span>
-            {view.settings.enabled ? (
-              <span class="nz-fact-status" data-status="ok">
-                <span>
-                  On for <span class="nz-code">{branches}</span>
+
+      {view.settings.enabled ? (
+        <>
+          <section class="nz-card nz-pv-bar" aria-label="Preview settings">
+            <ul class="nz-pv-bar-facts">
+              <li>
+                <span class="nz-fact-status" data-status="ok">
+                  <span>
+                    On for <span class="nz-code">{branches}</span>
+                  </span>
                 </span>
-              </span>
-            ) : (
-              <span class="nz-fact-status" data-status="idle">
-                Off
-              </span>
-            )}
-          </div>
-          <div class="nz-fact">
-            <span class="nz-eyebrow">Open</span>
-            <span class="nz-pv-open">
-              {used} of {view.settings.limit}
-              <span class="nz-pv-slots" aria-hidden="true">
-                {Array.from({ length: view.settings.limit }, (_, i) => (
-                  <span data-used={i < used ? "true" : undefined} />
-                ))}
-              </span>
-            </span>
-          </div>
-          <div class="nz-fact">
-            <span class="nz-eyebrow">Forks</span>
-            <span>{view.settings.forks ? "Built" : "Not built"}</span>
-          </div>
-          <div class="nz-fact">
-            <span class="nz-eyebrow">Not shared</span>
-            {notShared > 0 ? (
-              <a class="nz-text-link" href={variablesHref} title={view.settings.notShared.join(", ")}>
-                {notSharedLabel(view.settings.notShared)}
-              </a>
-            ) : (
-              <span>None</span>
-            )}
-          </div>
-          {view.canManage && view.settings.enabled && (
-            <div class="nz-fact nz-pv-facts-action">
+              </li>
+              <li title={`${used} of ${view.settings.limit} preview slots in use`}>
+                <span class="nz-pv-slots" aria-hidden="true">
+                  {Array.from({ length: view.settings.limit }, (_, i) => (
+                    <span data-used={i < used ? "true" : undefined} />
+                  ))}
+                </span>
+                <span>
+                  {used} of {view.settings.limit} slots in use
+                </span>
+              </li>
+              <li>
+                <Icon name="repo" size={14} />
+                <span>{view.settings.forks ? "Forks built" : "Forks not built"}</span>
+              </li>
+              <li>
+                <Icon name="lock" size={14} />
+                {notShared > 0 ? (
+                  <a class="nz-text-link" href={variablesHref} title={view.settings.notShared.join(", ")}>
+                    {notSharedLabel(view.settings.notShared)} not shared
+                  </a>
+                ) : (
+                  <span>Every variable shared</span>
+                )}
+              </li>
+            </ul>
+            {view.canManage && (
               <Button variant="outline" data-dialog-open="nz-preview-settings">
                 Settings
               </Button>
-            </div>
-          )}
-        </div>
-      </section>
-
-      {view.settings.enabled ? (
-        <section class="nz-pv-section" aria-labelledby="nz-previews-open">
-          <div class="nz-pv-head">
-            <h2 class="nz-pv-title" id="nz-previews-open">
-              Open pull requests
-            </h2>
-            <span class="nz-pv-count nz-code" data-preview-count aria-live="polite">
-              {view.open.length}
-            </span>
-            {view.open.length > 0 && (
-              <label class="nz-pv-search">
-                <span class="nz-visually-hidden">Search previews</span>
-                <input
-                  type="search"
-                  class="nz-input nz-input--search"
-                  placeholder="Search by number, branch or author…"
-                  autocomplete="off"
-                  data-preview-search
-                />
-              </label>
             )}
-          </div>
-          {view.open.length > 0 ? (
-            <>
-              <div class="nz-pv-grid" data-preview-grid>
-                {view.open.map((preview) => (
-                  <PreviewCard
-                    preview={preview}
-                    href={previewPath(workspace, service, preview.number, view.sample)}
-                    limit={view.settings.limit}
-                    canManage={view.canManage}
-                    canRedeploy={canRedeployPreview(view, preview)}
-                    appId={service.id}
-                    now={now}
+          </section>
+
+          <section class="nz-card nz-pv-list" aria-labelledby="nz-previews-open">
+            <div class="nz-pv-list-head">
+              <h2 class="nz-pv-title" id="nz-previews-open">
+                Open pull requests
+              </h2>
+              <span class="nz-pv-count" data-preview-count aria-live="polite">
+                {view.open.length}
+              </span>
+              {view.open.length > 0 && (
+                <label class="nz-pv-search">
+                  <span class="nz-visually-hidden">Search previews</span>
+                  <input
+                    type="search"
+                    class="nz-input nz-input--search"
+                    placeholder="Search by number, branch or author…"
+                    autocomplete="off"
+                    data-preview-search
                   />
-                ))}
-              </div>
-              <p class="nz-pv-none nz-dim" data-preview-no-match role="status" hidden>
-                No open pull request matches.
-              </p>
-            </>
-          ) : (
-            <div class="nz-card">
+                </label>
+              )}
+            </div>
+            {view.open.length > 0 ? (
+              <>
+                <div class="nz-pv-rows" data-preview-grid>
+                  {view.open.map((preview) => (
+                    <PreviewRow
+                      preview={preview}
+                      href={previewPath(workspace, service, preview.number, view.sample)}
+                      limit={view.settings.limit}
+                      canManage={view.canManage}
+                      canRedeploy={canRedeployPreview(view, preview)}
+                      appId={service.id}
+                      now={now}
+                      sample={view.sample}
+                    />
+                  ))}
+                </div>
+                <p class="nz-pv-none nz-dim" data-preview-no-match role="status" hidden>
+                  No open pull request matches.
+                </p>
+              </>
+            ) : (
               <EmptyState
+                class="nz-empty--compact"
                 title="No open pull requests"
                 text={`A pull request to ${branches} gets its preview here, and a comment on the pull request with its address.`}
               />
-            </div>
-          )}
-        </section>
+            )}
+          </section>
+        </>
       ) : (
-        <div class="nz-card">
+        <section class="nz-card nz-pv-intro" aria-label="Previews">
           <EmptyState
             title="Previews are off"
-            text={`Turned on, each pull request to ${branches} gets its own deploy of ${service.name} with its variables and none of its data, at its own address. It is removed when the pull request closes.`}
+            text={`Turned on, each pull request gets its own deploy of ${service.name} with its variables and none of its data.`}
           >
+            <ol class="nz-pv-steps">
+              {steps.map((step) => (
+                <li>
+                  <Icon name={step.icon} />
+                  <span>
+                    <strong>{step.title}</strong> {step.text}
+                  </span>
+                </li>
+              ))}
+            </ol>
             {view.canManage ? (
               <Button
                 variant="primary"
@@ -179,43 +197,31 @@ const notShared = view.settings.notShared.length;
               <p class="nz-small nz-dim">People who can deploy {service.name} can turn previews on.</p>
             )}
           </EmptyState>
-        </div>
+        </section>
       )}
 
       {view.closed.length > 0 && (
-        <section class="nz-pv-section" aria-labelledby="nz-previews-closed">
-          <div class="nz-pv-head">
+        <section class="nz-card nz-pv-list" aria-labelledby="nz-previews-closed">
+          <div class="nz-pv-list-head">
             <h2 class="nz-pv-title" id="nz-previews-closed">
-              Closed
+              Recently closed
             </h2>
-            <span class="nz-pv-count nz-code">{view.closed.length}</span>
+            <span class="nz-pv-count">{view.closed.length}</span>
           </div>
-          <TableWrap label="Closed pull requests" class="nz-pv-closed">
-            <thead>
-              <tr>
-                <th scope="col">Pull request</th>
-                <th scope="col">Status</th>
-                <th scope="col">What happened</th>
-              </tr>
-            </thead>
-            <tbody>
-              {view.closed.map((item) => (
-                <tr>
-                  <td>
-                    <span class="nz-pv-num nz-code">#{item.number}</span> {item.title}
-                  </td>
-                  <td>
-                    <StatusPill
-                      status={PREVIEW_STATUS[item.state].pill}
-                      label={PREVIEW_STATUS[item.state].label}
-                      kind="deploy"
-                    />
-                  </td>
-                  <td class="nz-pv-note nz-cell-dim">{item.note ?? "Closed."}</td>
-                </tr>
-              ))}
-            </tbody>
-          </TableWrap>
+          <div class="nz-pv-rows">
+            {view.closed.map((preview) => (
+              <PreviewRow
+                preview={preview}
+                href={previewPath(workspace, service, preview.number, view.sample)}
+                limit={view.settings.limit}
+                canManage={false}
+                canRedeploy={false}
+                appId={service.id}
+                now={now}
+                closed
+              />
+            ))}
+          </div>
         </section>
       )}
       {view.canManage && (

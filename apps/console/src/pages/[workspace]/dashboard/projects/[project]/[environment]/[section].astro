@@ -37,6 +37,7 @@ import {
   type ServiceTab,
   servicePath,
 } from "../../../../../../lib/routes.ts";
+import { serviceShotUrl } from "../../../../../../lib/screenshots.ts";
 import { variableCount } from "../../../../../../lib/variables-editor.ts";
 
 // A project's Overview, Services, Logs and Variables (spec 5.2, 5.5). Unknown sections go to
@@ -63,10 +64,11 @@ const hrefFor = (service: ServiceView, tab: ServiceTab = "overview") =>
 const hrefs = Object.fromEntries(services.map((service) => [service.id, hrefFor(service)]));
 const active = services.filter(onCanvas);
 // Domain cards for the canvas's apps and Compose services (spec 5.2, 10).
+// The Services page's cards show each routable service's address too (spec 42.5).
 const hostnameLists =
-  section === "overview"
+  section === "overview" || section === "services"
     ? await Promise.all(
-        active
+        (section === "overview" ? active : services)
           .filter(isRoutable)
           .map(
             async (service) =>
@@ -81,6 +83,18 @@ const hostnames = Object.fromEntries(
   ]),
 );
 const routable = services.filter(isRoutable);
+const addresses = Object.fromEntries(
+  Object.entries(hostnames).map(([id, list]) => [
+    id,
+    (list.find((item) => item.state === "live") ?? list[0])?.host ?? null,
+  ]),
+);
+const shots =
+  section === "services"
+    ? Object.fromEntries(
+        services.map((service) => [service.id, serviceShotUrl(service, Astro.url)]),
+      )
+    : {};
 const servers = serverChoices(targets);
 const serviceBase = `${dashboardPath(slug, `projects/${encodeURIComponent(project.id)}/${encodeURIComponent(environment.id)}/services`)}/`;
 const servicesPath = projectPath(slug, project.id, environment.id, "services");
@@ -181,7 +195,7 @@ const envVar = ["$", "{{environment.NAME}}"].join("");
         ) : (
           <PageHead title="Services" size="small" />
         )}
-        <div class:list={["nz-body", services.length > 0 && "nz-body--flush"]}>
+        <div class="nz-body">
         {services.length === 0 ? (
           <EmptyState title="No services yet" text={`Services you add to ${environment.name} appear here.`}>
             {canCreate && (
@@ -198,6 +212,8 @@ const envVar = ["$", "{{environment.NAME}}"].join("");
             environmentId={environment.id}
             selectable
             afterDelete={servicesPath}
+            addresses={addresses}
+            shots={shots}
           />
         )}
         </div>

@@ -1,0 +1,35 @@
+---
+import Icon from "./Icon.astro";
+
+/**
+ * A deployed site's screenshot (spec 43) in a 16:10 frame: `row` in list rows, `card` on top of a
+ * service card, `hero` beside a deploy's facts. Without one (none taken yet, not a website, a
+ * database) the frame shows a quiet window outline instead, and so does a screenshot that fails
+ * to load (client/shots.ts). Decorative next to the name it belongs to, so its alt text is empty
+ * unless a label is given.
+ */
+interface Props {
+  src: string | null;
+  size?: "row" | "card" | "hero";
+  /** What the frame shows when there is no screenshot (card and hero only). */
+  empty?: string;
+  label?: string;
+  class?: string;
+}
+
+const {
+  src,
+  size = "card",
+  empty = "No screenshot yet",
+  label = "",
+  class: className,
+} = Astro.props;
+---
+
+<span class:list={["nz-shot", `nz-shot--${size}`, !src && "nz-shot--none", className]} data-shot>
+  {src && <img class="nz-shot-img" src={src} alt={label} loading="lazy" decoding="async" />}
+  <span class="nz-shot-empty" aria-hidden={label ? undefined : "true"}>
+    <Icon name="window" size={size === "row" ? 14 : 18} />
+    {size !== "row" && <span class="nz-shot-empty-text">{empty}</span>}
+  </span>
+</span>

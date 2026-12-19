@@ -598,6 +598,10 @@
     color: var(--nz-logout);
   }
 
+  .nz-menu-item--danger svg {
+    color: currentColor;
+  }
+
   .nz-menu-item--muted {
     color: var(--nz-text-dim);
   }
@@ -1212,6 +1216,232 @@
     border: 1px solid var(--nz-card-line);
     border-radius: 6px;
     background: var(--nz-card);
+  }
+
+  /* ---------- A deployed site's screenshot (spec 43) ---------- */
+  /* A 16:10 frame: the picture fills it from the top; without one, a quiet window outline. */
+  .nz-shot {
+    position: relative;
+    display: block;
+    flex: none;
+    overflow: hidden;
+    aspect-ratio: 16 / 10;
+    border: 1px solid var(--nz-line);
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--nz-text) 4%, var(--nz-card));
+  }
+
+  .nz-shot--row {
+    width: 64px;
+    border-radius: 4px;
+  }
+
+  .nz-shot--card,
+  .nz-shot--hero {
+    width: 100%;
+  }
+
+  .nz-shot-img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: top center;
+  }
+
+  .nz-shot-empty {
+    position: absolute;
+    inset: 0;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 8px;
+    color: var(--nz-text-faint);
+    font-size: 12px;
+    line-height: 16px;
+    text-align: center;
+  }
+
+  .nz-shot--none > .nz-shot-empty {
+    display: flex;
+  }
+
+  /* A source fact: a small icon and its value (a branch, a commit). */
+  .nz-src {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    color: var(--nz-text-dim);
+  }
+
+  .nz-src > svg {
+    flex: none;
+    color: var(--nz-text-faint);
+  }
+
+  .nz-src > .nz-code {
+    min-width: 0;
+    color: var(--nz-text);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+
+  /* ---------- A summary with the site's screenshot (spec 42.3) ---------- */
+  /* The screenshot beside the facts, like a deployment's page; stacked on narrower screens. */
+  .nz-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    gap: 20px 28px;
+    padding: 16px;
+  }
+
+  .nz-hero-shot {
+    display: block;
+    align-self: start;
+    min-width: 0;
+    border-radius: 6px;
+  }
+
+  a.nz-hero-shot:hover .nz-shot {
+    border-color: var(--nz-line-strong);
+  }
+
+  .nz-hero-facts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
+    gap: 16px 24px;
+    min-width: 0;
+    margin: 0;
+  }
+
+  .nz-hero-fact {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+  }
+
+  .nz-hero-fact--wide {
+    grid-column: 1 / -1;
+  }
+
+  .nz-hero-fact > dd,
+  .nz-hero-fact > .nz-hero-value {
+    min-width: 0;
+    margin: 0;
+    line-height: 18px;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-hero-addr {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .nz-hero-addr > a {
+    min-width: 0;
+    color: var(--nz-text);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-hero-addr > a:hover {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .nz-hero-source {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+  }
+
+  .nz-pv-into {
+    flex: none;
+    color: var(--nz-text-faint);
+  }
+
+  .nz-hero-note {
+    grid-column: 1 / -1;
+    margin: 0;
+    padding-top: 14px;
+    border-top: 1px solid var(--nz-line);
+    color: var(--nz-text-dim);
+    line-height: 18px;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-hero-note[data-state="failed"] {
+    color: var(--nz-fail);
+  }
+
+  .nz-hero-link {
+    color: var(--nz-text);
+    font-weight: 500;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-hero-link:hover {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .nz-hero-source .nz-src > span:not(.nz-code) {
+    color: var(--nz-text);
+    overflow-wrap: anywhere;
+  }
+
+  /* A value's second line: a commit, a branch, a time. */
+  .nz-hero-sub {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    margin-top: 3px;
+    color: var(--nz-text-dim);
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .nz-hero-sub > .nz-src,
+  .nz-hero-source > .nz-src {
+    white-space: nowrap;
+  }
+
+  .nz-hero--plain {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .nz-hero--plain > .nz-hero-facts {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+  }
+
+  @media (max-width: 1023.98px) {
+    .nz-hero {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .nz-hero-shot {
+      max-width: 34rem;
+    }
+  }
+
+  @media (max-width: 639.98px) {
+    .nz-hero {
+      padding: 12px;
+    }
+
+    .nz-hero-facts {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 14px;
+    }
   }
 
   /* Empty states are plain centred text: a small semibold title and one grey line. */
