@@ -113,7 +113,7 @@ const { serverName, domains, addressesHref, editable } = Astro.props;
     </div>
     <div class="nz-fw-pair" data-fw-group="rate">
       <Field id="nz-fw-per-second" name="perSecond" label="Requests a second" type="number" min="1" max="10000" inputmode="numeric" hint="Per address." />
-      <Field id="nz-fw-burst" name="burst" label="Burst" type="number" min="1" max="100000" inputmode="numeric" hint="Allowed at once before it slows." />
+      <Field id="nz-fw-burst" name="burst" label="Burst" type="number" min="1" max="100000" inputmode="numeric" hint="Allowed at once before it slows; never less than the rate a second." />
     </div>
     <div data-fw-group="at-once">
       <Field id="nz-fw-at-once" name="atOnce" label="Requests at once" type="number" min="1" max="10000" inputmode="numeric" hint="Per address; more wait for a 429." />

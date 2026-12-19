@@ -148,7 +148,7 @@ const canManageServers =
               </span>
               <span class="nz-visually-hidden" id="nz-fw-server-note">Each server's router checks its own requests.</span>
               {page.sample && <input type="hidden" name="sample" value="1" />}
-              {page.sample && page.range !== "24h" && <input type="hidden" name="range" value={page.range} />}
+              {page.range !== "24h" && <input type="hidden" name="range" value={page.range} />}
             </form>
           )}
           {server && state && (
@@ -157,7 +157,8 @@ const canManageServers =
               data-dialog-open="nz-fw-strict"
               data-fw-strict-button
               data-on={strictUntil ? "true" : undefined}
-              title={strictUntil ? `Strict mode: on until ${calendarTime(strictUntil, now)}` : "Strict mode: off"}
+              disabled={!editable}
+              title={`${strictUntil ? `Strict mode: on until ${calendarTime(strictUntil, now)}` : "Strict mode: off"}${editable ? "" : `. ${NO_EDIT}`}`}
             >
               {strictUntil && <span class="nz-btn-dot" aria-hidden="true" />}
               {strictUntil ? "Strict mode on" : "Strict mode"}

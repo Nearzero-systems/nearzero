@@ -46,13 +46,14 @@ const chart = counts
 const reached = counts ? counts.total - counts.stopped : null;
 const percent = (value: number | null) =>
   counts && counts.total > 0 && value !== null ? Math.round((value / counts.total) * 100) : 0;
-// The check that stopped most (the last step is your apps, not a check).
-const busiest = counts
+// The check that stopped most (the last step is your apps, not a check); none when nothing was.
+const top = counts
   ? checks
       .filter((check) => check.state !== "end")
-      .reduce((top, check) => ((check.value ?? 0) > (top.value ?? 0) ? check : top))
+      .reduce((most, check) => ((check.value ?? 0) > (most.value ?? 0) ? check : most))
   : null;
-const topPath = counts?.paths[0]?.requests ?? 1;
+const busiest = top && (top.value ?? 0) > 0 ? top : null;
+const topPath = Math.max(1, counts?.paths[0]?.requests ?? 1);
 const pathsTotal = counts ? counts.byCheck[3] : null;
 const serverCounts = servers.map((item) => ({
   ...item,
@@ -68,7 +69,7 @@ const keepServer = server && server.id !== servers[0]?.id ? server.id : undefine
 <FirewallFrame page={page}>
   {server && state && (
     <div class="nz-body nz-fw-body">
-      {counts && reached !== null && busiest ? (
+      {counts && reached !== null ? (
         <section class="nz-fw-traffic" aria-labelledby="nz-fw-traffic-title">
           <div class="nz-fw-section-head">
             <h2 class="nz-fw-section-title" id="nz-fw-traffic-title">Traffic in {rangeText}</h2>
@@ -104,8 +105,8 @@ const keepServer = server && server.id !== servers[0]?.id ? server.id : undefine
             </div>
             <div class="nz-fw-kpi">
               <dt>Stopped most by</dt>
-              <dd class="nz-fw-kpi-value nz-fw-kpi-value--text">{busiest.name}</dd>
-              <dd class="nz-fw-kpi-note">{fullCount(busiest.value)} {busiest.verb}</dd>
+              <dd class="nz-fw-kpi-value nz-fw-kpi-value--text">{busiest ? busiest.name : "Nothing"}</dd>
+              <dd class="nz-fw-kpi-note">{busiest ? `${fullCount(busiest.value)} ${busiest.verb}` : "No check stopped a request"}</dd>
             </div>
           </dl>
 
@@ -183,7 +184,7 @@ const keepServer = server && server.id !== servers[0]?.id ? server.id : undefine
               <ol class="nz-busy-hosts">
                 {serverCounts.map((item) => (
                   <li>
-                    <a class="nz-busy-host" href={page.href("traffic", { server: item.id === servers[0]?.id ? undefined : item.id, range: page.sample && page.range !== "24h" ? page.range : undefined })} aria-current={item.id === server.id ? "page" : undefined}>
+                    <a class="nz-busy-host" href={page.href("traffic", { server: item.id === servers[0]?.id ? undefined : item.id, range: page.range !== "24h" ? page.range : undefined })} aria-current={item.id === server.id ? "page" : undefined}>
                       <span class="nz-fw-each-name">
                         <span class="nz-truncate">{item.name}</span>
                         {item.id === server.id && <span class="nz-pill" data-kind="label">Viewing</span>}

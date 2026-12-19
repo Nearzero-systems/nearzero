@@ -36,7 +36,7 @@ const stateLabels = { on: "On", off: "Off", always: "Always on" } as const;
             {counts && (
               <>
                 {" "}The counts are from {rangeText};{" "}
-                <a class="nz-text-link" href={page.href("traffic")}>Traffic</a> has them over time.
+                <a class="nz-text-link" href={page.href("traffic", { range: page.range === "24h" ? undefined : page.range })}>Traffic</a> has them over time.
               </>
             )}
           </p>

@@ -10,12 +10,16 @@ import {
   draftChangesText,
   firewallChecks,
   firewallState,
+  hasAddress,
   inList,
+  inRunOrder,
   isAddressOrRange,
   NO_COUNTS_NOTE,
   ruleCode,
+  ruleProblem,
   ruleRowHtml,
   ruleSentence,
+  ruleSummary,
   ruleToConfig,
   whatHappens,
 } from "../src/lib/firewall.ts";
@@ -178,7 +182,9 @@ describe("Traffic, a tab of its own (spec 44.6)", () => {
     expect(traffic).not.toContain('page.href("overview"');
     const overview = read(`${pages}/index.astro`);
     expect(overview).toContain("How requests are checked");
-    expect(overview).toContain('href={page.href("traffic")}>Traffic</a> has them over time.');
+    expect(overview).toContain(
+      'href={page.href("traffic", { range: page.range === "24h" ? undefined : page.range })}>Traffic</a> has them over time.',
+    );
     for (const moved of ["Most stopped addresses", "FIREWALL_RANGES", "No traffic counts yet"]) {
       expect(overview).not.toContain(moved);
     }
@@ -323,8 +329,8 @@ describe("the Rules page reads in plain words (spec 37.2)", () => {
     expect(checks.map((check) => check.name)).toEqual([
       "Blocked addresses",
       "IP address requests",
-      "Allow lists",
       "Scanner paths",
+      "Allow lists",
       "Rate limit",
       "Your apps",
     ]);
@@ -344,5 +350,161 @@ describe("the Rules page reads in plain words (spec 37.2)", () => {
       "rules",
       null,
     ]);
+  });
+});
+
+describe("the Firewall says what the router does (review fixes, spec 44)", () => {
+  const view = (change: (config: ReturnType<typeof defaultFirewallConfig>) => void, extra = {}) => {
+    const config = defaultFirewallConfig();
+    change(config);
+    return freshView({ published: config, ...extra });
+  };
+  const check = (state: ReturnType<typeof firewallState>, name: string) =>
+    firewallChecks(state, new Date("2026-12-19T12:00:00Z")).find((item) => item.name === name);
+
+  test("Rate limit names the limits that are on, not the first rule, and counts limits at once", () => {
+    const state = firewallState(
+      "web-2",
+      view((config) => {
+        const first = config.rules.find((rule) => rule.kind === "rate-limit");
+        if (!first) throw new Error("no rate limit rule");
+        first.on = false;
+        config.rules.push({
+          ...structuredClone(first),
+          id: "fast",
+          kind: "rate-limit",
+          on: true,
+          perSecond: 5,
+        });
+      }),
+    );
+    expect(check(state, "Rate limit")).toMatchObject({
+      state: "on",
+      sub: "5 a second per address",
+    });
+    const once = firewallState(
+      "web-2",
+      view((config) => {
+        const rate = config.rules.find((rule) => rule.kind === "rate-limit");
+        if (!rate) throw new Error("no rate limit rule");
+        config.rules.push({ ...structuredClone(rate), id: "once", kind: "at-once", on: true });
+      }),
+    );
+    expect(check(once, "Rate limit")).toMatchObject({ state: "on", sub: "30 at once per address" });
+  });
+
+  test("strict mode counts as a limit while it is on", () => {
+    const state = firewallState(
+      "web-2",
+      view(() => {}, { strictUntil: "2026-12-19T13:00:00Z" }),
+    );
+    expect(check(state, "Rate limit")).toMatchObject({
+      state: "on",
+      sub: "Strict mode: 5 a second and 10 at once per address",
+    });
+    const over = firewallState(
+      "web-2",
+      view(() => {}, { strictUntil: "2026-12-19T11:00:00Z" }),
+    );
+    expect(check(over, "Rate limit")?.state).toBe("off");
+  });
+
+  test("an allow list over domains this person can't see is still on", () => {
+    const state = firewallState(
+      "web-2",
+      view(
+        (config) => {
+          const allow = config.rules.find((rule) => rule.kind === "allow-only");
+          if (allow) {
+            allow.on = true;
+            allow.addresses = [{ value: "192.0.2.10", note: "" }];
+          }
+        },
+        {
+          hiddenDomains: {
+            [defaultFirewallConfig().rules.find((rule) => rule.kind === "allow-only")?.id ?? ""]: 2,
+          },
+        },
+      ),
+    );
+    expect(check(state, "Allow lists")).toMatchObject({ state: "on", sub: "2 domains" });
+  });
+
+  test("the Overview shows what the server runs, not the unpublished draft", () => {
+    const draft = defaultFirewallConfig();
+    for (const rule of draft.rules) if (rule.kind === "scanner-paths") rule.on = true;
+    const published = defaultFirewallConfig();
+    for (const rule of published.rules) if (rule.kind === "scanner-paths") rule.on = false;
+    const state = firewallState("web-2", freshView({ published, draft }));
+    expect(check(state, "Scanner paths")?.state).toBe("off");
+  });
+
+  test("the burst said is the one the router allows: never below the rate a second", () => {
+    const rule = firewallState("web-2", freshView()).draft.find(
+      (item) => item.kind === "rate-limit",
+    );
+    if (!rule) throw new Error("no rate limit rule");
+    const fast = { ...rule, perSecond: 100, burst: 50 };
+    expect(ruleSentence(fast, [], null)).toContain("in bursts of up to 100");
+    expect(ruleSummary(fast, [])).toContain("bursts of 100");
+  });
+
+  test("Rules lists rules in the order the router runs them, new ones among their kind", () => {
+    const kinds = inRunOrder([
+      { kind: "blocked-addresses" },
+      { kind: "allow-only" },
+      { kind: "scanner-paths" },
+      { kind: "rate-limit" },
+      { kind: "at-once" },
+      { kind: "allow-only" },
+    ] as const).map((rule) => rule.kind);
+    expect(kinds).toEqual([
+      "blocked-addresses",
+      "scanner-paths",
+      "allow-only",
+      "allow-only",
+      "rate-limit",
+      "at-once",
+    ]);
+    expect(read("pages/[workspace]/dashboard/firewall/rules.astro")).toContain(
+      "inRunOrder(state.draft)",
+    );
+    expect(read("client/firewall.ts")).toContain("inRunOrder(data.draft)");
+  });
+
+  test("addresses, domains, paths and numbers are checked as the control plane checks them", () => {
+    expect(isAddressOrRange("192.168.001.1")).toBe(false);
+    expect(hasAddress([{ value: "192.0.2.4", note: "" }], "192.0.2.4/32")).toBe(true);
+    const state = firewallState("web-2", freshView());
+    const allow = state.draft.find((rule) => rule.kind === "allow-only");
+    const rate = state.draft.find((rule) => rule.kind === "rate-limit");
+    const scanner = state.draft.find((rule) => rule.kind === "scanner-paths");
+    if (!allow || !rate || !scanner) throw new Error("missing rules");
+    expect(ruleProblem({ ...allow, on: true })).toBe("Pick at least one domain for this rule.");
+    expect(ruleProblem({ ...rate, perSecond: 10_001 })).toBe(
+      "Requests a second goes from 1 to 10,000.",
+    );
+    expect(ruleProblem({ ...scanner, on: true, paths: [] })).toBe("Add at least one path.");
+    const client = read("client/firewall.ts");
+    expect(client).toContain("isRuleDomain(value)");
+    expect(client).toContain("isScannerPath(value)");
+    expect(client).toContain("ruleProblem({ ...rule, on: true })");
+  });
+
+  test("Traffic with nothing stopped names no check, and the Addresses text points at Traffic", () => {
+    const traffic = read("pages/[workspace]/dashboard/firewall/traffic.astro");
+    expect(traffic).toContain("const busiest = top && (top.value ?? 0) > 0 ? top : null;");
+    expect(traffic).toContain("Math.max(1, counts?.paths[0]?.requests ?? 1)");
+    expect(read("pages/[workspace]/dashboard/firewall/addresses.astro")).toContain(
+      "from Most stopped addresses on Traffic.",
+    );
+  });
+
+  test("strict mode can't be opened by people who can't change it, and ids don't clash", () => {
+    const settings = read("pages/[workspace]/dashboard/firewall/settings.astro");
+    expect(settings).toContain('id="nz-fw-strict-card-title"');
+    expect(settings).not.toContain('id="nz-fw-strict-title"');
+    expect(settings).toContain('data-dialog-open="nz-fw-strict" disabled={!editable}');
+    expect(read("components/firewall/FirewallFrame.astro")).toContain("disabled={!editable}\n");
   });
 });

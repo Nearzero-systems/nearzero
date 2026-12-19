@@ -1,4 +1,12 @@
 import type { FirewallConfig, FirewallRuleConfig, FirewallView } from "@nearzero/shared";
+import {
+  canonicalNetwork,
+  FIREWALL_LIMITS,
+  isFirewallDomain,
+  isNetwork,
+  SCANNER_PATH,
+  SCANNER_PATH_HINT,
+} from "@nearzero/shared/browser";
 import { type IconName, iconSvg } from "./icons.ts";
 
 /**
@@ -333,6 +341,14 @@ function addressCount(entries: readonly FirewallAddress[]): string {
   return `${plural(ranges, "range", "ranges")} and ${plural(single, "address", "addresses")}`;
 }
 
+/**
+ * The burst the router allows: never below the rate a second (as the runner's spec sends it,
+ * router-firewall.ts), so a smaller number typed in would only mislead.
+ */
+export function burstOf(rule: Pick<FirewallRule, "perSecond" | "burst">): number {
+  return Math.max(rule.burst, rule.perSecond);
+}
+
 /** The line under a rule's name. */
 export function ruleSummary(rule: FirewallRule, blocked: readonly FirewallAddress[]): string {
   switch (rule.kind) {
@@ -347,7 +363,7 @@ export function ruleSummary(rule: FirewallRule, blocked: readonly FirewallAddres
     case "scanner-paths":
       return rule.paths.length === 0 ? "No paths yet" : firstFew(rule.paths);
     case "rate-limit":
-      return `${rule.perSecond} a second per address, bursts of ${rule.burst}`;
+      return `${rule.perSecond} a second per address, bursts of ${burstOf(rule)}`;
     case "at-once":
       return `${rule.atOnce} at once per address`;
   }
@@ -442,10 +458,31 @@ export function ruleSentence(
         ? "Answers 404 Not Found to the paths you list, before any app sees them."
         : `Answers 404 Not Found to ${firstFew(rule.paths)} ${scope(rule)}, before any app sees them.`;
     case "rate-limit":
-      return `Each address gets ${rule.perSecond} requests a second, in bursts of up to ${rule.burst}, ${scope(rule)}. More get 429 Too Many Requests.`;
+      return `Each address gets ${rule.perSecond} requests a second, in bursts of up to ${burstOf(rule)}, ${scope(rule)}. More get 429 Too Many Requests.`;
     case "at-once":
       return `Each address may have ${rule.atOnce} requests open at once ${scope(rule)}. More get 429 Too Many Requests.`;
   }
+}
+
+/**
+ * The order the router runs the kinds in (runner/src/router/firewall.ts): blocked addresses and
+ * scanner paths are routers above the apps', then each app's own router carries the allow lists,
+ * the rate limits and the limits at once, in that order. Requests to the server's address never
+ * meet the others (they name no domain).
+ */
+const RUN_ORDER: readonly RuleKind[] = [
+  "blocked-addresses",
+  "blocked-countries",
+  "ip-address",
+  "scanner-paths",
+  "allow-only",
+  "rate-limit",
+  "at-once",
+];
+
+/** The rules as the Rules page lists them: in the order they run, then as they were added. */
+export function inRunOrder<T extends Pick<FirewallRule, "kind">>(rules: readonly T[]): T[] {
+  return [...rules].sort((a, b) => RUN_ORDER.indexOf(a.kind) - RUN_ORDER.indexOf(b.kind));
 }
 
 /** Rules people add with New rule, which they can also delete (one of each other kind is kept). */
@@ -483,27 +520,41 @@ export interface FirewallCheck {
   section: "rules" | "addresses" | null;
 }
 
-/** The six checks every request meets, in order (the Overview's path). */
-export function firewallChecks(state: FirewallState): FirewallCheck[] {
-  const rule = (kind: RuleKind) => state.draft.filter((item) => item.kind === kind && item.on);
+/**
+ * The six checks every request meets, in the order the router runs them (the Overview's path):
+ * blocked addresses and scanner paths are routers of their own above the apps', and allow lists
+ * and limits ride on each app's own router (runner/src/router/firewall.ts). They describe what
+ * the server runs, not the draft. Strict mode counts as a limit while it is on.
+ */
+export function firewallChecks(state: FirewallState, now = new Date()): FirewallCheck[] {
+  const runs = state.view?.published ?? null;
+  const rules = state.published;
+  const blocked = runs ? runs.blocked : state.blocked;
+  const on = (kind: RuleKind) => rules.filter((item) => item.kind === kind && item.on);
   const counts = state.counts?.byCheck;
-  const allowDomains = [...new Set(rule("allow-only").flatMap((item) => item.domains))];
+  const allow = on("allow-only");
+  const allowDomains = [...new Set(allow.flatMap((item) => item.domains))];
+  // Domains this person can't see still count: the rule guards them all the same.
+  const allowHidden = allow.reduce((sum, item) => sum + (item.hiddenDomains ?? 0), 0);
   // What a check is set to, on or off: its state says which.
-  const scanner = state.draft.find((item) => item.kind === "scanner-paths");
-  const rate = state.draft.find((item) => item.kind === "rate-limit");
+  const scanner = rules.find((item) => item.kind === "scanner-paths");
+  const strictUntil = state.view?.strictUntil ? Date.parse(state.view.strictUntil) : Number.NaN;
+  const strict = strictUntil > now.getTime() ? (runs?.strict ?? state.strict) : null;
+  const rates = on("rate-limit");
+  const onces = on("at-once");
   const reached = state.counts ? state.counts.total - state.counts.stopped : null;
-  const onOff = (on: boolean) => (on ? "on" : "off");
+  const onOff = (value: boolean) => (value ? "on" : "off");
   return [
     {
       step: 1,
       name: "Blocked addresses",
       sub:
-        state.blocked.length === 0
+        blocked.length === 0
           ? "None yet, checked first"
-          : `${plural(state.blocked.length, "address", "addresses")}, checked first`,
+          : `${plural(blocked.length, "address", "addresses")}, checked first`,
       value: counts?.[0] ?? null,
       verb: "refused",
-      state: onOff(rule("blocked-addresses").length > 0),
+      state: onOff(on("blocked-addresses").length > 0),
       section: "addresses",
     },
     {
@@ -517,29 +568,42 @@ export function firewallChecks(state: FirewallState): FirewallCheck[] {
     },
     {
       step: 3,
-      name: "Allow lists",
-      sub: allowDomains.length === 0 ? "No domain guarded" : firstFew(allowDomains, 1),
-      value: counts?.[2] ?? null,
-      verb: "refused",
-      state: onOff(allowDomains.length > 0),
-      section: "rules",
-    },
-    {
-      step: 4,
       name: "Scanner paths",
       sub: scanner ? plural(scanner.paths.length, "path", "paths") : "No rule",
       value: counts?.[3] ?? null,
       verb: "answered 404",
-      state: onOff(rule("scanner-paths").length > 0),
+      state: onOff(on("scanner-paths").length > 0),
+      section: "rules",
+    },
+    {
+      step: 4,
+      name: "Allow lists",
+      sub:
+        allowDomains.length > 0
+          ? allowHidden > 0
+            ? `${firstFew(allowDomains, 1)} and ${plural(allowHidden, "other domain", "other domains")}`
+            : firstFew(allowDomains, 1)
+          : allowHidden > 0
+            ? plural(allowHidden, "domain", "domains")
+            : "No domain guarded",
+      value: counts?.[2] ?? null,
+      verb: "refused",
+      state: onOff(allowDomains.length + allowHidden > 0),
       section: "rules",
     },
     {
       step: 5,
       name: "Rate limit",
-      sub: rate ? `${rate.perSecond} a second per address` : "No rule",
+      sub: strict
+        ? `Strict mode: ${strict.perSecond} a second and ${strict.atOnce} at once per address`
+        : limitsText(
+            rates,
+            onces,
+            rules.find((item) => item.kind === "rate-limit"),
+          ),
       value: counts?.[4] ?? null,
       verb: "slowed (429)",
-      state: onOff(rule("rate-limit").length > 0),
+      state: onOff(strict !== null || rates.length + onces.length > 0),
       section: "rules",
     },
     {
@@ -555,6 +619,27 @@ export function firewallChecks(state: FirewallState): FirewallCheck[] {
       section: null,
     },
   ];
+}
+
+/**
+ * The limits that are on, for the Overview: "20 a second per address", "20 a second and 30 at
+ * once per address", or "3 limits, the lowest 5 a second". With none on, what the first rate
+ * limit is set to.
+ */
+function limitsText(
+  rates: readonly FirewallRule[],
+  onces: readonly FirewallRule[],
+  first: FirewallRule | undefined,
+): string {
+  const count = rates.length + onces.length;
+  if (count === 0) return first ? `${first.perSecond} a second per address` : "No rule";
+  const rate =
+    rates.length > 0 ? `${Math.min(...rates.map((item) => item.perSecond))} a second` : "";
+  const once = onces.length > 0 ? `${Math.min(...onces.map((item) => item.atOnce))} at once` : "";
+  if (rates.length <= 1 && onces.length <= 1) {
+    return `${[rate, once].filter(Boolean).join(" and ")} per address`;
+  }
+  return `${plural(count, "limit", "limits")}, the lowest ${rate || once}`;
 }
 
 // ---------- Unpublished changes
@@ -671,9 +756,58 @@ function network(text: string): { value: bigint; bits: number } | null {
   return { value: address.value, bits: address.offset + Number(bitsText) };
 }
 
-/** An IPv4 or IPv6 address, or a range of either in CIDR form. */
+/**
+ * An IPv4 or IPv6 address, or a range of either in CIDR form, as the control plane accepts it
+ * (shared firewall-rules.ts): "192.168.001.1" is refused there, so it is here.
+ */
 export function isAddressOrRange(text: string): boolean {
-  return network(text) !== null;
+  const value = text.trim();
+  return value.length <= 64 && isNetwork(value);
+}
+
+/** One spelling for an address however it was written: "192.0.2.10" and "192.0.2.10/32" match. */
+export function addressKey(text: string): string {
+  return canonicalNetwork(text.trim()) ?? text.trim().toLowerCase();
+}
+
+/** Whether `value` is in `entries` already, however either was written. */
+export function hasAddress(entries: readonly FirewallAddress[], value: string): boolean {
+  const key = addressKey(value);
+  return entries.some((entry) => addressKey(entry.value) === key);
+}
+
+/** A domain a rule may name, as the control plane accepts it (no wildcards). */
+export function isRuleDomain(text: string): boolean {
+  return isFirewallDomain(text);
+}
+
+/** A path the scanner rule may answer 404, as the control plane accepts it. */
+export function isScannerPath(text: string): boolean {
+  return SCANNER_PATH.test(text);
+}
+
+export { SCANNER_PATH_HINT };
+
+/**
+ * Why a rule can't be saved as it is, in the control plane's terms (router-firewall.ts), or
+ * null. `on` is checked as the rule would be: an allow list needs domains and addresses, scanner
+ * paths need a path, and every number stays within the limits.
+ */
+export function ruleProblem(rule: FirewallRule): string | null {
+  if (rule.kind === "allow-only" && rule.domains.length === 0 && (rule.hiddenDomains ?? 0) === 0)
+    return "Pick at least one domain for this rule.";
+  if (rule.kind === "allow-only" && rule.addresses.length === 0)
+    return "Add at least one address, or everyone is refused.";
+  if (rule.kind === "scanner-paths" && rule.on && rule.paths.length === 0)
+    return "Add at least one path.";
+  const over = (value: number, max: number) => !Number.isInteger(value) || value < 1 || value > max;
+  if (rule.kind === "rate-limit" && over(rule.perSecond, FIREWALL_LIMITS.perSecond))
+    return `Requests a second goes from 1 to ${FIREWALL_LIMITS.perSecond.toLocaleString("en-US")}.`;
+  if (rule.kind === "rate-limit" && over(rule.burst, FIREWALL_LIMITS.burst))
+    return `Burst goes from 1 to ${FIREWALL_LIMITS.burst.toLocaleString("en-US")}.`;
+  if (rule.kind === "at-once" && over(rule.atOnce, FIREWALL_LIMITS.atOnce))
+    return `Requests at once goes from 1 to ${FIREWALL_LIMITS.atOnce.toLocaleString("en-US")}.`;
+  return null;
 }
 
 /**

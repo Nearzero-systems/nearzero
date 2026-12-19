@@ -5,6 +5,7 @@ import Button from "../../../../components/ui/Button.astro";
 import Fold from "../../../../components/ui/Fold.astro";
 import {
   type FirewallClientData,
+  inRunOrder,
   NO_EDIT,
   ruleChanges,
   ruleRowHtml,
@@ -24,7 +25,7 @@ const { server, state } = page;
 const editable = page.sample || state?.view?.canEdit === true;
 const changes = state ? ruleChanges(state.published, state.draft) : [];
 const rows = state
-  ? state.draft
+  ? inRunOrder(state.draft)
       .map((rule, index) =>
         ruleRowHtml(rule, index + 1, {
           editable,

@@ -93,9 +93,9 @@ const strictUntil = state?.view?.strictUntil ? new Date(state.view.strictUntil) 
           </div>
         </section>
 
-        <section class="nz-card nz-fw-setting" aria-labelledby="nz-fw-strict-title">
+        <section class="nz-card nz-fw-setting" aria-labelledby="nz-fw-strict-card-title">
           <div class="nz-fw-setting-head">
-            <h2 class="nz-fw-card-title" id="nz-fw-strict-title">Strict mode</h2>
+            <h2 class="nz-fw-card-title" id="nz-fw-strict-card-title">Strict mode</h2>
             <p class="nz-dim">The limits every domain on {server.name} gets while strict mode is on. Allowed addresses are left alone.</p>
           </div>
           <div class="nz-fw-setting-body">
@@ -106,7 +106,7 @@ const strictUntil = state?.view?.strictUntil ? new Date(state.view.strictUntil) 
                 ? `On now, until ${calendarTime(strictUntil, new Date())}. It turns itself off then.`
                 : "Off. Turn it on while something floods the server; it applies at once."}
             </p>
-            <Button variant="outline" data-dialog-open="nz-fw-strict">{strictUntil ? "Turn off" : "Turn on now"}</Button>
+            <Button variant="outline" data-dialog-open="nz-fw-strict" disabled={!editable} title={editable ? undefined : NO_EDIT}>{strictUntil ? "Turn off" : "Turn on now"}</Button>
           </div>
           <div class="nz-fw-pair nz-fw-triple">
             <Field id="nz-fw-strict-second" name="strictPerSecond" label="Requests a second" type="number" min="1" max="10000" inputmode="numeric" value={String(state.strict.perSecond)} hint="Per address." />
