@@ -24,16 +24,6 @@ function between(text: string, start: string, end: string): string {
   return text.slice(from, text.indexOf(end, from));
 }
 
-/** Every value of `attribute` on elements with class nz-head-extra, in order. */
-function extras(text: string, attribute: string): string[] {
-  const found: string[] = [];
-  for (const match of text.matchAll(/<Button\b[^>]*?class="nz-head-extra"[^>]*>/g)) {
-    const value = new RegExp(`${attribute}=\\{?"?([^"}\\s]+)`).exec(match[0]);
-    if (value?.[1]) found.push(value[1]);
-  }
-  return found;
-}
-
 describe("a service page's title row (spec 21.15)", () => {
   const title = between(header, 'class="nz-strip nz-strip--service', "{\n  tabs.length > 1");
   const tabs = between(header, "tabs.length > 1 && (", "<PendingChanges");
@@ -54,50 +44,64 @@ describe("a service page's title row (spec 21.15)", () => {
     expect(tabs).not.toContain("<Button");
   });
 
-  test("every action hidden on phones is in the More menu with the same attributes", () => {
+  test("Visit or Create URL beside ⋯, which holds every other action with its icon (spec 42.1)", () => {
     const menu = between(title, "<Menu id={moreId}", "</Menu>");
-    expect(extras(title, "data-service-action")).toEqual(["redeploy", "action"]);
+    const outside = title.replace(menu, "");
     for (const attribute of [
+      "data-service-action={actions.primary}",
       'data-service-action="redeploy"',
       "data-service-action={action}",
+      'data-service-action="cancel"',
       "data-terminal-open={service.id}",
     ]) {
       expect(menu).toContain(attribute);
     }
-    // Stop asks in red in both places.
-    expect(menu).toContain('data-confirm-danger={action === "stop" ? "true" : undefined}');
-    // The main action, Cancel and Visit stay on phones.
-    for (const kept of ['data-service-action="cancel"', "href={visit}", "data-create-url"]) {
-      const at = title.indexOf(kept);
-      const tag = title.slice(title.lastIndexOf("<Button", at), title.indexOf(">", at));
-      expect(tag).toStartWith("<Button");
-      expect(tag).not.toContain("nz-head-extra");
+    for (const icon of [
+      'icon="deployments"',
+      'icon="refresh"',
+      "icon={runtimeIcons[action]}",
+      'icon="terminal"',
+      'icon="close"',
+    ]) {
+      expect(menu).toContain(icon);
     }
+    // Stop and Cancel ask in red.
+    expect(menu).toContain('data-confirm-danger={action === "stop" ? "true" : undefined}');
+    expect(menu).toContain('data-confirm-label="Cancel deployment"');
+    // Only Visit and Create URL are buttons of their own.
+    expect(outside).not.toContain("data-service-action");
+    expect(outside).toContain("href={visit}");
+    expect(outside).toContain("data-create-url={service.id}");
   });
 
-  test("More shows on phones only, and only when it has something", () => {
+  test("⋯ is the same on every width, with a dot while changes wait", () => {
+    expect(header).not.toContain("nz-head-extra");
+    expect(header).not.toContain("nz-head-more");
+    expect(header).toContain('{waiting && <span class="nz-head-menu-dot" aria-hidden="true" />}');
     expect(header).toContain(
-      "const extras = actions.redeploy || actions.runtime.length > 0 || actions.terminal;",
+      'aria-label={waiting ? (database ? "Deploy (changes waiting)" : PENDING_REDEPLOY_LABEL) : undefined}',
     );
-    expect(projects).toMatch(/\.nz-service-actions > \.nz-btn\.nz-head-more \{\s*display: none;/);
-    expect(projects).toMatch(
-      /@media \(max-width: 639\.98px\) \{\s*\.nz-service-actions > \.nz-btn\.nz-head-extra \{\s*display: none;\s*\}\s*\.nz-service-actions > \.nz-btn\.nz-head-more \{\s*display: inline-flex;/,
-    );
+    expect(projects).not.toContain("nz-head-more");
+    expect(projects).not.toContain("nz-head-extra");
+    expect(projects).toMatch(/\.nz-head-menu-dot \{[^}]*background: var\(--nz-accent\);/);
   });
 
-  test("the deployment and preview pages put their extras under More too", () => {
+  test("the deployment and preview pages keep one button and put the rest under ⋯", () => {
     const deploymentMenu = between(deployment, '<Menu id="nz-deployment-more"', "</Menu>");
-    expect(deploymentMenu).toContain("{openLabel}");
+    for (const action of ["cancel", "redeploy-deployment", "rollback"]) {
+      expect(deploymentMenu).toContain(`data-service-action="${action}"`);
+    }
+    expect(deployment.replace(deploymentMenu, "")).not.toContain("data-service-action");
     expect(deployment).toContain('deployment?.preview ? "Open preview" : "Open service"');
-    expect(deploymentMenu).toContain('data-service-action="rollback"');
-    expect(extras(deployment, "data-service-action")).toEqual(["rollback"]);
     const previewMenu = between(preview, '<Menu id="nz-preview-more"', "</Menu>");
     expect(previewMenu).toContain('data-dialog-open="nz-preview-phone"');
     expect(previewMenu).toContain('data-dialog-open="nz-preview-remove"');
-    // On desktop each of them is a button of its own, Remove included.
-    expect(extras(preview, "data-dialog-open")).toEqual(["nz-preview-phone", "nz-preview-remove"]);
-    expect(extras(preview, "form")).toEqual(["nz-preview-redeploy"]);
     expect(previewMenu).toContain('form="nz-preview-redeploy"');
+    expect(previewMenu).toContain("View pull request");
+    for (const page of [deployment, preview]) {
+      expect(page).not.toContain("nz-head-extra");
+      expect(page).not.toContain("nz-head-more");
+    }
   });
 });
 

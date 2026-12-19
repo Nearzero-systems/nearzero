@@ -100,6 +100,23 @@ const ICONS = {
   users:
     '<circle cx="9" cy="8.5" r="3.25"/><path d="M3 19.5a6 6 0 0 1 12 0"/><path d="M15.5 5.5a3.25 3.25 0 0 1 0 6.25M17.5 14a6 6 0 0 1 3.5 5.5"/>',
   lock: '<rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
+  // A service's run actions (spec 42): Start, Stop.
+  play: '<path d="M7.5 5v14l11.5-7z"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="1.75"/>',
+  // A phone (Open on phone).
+  phone: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.25"/><path d="M11 18.5h2"/>',
+  // Git words on service and preview pages (spec 42): a branch, a commit and a pull request.
+  branch:
+    '<circle cx="6.5" cy="5.5" r="2"/><circle cx="6.5" cy="18.5" r="2"/><circle cx="17.5" cy="6.5" r="2"/><path d="M6.5 7.5v9M17.5 8.5c0 4.5-4.5 5-9.6 7.6"/>',
+  commit: '<circle cx="12" cy="12" r="3.25"/><path d="M3 12h5.75M15.25 12H21"/>',
+  repo: '<path d="M18.5 3.5h-11a2 2 0 0 0-2 2v13"/><path d="M18.5 3.5v13h-11a2 2 0 0 0 0 4h2.5"/><path d="M13 18.5v3l1.75-1.25 1.75 1.25v-3z"/>',
+  "pull-request":
+    '<circle cx="6.5" cy="5.5" r="2"/><circle cx="6.5" cy="18.5" r="2"/><circle cx="17.5" cy="18.5" r="2"/><path d="M6.5 7.5v9M17.5 16.5V10a3 3 0 0 0-3-3H11M13.5 4.5 11 7l2.5 2.5"/>',
+  // A clock: when something happened.
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  // A browser window: a site's screenshot that isn't there yet.
+  window:
+    '<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M3 9h18M6.5 6.75h.01M9 6.75h.01"/>',
 } as const;
 
 export type IconName = keyof typeof ICONS;

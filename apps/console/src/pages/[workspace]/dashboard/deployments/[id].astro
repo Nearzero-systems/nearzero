@@ -130,45 +130,8 @@ function triggerLabel(trigger: string): string {
             <h1 class="nz-title nz-title--service" title={deployment.service.name}>{deployment.service.name}</h1>
           </div>
           <div class="nz-service-actions">
-            {serviceHref && <Button variant="outline" href={serviceHref} class="nz-head-extra">{openLabel}</Button>}
-            {deployment.can.redeploy && (
-              <Button
-                variant="outline"
-                data-service-action="redeploy-deployment"
-                data-deployment-id={deployment.id}
-                data-deployment-base={`${list}/`}
-                data-confirm-text={`Redeploy ${deployment.service.name} in ${deployment.environment.name}?`}
-                data-confirm-label="Redeploy"
-              >
-                Redeploy
-              </Button>
-            )}
-            {deployment.can.rollback && (
-              <Button
-                variant="outline"
-                class="nz-head-extra"
-                data-service-action="rollback"
-                data-deployment-id={deployment.id}
-                data-deployment-base={`${list}/`}
-                data-confirm-text={rollbackConfirm(deployment)}
-                data-confirm-label="Redeploy this version"
-              >
-                Redeploy this version
-              </Button>
-            )}
-            {deployment.can.cancel && (
-              <Button
-                variant="outline"
-                data-service-action="cancel"
-                data-deployment-id={deployment.id}
-                data-confirm-text="Cancel this deployment? The running version keeps serving."
-                data-confirm-label="Cancel deployment"
-                data-confirm-danger="true"
-              >
-                Cancel
-              </Button>
-            )}
-            {(serviceHref || deployment.can.rollback) && (
+            {serviceHref && <Button variant="outline" href={serviceHref}>{openLabel}</Button>}
+            {(deployment.can.redeploy || deployment.can.rollback || deployment.can.cancel) && (
               <>
                 <Button
                   variant="icon"
@@ -177,12 +140,38 @@ function triggerLabel(trigger: string): string {
                   popovertarget="nz-deployment-more"
                   aria-haspopup="menu"
                   aria-expanded="false"
-                  class="nz-head-more"
+                  class="nz-head-menu"
                 />
-                <Menu id="nz-deployment-more" label="More actions for this deployment" placement="bottom-end">
-                  {serviceHref && <MenuItem href={serviceHref}>{openLabel}</MenuItem>}
+                <Menu id="nz-deployment-more" label="Actions for this deployment" placement="bottom-end" class="nz-head-actions">
+                  {deployment.can.cancel && (
+                    <MenuItem
+                      icon="close"
+                      danger
+                      data-service-action="cancel"
+                      data-deployment-id={deployment.id}
+                      data-confirm-text="Cancel this deployment? The running version keeps serving."
+                      data-confirm-label="Cancel deployment"
+                      data-confirm-danger="true"
+                    >
+                      Cancel deployment
+                    </MenuItem>
+                  )}
+                  {deployment.can.cancel && (deployment.can.redeploy || deployment.can.rollback) && <hr class="nz-menu-sep" />}
+                  {deployment.can.redeploy && (
+                    <MenuItem
+                      icon="deployments"
+                      data-service-action="redeploy-deployment"
+                      data-deployment-id={deployment.id}
+                      data-deployment-base={`${list}/`}
+                      data-confirm-text={`Redeploy ${deployment.service.name} in ${deployment.environment.name}?`}
+                      data-confirm-label="Redeploy"
+                    >
+                      Redeploy
+                    </MenuItem>
+                  )}
                   {deployment.can.rollback && (
                     <MenuItem
+                      icon="history"
                       data-service-action="rollback"
                       data-deployment-id={deployment.id}
                       data-deployment-base={`${list}/`}

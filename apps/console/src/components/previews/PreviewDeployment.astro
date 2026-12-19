@@ -4,6 +4,7 @@ import { agoLabel, type Preview } from "../../lib/previews.ts";
 import { dashboardPath } from "../../lib/routes.ts";
 import { fullDate } from "../../lib/time.ts";
 import Button from "../ui/Button.astro";
+import Icon from "../ui/Icon.astro";
 
 /**
  * A preview's "Last deploy" card (spec 33.1, 11.4): its status, when it started, how long it took,
@@ -27,6 +28,12 @@ const labels: Record<string, string> = {
   cancelled: "Cancelled",
   previous: "Replaced",
   removed: "Removed",
+};
+const dots: Record<string, string> = {
+  queued: "run",
+  building: "run",
+  active: "ok",
+  failed: "fail",
 };
 const took =
   deployment?.startedAt && deployment.finishedAt
@@ -55,24 +62,35 @@ const took =
   </div>
   {
     deployment ? (
-      <dl class="nz-pv-facts nz-pv-facts--detail">
-        <div class="nz-fact">
+      <dl class="nz-pv-deploy-facts">
+        <div class="nz-hero-fact">
           <dt class="nz-eyebrow">Status</dt>
-          <dd>{labels[deployment.status] ?? deployment.status}</dd>
+          <dd>
+            <span class="nz-fact-status" data-status={dots[deployment.status] ?? "idle"}>
+              {labels[deployment.status] ?? deployment.status}
+            </span>
+          </dd>
         </div>
-        <div class="nz-fact">
+        <div class="nz-hero-fact">
           <dt class="nz-eyebrow">Started</dt>
           <dd title={fullDate(new Date(deployment.createdAt))}>
             {agoLabel(new Date(deployment.createdAt), now)}
           </dd>
         </div>
-        <div class="nz-fact">
+        <div class="nz-hero-fact">
           <dt class="nz-eyebrow">Took</dt>
-          <dd>{took ?? (deployment.status === "building" || deployment.status === "queued" ? "Running" : "—")}</dd>
+          <dd>{took ?? (deployment.status === "building" || deployment.status === "queued" ? "Running" : "Not recorded")}</dd>
+        </div>
+        <div class="nz-hero-fact">
+          <dt class="nz-eyebrow">Commit</dt>
+          <dd class="nz-src" title={preview.commit}>
+            <Icon name="commit" size={14} />
+            <span class="nz-code">{preview.commit.slice(0, 7)}</span>
+          </dd>
         </div>
       </dl>
     ) : (
-      <p class="nz-dim">No deploy yet.</p>
+      <p class="nz-dim nz-pv-deploy-none">No deploy yet.</p>
     )
   }
   {deployment?.error && <p class="nz-pv-fail nz-code">{deployment.error}</p>}

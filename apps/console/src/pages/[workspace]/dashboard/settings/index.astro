@@ -13,7 +13,7 @@ import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
 import type { AboutAddress } from "../../../../lib/data/index.ts";
 import { cleanupLastLine } from "../../../../lib/docker-cleanup.ts";
 import { dashboardContext } from "../../../../lib/page.ts";
-import { settingsPath, settingsVisibility } from "../../../../lib/routes.ts";
+import { settingsPath, settingsVisibility, sourceUrl } from "../../../../lib/routes.ts";
 
 // About Nearzero (spec 18.2, 32.5): the version, the server IP (instance administrators can
 // correct it), the console's public URL (its domain is set up under Settings → Domain), which
@@ -89,6 +89,15 @@ const domainPage = settingsVisibility(ctx.access).domain
         </div>
       )
     }
+    <div class="nz-about-fact">
+      <p class="nz-eyebrow">License</p>
+      <p>
+        AGPL 3.0 ·{" "}
+        <a class="nz-text-link" href={sourceUrl(health?.version ?? VERSION)} target="_blank" rel="noopener noreferrer">
+          Source code
+        </a>
+      </p>
+    </div>
   </section>
 
   <hr class="nz-about-rule" />

@@ -509,6 +509,191 @@
     outline-offset: -2px;
   }
 
+  /* ---------- The Services page's cards (spec 42.5) ---------- */
+  /* A grid of cards like a project list: the screenshot (or the type), then the name, the source
+     and the last deploy. The whole card opens the service; the menu sits above it. */
+  .nz-services--page > .nz-service-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 18.5rem), 1fr));
+    gap: 14px;
+  }
+
+  .nz-service-row.nz-service-card {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    min-height: 0;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--nz-card-line);
+    border-radius: 6px;
+    background: var(--nz-card);
+    transition: border-color 0.12s ease;
+  }
+
+  .nz-service-row.nz-service-card:hover {
+    border-color: var(--nz-line-strong);
+    background: var(--nz-card);
+  }
+
+  .nz-service-media {
+    border-bottom: 1px solid var(--nz-line);
+  }
+
+  .nz-service-media > .nz-shot {
+    aspect-ratio: 2 / 1;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .nz-service-media-type {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    aspect-ratio: 2 / 1;
+    padding: 12px;
+    background: color-mix(in srgb, var(--nz-text) 4%, var(--nz-card));
+    color: var(--nz-text-dim);
+    font-size: 12px;
+    line-height: 16px;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-service-media-type > svg {
+    color: var(--nz-text-faint);
+  }
+
+  .nz-service-card-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    padding: 12px 10px 14px 12px;
+  }
+
+  .nz-service-card-head {
+    display: grid;
+    grid-template-columns: 32px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0 10px;
+  }
+
+  /* Where it comes from at the left, how it is at the right; they wrap on a narrow card. */
+  .nz-service-card-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 12px;
+    min-width: 0;
+  }
+
+  .nz-service-card .nz-service-name,
+  .nz-service-card .nz-service-kind {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .nz-service-dot {
+    margin-left: auto;
+    font-size: 12px;
+    gap: 6px;
+    white-space: nowrap;
+  }
+
+  .nz-service-source {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    min-width: 0;
+    padding: 2px 8px;
+    border: 1px solid var(--nz-line);
+    border-radius: 999px;
+    color: var(--nz-text);
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .nz-service-source > svg {
+    flex: none;
+    color: var(--nz-text-dim);
+  }
+
+  .nz-service-source > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-service-card-deploy {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    margin-top: auto;
+  }
+
+  /* A card has room to wrap the last deploy's message, so nothing is cut off (spec 42.2). */
+  .nz-service-card .nz-service-deploy-title {
+    align-items: baseline;
+  }
+
+  .nz-service-card .nz-service-deploy-message {
+    min-width: 0;
+    overflow: visible;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .nz-service-card .nz-service-deploy-when {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 4px;
+    overflow: visible;
+    white-space: normal;
+  }
+
+  .nz-service-card .nz-service-deploy-when > svg {
+    flex: none;
+    color: var(--nz-text-faint);
+  }
+
+  .nz-service-card .nz-service-deploy-when > .nz-code {
+    color: var(--nz-text);
+    font-size: 12px;
+  }
+
+  .nz-service-failed {
+    margin-right: 4px;
+    color: var(--nz-fail);
+  }
+
+  .nz-service-spin {
+    width: 10px;
+    height: 10px;
+    border-width: 1.5px;
+  }
+
+  /* Picked cards: a blue edge and tick, no fill. */
+  [data-selecting] .nz-service-row.nz-service-card:has(input:checked) {
+    border-color: var(--nz-accent);
+    background: var(--nz-card);
+  }
+
+  :root[data-tone="dark"] [data-selecting] .nz-service-row.nz-service-card:has(input:checked) {
+    background: var(--nz-card);
+  }
+
+  [data-selecting] .nz-service-card .nz-service-tile {
+    justify-self: start;
+    margin-left: 5px;
+  }
+
   /* The floating bar for the picked services, held at the bottom of the window while the list
      scrolls. */
   .nz-select-bar {
@@ -561,6 +746,11 @@
     }
 
     .nz-service-deploy {
+      display: none;
+    }
+
+    /* A card's type picture says no more than its tile; phones skip it. */
+    .nz-service-media:has(> .nz-service-media-type) {
       display: none;
     }
 

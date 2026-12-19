@@ -263,21 +263,30 @@ describe("Redeploy this version (spec 33.2)", () => {
   test("an earlier version's page asks first, then opens the rollback, which pauses push deploys", async () => {
     // The running version has no rollback.
     await open(page, deploymentPath(web.b));
-    expect(await page.getByRole("button", { name: "Redeploy", exact: true }).count()).toBe(1);
-    expect(await page.getByRole("button", { name: "Redeploy this version" }).count()).toBe(0);
+    await page.getByRole("button", { name: "More actions for this deployment" }).click();
+    const runningMenu = page.locator("#nz-deployment-more");
+    await runningMenu.waitFor({ state: "visible" });
+    expect(await runningMenu.getByRole("menuitem", { name: "Redeploy", exact: true }).count()).toBe(
+      1,
+    );
+    expect(await runningMenu.getByRole("menuitem", { name: "Redeploy this version" }).count()).toBe(
+      0,
+    );
+    await page.keyboard.press("Escape");
 
     await open(page, deploymentPath(web.a));
     const actions = page.locator(".nz-service-actions");
-    // On a desktop every action is a button in the title row; More is for phones only.
+    // Open service beside ⋯, which holds the rest with their icons (spec 42.1).
     const buttons = await actions.locator(".nz-btn:visible").allTextContents();
-    expect(buttons.map((text) => text.trim())).toEqual([
-      "Open service",
-      "Redeploy",
-      "Redeploy this version",
-    ]);
-    expect(await actions.locator(".nz-head-more").isHidden()).toBe(true);
+    expect(buttons.map((text) => text.trim())).toEqual(["Open service", ""]);
+    await actions.getByRole("button", { name: "More actions for this deployment" }).click();
+    const actionsMenu = page.locator("#nz-deployment-more");
+    await actionsMenu.waitFor({ state: "visible" });
+    expect(
+      (await actionsMenu.getByRole("menuitem").allTextContents()).map((text) => text.trim()),
+    ).toEqual(["Redeploy", "Redeploy this version"]);
     const dialog = page.locator("#nz-confirm-action");
-    await actions.getByRole("button", { name: "Redeploy this version" }).click();
+    await actionsMenu.getByRole("menuitem", { name: "Redeploy this version" }).click();
     await dialog.waitFor({ state: "visible" });
     expect((await dialog.locator("[data-confirm-action-text]").textContent())?.trim()).toBe(
       CONFIRM_A,
@@ -295,7 +304,8 @@ describe("Redeploy this version (spec 33.2)", () => {
     );
     expect(before.deployments.map((item) => item.id)).toEqual([web.b, web.a]);
 
-    await actions.getByRole("button", { name: "Redeploy this version" }).click();
+    await actions.getByRole("button", { name: "More actions for this deployment" }).click();
+    await actionsMenu.getByRole("menuitem", { name: "Redeploy this version" }).click();
     await dialog.locator("[data-confirm-action-go]").click();
     expect(await toast("Rollback started")).toContain("Rollback started");
     await page.waitForURL(
@@ -323,7 +333,9 @@ describe("Redeploy this version (spec 33.2)", () => {
     expect(await facts.textContent()).toContain("Rolled back to 4f2a91c");
     await shot(page, "rollback-deployment.png", true);
     // The rollback itself is the running version: no rollback to it.
-    expect(await page.getByRole("button", { name: "Redeploy this version" }).count()).toBe(0);
+    expect(await page.locator('#nz-deployment-more [data-service-action="rollback"]').count()).toBe(
+      0,
+    );
   }, 180_000);
 
   test("the service page says push deploys are paused, and Resume push deploys clears it", async () => {
@@ -428,7 +440,7 @@ describe("row menus (spec 33.2)", () => {
 describe("databases have no rollback (spec 33.2)", () => {
   test("a database's earlier version points to Restore on its Backups tab", async () => {
     await open(page, deploymentPath(db.previous));
-    expect(await page.getByRole("button", { name: "Redeploy this version" }).count()).toBe(0);
+    expect(await page.locator('[data-service-action="rollback"]').count()).toBe(0);
     const note = page.locator("[data-rollback-database-note]");
     expect((await note.textContent())?.trim()).toBe(ROLLBACK_DATABASE_NOTE);
     const link = note.getByRole("link", { name: "Backups tab" });
@@ -595,19 +607,19 @@ describe("phone width (spec 21.8, 32.9)", () => {
       await shot(small, `phone-list-${theme}.png`);
       await small.keyboard.press("Escape");
 
-      // An earlier version's page on a phone: Redeploy in the title row, and Open service and
-      // Redeploy this version under More, inside the screen.
+      // An earlier version's page on a phone: Open service and ⋯ in the title row, with
+      // Redeploy and Redeploy this version under ⋯, inside the screen.
       await open(small, deploymentPath(web.a));
       const head = small.locator(".nz-service-actions");
       expect(
         (await head.locator(".nz-btn:visible").allTextContents()).map((text) => text.trim()),
-      ).toEqual(["Redeploy", ""]);
+      ).toEqual(["Open service", ""]);
       await head.getByRole("button", { name: "More actions for this deployment" }).tap();
       const headMenu = small.locator("#nz-deployment-more");
       await headMenu.waitFor({ state: "visible" });
       expect(
         (await headMenu.getByRole("menuitem").allTextContents()).map((text) => text.trim()),
-      ).toEqual(["Open service", "Redeploy this version"]);
+      ).toEqual(["Redeploy", "Redeploy this version"]);
       const headBox = await headMenu.boundingBox();
       expect(headBox && headBox.x >= 0 && headBox.x + headBox.width <= 375).toBe(true);
       await small.keyboard.press("Escape");

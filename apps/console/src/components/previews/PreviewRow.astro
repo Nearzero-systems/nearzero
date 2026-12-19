@@ -1,0 +1,192 @@
+---
+import { durationLabel } from "../../lib/deploys.ts";
+import { agoLabel, isLive, PREVIEW_STATUS, type Preview, previewLine } from "../../lib/previews.ts";
+import { screenshotUrl } from "../../lib/screenshots.ts";
+import Button from "../ui/Button.astro";
+import Icon from "../ui/Icon.astro";
+import Menu from "../ui/Menu.astro";
+import MenuItem from "../ui/MenuItem.astro";
+import SiteShot from "../ui/SiteShot.astro";
+
+/**
+ * One pull request on the Previews tab (spec 33.1, 42.2), as a row of one list: the site's
+ * screenshot, the title (the whole row opens the preview's page) with its address once Ready or a
+ * line saying what is happening (deploying which commit, why it failed, why it waits or isn't
+ * built), its status with how long the deploy took or its place in line, the branch and commit,
+ * and when and by whom. Its ⋯ menu: Visit, View pull request, Redeploy and Remove preview, as far
+ * as each applies. On wide screens the facts are columns; on narrower ones they share one line
+ * under the title. A closed pull request's row has no screenshot and no menu.
+ */
+interface Props {
+  preview: Preview;
+  href: string;
+  limit: number;
+  canManage: boolean;
+  /** Whether Redeploy is offered (canRedeployPreview). */
+  canRedeploy: boolean;
+  /** The app's id, for the Redeploy call. */
+  appId: string;
+  now: Date;
+  /** The development sample (?sample): screenshots are the sample picture. */
+  sample?: boolean;
+  closed?: boolean;
+}
+
+const {
+  preview,
+  href,
+  limit,
+  canManage,
+  canRedeploy,
+  appId,
+  now,
+  sample = false,
+  closed = false,
+} = Astro.props;
+const number = preview.number;
+const status = PREVIEW_STATUS[preview.state];
+const live = isLive(preview);
+const line = closed ? (preview.note ?? "Closed.") : previewLine(preview, limit);
+const when = new Date((closed ? preview.closedAt : null) ?? preview.updatedAt);
+const ago = agoLabel(when, now);
+const author = preview.author || "someone";
+const deployment = preview.lastDeployment;
+const took =
+  deployment?.startedAt && deployment.finishedAt
+    ? durationLabel(Date.parse(deployment.finishedAt) - Date.parse(deployment.startedAt), false)
+    : null;
+const sub =
+  preview.state === "waiting"
+    ? (preview.place ?? 1) === 1
+      ? "First in line"
+      : `Number ${preview.place} in line`
+    : preview.state === "building"
+      ? deployment?.startedAt
+        ? durationLabel(now.getTime() - Date.parse(deployment.startedAt), true)
+        : null
+      : !closed && took && (preview.state === "ready" || preview.state === "failed")
+        ? took
+        : null;
+const search = [`#${number}`, preview.title, preview.headBranch, preview.author]
+  .join(" ")
+  .toLowerCase();
+const shot = closed ? null : screenshotUrl(preview.serviceId, preview, sample);
+const canRemove = !closed && canManage && preview.serviceId !== null;
+const redeploy = !closed && canRedeploy;
+const hasMenu = !closed && (live || preview.url !== null || redeploy || canRemove);
+const menuId = `nz-pv-menu-${number}`;
+const formId = `nz-pv-redeploy-${number}`;
+const title = preview.title || `Pull request #${number}`;
+---
+
+<article
+  class:list={["nz-pv-row", closed && "nz-pv-row--closed"]}
+  data-status={preview.state}
+  data-preview-card={closed ? undefined : ""}
+  data-search={closed ? undefined : search}
+>
+  {!closed && <SiteShot src={shot} size="row" class="nz-pv-row-shot" />}
+  <div class="nz-pv-row-main">
+    <span class="nz-pv-row-title">
+      <a class="nz-pv-name" href={href}>{title}</a>
+      <span class="nz-pv-num nz-code">#{number}</span>
+    </span>
+    {
+      live ? (
+        <a
+          class="nz-pv-addr nz-code"
+          href={`https://${preview.hostname}`}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {preview.hostname}
+        </a>
+      ) : line ? (
+        <span class="nz-pv-note" data-state={preview.state}>
+          {line}
+        </span>
+      ) : preview.hostname ? (
+        <span class="nz-pv-addr nz-code nz-dim">{preview.hostname}</span>
+      ) : null
+    }
+  </div>
+  <div class="nz-pv-row-meta">
+    <span class="nz-pv-row-status">
+      <span class="nz-fact-status" data-status={status.pill}>
+        {status.label}
+        {preview.state === "building" && <span class="nz-spinner nz-pv-spin" aria-hidden="true" />}
+      </span>
+      {sub && <span class="nz-pv-row-sub">{sub}</span>}
+    </span>
+    <span class="nz-pv-row-source">
+      <span class="nz-src" title={`${preview.headBranch} into ${preview.baseBranch}`}>
+        <Icon name="branch" size={14} />
+        <span class="nz-code">{preview.headBranch}</span>
+      </span>
+      <span class="nz-src">
+        <Icon name="commit" size={14} />
+        <span class="nz-code">{preview.commit.slice(0, 7)}</span>
+      </span>
+    </span>
+    <span class="nz-pv-row-when">
+      <span>{closed ? `Closed ${ago}` : ago}</span>
+      <span class="nz-pv-row-sub">by {author}</span>
+    </span>
+  </div>
+  <div class="nz-pv-row-menu">
+    {
+      hasMenu && (
+        <>
+          <Button
+            variant="icon"
+            icon="more"
+            label={`Actions for the preview of #${number}`}
+            popovertarget={menuId}
+            aria-haspopup="menu"
+            aria-expanded="false"
+          />
+          <Menu id={menuId} label={`Preview of #${number}`} placement="bottom-end" class="nz-head-actions">
+            {live && (
+              <MenuItem icon="external" href={`https://${preview.hostname}`} target="_blank">
+                Visit
+              </MenuItem>
+            )}
+            {preview.url && (
+              <MenuItem icon="pull-request" href={preview.url} target="_blank">
+                View pull request
+              </MenuItem>
+            )}
+            {(live || preview.url) && (redeploy || canRemove) && <hr class="nz-menu-sep" />}
+            {redeploy && (
+              <MenuItem icon="deployments" type="submit" form={formId}>
+                Redeploy
+              </MenuItem>
+            )}
+            {canRemove && (
+              <MenuItem
+                icon="trash"
+                danger
+                data-dialog-open="nz-preview-remove"
+                data-preview-remove={String(number)}
+              >
+                Remove preview
+              </MenuItem>
+            )}
+          </Menu>
+        </>
+      )
+    }
+    {
+      redeploy && (
+        <form
+          id={formId}
+          hidden
+          data-api={`POST /services/{app}/previews/${number}/redeploy`}
+          data-api-toast={`Deploying the preview of #${number}.`}
+        >
+          <input type="hidden" name="app" value={appId} />
+        </form>
+      )
+    }
+  </div>
+</article>

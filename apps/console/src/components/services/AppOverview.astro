@@ -1,13 +1,18 @@
 ---
 import type { DeploymentView, ServiceDetail, ServiceHostnames } from "../../lib/data/index.ts";
 import { sourceFacts } from "../../lib/git-providers.ts";
+import { agoLabel } from "../../lib/previews.ts";
 import { applicationSource, SERVICE_STATUS, servicePortFact } from "../../lib/projects.ts";
 import { dashboardPath } from "../../lib/routes.ts";
 import { appSource } from "../../lib/runtime-rules.ts";
+import { serviceShotUrl } from "../../lib/screenshots.ts";
+import { fullDate } from "../../lib/time.ts";
 import DeployLive from "../deploys/DeployLive.astro";
 import DeploymentsPanel from "../deploys/DeploymentsPanel.astro";
 import Fold from "../ui/Fold.astro";
+import Icon from "../ui/Icon.astro";
 import InfoTip from "../ui/InfoTip.astro";
+import SiteShot from "../ui/SiteShot.astro";
 import Tabs from "../ui/Tabs.astro";
 import AppDomainFact from "./AppDomainFact.astro";
 import BuildPanel from "./BuildPanel.astro";
@@ -17,9 +22,9 @@ import ProviderSourceTab from "./ProviderSourceTab.astro";
 import UploadSourceTab from "./UploadSourceTab.astro";
 
 /**
- * An application's Overview (spec 06 6.3, 21.10): the summary card (Domain, Status and Source,
- * with the source's kind, branch, the container and its port in the Source ⓘ, spec 21.14 and
- * 32.27b), then one box
+ * An application's Overview (spec 06 6.3, 21.10, 42.4): the summary card, the site's screenshot
+ * (spec 43; it opens the site) beside Domain, Status, Last deploy and Source (with the source's
+ * kind, branch, the container and its port in the Source ⓘ, spec 21.14 and 32.27b), then one box
  * of folds: Source (closed; a tab per kind of source), Build (not for images) and Deployments
  * (open), with the live build log above while a deploy runs. No server: a project's pages never
  * name one (where it runs is chosen in Settings and shown under Infrastructure).
@@ -74,6 +79,15 @@ const shortRepository =
         .replace(/^[^@/]+@/, "")
         .replace(/\.git$/, "")
     : repository;
+const shot = serviceShotUrl(service, Astro.url);
+const shotEmpty =
+  service.status === "idle" ? "A screenshot comes with the first deploy" : "No screenshot yet";
+const visit = (hostnames?.hostnames ?? []).find((item) => item.service !== null)?.url ?? null;
+const last = service.deploy?.last ?? null;
+const lastAt = last?.finishedAt ? new Date(last.finishedAt) : null;
+const lastHref = last
+  ? `${dashboardPath(workspace, "deployments")}/${encodeURIComponent(last.id)}`
+  : null;
 const tabs = [
   ...providers.map((name) => ({ id: name.toLowerCase(), label: name })),
   { id: "image", label: "Image" },
@@ -84,15 +98,48 @@ const tabs = [
 
 <div class="nz-stack">
   <DeployLive service={service} />
-  <section class="nz-card nz-summary" aria-labelledby="nz-app-facts">
+  <section class="nz-card nz-hero nz-app-hero" aria-labelledby="nz-app-facts">
     <h2 class="nz-visually-hidden" id="nz-app-facts">Summary</h2>
-    <div class="nz-summary-row nz-summary-row--lean">
-      <AppDomainFact service={service} hostnames={hostnames} suggested={suggested} />
-      <div class="nz-fact">
-        <span class="nz-eyebrow">Status</span>
-        <span class="nz-fact-status" data-status={status.pill}>{status.label}</span>
+    {
+      visit ? (
+        <a class="nz-hero-shot" href={visit} target="_blank" rel="noopener noreferrer" aria-label={`Visit ${service.name}`}>
+          <SiteShot src={shot} size="hero" empty={shotEmpty} />
+        </a>
+      ) : (
+        <span class="nz-hero-shot">
+          <SiteShot src={shot} size="hero" empty={shotEmpty} />
+        </span>
+      )
+    }
+    <div class="nz-hero-facts">
+      <div class="nz-hero-fact nz-hero-fact--wide">
+        <AppDomainFact service={service} hostnames={hostnames} suggested={suggested} />
       </div>
-      <div class="nz-fact nz-fact--source">
+      <div class="nz-hero-fact">
+        <span class="nz-eyebrow">Status</span>
+        <span class="nz-hero-value"><span class="nz-fact-status" data-status={status.pill}>{status.label}</span></span>
+      </div>
+      <div class="nz-hero-fact">
+        <span class="nz-eyebrow">Last deploy</span>
+        {last && lastHref ? (
+          <span class="nz-hero-value">
+            <a class="nz-hero-link" href={lastHref}>{last.title}</a>
+            <span class="nz-hero-sub">
+              {!last.succeeded && <span class="nz-fact-status" data-status="fail">{last.statusLabel}</span>}
+              {last.shortCommit && (
+                <span class="nz-src" title={last.commit ?? undefined}>
+                  <Icon name="commit" size={14} />
+                  <span class="nz-code">{last.shortCommit}</span>
+                </span>
+              )}
+              {lastAt && <span title={fullDate(lastAt)}>{agoLabel(lastAt)}</span>}
+            </span>
+          </span>
+        ) : (
+          <span class="nz-hero-value nz-dim">Not deployed yet</span>
+        )}
+      </div>
+      <div class="nz-hero-fact nz-hero-fact--wide nz-fact--source">
         <span class="nz-eyebrow nz-fact-head">
           Source
           <InfoTip label="More about this app's source and container">
@@ -105,7 +152,18 @@ const tabs = [
             </span>
           </InfoTip>
         </span>
-        <span class="nz-truncate" title={repository ?? sourceKind}>{shortRepository ? `${sourceKind} · ${shortRepository}` : sourceKind}</span>
+        <span class="nz-hero-value nz-hero-source">
+          <span class="nz-src" title={repository ?? sourceKind}>
+            <Icon name={shownSource.type === "image" ? "app" : "repo"} size={14} />
+            <span>{shortRepository ? `${sourceKind} · ${shortRepository}` : sourceKind}</span>
+          </span>
+          {branch && (
+            <span class="nz-src">
+              <Icon name="branch" size={14} />
+              <span class="nz-code">{branch}</span>
+            </span>
+          )}
+        </span>
       </div>
     </div>
   </section>

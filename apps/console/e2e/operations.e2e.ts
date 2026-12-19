@@ -401,7 +401,8 @@ describe("deploys, domains, servers and deployments, end to end", () => {
 
   test("the terminal opens through the console's WebSocket bridge", async () => {
     await page.goto(serviceUrl);
-    await page.getByRole("button", { name: "Terminal" }).click();
+    await page.locator(".nz-head-menu").click();
+    await page.getByRole("menuitem", { name: "Terminal" }).click();
     const terminal = page.locator("#nz-terminal");
     await terminal
       .locator("[data-terminal-container] option")

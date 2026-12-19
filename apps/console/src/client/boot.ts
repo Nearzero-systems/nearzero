@@ -45,6 +45,7 @@ import { watchServersOnPage } from "./server-state.ts";
 import { initServiceDelete } from "./service-delete.ts";
 import { initServicesList } from "./services-list.ts";
 import { initSettingsPages } from "./settings-pages.ts";
+import { initShots } from "./shots.ts";
 import { initSidebarToggle } from "./sidebar.ts";
 import { initTabGlider } from "./tab-glider.ts";
 import { initTasks } from "./tasks.ts";
@@ -140,6 +141,7 @@ function boot(): void {
   initBackups();
   initCompose();
   initPreviews();
+  initShots();
   // The server dialog and the one live state of every server on the page (spec 32.1).
   initServerDialog();
   initAppAddress();

@@ -8,6 +8,14 @@ import type { Capability } from "@nearzero/shared/browser";
 export const DOCS_URL = "https://nearzero.dev/docs";
 export const SUPPORT_URL = "mailto:support@nearzero.dev";
 
+/**
+ * Nearzero's source at a release (spec 41): AGPL 3.0 section 13 offers it to everyone who uses
+ * the console, so the account menu and Settings → About link to it.
+ */
+export function sourceUrl(version: string): string {
+  return `https://github.com/Nearzero-systems/nearzero/tree/v${encodeURIComponent(version)}`;
+}
+
 export const PROJECT_SECTIONS = ["overview", "services", "logs", "variables"] as const;
 export type ProjectSection = (typeof PROJECT_SECTIONS)[number];
 

@@ -691,6 +691,42 @@ describe("the Agent", () => {
   }, 60_000);
 });
 
+describe("spec 40: Dusk's Agent greeting in the landing's headline type", () => {
+  test("Bricolage Grotesque 600, the second line upright in soft blue, fitting at 1440px and 375px", async () => {
+    const shots = resolve(import.meta.dir, "..", "test-artifacts", "40");
+    for (const width of [1440, 375]) {
+      const context = await newContext({ width, theme: "dusk" });
+      const home = await openPage(context, `/${ws}/dashboard/agent`);
+      const greeting = home.locator(".nz-greeting");
+      await greeting.waitFor();
+      await home.evaluate(() => document.fonts.ready);
+      const look = await greeting.evaluate((item) => {
+        const style = getComputedStyle(item);
+        const second = item.querySelector(".nz-greeting-second") as HTMLElement;
+        const secondStyle = getComputedStyle(second);
+        return {
+          family: style.fontFamily,
+          weight: style.fontWeight,
+          loaded: document.fonts.check(`600 40px "Bricolage Grotesque Variable"`),
+          secondColor: secondStyle.color,
+          secondStyle: secondStyle.fontStyle,
+          fits: item.scrollWidth <= item.clientWidth,
+          align: style.textAlign,
+        };
+      });
+      expect(look.family).toStartWith(`"Bricolage Grotesque Variable"`);
+      expect(look.weight).toBe("600");
+      expect(look.loaded).toBe(true);
+      expect(look.secondColor).toBe("rgb(123, 155, 255)");
+      expect(look.secondStyle).toBe("normal");
+      expect(look.fits).toBe(true);
+      expect(look.align).toBe(width < 640 ? "left" : "center");
+      await home.screenshot({ path: resolve(shots, `agent-greeting-dusk-${width}.png`) });
+      await context.close();
+    }
+  }, 60_000);
+});
+
 describe("no page errors", () => {
   test("no script or console errors on any page visited", () => {
     expect(problems).toEqual([]);

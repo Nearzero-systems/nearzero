@@ -318,10 +318,18 @@ export interface ServiceDeploySummary {
     title: string;
     commit: string | null;
     shortCommit: string | null;
+    /** The branch its code came from, or null (an image, an upload). */
+    branch: string | null;
     finishedAt: string | null;
   } | null;
   /** The deployment queued or building now, if any. */
   inProgress: { id: string; status: "queued" | "building" } | null;
+}
+
+/** The branch in a deployment's `source` ({ type, provider, repository, branch, path }). */
+function branchOfSource(source: unknown): string | null {
+  const branch = (source as { branch?: unknown } | null)?.branch;
+  return typeof branch === "string" && branch !== "" ? branch : null;
 }
 
 export async function deploySummaries(
@@ -334,7 +342,7 @@ export async function deploySummaries(
   const finished = await db
     .selectFrom("deployment")
     .distinctOn("service_id")
-    .select(["id", "service_id", "status", "title", "commit_hash", "finished_at"])
+    .select(["id", "service_id", "status", "title", "commit_hash", "source", "finished_at"])
     .where("service_id", "in", [...serviceIds])
     .where("status", "not in", ["queued", "building", "cancelled", "removed"])
     .orderBy("service_id")
@@ -351,6 +359,7 @@ export async function deploySummaries(
       title: row.title,
       commit: row.commit_hash,
       shortCommit: shortCommit(row.commit_hash),
+      branch: branchOfSource(row.source),
       finishedAt: row.finished_at?.toISOString() ?? null,
     };
   }

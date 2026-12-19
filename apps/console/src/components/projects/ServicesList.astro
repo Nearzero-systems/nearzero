@@ -1,5 +1,7 @@
 ---
 import type { ServiceView } from "../../lib/data/index.ts";
+import { sourceFacts } from "../../lib/git-providers.ts";
+import type { IconName } from "../../lib/icons.ts";
 import {
   canvasDetail,
   inServiceOrder,
@@ -7,10 +9,12 @@ import {
   SERVICE_STATUS,
   serviceKindName,
 } from "../../lib/projects.ts";
+import { appSource } from "../../lib/runtime-rules.ts";
 import Button from "../ui/Button.astro";
 import Icon from "../ui/Icon.astro";
 import Menu from "../ui/Menu.astro";
 import MenuItem from "../ui/MenuItem.astro";
+import SiteShot from "../ui/SiteShot.astro";
 import StatusPill from "../ui/StatusPill.astro";
 import Time from "../ui/Time.astro";
 
@@ -20,8 +24,11 @@ import Time from "../ui/Time.astro";
  * and framework or runtime under it, the last deploy (its message and when), and the status pill.
  * On the Overview it is the "All services" card (`heading`).
  *
- * On the Services page (`selectable`) each row also has a menu (Open service, Delete service),
- * and the page header's "Select" button (`id` names this list for it) turns the rows into
+ * On the Services page (`selectable`) the services are cards instead (spec 42.5), like a
+ * project list: an application's screenshot (spec 43; other kinds show their type), the tile and
+ * name with the address or type, the status, a menu (Open service, Delete service), where the
+ * code or image comes from, and the last deploy with when and on which branch. The page
+ * header's "Select" button (`id` names this list for it) turns the rows into
  * selectable ones: a tap anywhere on a row picks it, its tile becomes a round tick, and a
  * floating bar shows the count, "Select all", "Cancel" and "Delete N services", which opens the
  * teardown dialog for the picked ones (client/services-list.ts, client/teardown.ts). There are
@@ -38,6 +45,10 @@ interface Props {
   afterDelete?: string;
   /** The Overview's card: its title and the "View all" link. */
   heading?: { title: string; href: string };
+  /** The Services page's cards: each routable service's address as its page's Visit opens it. */
+  addresses?: Record<string, string | null>;
+  /** The Services page's cards: each application's screenshot address (lib/screenshots.ts). */
+  shots?: Record<string, string | null>;
   now?: Date;
 }
 
@@ -49,13 +60,42 @@ const {
   id,
   afterDelete,
   heading,
+  addresses = {},
+  shots = {},
   now = new Date(),
 } = Astro.props;
+const cards = !heading;
 const ordered = inServiceOrder(services);
 const deletable = selectable && services.some((service) => service.can.delete);
 
 const glyphOf = (service: ServiceView) =>
   isDatabase(service) ? "database" : service.kind === "compose" ? "compose" : "app";
+// Where a card's code or image comes from: a repository, a Git URL or an image.
+const sourceOf = (service: ServiceView): { icon: IconName; text: string } | null => {
+  const facts = sourceFacts(service);
+  if (facts?.repository) return { icon: "repo", text: facts.repository };
+  const shown = service.kind === "application" ? appSource(service.settings) : null;
+  if (shown?.type === "git" && shown.url) {
+    const short = shown.url
+      .replace(/^[a-z+]+:\/\//i, "")
+      .replace(/^[^@/]+@/, "")
+      .replace(/\.git$/, "");
+    return { icon: "repo", text: short };
+  }
+  const image =
+    (service.settings.source as { image?: unknown } | null | undefined)?.image ??
+    service.settings.image;
+  if (typeof image === "string" && image) {
+    return { icon: isDatabase(service) ? "database" : "app", text: image };
+  }
+  return null;
+};
+const branchOf = (service: ServiceView): string | null => {
+  const facts = sourceFacts(service);
+  if (facts?.branch) return facts.branch;
+  const shown = service.kind === "application" ? appSource(service.settings) : null;
+  return shown?.type === "git" && shown.branch ? shown.branch : null;
+};
 const kindLine = (service: ServiceView) => {
   const detail = canvasDetail(service).value;
   const kind = serviceKindName(service.kind);
@@ -84,14 +124,147 @@ const kindLine = (service: ServiceView) => {
         const glyph = glyphOf(service);
         const last = service.deploy?.last ?? null;
         const running = service.deploy?.inProgress ?? null;
+        const menu = selectable && (
+          <>
+            <Button
+              variant="icon"
+              icon="more"
+              label={`Actions for ${service.name}`}
+              popovertarget={menuId}
+              aria-haspopup="menu"
+              aria-expanded="false"
+              class="nz-service-more"
+            />
+            <Menu id={menuId} label={`Actions for ${service.name}`} placement="bottom-end">
+              <MenuItem icon="arrow-right" href={hrefs[service.id]}>Open service</MenuItem>
+              {addresses[service.id] && (
+                <MenuItem icon="external" href={addresses[service.id] ?? undefined} target="_blank">
+                  Visit
+                </MenuItem>
+              )}
+              {service.can.delete && (
+                <>
+                  <hr class="nz-menu-sep" />
+                  <MenuItem
+                    icon="trash"
+                    danger
+                    data-service-delete-open
+                    data-service-id={service.id}
+                    data-after-delete={afterDelete}
+                  >
+                    Delete service
+                  </MenuItem>
+                </>
+              )}
+            </Menu>
+          </>
+        );
+        const pick = deletable && (
+          <label class="nz-service-pick">
+            <input
+              type="checkbox"
+              class="nz-visually-hidden"
+              value={service.id}
+              data-service-select
+              disabled={!service.can.delete}
+              aria-label={
+                service.can.delete
+                  ? `Select ${service.name}`
+                  : `${service.name} can't be deleted by you`
+              }
+            />
+          </label>
+        );
+        const tile = (
+          <span class="nz-service-tile" data-glyph={glyph} aria-hidden="true">
+            <Icon name={glyph} size={16} class="nz-service-glyph" />
+            <span class="nz-service-tick">
+              <Icon name="check" size={12} box={24} />
+            </span>
+          </span>
+        );
+        if (cards) {
+          const source = sourceOf(service);
+          // The branch the last deploy came from; before any, the one it builds from.
+          const branch = last ? (last.branch ?? null) : branchOf(service);
+          const failed = last !== null && !last.succeeded;
+          const address = addresses[service.id]?.replace(/^https?:\/\//, "") ?? null;
+          return (
+            <div class="nz-service-row nz-service-card" data-service-row={service.id}>
+              <div class="nz-service-media">
+                {service.kind === "application" ? (
+                  <SiteShot
+                    src={shots[service.id] ?? null}
+                    size="card"
+                    empty={service.status === "idle" ? "Not deployed yet" : "No screenshot yet"}
+                  />
+                ) : (
+                  <span class="nz-service-media-type">
+                    <Icon name={glyph} size={20} />
+                    <span>{serviceKindName(service.kind)}</span>
+                  </span>
+                )}
+              </div>
+              <div class="nz-service-card-body">
+                <div class="nz-service-card-head">
+                  {tile}
+                  <div class="nz-service-main">
+                    <a class="nz-service-name nz-row-link" href={hrefs[service.id]}>
+                      {service.name}
+                    </a>
+                    <span class="nz-service-kind">{address ?? kindLine(service)}</span>
+                  </div>
+                  {menu}
+                </div>
+                <div class="nz-service-card-line">
+                  {source && (
+                    <span class="nz-service-source">
+                      <Icon name={source.icon} size={14} />
+                      <span>{source.text}</span>
+                    </span>
+                  )}
+                  <span class="nz-fact-status nz-service-dot" data-status={status.pill}>
+                    {status.label}
+                  </span>
+                </div>
+                <div class="nz-service-card-deploy">
+                  {running ? (
+                    <span class="nz-service-deploy-title">
+                      <span class="nz-spinner nz-service-spin" aria-hidden="true" />
+                      {running.status === "queued" ? "Waiting to deploy" : "Deploying now"}
+                    </span>
+                  ) : last ? (
+                    <span class="nz-service-deploy-title">
+                      <span class="nz-service-deploy-message">{last.title}</span>
+                      {last.shortCommit && (
+                        <span class="nz-service-deploy-commit">{last.shortCommit}</span>
+                      )}
+                    </span>
+                  ) : (
+                    <span class="nz-service-deploy-title nz-dim">Not deployed yet</span>
+                  )}
+                  {(last?.finishedAt || branch || failed) && (
+                    <span class="nz-service-deploy-when">
+                      {failed && <span class="nz-service-failed">{last?.statusLabel}</span>}
+                      {last?.finishedAt && <Time date={last.finishedAt} now={now} />}
+                      {branch && (
+                        <>
+                          {last?.finishedAt ? " on " : "From "}
+                          <Icon name="branch" size={12} />
+                          <span class="nz-code">{branch}</span>
+                        </>
+                      )}
+                    </span>
+                  )}
+                </div>
+              </div>
+              {pick}
+            </div>
+          );
+        }
         return (
           <div class="nz-service-row" data-service-row={service.id}>
-            <span class="nz-service-tile" data-glyph={glyph} aria-hidden="true">
-              <Icon name={glyph} size={16} class="nz-service-glyph" />
-              <span class="nz-service-tick">
-                <Icon name="check" size={12} box={24} />
-              </span>
-            </span>
+            {tile}
             <div class="nz-service-main">
               <a class="nz-service-name nz-row-link" href={hrefs[service.id]} title={service.name}>
                 {service.name}
@@ -141,48 +314,8 @@ const kindLine = (service: ServiceView) => {
               kind="deploy"
               class="nz-service-status"
             />
-            {selectable && (
-              <>
-                <Button
-                  variant="icon"
-                  icon="more"
-                  label={`Actions for ${service.name}`}
-                  popovertarget={menuId}
-                  aria-haspopup="menu"
-                  aria-expanded="false"
-                  class="nz-service-more"
-                />
-                <Menu id={menuId} label={`Actions for ${service.name}`} placement="bottom-end">
-                  <MenuItem href={hrefs[service.id]}>Open service</MenuItem>
-                  {service.can.delete && (
-                    <MenuItem
-                      danger
-                      data-service-delete-open
-                      data-service-id={service.id}
-                      data-after-delete={afterDelete}
-                    >
-                      Delete service
-                    </MenuItem>
-                  )}
-                </Menu>
-              </>
-            )}
-            {deletable && (
-              <label class="nz-service-pick">
-                <input
-                  type="checkbox"
-                  class="nz-visually-hidden"
-                  value={service.id}
-                  data-service-select
-                  disabled={!service.can.delete}
-                  aria-label={
-                    service.can.delete
-                      ? `Select ${service.name}`
-                      : `${service.name} can't be deleted by you`
-                  }
-                />
-              </label>
-            )}
+            {menu}
+            {pick}
           </div>
         );
       })
