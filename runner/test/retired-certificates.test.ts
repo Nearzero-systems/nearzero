@@ -309,6 +309,29 @@ describe("which certificates leave the store", () => {
     // The header's checksum isn't checked here, as Docker's own archives are trusted.
     expect(firstTarEntry(pax)).toEqual({ content, mode: 0o600, uid: 3000000, gid: 3000001 });
   });
+
+  test("the pruned store keeps a large owner: it is written in base-256, not over the next field", () => {
+    const content = new TextEncoder().encode("{}");
+    // Seven octal digits hold up to 2097151; user namespaces and directories go well past it.
+    for (const [uid, gid] of [
+      [2097151, 2097152],
+      [100000000, 165536],
+      [2147483646, 4294967294],
+    ] as const) {
+      const tar = createTar([{ path: "acme.json", type: "file", content, mode: 0o600, uid, gid }]);
+      expect(firstTarEntry(tar)).toEqual({ content, mode: 0o600, uid, gid });
+      // The size field after the owners is intact.
+      expect(new TextDecoder().decode(tar.subarray(124, 135))).toBe("00000000002");
+      let sum = 0;
+      for (const [index, byte] of tar.subarray(0, 512).entries()) {
+        sum += index >= 148 && index < 156 ? 32 : byte;
+      }
+      expect(Number.parseInt(new TextDecoder().decode(tar.subarray(148, 154)), 8)).toBe(sum);
+    }
+    expect(() =>
+      createTar([{ path: "a", type: "file", content, mode: 0o600, uid: -1, gid: 0 }]),
+    ).toThrow("-1 can't be written in a tar header.");
+  });
 });
 
 describe("retired addresses wait in the state folder (spec 33.1)", () => {

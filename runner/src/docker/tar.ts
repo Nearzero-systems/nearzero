@@ -16,8 +16,30 @@ export interface TarEntry {
 
 const BLOCK = 512;
 
-function octal(value: number, width: number): string {
-  return `${value.toString(8).padStart(width - 1, "0")}\0`;
+/**
+ * A number field of `width` bytes: octal digits and a NUL when they fit, otherwise GNU's
+ * base-256 (the first byte's high bit set, then the value big-endian), which Docker reads too.
+ * Owners from user namespaces or directory services are often too large for seven octal digits,
+ * and written as octal they would run into the next field.
+ */
+function numeric(value: number, width: number): Uint8Array {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new Error(`${value} can't be written in a tar header.`);
+  }
+  const field = new Uint8Array(width);
+  const digits = value.toString(8);
+  if (digits.length <= width - 1) {
+    field.set(new TextEncoder().encode(`${digits.padStart(width - 1, "0")}\0`));
+    return field;
+  }
+  let rest = value;
+  for (let index = width - 1; index >= 1; index--) {
+    field[index] = rest % 256;
+    rest = Math.floor(rest / 256);
+  }
+  if (rest !== 0) throw new Error(`${value} can't be written in a tar header.`);
+  field[0] = 0x80;
+  return field;
 }
 
 function header(entry: TarEntry, size: number): Uint8Array {
@@ -36,11 +58,11 @@ function header(entry: TarEntry, size: number): Uint8Array {
   }
   const put = (text: string, offset: number) => block.set(encoder.encode(text), offset);
   put(name, 0);
-  put(octal(entry.mode & 0o7777, 8), 100);
-  put(octal(entry.uid, 8), 108);
-  put(octal(entry.gid, 8), 116);
-  put(octal(size, 12), 124);
-  put(octal(Math.floor(Date.now() / 1000), 12), 136);
+  block.set(numeric(entry.mode & 0o7777, 8), 100);
+  block.set(numeric(entry.uid, 8), 108);
+  block.set(numeric(entry.gid, 8), 116);
+  block.set(numeric(size, 12), 124);
+  block.set(numeric(Math.floor(Date.now() / 1000), 12), 136);
   put("        ", 148);
   put(entry.type === "directory" ? "5" : "0", 156);
   put("ustar\u000000", 257);
