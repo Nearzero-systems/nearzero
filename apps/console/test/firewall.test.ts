@@ -153,6 +153,38 @@ describe("what the Firewall pages say (spec 37.2, 37.3)", () => {
   });
 });
 
+describe("Traffic, a tab of its own (spec 44.6)", () => {
+  const pages = "pages/[workspace]/dashboard/firewall";
+
+  test("Traffic follows Overview in the tabs", () => {
+    expect(read("lib/routes.ts")).toContain(
+      '{ key: "overview", label: "Overview", path: "" },\n  { key: "traffic", label: "Traffic", path: "traffic" },',
+    );
+  });
+
+  test("Traffic has the figures, the chart, the range and the tables; Overview keeps the checks", () => {
+    const traffic = read(`${pages}/traffic.astro`);
+    for (const part of [
+      'firewallPage(Astro, "traffic")',
+      "Stopped most by",
+      "Most stopped addresses",
+      "Most refused paths",
+      "Stopped on each server",
+      'title="No traffic counts yet"',
+      'page.href("traffic", { server: keepServer, range:',
+    ]) {
+      expect(traffic).toContain(part);
+    }
+    expect(traffic).not.toContain('page.href("overview"');
+    const overview = read(`${pages}/index.astro`);
+    expect(overview).toContain("How requests are checked");
+    expect(overview).toContain('href={page.href("traffic")}>Traffic</a> has them over time.');
+    for (const moved of ["Most stopped addresses", "FIREWALL_RANGES", "No traffic counts yet"]) {
+      expect(overview).not.toContain(moved);
+    }
+  });
+});
+
 describe("the Firewall keeps its rules (spec 37.2)", () => {
   test("the pages edit the draft and the bar counts what it changes", () => {
     const draft = defaultFirewallConfig();

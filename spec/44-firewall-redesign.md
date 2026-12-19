@@ -13,8 +13,7 @@ What each rule does, what Publish sends to the server and who may change what ar
 ## 44.2 Overview
 
 - **How requests are checked:** one card with the six checks in their order (blocked addresses, IP address requests, allow lists, scanner paths, rate limit, your apps), each numbered, with On, Off or Always on, what it holds ("14 addresses, checked first"), a link to where it is set, and its count when the server counts. Six across on wide screens, three on middle widths, a list on phones. Under it, the note on where addresses come from, with a link to Settings.
-- **When the server counts:** Traffic for the chosen range: four figures (Requests, Stopped, Reached your apps, Stopped most by), the chart, Most stopped addresses (two lines per address on phones, with a quiet Block or Unblock), Most refused paths and Stopped on each server.
-- **When it doesn't:** one empty state, "No traffic counts yet", with Review the rules.
+- When the server counts, the card's description says which range the counts are from and links to Traffic (44.6), which has them over time.
 
 ## 44.3 Rules
 
@@ -32,6 +31,13 @@ What each rule does, what Publish sends to the server and who may change what ar
 - Each setting is a card of two columns on wide screens: its title and what it does at the left, its fields at the right; one column on phones.
 - Strict mode says whether it is on now, with Turn on now or Turn off. Save sits in a card of its own that says what saving does (it adds to the unpublished changes).
 
+## 44.6 Traffic
+
+The owner's follow up the same day: traffic is a tab of its own, after Overview (Overview, Traffic, Rules, Addresses, Settings), so Overview is only how requests are checked.
+
+- **When the server counts:** "Traffic in the last 24 hours" with the range (1 hour, 24 hours, 7 days) at the right; four figures (Requests, Stopped, Reached your apps, Stopped most by); the chart; Most stopped addresses (two lines per address on phones, with a quiet Block or Unblock); Most refused paths; and Stopped on each server, whose rows open that server's Traffic.
+- **When it doesn't:** one empty state, "No traffic counts yet", with Review the rules.
+
 ## Acceptance
 
-The console's unit tests (test/firewall.test.ts) check each kind's sentence and answer code, the row's ⋯ menu with Delete rule only for added kinds, and each overview check's state. The browser check for spec 37 (e2e/m10.e2e.ts) drafts, publishes and sees the command reach the server. The sweep covers the four tabs with and without the sample, in Light, Dark and Dusk at 375, 768, 1024 and 1440px, and finds nothing cut off, overflowing or shadowed.
+The console's unit tests (test/firewall.test.ts) check each kind's sentence and answer code, the row's ⋯ menu with Delete rule only for added kinds, each overview check's state, and Traffic as its own tab after Overview with the traffic parts moved there. The browser check for spec 37 (e2e/m10.e2e.ts) drafts, publishes and sees the command reach the server. The sweep covers the five tabs with and without the sample, in Light, Dark and Dusk at 375, 768, 1024 and 1440px, and finds nothing cut off, overflowing or shadowed.
