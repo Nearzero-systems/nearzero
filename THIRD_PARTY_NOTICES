@@ -13,7 +13,7 @@ and the license texts kept in notices/. Run the script instead of editing it; CI
 out of date.
 
 Contents
-  1. npm packages bundled into Nearzero (77)
+  1. npm packages bundled into Nearzero (78)
   2. Builder tools: Railpack 0.43.0, Railpack 0.42.0, Nixpacks 1.41.0, pack (Cloud Native
      Buildpacks) 0.40.10
   3. The country table's data
@@ -21,7 +21,7 @@ Contents
 
 
 ====================================================================================================
-1. npm packages bundled into Nearzero (77)
+1. npm packages bundled into Nearzero (78)
 ====================================================================================================
 
 Nearzero's builds bundle these packages' code (and, for the fonts, their font files) into the files
@@ -32,84 +32,85 @@ below; the image carries no node_modules folder. Each package's entry gives wher
   browser         /app/console/client: the console's pages, styles and fonts, sent to browsers
   runner          /app/runner, /app/runner-binaries, and the runner binaries attached to each release
 
-Package                             Version  License       Ships in
-@astrojs/internal-helpers           0.13.1   MIT           console-server
-@astrojs/internal-helpers           0.13.2   MIT           console-server
-@astrojs/node                       11.1.11  MIT           console-server
-@astrojs/react                      7.1.9    MIT           console-server, browser
-@astrojs/react-renderer             0.1.3    MIT           console-server, browser
-@astrojs/runtime                    0.1.0    MIT           console-server, browser
-@fontsource-variable/geist          5.3.0    OFL-1.1       browser
-@fontsource-variable/geist-mono     5.3.0    OFL-1.1       browser
-@fontsource-variable/space-grotesk  5.3.0    OFL-1.1       browser
-@fontsource/ibm-plex-mono           5.3.0    OFL-1.1       browser
-@fontsource/instrument-serif        5.3.0    OFL-1.1       browser
-@oslojs/encoding                    1.1.0    MIT           console-server
-@xterm/addon-fit                    0.11.0   MIT           browser
-@xterm/xterm                        6.0.0    MIT           browser
-asn1                                0.2.6    MIT           control
-astro                               7.4.9    MIT           console-server, browser
-bcrypt-pbkdf                        1.0.2    BSD-3-Clause  control
-clsx                                2.1.1    MIT           console-server
-cookie                              2.0.2    MIT           console-server
-debug                               4.4.3    MIT           console-server
-depd                                2.0.0    MIT           console-server
-destr                               2.0.5    MIT           console-server
-devalue                             6.0.4    MIT           console-server
-dijkstrajs                          1.0.3    MIT           control
-ee-first                            1.1.1    MIT           console-server
-encodeurl                           2.0.3    MIT           console-server
-escape-html                         1.0.3    MIT           console-server
-etag                                1.8.1    MIT           console-server
-fresh                               2.0.0    MIT           console-server
-hono                                4.13.17  MIT           control
-html-escaper                        3.0.3    MIT           console-server
-http-errors                         2.0.1    MIT           console-server
-inherits                            2.0.4    ISC           console-server
-kysely                              0.29.8   MIT           control
-marked                              18.1.3   MIT           console-server, browser
-mime-db                             1.54.0   MIT           console-server
-mime-types                          3.0.2    MIT           console-server
-mrmime                              2.0.1    MIT           console-server
-ms                                  2.1.3    MIT           console-server
-nodemailer                          7.0.10   MIT-0         control
-on-finished                         2.4.2    MIT           console-server
-pg                                  8.23.1   MIT           control
-pg-cloudflare                       1.4.1    MIT           control
-pg-connection-string                2.14.1   MIT           control
-pg-int8                             1.0.1    ISC           control
-pg-pool                             3.14.0   MIT           control
-pg-protocol                         1.16.1   MIT           control
-pg-types                            2.2.0    MIT           control
-pgpass                              1.0.5    MIT           control
-piccolore                           0.1.3    ISC           console-server
-picomatch                           4.0.7    MIT           console-server
-pngjs                               5.0.0    MIT           control
-postgres-array                      2.0.0    MIT           control
-postgres-bytea                      1.0.1    MIT           control
-postgres-date                       1.0.7    MIT           control
-postgres-interval                   1.2.0    MIT           control
-qrcode                              1.5.4    MIT           control
-range-parser                        1.3.0    MIT           console-server
-react                               19.3.1   MIT           console-server, browser
-react-dom                           19.3.1   MIT           console-server, browser
-safer-buffer                        2.1.2    MIT           control
-scheduler                           0.28.0   MIT           browser
-send                                1.2.1    MIT           console-server
-server-destroy                      1.0.1    ISC           console-server
-setprototypeof                      1.2.0    ISC           console-server
-split2                              4.2.0    ISC           control
-ssh2                                1.17.0   MIT           control
-statuses                            2.0.2    MIT           console-server
-tailwindcss                         4.3.5    MIT           browser
-toidentifier                        1.0.1    MIT           console-server
-tweetnacl                           0.14.5   Unlicense     control
-ultrahtml                           1.7.0    MIT           console-server
-unpdf                               2.1.0    MIT           control
-unstorage                           1.17.6   MIT           console-server
-xtend                               4.0.2    MIT           control
-yaml                                2.9.1    ISC           control
-zod                                 4.6.7    MIT           control, console-server, browser, runner
+Package                                   Version  License       Ships in
+@astrojs/internal-helpers                 0.13.1   MIT           console-server
+@astrojs/internal-helpers                 0.13.2   MIT           console-server
+@astrojs/node                             11.1.11  MIT           console-server
+@astrojs/react                            7.1.9    MIT           console-server, browser
+@astrojs/react-renderer                   0.1.3    MIT           console-server, browser
+@astrojs/runtime                          0.1.0    MIT           console-server, browser
+@fontsource-variable/bricolage-grotesque  5.3.2    OFL-1.1       browser
+@fontsource-variable/geist                5.3.0    OFL-1.1       browser
+@fontsource-variable/geist-mono           5.3.0    OFL-1.1       browser
+@fontsource-variable/space-grotesk        5.3.0    OFL-1.1       browser
+@fontsource/ibm-plex-mono                 5.3.0    OFL-1.1       browser
+@fontsource/instrument-serif              5.3.0    OFL-1.1       browser
+@oslojs/encoding                          1.1.0    MIT           console-server
+@xterm/addon-fit                          0.11.0   MIT           browser
+@xterm/xterm                              6.0.0    MIT           browser
+asn1                                      0.2.6    MIT           control
+astro                                     7.4.9    MIT           console-server, browser
+bcrypt-pbkdf                              1.0.2    BSD-3-Clause  control
+clsx                                      2.1.1    MIT           console-server
+cookie                                    2.0.2    MIT           console-server
+debug                                     4.4.3    MIT           console-server
+depd                                      2.0.0    MIT           console-server
+destr                                     2.0.5    MIT           console-server
+devalue                                   6.0.4    MIT           console-server
+dijkstrajs                                1.0.3    MIT           control
+ee-first                                  1.1.1    MIT           console-server
+encodeurl                                 2.0.3    MIT           console-server
+escape-html                               1.0.3    MIT           console-server
+etag                                      1.8.1    MIT           console-server
+fresh                                     2.0.0    MIT           console-server
+hono                                      4.13.17  MIT           control
+html-escaper                              3.0.3    MIT           console-server
+http-errors                               2.0.1    MIT           console-server
+inherits                                  2.0.4    ISC           console-server
+kysely                                    0.29.8   MIT           control
+marked                                    18.1.3   MIT           console-server, browser
+mime-db                                   1.54.0   MIT           console-server
+mime-types                                3.0.2    MIT           console-server
+mrmime                                    2.0.1    MIT           console-server
+ms                                        2.1.3    MIT           console-server
+nodemailer                                7.0.10   MIT-0         control
+on-finished                               2.4.2    MIT           console-server
+pg                                        8.23.1   MIT           control
+pg-cloudflare                             1.4.1    MIT           control
+pg-connection-string                      2.14.1   MIT           control
+pg-int8                                   1.0.1    ISC           control
+pg-pool                                   3.14.0   MIT           control
+pg-protocol                               1.16.1   MIT           control
+pg-types                                  2.2.0    MIT           control
+pgpass                                    1.0.5    MIT           control
+piccolore                                 0.1.3    ISC           console-server
+picomatch                                 4.0.7    MIT           console-server
+pngjs                                     5.0.0    MIT           control
+postgres-array                            2.0.0    MIT           control
+postgres-bytea                            1.0.1    MIT           control
+postgres-date                             1.0.7    MIT           control
+postgres-interval                         1.2.0    MIT           control
+qrcode                                    1.5.4    MIT           control
+range-parser                              1.3.0    MIT           console-server
+react                                     19.3.1   MIT           console-server, browser
+react-dom                                 19.3.1   MIT           console-server, browser
+safer-buffer                              2.1.2    MIT           control
+scheduler                                 0.28.0   MIT           browser
+send                                      1.2.1    MIT           console-server
+server-destroy                            1.0.1    ISC           console-server
+setprototypeof                            1.2.0    ISC           console-server
+split2                                    4.2.0    ISC           control
+ssh2                                      1.17.0   MIT           control
+statuses                                  2.0.2    MIT           console-server
+tailwindcss                               4.3.5    MIT           browser
+toidentifier                              1.0.1    MIT           console-server
+tweetnacl                                 0.14.5   Unlicense     control
+ultrahtml                                 1.7.0    MIT           console-server
+unpdf                                     2.1.0    MIT           control
+unstorage                                 1.17.6   MIT           console-server
+xtend                                     4.0.2    MIT           control
+yaml                                      2.9.1    ISC           control
+zod                                       4.6.7    MIT           control, console-server, browser, runner
 
 
 ----------------------------------------------------------------------------------------------------
@@ -518,6 +519,108 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 """
+
+
+----------------------------------------------------------------------------------------------------
+@fontsource-variable/bricolage-grotesque 5.3.2
+License: OFL-1.1
+Ships in: browser
+Source: https://github.com/fontsource/font-files/tree/HEAD/fonts/variable/bricolage-grotesque
+----------------------------------------------------------------------------------------------------
+
+Copyright 2022 The Bricolage Grotesque Project Authors (https://github.com/ateliertriay/bricolage)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded,
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
 
 
 ----------------------------------------------------------------------------------------------------

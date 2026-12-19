@@ -128,6 +128,8 @@
     "IBM Plex Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
   --nz-font-small: var(--nz-font-ui);
   --nz-font-grotesk: "Space Grotesk Variable", "Space Grotesk", var(--nz-font-system);
+  /* The landing's headlines (nearzero.dev): Dusk's Agent greeting (spec 40). */
+  --nz-font-display: "Bricolage Grotesque Variable", var(--nz-font-system);
   --nz-font-title: var(--nz-font-grotesk);
   /* The brand word and service names stay Space Grotesk in every theme. */
   --nz-font-brand: var(--nz-font-grotesk);
