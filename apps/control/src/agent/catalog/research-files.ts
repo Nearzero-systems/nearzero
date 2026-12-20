@@ -198,10 +198,11 @@ const CONSOLE_PAGES: Record<string, { page: string; words: string }> = {
     words:
       "A single service is deleted from its Settings tab in the console. I can only delete whole projects, with your confirmation.",
   },
-  "server-commands": {
-    page: "your own SSH session",
+  // Commands on the person's servers are run_server_command's (spec 34); these are what stays outside it.
+  "server-limits": {
+    page: "your own SSH session, or your cloud provider's console",
     words:
-      "I can't run commands on a server, log in to it, edit its files, reboot it or change firewalls or cloud security groups. Do that over SSH or in your cloud provider's console.",
+      "I can run commands on your servers, and you confirm each one that changes something. I can't open an interactive terminal, run commands on the Nearzero host, change the SSH user's authorized keys or Nearzero's runner, or change a cloud provider's firewalls or security groups. Do those over SSH or in your cloud provider's console.",
   },
 };
 
@@ -209,7 +210,7 @@ export const consolePageCapability = defineCapability({
   name: "console_page",
   area: "not-offered",
   description:
-    "For things the Agent can't do (notification channels, members and access policies, backup destinations and schedules, workspace settings, Agent policies, analytics, deleting a single service, commands on servers): returns where in the console to do it.",
+    "For things the Agent can't do (notification channels, members and access policies, backup destinations and schedules, workspace settings, Agent policies, analytics, deleting a single service, and on servers an interactive terminal, the Nearzero host, authorized keys, Nearzero's runner or cloud firewalls): returns where to do it. Commands on the person's servers are run_server_command's, not this.",
   input: z.object({ topic: z.enum(Object.keys(CONSOLE_PAGES) as [string, ...string[]]) }),
   policies: [],
   changes: false,

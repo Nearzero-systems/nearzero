@@ -493,3 +493,43 @@ describe("the capability catalog (spec 20)", () => {
     ]);
   });
 });
+
+describe("console_page never says no to what the Agent can do (spec 20.14, 34)", () => {
+  const load = async () => {
+    const { capabilityCatalog } = await import("../../src/agent/catalog/index.ts");
+    const catalog = capabilityCatalog();
+    return {
+      catalog,
+      consolePage: catalog.find((capability) => capability.name === "console_page"),
+    };
+  };
+
+  test("on servers it names only what run_server_command can't do", async () => {
+    const { catalog, consolePage } = await load();
+    expect(catalog.some((capability) => capability.name === "run_server_command")).toBe(true);
+    const description = consolePage?.description ?? "";
+    expect(description).not.toContain("commands on servers)");
+    expect(description).toContain("run_server_command");
+    const outcome = await consolePage?.run({} as never, { topic: "server-limits" });
+    const words = String((outcome?.result as { words?: string } | undefined)?.words);
+    expect(words).toStartWith("I can run commands on your servers, and you confirm each one");
+    expect(words).toContain("run commands on the Nearzero host");
+    expect(words).toContain("firewalls or security groups");
+    expect(words).not.toContain("I can't run commands on a server");
+  });
+
+  test("no topic claims the Agent can't run commands, reboot or edit files on a server", async () => {
+    const { consolePage } = await load();
+    if (!consolePage) throw new Error("console_page is missing from the catalog.");
+    const input = consolePage.input as unknown as { shape: { topic: { options: string[] } } };
+    const topics = input.shape.topic.options;
+    expect(topics).not.toContain("server-commands");
+    for (const topic of topics) {
+      const outcome = await consolePage?.run({} as never, { topic });
+      const words = String((outcome?.result as { words?: string } | undefined)?.words);
+      expect(words).not.toMatch(
+        /can't run commands on a server|can't [^.]*reboot|can't [^.]*edit its files/,
+      );
+    }
+  });
+});
