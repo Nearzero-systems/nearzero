@@ -102,17 +102,22 @@ function cutLine(text: CutText): HTMLElement {
 }
 
 /**
- * Opens or shuts a visit in a project's Logs (spec 37.4): the rows under it, its facts and its
- * requests, newest first.
+ * Opens or shuts a visit in a project's Logs (spec 37.4). Shut, its one row shows the newest request; opened, that row
+ * gives way to the visit's header and every request in it. Focus follows to the row that stands
+ * in place of the one pressed.
  */
 function toggleVisit(row: HTMLElement): void {
-  const open = row.getAttribute("aria-expanded") !== "true";
-  row.setAttribute("aria-expanded", String(open));
   const body = row.closest("tbody");
   if (!body) return;
+  const open = row.getAttribute("aria-expanded") !== "true";
+  const summary = body.querySelector<HTMLElement>(":scope > tr.nz-visit-row");
+  const head = body.querySelector<HTMLElement>(":scope > tr.nz-visit-head");
+  const focused = document.activeElement === row;
   for (const other of body.querySelectorAll<HTMLElement>(":scope > tr")) {
-    if (other !== row) other.hidden = !open;
+    other.hidden = other === summary ? open : !open;
   }
+  body.toggleAttribute("data-open", open);
+  if (focused) (open ? head : summary)?.focus();
 }
 
 function openDrawer(row: HTMLElement): void {

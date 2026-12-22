@@ -84,13 +84,13 @@ A busy page loads its scripts, styles, pictures and API calls at once, so one pe
 
 **A visit** is the requests from one visitor with no more than 30 minutes between one and the next. A visitor is one address (the client the router logged) with one browser (the request's User-Agent): someone's phone and laptop behind the same address are two visitors, and a visitor who comes back after 30 quiet minutes starts a new visit. A visit spans the project's services, so a page and the API it calls are one visit. Requests logged in the same millisecond keep their order in the log.
 
-**The row** shows the visit's newest request: its time, status, service, method, host and path, the country (the newest one known) and how long it took. A visit of more than one request has a chevron before the method and "N requests" at the end of the request cell, drawn in grey like the status pill. A visit of one request is an ordinary request row: clicking it opens the request's detail.
+**The row** shows the visit's newest request: its time, status, service, method, host and path, the country (the newest one known) and how long it took. A visit of more than one request has a chevron in the gap before the method, so its method lines up with every other row's, and "N requests" in an outlined pill right after the path. A visit of one request is an ordinary request row: clicking it opens the request's detail.
 
-**Opening a visit** (a click, or Enter or Space on the focused row; again to shut it) shows, indented under it on a quieter ground:
-- one line: the address, the browser and system ("Chrome on macOS", "Safari on iPhone"; a crawler's name, such as Googlebot; a tool's, such as curl), "N requests from HH:MM:SS to HH:MM:SS", and "N server errors" in red when there are any;
-- its requests, newest first, each opening its detail as any request row does. A visit lists its newest 50 and says "Showing the newest 50" when it has more.
+**Opening a visit** (a click, or Enter or Space on the focused row) turns its row into the visit's header, so the newest request is never listed twice:
+- the header, on a quieter ground: "HH:MM:SS to HH:MM:SS" under Time, and, under Request with the chevron turned down, the address, the browser and system ("Chrome on macOS", "Safari on iPhone"; a crawler's name, such as Googlebot; a tool's, such as curl), "N requests", and "N server errors" in red when there are any. A visit lists its newest 50 and says "Showing the newest 50" when it has more. A click, Enter or Space on the header shuts the visit, and focus moves between the row and the header;
+- under it, its requests, newest first, drawn and lined up as every other row, each opening its detail as any request row does.
 
-What opens fades in as anything shown in place does (21.7).
+A blue bar down the left joins the header to its requests. The requests fade in as anything shown in place does (21.7); the row and the header swap at once.
 
 **The page.** Visits are newest first, by their newest request, 25 a page, and the footer counts visits ("1–4 of 4 visits"). The summary, the chart and the filters still count requests. The project's services are read in one request, so the median and 95th percentile are the whole project's. Analytics' Requests view stays one row per request.
 
@@ -98,5 +98,5 @@ What opens fades in as anything shown in place does (21.7).
 
 **Acceptance**
 - Ten requests (six from one browser across two services 45 minutes ago, a curl request, the same address on an iPhone, and the first browser again a minute ago) show as four rows: the returning browser's two requests, the iPhone's, curl's, and the six.
-- Opening the six lists them newest first with the address, "Chrome on macOS", the time span and "1 server error"; each opens its detail; it shuts again by click, Enter and Space.
+- Opening the six shows a header with the time span, the address, "Chrome on macOS", "6 requests" and "1 server error", then all six once each, newest first, their methods lined up with the other rows'; each opens its detail; the header shuts it again by click, Enter and Space.
 - At 375, 768 and 1440px in Light, Dark and Dusk, an opened visit stays inside the table and nothing scrolls sideways.

@@ -383,7 +383,8 @@ const inPanel = [
             {visits.map((visit) => {
               const latest = visit.entries[0];
               if (!latest) return null;
-              // One request is a plain row; several open to list them, the newest first.
+              // One request is a plain row. Several are one row showing the newest and how many; opened,
+              // that row turns into the visit's header (when, and who) over every request in it.
               if (visit.requests === 1) {
                 return (
                   <tbody class="nz-visit">
@@ -394,6 +395,8 @@ const inPanel = [
               const full = requestUrl(latest);
               const device = deviceText(visit.userAgent);
               const who = visit.client || "An unknown address";
+              const count = plural(visit.requests, "request", "requests");
+              const label = `${count} from ${who}${device ? `, ${device}` : ""}`;
               return (
                 <tbody class="nz-visit" data-visit>
                   <tr
@@ -401,7 +404,8 @@ const inPanel = [
                     tabindex="0"
                     aria-expanded="false"
                     data-visit-toggle
-                    aria-label={`${plural(visit.requests, "request", "requests")} from ${who}${device ? `, ${device}` : ""}. The newest: ${latest.method} ${full}, ${latest.status}`}
+                    data-no-reveal
+                    aria-label={`${label}. The newest: ${latest.method} ${full}, ${latest.status}`}
                   >
                     <td class="nz-nowrap nz-code nz-logs-time" data-log-time={latest.at}>{logTime(latest.at)}</td>
                     <td class="nz-logs-status"><StatusPill status={statusPill(latest.status)} label={String(latest.status)} /></td>
@@ -411,23 +415,27 @@ const inPanel = [
                         <Icon name="chevron-right" size={14} class="nz-visit-chevron" />
                         <span class="nz-logs-method">{latest.method}</span>
                         <CutText text={requestText(latest.host, latest.path, full)} />
-                        <span class="nz-visit-count">{plural(visit.requests, "request", "requests")}</span>
+                        <span class="nz-visit-count">{count}</span>
                       </span>
                     </td>
                     <td class="nz-logs-country"><CountryName country={visit.country} /></td>
                     <td class="nz-nowrap nz-logs-duration">{durationText(latest.durationMs)}</td>
                   </tr>
-                  <tr class="nz-visit-info" hidden>
-                    <td colspan="6">
-                      <span class="nz-visit-facts"><span class="nz-visit-facts-row">
-                        <span class="nz-code">{who}</span>
-                        {device && <span>{device}</span>}
-                        <span>
-                          {plural(visit.requests, "request", "requests")} from <time class="nz-code" datetime={visit.first} data-log-time={visit.first}>{logTime(visit.first)}</time> to <time class="nz-code" datetime={visit.last} data-log-time={visit.last}>{logTime(visit.last)}</time>
-                        </span>
-                        {visit.serverErrors > 0 && <span class="nz-visit-errors">{plural(visit.serverErrors, "server error", "server errors")}</span>}
-                        {visit.requests > visit.entries.length && <span>Showing the newest {visit.entries.length}</span>}
-                      </span></span>
+                  <tr class="nz-visit-head" tabindex="0" aria-expanded="true" data-visit-toggle data-no-reveal hidden aria-label={label}>
+                    <td colspan="3" class="nz-visit-span">
+                      <time class="nz-code" datetime={visit.first} data-log-time={visit.first}>{logTime(visit.first)}</time> to <time class="nz-code" datetime={visit.last} data-log-time={visit.last}>{logTime(visit.last)}</time>
+                    </td>
+                    <td colspan="3" class="nz-visit-who">
+                      <span class="nz-logs-req">
+                        <Icon name="chevron-right" size={14} class="nz-visit-chevron" />
+                        <span class="nz-visit-facts"><span class="nz-visit-facts-row">
+                          <span class="nz-code nz-visit-client">{who}</span>
+                          {device && <span>{device}</span>}
+                          <span>{count}</span>
+                          {visit.serverErrors > 0 && <span class="nz-visit-errors">{plural(visit.serverErrors, "server error", "server errors")}</span>}
+                          {visit.requests > visit.entries.length && <span>Showing the newest {visit.entries.length}</span>}
+                        </span></span>
+                      </span>
                     </td>
                   </tr>
                   {visit.entries.map((entry) => <LogRequestRow entry={entry} service={serviceText(entry)} nested />)}

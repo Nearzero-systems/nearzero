@@ -10,7 +10,8 @@ import StatusPill from "../ui/StatusPill.astro";
 
 /**
  * One request in a project's Logs; it opens the request drawer. Inside a visit of several
- * requests it starts hidden and shows, indented, once the visit is opened (spec 37.4).
+ * requests it starts hidden and shows under the visit's header once the visit is opened, in the
+ * same columns as every other row (spec 37.4).
  */
 interface Props {
   entry: AnalyticsEntryView;

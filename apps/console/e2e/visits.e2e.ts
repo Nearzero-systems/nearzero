@@ -14,8 +14,9 @@ import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
  * - one visitor's requests close together are one row, showing the newest and how many;
  * - a visit spans the project's services; another browser on the same address, or the same one
  *   after 30 quiet minutes, is another visit; a lone request is a plain row;
- * - a visit opens by click and by keyboard to its address, browser, times and requests, newest
- *   first, each opening the request drawer; it shuts again;
+ * - a visit opens by click and by keyboard: its row gives way to a header (its times, address,
+ *   browser and how many) over its requests, newest first and each listed once, lined up with
+ *   every other row; each opens the request drawer; the header shuts it again;
  * - the summary still counts requests, the footer counts visits;
  * - at 375, 768 and 1440px in every theme nothing scrolls sideways and an opened visit's
  *   requests sit inside the table.
@@ -241,17 +242,35 @@ describe("visits in a project's Logs (spec 37.4)", () => {
   test("a visit opens to its visitor and its requests, newest first, across services; each opens the drawer", async () => {
     const { context, page } = await newPage(1440, "light");
     const visit = page.locator("tbody.nz-visit").nth(3);
-    const head = visit.locator("tr[data-visit-toggle]");
-    await head.click();
-    expect(await head.getAttribute("aria-expanded")).toBe("true");
-    const facts = (await visit.locator(".nz-visit-info").textContent())
-      ?.replace(/\s+/g, " ")
-      .trim();
+    const row = visit.locator("tr.nz-visit-row");
+    const header = visit.locator("tr.nz-visit-head");
+    // Shut, the visit's row lines its method up with every other row's.
+    const methodX = (rows: string) =>
+      page.evaluate(
+        (selector) =>
+          [...document.querySelectorAll<HTMLElement>(selector)]
+            .filter((el) => el.getClientRects().length > 0)
+            .map((el) => Math.round(el.getBoundingClientRect().left)),
+        `${rows} .nz-logs-method`,
+      );
+    const plainX = (await methodX("tbody.nz-visit:not([data-visit]) > tr"))[0] ?? 0;
+    expect(plainX).toBeGreaterThan(0);
+    expect(await methodX("tr.nz-visit-row")).toEqual([plainX, plainX]);
+    await row.click();
+    // Opened, the row gives way to the header: the newest request isn't listed twice.
+    expect(await row.isHidden()).toBe(true);
+    expect(await header.isVisible()).toBe(true);
+    expect(await header.getAttribute("aria-expanded")).toBe("true");
+    expect(
+      (await visit.locator(".nz-visit-span").textContent())?.replace(/\s+/g, " ").trim(),
+    ).toMatch(/^\d{2}:\d{2}:\d{2} to \d{2}:\d{2}:\d{2}$/);
+    const facts = (await visit.locator(".nz-visit-who").textContent())?.replace(/\s+/g, " ").trim();
     expect(facts).toContain(MAYA_IP);
     expect(facts).toContain("Chrome on macOS");
-    expect(facts).toMatch(/6 requests from \d{2}:\d{2}:\d{2} to \d{2}:\d{2}:\d{2}/);
+    expect(facts).toContain("6 requests");
     expect(facts).toContain("1 server error");
     expect(facts).not.toContain("Showing the newest");
+    expect(await visit.locator("tr:not([hidden])").count()).toBe(7);
     const requests = visit.locator("tr.nz-visit-request");
     expect(await requests.count()).toBe(6);
     const listed = await requests.evaluateAll((rows) =>
@@ -273,6 +292,8 @@ describe("visits in a project's Logs (spec 37.4)", () => {
       new Set(["storefront", "orders-api"]),
     );
     expect(listed.every((row) => row.shown)).toBe(true);
+    // Its requests line up with every other row.
+    expect(await methodX("tbody[data-open] > tr.nz-visit-request")).toEqual(Array(6).fill(plainX));
     // A request in it opens the drawer, as anywhere else.
     await requests.nth(1).click();
     const drawer = page.locator("#nz-request-drawer");
@@ -286,9 +307,10 @@ describe("visits in a project's Logs (spec 37.4)", () => {
     await drawer.waitFor({ state: "hidden" });
     await settled(page);
     await page.screenshot({ path: resolve(SHOTS, "opened-1440-light.png"), fullPage: true });
-    // It shuts again.
-    await head.click();
-    expect(await head.getAttribute("aria-expanded")).toBe("false");
+    // The header shuts it again.
+    await header.click();
+    expect(await row.isVisible()).toBe(true);
+    expect(await header.isHidden()).toBe(true);
     expect(await visit.locator("tr:not([hidden])").count()).toBe(1);
     // A lone request is a plain row: a click opens the drawer.
     await page.locator("tbody.nz-visit").nth(2).locator("tr").click();
@@ -298,19 +320,17 @@ describe("visits in a project's Logs (spec 37.4)", () => {
 
   test("by keyboard: Enter and Space open and shut a visit", async () => {
     const { context, page } = await newPage(1024, "dark");
-    const head = page.locator("tbody.nz-visit").first().locator("tr[data-visit-toggle]");
-    await head.focus();
+    const visit = page.locator("tbody.nz-visit").first();
+    const focused = () =>
+      page.evaluate(() => (document.activeElement as HTMLElement | null)?.className ?? "");
+    await visit.locator("tr.nz-visit-row").focus();
     await page.keyboard.press("Enter");
-    expect(await head.getAttribute("aria-expanded")).toBe("true");
-    expect(
-      await page
-        .locator("tbody.nz-visit")
-        .first()
-        .locator("tr.nz-visit-request:not([hidden])")
-        .count(),
-    ).toBe(2);
+    // Focus moves to the header that took the row's place.
+    expect(await focused()).toContain("nz-visit-head");
+    expect(await visit.locator("tr.nz-visit-request:not([hidden])").count()).toBe(2);
     await page.keyboard.press(" ");
-    expect(await head.getAttribute("aria-expanded")).toBe("false");
+    expect(await focused()).toContain("nz-visit-row");
+    expect(await visit.locator("tr:not([hidden])").count()).toBe(1);
     // The drawer didn't open for the visit itself.
     expect(await page.locator("#nz-request-drawer").isVisible()).toBe(false);
     await context.close();
@@ -321,7 +341,7 @@ describe("visits in a project's Logs (spec 37.4)", () => {
       for (const theme of THEMES) {
         const { context, page } = await newPage(width, theme);
         const where = `${width}px ${theme}`;
-        await page.locator("tbody.nz-visit").nth(3).locator("tr[data-visit-toggle]").click();
+        await page.locator("tbody.nz-visit").nth(3).locator("tr.nz-visit-row").click();
         const measured = await page.evaluate(() => {
           const wrap = document.querySelector<HTMLElement>(".nz-logs-table") as HTMLElement;
           const box = wrap.getBoundingClientRect();
@@ -336,7 +356,7 @@ describe("visits in a project's Logs (spec 37.4)", () => {
               return r.left < box.left - 0.5 || r.right > box.right + 0.5;
             }).length,
             opened: rows.filter((row) => row.classList.contains("nz-visit-request")).length,
-            factsShown: [...document.querySelectorAll<HTMLElement>(".nz-visit-info")].some(
+            factsShown: [...document.querySelectorAll<HTMLElement>(".nz-visit-head")].some(
               (row) => !row.hidden && row.getBoundingClientRect().height > 0,
             ),
           };
