@@ -10,7 +10,7 @@ import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
  * - G1-13: the cookies the console sets are Secure over HTTPS;
  * - C3-07: "Invitation declined." reaches the page after the redirect through "/";
  * - G1-08: a used invitation link keeps its details and says what is left to do;
- * - G1-09: the bell shows an invitation's expiry as a full date;
+ * - G1-09: the bell shows an invitation's expiry as a date and time ("Dec 29, 8:17 PM");
  * - G1-05, G1-06: capabilities with their explanations, under 0.1.79's groups and names;
  * - R1-02, G1-02: without server email, Profile offers no confirmation link, and an instance
  *   administrator changes a member's address in Members.
@@ -149,7 +149,7 @@ describe("cookies the console sets are Secure over HTTPS (G1-13)", () => {
 });
 
 describe("an invitation declined, and the bell (C3-07, G1-09)", () => {
-  test("the bell shows a full expiry date; Decline's message reaches the page after /", async () => {
+  test("the bell shows when an invitation expires; Decline's message reaches the page after /", async () => {
     const side = await owner.call<{ workspace: { id: string } }>("POST", "/workspaces", {
       name: "Side projects",
     });
@@ -164,7 +164,8 @@ describe("an invitation declined, and the bell (C3-07, G1-09)", () => {
     const card = page.locator(".nz-bell-card", { hasText: "Side projects" });
     await card.waitFor();
     const expires = (await card.locator("p.nz-dim").textContent()) ?? "";
-    expect(expires).toMatch(/Expires: \d{1,2}\/\d{1,2}\/\d{4}, \d{1,2}:\d{2}:\d{2} [AP]M/);
+    // In the deployment rows' format, "Dec 29, 8:17 PM" (spec 11), the year only when it isn't this one.
+    expect(expires).toMatch(/Expires: [A-Z][a-z]{2} \d{1,2}(, \d{4})?, \d{1,2}:\d{2}\s[AP]M/);
     expect(expires).not.toContain(" in ");
 
     const id = (

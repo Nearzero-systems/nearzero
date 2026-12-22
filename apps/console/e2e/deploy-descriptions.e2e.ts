@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { $, SQL } from "bun";
-import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
+import { type Browser, type BrowserContext, chromium, type Locator, type Page } from "playwright";
 import { type AgentStack, startAgentStack } from "../test-support/agent-stack.ts";
 import { serviceOnHost } from "../test-support/servers.ts";
 
@@ -99,6 +99,27 @@ function database(): SQL {
   const url = new URL(ADMIN_URL);
   url.pathname = `/${agent.stack.databaseName}`;
   return new SQL(url.toString());
+}
+
+/**
+ * What hovering shows. The console draws an element's title in its own flat bubble while the
+ * pointer rests on it, holding the title in `data-nz-title` meanwhile (client/hover-tips.ts).
+ */
+async function hoverTip(page: Page, target: Locator): Promise<string | null> {
+  // A scroll closes a tip, so the scroll that brings the element into view settles first.
+  await page.mouse.move(0, 0);
+  await target.scrollIntoViewIfNeeded();
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+  await target.hover();
+  const tip = page.locator(".nz-hover-tip");
+  await tip.waitFor({ state: "visible" });
+  const text = await tip.textContent();
+  // Leaving puts the title back for the steps after.
+  await page.mouse.move(0, 0);
+  await tip.waitFor({ state: "hidden" });
+  return text;
 }
 
 async function seedDeployments(): Promise<void> {
@@ -540,8 +561,7 @@ describe("the Deployments page (spec 32.18)", () => {
     expect(await failedMore.evaluate((element) => element === document.activeElement)).toBe(true);
     // Hover shows the title; the row keeps its one line.
     await page.mouse.click(5, 5);
-    await line.hover();
-    expect(await line.getAttribute("title")).toBe(LONG);
+    expect(await hoverTip(page, line)).toBe(LONG);
     const hovered = await line.evaluate((element) => element.getBoundingClientRect().height);
     expect(hovered).toBeLessThanOrEqual(24);
     // The deployment's own page shows the whole message, commit and trigger.

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { $, SQL } from "bun";
-import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
+import { type Browser, type BrowserContext, chromium, type Locator, type Page } from "playwright";
 import { handoffFolder } from "../test-support/fake-runner-link.ts";
 import { M10Runner } from "../test-support/m10-runner.ts";
 import { serviceOnHost } from "../test-support/servers.ts";
@@ -101,6 +101,27 @@ function seedLog(): void {
     }),
   ];
   host.log += `${lines.join("\n")}\n`;
+}
+
+/**
+ * What hovering shows. The console draws an element's title in its own flat bubble while the
+ * pointer rests on it, holding the title in `data-nz-title` meanwhile (client/hover-tips.ts).
+ */
+async function hoverTip(page: Page, target: Locator): Promise<string | null> {
+  // A scroll closes a tip, so the scroll that brings the element into view settles first.
+  await page.mouse.move(0, 0);
+  await target.scrollIntoViewIfNeeded();
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+  await target.hover();
+  const tip = page.locator(".nz-hover-tip");
+  await tip.waitFor({ state: "visible" });
+  const text = await tip.textContent();
+  // Leaving puts the title back for the steps after.
+  await page.mouse.move(0, 0);
+  await tip.waitFor({ state: "hidden" });
+  return text;
 }
 
 async function newPage(
@@ -410,8 +431,7 @@ describe("the request log (spec 32.19)", () => {
       const { context, page } = await newPage(width, "dusk");
       await openAnalytics(page);
       const line = page.locator(MP3);
-      await line.hover();
-      expect(await line.getAttribute("title")).toBe(URL_FULL);
+      expect(await hoverTip(page, line)).toBe(URL_FULL);
       const hovered = await measureLine(page, MP3);
       expect(hovered.oneLine).toBe(true);
       // Tab to the mp3 row.
@@ -542,8 +562,7 @@ describe("the request log (spec 32.19)", () => {
         });
       // Cut on one line where the card is narrow, the whole hostname on hover.
       if (width === 375) expect((await measure()).whole, where).toBe(false);
-      await link.locator(".nz-cut").hover();
-      expect(await link.locator(".nz-cut").getAttribute("title")).toBe(LONG_HOST);
+      expect(await hoverTip(page, link.locator(".nz-cut"))).toBe(LONG_HOST);
       // Keyboard focus shows it whole, wrapped inside its card.
       await page.keyboard.press("Shift");
       await link.focus();

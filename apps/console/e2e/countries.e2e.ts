@@ -10,7 +10,7 @@ import {
   REGISTRY_SOURCES,
 } from "@nearzero/shared";
 import { $, SQL } from "bun";
-import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
+import { type Browser, type BrowserContext, chromium, type Locator, type Page } from "playwright";
 import { handoffFolder } from "../test-support/fake-runner-link.ts";
 import { M10Runner } from "../test-support/m10-runner.ts";
 import { serviceOnHost } from "../test-support/servers.ts";
@@ -92,6 +92,27 @@ let tableDir: string;
 const problems: string[] = [];
 
 /** The fixtures' table, plus a block for a country with a long name. */
+/**
+ * What hovering shows. The console draws an element's title in its own flat bubble while the
+ * pointer rests on it, holding the title in `data-nz-title` meanwhile (client/hover-tips.ts).
+ */
+async function hoverTip(page: Page, target: Locator): Promise<string | null> {
+  // A scroll closes a tip, so the scroll that brings the element into view settles first.
+  await page.mouse.move(0, 0);
+  await target.scrollIntoViewIfNeeded();
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+  await target.hover();
+  const tip = page.locator(".nz-hover-tip");
+  await tip.waitFor({ state: "visible" });
+  const text = await tip.textContent();
+  // Leaving puts the title back for the steps after.
+  await page.mouse.move(0, 0);
+  await tip.waitFor({ state: "hidden" });
+  return text;
+}
+
 async function writeTable(): Promise<string> {
   const files = await Promise.all(
     REGISTRY_SOURCES.map(async (source) => {
@@ -849,8 +870,7 @@ describe("countries in the request log (spec 32.20)", () => {
       const where = `${width}px`;
       const country = requestRow(page, long.client).locator("td.nz-request-country .nz-country");
       // Its name and code on hover.
-      await country.hover();
-      expect(await country.getAttribute("title"), where).toBe(`${long.name} (${long.code})`);
+      expect(await hoverTip(page, country), where).toBe(`${long.name} (${long.code})`);
       // While its row has keyboard focus: the whole name, wrapped inside its cell.
       expect(await focusedCountry(page, long.client), where).toEqual({
         focusVisible: true,
