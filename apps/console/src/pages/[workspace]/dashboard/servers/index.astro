@@ -18,7 +18,8 @@ import { dashboardPath } from "../../../../lib/routes.ts";
 import { SERVER_STATUS_FILTERS } from "../../../../lib/servers.ts";
 
 // Servers (spec 9.1, 9.2, 9.6, 9.7, 32.2): server cards with search and a status filter, and the
-// SSH keys tab (?tab=ssh-keys). The main button beside the title follows the tab. The server
+// SSH keys tab (?tab=ssh-keys). The title, the browser tab's title and the main button beside the
+// title follow the tab. The server
 // dialog (spec 32.1) sits in [data-server-setup-mount]; the page asks for it with the
 // `nz:server-setup` and `nz:server-details` events (client/servers.ts), and every card follows
 // its server's live state (client/server-state.ts).
@@ -40,6 +41,7 @@ const canSeeRouterFiles =
   canManageServers ||
   ctx.access.capabilities.includes("router-files.read");
 const tab = canSeeKeys && Astro.url.searchParams.get("tab") === "ssh-keys" ? "ssh-keys" : "servers";
+const title = tab === "ssh-keys" ? "SSH keys" : "Servers";
 const q = (Astro.url.searchParams.get("q") ?? "").slice(0, 200);
 const status = SERVER_STATUS_FILTERS.some(
   (item) => item.value === Astro.url.searchParams.get("status"),
@@ -90,9 +92,9 @@ const tabs = [
 {!allowed ? (
   <NoAccessShell ctx={ctx} title="Servers" />
 ) : (
-<AppShell ctx={ctx} title="Servers" active="servers">
+<AppShell ctx={ctx} title={title} active="servers">
   <div class="nz-fill" data-servers-page>
-    <PageHead title="Servers">
+    <PageHead title={title}>
       {tab === "servers" && canManageServers && !problem && (
         <Button variant="primary" data-dialog-open="nz-server-add">Add Server</Button>
       )}

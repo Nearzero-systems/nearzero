@@ -6,7 +6,7 @@ A **server** is a Linux machine Nearzero deploys onto, added over SSH with a sav
 
 Sidebar → Infrastructure → **Servers** (people with server access; members see only servers granted to them). Without access: "You do not have access to servers." On failure: "Could not load servers. Try refreshing the page."
 
-- Title "Servers" with the main button beside it: **Add Server** on the Servers tab, **Add SSH Key** on the SSH keys tab. Tabs: "Servers", "SSH keys" (the second for people who can see keys; `?tab=ssh-keys` opens it).
+- The title follows the tab, and so does the browser tab's title: "Servers" with **Add Server** beside it on the Servers tab, "SSH keys" with **Add SSH Key** beside it on the SSH keys tab (owner's request, 2026-12-22). Tabs: "Servers", "SSH keys" (the second for people who can see keys; `?tab=ssh-keys` opens it).
 - Search (name, address, description, SSH user) and a status filter.
 - Each server is a card: name, a readiness badge (**Ready**, **Setup needed**, **Setup running**, **Setup failed**, **Inactive**: set up, but its runner isn't connected right now), the description (2 lines) and the last setup error in red.
 - Empty states: no keys and no servers: "No SSH keys yet / Add an SSH key first, then connect a server for Nearzero to set up automatically."; no servers: "No servers yet / Add a server to deploy applications on it."; no match: "No servers match your filters / Try adjusting your search or status filter."

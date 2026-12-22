@@ -162,6 +162,17 @@ describe("deploys, domains, servers and deployments, end to end", () => {
   test("an SSH key is generated and saved, then a server is added", async () => {
     await page.goto(`${base}/servers?tab=ssh-keys`);
     await page.locator("text=No SSH keys yet").first().waitFor();
+    // The title follows the tab (spec 9.1).
+    expect((await page.locator("h1.nz-title").textContent())?.trim()).toBe("SSH keys");
+    expect(await page.title()).toMatch(/^SSH keys · /);
+    await page
+      .getByRole("navigation", { name: "Servers sections" })
+      .getByRole("link", { name: "Servers", exact: true })
+      .click();
+    await page.waitForURL((url) => !url.search.includes("ssh-keys"));
+    expect((await page.locator("h1.nz-title").textContent())?.trim()).toBe("Servers");
+    expect(await page.title()).toMatch(/^Servers · /);
+    await page.goto(`${base}/servers?tab=ssh-keys`);
     await page.getByRole("button", { name: "Add SSH Key" }).first().click();
     const keyDialog = page.locator("#nz-ssh-key-add");
     await keyDialog.locator("#nz-ssh-name").fill("deploy");
