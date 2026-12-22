@@ -14,8 +14,9 @@ import PendingChanges from "./PendingChanges.astro";
 
 /**
  * A service page's header (spec 6.2, 7.2, 8.2, 21.10, 21.15, 42.1), as two strips: a 48px title
- * strip with a back chevron, the name (Space Grotesk 600 14px in every theme) and, at the right,
- * Visit (or Create URL) beside a ⋯ menu, then one strip with the tabs. The menu holds every other
+ * strip with a back chevron, the heading (Space Grotesk 600 14px in every theme: the service's
+ * name on Overview, the tab's name on the others, as the browser tab's title has it) and, at the
+ * right, Visit (or Create URL) beside a ⋯ menu, then one strip with the tabs. The menu holds every other
  * action, each with its icon, in groups: Cancel while a deploy runs; Deploy or Redeploy and
  * Reload (redeploy); Start, Reload and Stop; Terminal. It is the same on every width. Every
  * action asks "Confirm action" first (client/deploys.ts). Visit opens the first hostname; Create
@@ -60,6 +61,9 @@ const deployGroup = actions.primary !== null || actions.redeploy;
 const runtimeGroup = actions.runtime.length > 0;
 const hasMenu = cancel !== null || deployGroup || runtimeGroup || actions.terminal;
 const moreId = `nz-service-more-${service.id}`;
+// The heading follows the tab (spec 42.1): the first tab (Overview) is the service itself.
+const currentTab = tabs.find((tab) => tab.current);
+const heading = currentTab && currentTab !== tabs[0] ? currentTab.label : service.name;
 const moreLabel = `More actions for ${service.name}${waiting ? " (changes waiting)" : ""}`;
 ---
 
@@ -68,9 +72,9 @@ const moreLabel = `More actions for ${service.name}${waiting ? " (changes waitin
     <a href={backHref} class="nz-back" aria-label="Back to services" title="Back to services">
       <Icon name="chevron-left" />
     </a>
-    <h1 class="nz-title nz-title--service" title={service.name}>{service.name}</h1>
+    <h1 class="nz-title nz-title--service" title={heading}>{heading}</h1>
     {
-      service.kind === "compose" && (
+      service.kind === "compose" && heading === service.name && (
         <span class="nz-badge">{composeFormat(service) === "stack" ? "Stack" : "Compose"}</span>
       )
     }

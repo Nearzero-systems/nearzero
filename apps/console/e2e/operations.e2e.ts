@@ -414,6 +414,8 @@ describe("deploys, domains, servers and deployments, end to end", () => {
     await page.waitForURL(/\/services\/[^/]+$/, { waitUntil: "commit" });
     await page.locator(".nz-service-head").waitFor();
     serviceUrl = page.url();
+    // On Overview the heading is the service's name (spec 42.1).
+    expect((await page.locator("h1.nz-title--service").textContent())?.trim()).toBe("web");
     const banner = page.locator("[data-live-at]");
     await banner.waitFor({ state: "visible" });
     expect(await banner.locator("[data-live-at-url]").textContent()).toBe(liveUrl);
@@ -863,6 +865,9 @@ describe("deploys, domains, servers and deployments, end to end", () => {
   test("App Settings → Domains: the Hostnames block runs the card's width, left-aligned (B3-05)", async () => {
     await page.goto(`${serviceUrl}/settings`);
     await page.locator(".nz-fold-row--block").first().waitFor({ state: "attached" });
+    // On the other tabs it is the tab's name, as the browser tab's title has it (spec 42.1).
+    expect((await page.locator("h1.nz-title--service").textContent())?.trim()).toBe("Settings");
+    expect(await page.title()).toMatch(/^Settings · web · /);
     const edges = await page.evaluate(() => {
       for (const fold of document.querySelectorAll("details")) fold.open = true;
       const rect = (element: Element | null) => {

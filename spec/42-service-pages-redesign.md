@@ -6,6 +6,8 @@ What each action does, who may use it and what it asks first are unchanged; this
 
 ## 42.1 The title row: one button and ⋯
 
+- **The heading follows the tab** (owner's request, 2026-12-22): the service's name on Overview, and the tab's name on the others ("Previews", "Settings", "Variables"…), as the browser tab's title already had it ("Previews · Order emails · Shop · Nearzero").
+
 - **An application's or database's page** shows **Visit** (it opens the first hostname) or **Create URL** (an app or Compose service with no hostname, when one can be generated), and a **⋯** icon button with no box. The same on every width: there are no more buttons that hide on phones.
 - **⋯ holds every other action, each with its icon,** in groups split by a line:
   1. Cancel deployment (close, red), while a deploy runs and the person may deploy.
@@ -38,7 +40,7 @@ One summary card, like a deployment's page in other dashboards: the screenshot a
 
 ## 42.4 An app's Overview
 
-The summary card becomes the same screenshot card: the screenshot (it opens the site when the app has an address), then Domain (as before, with Copy and Visit), Status, **Last deploy** (its title, a link to the deployment, with the commit and how long ago, and "Failed" in red when it failed) and Source (the kind and repository or image, and the branch, with icons; the ⓘ keeps the container and port). Source, Build and Deployments stay folds under it. Databases and Compose services keep their Overview.
+The summary card becomes the same screenshot card: the screenshot (it opens the site when the app has an address), then Domain (as before, with Copy and Visit), Status, **Last deploy** (its title, a link to the deployment, with the commit and how long ago, and "Failed" in red when it failed) and Source (the kind and repository or image, and the branch, with icons; the ⓘ keeps the container and port). Source, Build and Deployments stay folds under it. Below 1024px the screenshot sits above the facts and fills the card's width (owner's request, 2026-12-22). Databases and Compose services keep their Overview.
 
 ## 42.5 The Services page
 
