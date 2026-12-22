@@ -44,7 +44,7 @@ const {
 const prefilled = footer.kind === "existing" ? footer.email : email;
 ---
 
-<AuthFrame heading="Sign in to Nearzero" compact={compact}>
+<AuthFrame heading="Sign in to Nearzero" compact={compact} showcase={!compact}>
   <p slot="note">
     {
       footer.kind === "no-owner" ? (

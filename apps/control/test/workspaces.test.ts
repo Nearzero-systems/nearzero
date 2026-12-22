@@ -40,6 +40,8 @@ describe("onboarding (spec 04 4.3)", () => {
     expect((await owner.get("/onboarding")).body).toEqual({
       step: "workspace",
       suggestedWorkspaceName: null,
+      // The console has no hostname yet, and the owner is an instance administrator.
+      addressStep: true,
     });
     const missing = await owner.post("/onboarding/workspace", { name: " ", workspaceName: "" });
     expect(missing.body.error.fields).toEqual({
@@ -74,6 +76,17 @@ describe("onboarding (spec 04 4.3)", () => {
       { email: "ops@example.com", emailed: true },
     ]);
     expect(sent.body.onboarding.step).toBeNull();
+
+    // Once the console has its own hostname, the address step (spec 45.2) is done.
+    await h.services.db
+      .insertInto("address_setting")
+      .values({ key: "console_hostname", value: "console.example.com" })
+      .execute();
+    expect((await owner.get("/onboarding")).body.addressStep).toBe(false);
+    await h.services.db
+      .deleteFrom("address_setting")
+      .where("key", "=", "console_hostname")
+      .execute();
 
     const session = await owner.get("/auth/session");
     expect(session.body.person).toMatchObject({ firstName: "Olivia", hasRealName: true });

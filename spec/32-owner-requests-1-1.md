@@ -56,7 +56,7 @@ The Domains page's automatic hostname panel and the server dialog's app address 
 ## 32.5 About Nearzero and the console's own domain
 
 - About Nearzero no longer shows the first-time setup checklist.
-- Setting up the console's own public domain with HTTPS (as the checklist offered it) moves to **Settings → Domain**, a settings page of its own. It works exactly as before: the hostname, the DNS record to add with "Check again", and the result.
+- Setting up the console's own public domain with HTTPS (as the checklist offered it) moves to **Settings → Domain**, a settings page of its own. It works exactly as before: the hostname, the DNS record to add with "Check again", and the result. Since 2026-12-22 the page is one table of Nearzero's addresses that checks again by itself (spec 45.3).
 - The Domains page's "More" menu links to Settings → Domain.
 
 ## 32.6 Add user with policies in the same dialog

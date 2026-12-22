@@ -1,0 +1,35 @@
+---
+/**
+ * Where the owner is in onboarding (spec 45.2): "Setting up <workspace>" and "Step 2 of 3" on
+ * one line, and a bar for each step under it, filled up to this one. In AuthFrame's top row.
+ */
+interface Props {
+  step: number;
+  total: number;
+  /** The workspace's name once it has one (step 2 on). */
+  workspace?: string | null;
+}
+
+const { step, total, workspace = null } = Astro.props;
+const bars = Array.from({ length: total }, (_, index) => index < step);
+---
+
+<div class="nz-onboard-progress">
+  <p class="nz-onboard-progress-line">
+    <span class="nz-onboard-progress-what">
+      {workspace ? <>Setting up <strong>{workspace}</strong></> : "Setting up Nearzero"}
+    </span>
+    <span class="nz-onboard-progress-step">Step {step} of {total}</span>
+  </p>
+  <div
+    class="nz-onboard-progress-bars"
+    role="progressbar"
+    aria-label="Onboarding"
+    aria-valuemin="1"
+    aria-valuemax={total}
+    aria-valuenow={step}
+    aria-valuetext={`Step ${step} of ${total}`}
+  >
+    {bars.map((done) => <span data-done={done ? "true" : "false"} />)}
+  </div>
+</div>

@@ -49,6 +49,7 @@ Terminology: today's screens say both "organization" and "workspace" for the sam
 **Owner** (first sign-in of the installer-created account, which has no name yet):
 1. "Set up your workspace": Your name and Workspace name (prefilled with "<First>'s workspace" when a real first name is known; placeholder "Acme Inc."). Errors: "Enter your name." / "Enter a workspace name." Saving names the workspace and gives it a matching web address.
 2. "Invite your team": "Teammate emails" (comma, semicolon or newline separated, up to 10). "Send invites and finish" or "Skip for now". An invalid address names itself and blocks only that step.
+3. "Give Nearzero its address", only for an instance administrator on a console with no hostname of its own yet: the hostname and certificate email, then the record to add and its progress, or "I'll do this later". Step 2's button then says "Send invites and continue". See [45-sign-in-onboarding-domain-redesign.md](45-sign-in-onboarding-domain-redesign.md) 45.2.
 
 **Invited member** (after accepting): "Welcome to the team", Your name, "Finish". The name step is skipped only when the account already has a real name (never an email-derived one).
 

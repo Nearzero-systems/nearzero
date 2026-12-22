@@ -7,25 +7,40 @@
  * and empty rows to the bottom of the window. `compact` draws only the title, note and form rows
  * (the style guide shows several side by side). `mark` puts the owner's mark (the brand kit's
  * icon.svg, spec 21.9b) above the title, as the 404 and 500 pages do.
+ *
+ * `showcase` (spec 45.1) splits the page on wide screens: the frame on the left, and on the right
+ * a picture of the console (AuthShowcase). Sign-in, sign-up, invitation and onboarding use it.
+ * The `top` slot fills the empty first row (onboarding's progress, spec 45.2).
  */
+import AuthShowcase from "./AuthShowcase.astro";
+
 interface Props {
   heading: string;
   compact?: boolean;
   /** Ids for the heading, when several frames share a page. */
   headingId?: string;
   mark?: boolean;
+  showcase?: boolean;
 }
 
-const { heading, compact = false, headingId, mark = false } = Astro.props;
+const { heading, compact = false, headingId, mark = false, showcase = false } = Astro.props;
 const hasNote = Astro.slots.has("note");
+const hasTop = Astro.slots.has("top");
 ---
 
-<div class:list={["nz-gate", compact && "nz-gate--compact"]}>
+<div class:list={[showcase ? "nz-split" : "nz-split-none"]}>
+<div class:list={["nz-gate", compact && "nz-gate--compact", showcase && "nz-gate--split"]}>
   {
     !compact && (
-      <div class="nz-gate-row nz-gate-row--top" aria-hidden="true">
+      <div class:list={["nz-gate-row nz-gate-row--top", hasTop && "nz-gate-row--onboard"]} aria-hidden={hasTop ? undefined : "true"}>
         <span class="nz-gate-cell" />
-        <span class="nz-gate-cell nz-gate-cell--mid" />
+        {hasTop ? (
+          <div class="nz-gate-cell nz-gate-cell--mid">
+            <slot name="top" />
+          </div>
+        ) : (
+          <span class="nz-gate-cell nz-gate-cell--mid" />
+        )}
         <span class="nz-gate-cell" />
       </div>
     )
@@ -68,4 +83,6 @@ const hasNote = Astro.slots.has("note");
       </>
     )
   }
+</div>
+{showcase && <AuthShowcase />}
 </div>

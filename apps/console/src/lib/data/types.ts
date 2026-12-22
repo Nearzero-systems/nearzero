@@ -160,6 +160,8 @@ export interface JoinedWorkspace {
 export interface OnboardingView {
   step: OnboardingStep | null;
   suggestedWorkspaceName: string | null;
+  /** The owner's third step, the console's own address (spec 45.2), still to do. */
+  addressStep?: boolean;
 }
 
 export interface InviteResult {

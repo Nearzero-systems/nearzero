@@ -126,7 +126,7 @@ describe("Settings → Domain (spec 32.5)", () => {
     const first = await owner.get("/about/address");
     expect(first.body.checklist.consoleAddress).toMatchObject({
       state: "dns",
-      label: "DNS",
+      label: "Waiting for DNS",
       message: `${HOSTNAME} doesn't resolve yet. Add the A record pointing at ${HOST_IP}; DNS changes can take a few minutes.`,
     });
     expect(first.body.publicDomain.record).toEqual({ type: "A", name: HOSTNAME, value: HOST_IP });
@@ -146,7 +146,7 @@ describe("Settings → Domain (spec 32.5)", () => {
     expect(lookups.length).toBeGreaterThan(before);
     expect(checked.body.checklist.consoleAddress).toMatchObject({
       state: "https_pending",
-      label: "HTTPS pending",
+      label: "Getting a certificate",
       message: `${HOSTNAME} points at this server (${HOST_IP}).`,
       warnings: [],
       certificateExpires: null,

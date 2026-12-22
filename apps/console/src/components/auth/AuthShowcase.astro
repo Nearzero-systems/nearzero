@@ -1,0 +1,122 @@
+---
+import type { IconName } from "../../lib/icons.ts";
+import Icon from "../ui/Icon.astro";
+import StatusPill from "../ui/StatusPill.astro";
+
+/**
+ * The right half of sign-in, sign-up, invitation and onboarding on wide screens (spec 45.1): a
+ * blue field of squares, lighter and darker than it, and a picture of the console running off
+ * the right and bottom edges (a server's page and the Agent answering a question, waiting for a
+ * yes before it changes anything), built from the console's own pieces. All of it is
+ * decoration: hidden from screen readers, never focusable, and gone below 1024px. The same in
+ * every theme.
+ */
+
+// The squares: the same picture on every load (a small seeded generator, not Math.random).
+const COLUMNS = 40;
+const ROWS = 30;
+const CELL = 24;
+const SHADES = ["#5b7cf0", "#7b9bff", "#9db4ff", "#2f4fc4", "#23389a"];
+let seed = 7;
+const next = () => {
+  seed = (seed * 16807) % 2147483647;
+  return seed / 2147483647;
+};
+const squares: { x: number; y: number; fill: string; opacity: number }[] = [];
+for (let row = 0; row < ROWS; row += 1) {
+  for (let column = 0; column < COLUMNS; column += 1) {
+    // Thickest at the top right corner, never quite empty.
+    const distance = Math.hypot((COLUMNS - column) / COLUMNS, row / ROWS);
+    const chance = Math.max(0.08, 0.7 - distance * 0.5);
+    const roll = next();
+    const shade = SHADES[Math.floor(next() * SHADES.length)] ?? "#5b7cf0";
+    const opacity = 0.35 + next() * 0.5;
+    if (roll < chance) squares.push({ x: column * CELL, y: row * CELL, fill: shade, opacity });
+  }
+}
+
+const nav: { label: string; icon: IconName; current?: boolean }[] = [
+  { label: "Agent", icon: "agent" },
+  { label: "Projects", icon: "projects" },
+  { label: "Deployments", icon: "deployments" },
+  { label: "Tasks", icon: "tasks" },
+  { label: "Analytics", icon: "analytics" },
+];
+const infrastructure: { label: string; icon: IconName; current?: boolean }[] = [
+  { label: "Servers", icon: "servers", current: true },
+  { label: "Domains", icon: "domains" },
+  { label: "Firewall", icon: "shield" },
+];
+const facts = [
+  { label: "Provider", value: "Hetzner" },
+  { label: "Region", value: "Falkenstein" },
+  { label: "Public IP", value: "203.0.113.20", code: true },
+  { label: "System", value: "Ubuntu 24.04 LTS" },
+  { label: "Size", value: "4 vCPU · 8 GB" },
+  { label: "Apps", value: "6 running" },
+];
+---
+
+<aside class="nz-show" aria-hidden="true" inert>
+  <svg
+    class="nz-show-squares"
+    viewBox={`0 0 ${COLUMNS * CELL} ${ROWS * CELL}`}
+    preserveAspectRatio="xMaxYMin slice"
+    focusable="false"
+  >
+    {squares.map((square) => (
+      <rect x={square.x} y={square.y} width={CELL} height={CELL} fill={square.fill} fill-opacity={square.opacity.toFixed(2)} />
+    ))}
+  </svg>
+
+  <div class="nz-show-window">
+    <div class="nz-show-bar">
+      <img src="/icon.svg" width="16" height="16" alt="" />
+      <span class="nz-show-slash">/</span>
+      <span class="nz-show-avatar">A</span>
+      <span>Acme</span>
+      <span class="nz-show-bell"><Icon name="bell" size={14} /></span>
+    </div>
+    <div class="nz-show-body">
+      <div class="nz-show-nav">
+        {nav.map((item) => (
+          <span class:list={["nz-show-nav-item", item.current && "is-current"]}><Icon name={item.icon} size={14} />{item.label}</span>
+        ))}
+        <span class="nz-show-nav-group">Infrastructure</span>
+        {infrastructure.map((item) => (
+          <span class:list={["nz-show-nav-item", item.current && "is-current"]}><Icon name={item.icon} size={14} />{item.label}</span>
+        ))}
+      </div>
+      <div class="nz-show-main">
+        <p class="nz-show-crumb">Servers <Icon name="chevron-right" size={12} /> <span>web-1</span></p>
+        <div class="nz-show-title">
+          <span>web-1</span>
+          <StatusPill status="ok" label="Ready" />
+        </div>
+        <div class="nz-show-tabs">
+          <span class="is-current">Overview</span><span>Checks</span><span>Security</span><span>DNS</span><span>Setup</span>
+        </div>
+        <div class="nz-show-card">
+          <p class="nz-show-card-title"><Icon name="server" size={14} /> Summary</p>
+          <dl class="nz-show-facts">
+            {facts.map((fact) => (
+              <div>
+                <dt>{fact.label}</dt>
+                <dd class:list={[fact.code && "nz-show-code"]}>{fact.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+        <div class="nz-show-card nz-show-agent">
+          <p class="nz-show-card-title"><Icon name="agent" size={14} /> Agent</p>
+          <p class="nz-show-ask"><span>You</span>Why did api restart last night?</p>
+          <p class="nz-show-note">
+            It ran out of memory at 03:12. Its limit is 512 MB, and it peaks near 700 MB. Raising it to 1 GB should stop
+            that. Shall I?
+          </p>
+          <p class="nz-show-actions"><span class="nz-show-btn">Raise to 1 GB</span><span class="nz-show-btn nz-show-btn--quiet">Not now</span></p>
+        </div>
+      </div>
+    </div>
+  </div>
+</aside>

@@ -21,6 +21,7 @@ import {
 import { type Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { recordAudit } from "../audit/audit.ts";
+import { consoleHostname } from "../domains/addresses.ts";
 import { actorFor, auditActor, workspaceActorFor } from "../http/actor.ts";
 import { clientInfo } from "../http/client.ts";
 import type { AppEnv } from "../http/context.ts";
@@ -35,7 +36,7 @@ import {
   stateOf,
 } from "../members/invitations.ts";
 import type { ControlServices } from "../services.ts";
-import { firstWorkspaceId } from "../workspaces/workspaces.ts";
+import { firstWorkspaceId, isInstanceAdmin } from "../workspaces/workspaces.ts";
 import { httpsConsoleAddress } from "./console-address.ts";
 import { cancelEmailChange, confirmEmail, resendConfirmation } from "./email-confirmation.ts";
 import {
@@ -437,9 +438,16 @@ export function identityRoutes(services: ControlServices): Hono<AppEnv> {
 
   // ---- Onboarding (spec 04 4.3)
 
+  // `addressStep`: the owner's third step, the console's own address (spec 45.2), for an
+  // instance administrator when the console has no hostname yet.
   app.get("/onboarding", async (c) => {
     const actor = await actorFor(c, services);
-    return c.json(await onboardingView(db, actor.personId));
+    const [view, admin, hostname] = await Promise.all([
+      onboardingView(db, actor.personId),
+      isInstanceAdmin(db, actor.personId),
+      consoleHostname(services),
+    ]);
+    return c.json({ ...view, addressStep: admin && hostname === null });
   });
 
   app.post("/onboarding/workspace", async (c) => {

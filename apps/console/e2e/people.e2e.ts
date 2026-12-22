@@ -121,6 +121,10 @@ describe("people and access, end to end", () => {
     await page.getByRole("button", { name: "Continue" }).click();
     await page.waitForURL(/\/onboarding\/team$/);
     await page.getByRole("button", { name: "Skip for now" }).click();
+    // The console has no address of its own yet, so a third step offers one (spec 45.2).
+    await page.waitForURL(/\/onboarding\/address$/);
+    expect(await page.locator(".nz-onboard-progress-step").textContent()).toBe("Step 3 of 3");
+    await page.getByRole("link", { name: "I'll do this later" }).click();
     await page.waitForURL(/\/acme\/dashboard\/agent$/);
     expect(await page.locator(".nz-greeting").textContent()).toContain("Maya");
   }, 60_000);

@@ -1,4 +1,4 @@
-import type { DockerCleanup } from "../lib/data/index.ts";
+import type { AboutAddress, DockerCleanup } from "../lib/data/index.ts";
 import { cleanupLastLine, cleanupResult } from "../lib/docker-cleanup.ts";
 import { asApiError, callApi, refreshPage } from "./api.ts";
 import { confirmedContainerIds, loadCleanupContainers } from "./cleanup-containers.ts";
@@ -9,6 +9,9 @@ import { showToast } from "./toasts.ts";
  * workspaces may keep deploying their services already on the host (no new ones go there, spec
  * 32.21), and the host's daily Docker cleanup. And Settings →
  * Domain's "Check again" (spec 32.5): DNS is asked now, then the page shows where it stands.
+ * While DNS or the certificate is on its way, Settings → Domain and onboarding's address step
+ * ask again every 15 seconds and show the new state once it moves (spec 45.2, 45.3); Change
+ * opens the hostname form under the table.
  */
 
 async function checkConsoleAddress(button: HTMLElement): Promise<void> {
@@ -25,6 +28,53 @@ async function checkConsoleAddress(button: HTMLElement): Promise<void> {
   } finally {
     button.removeAttribute("aria-disabled");
   }
+}
+
+// ---------- Watching the console's address (spec 45.2, 45.3)
+
+const WATCH_MS = 15_000;
+let watching: number | undefined;
+
+/** Asks DNS again in 15 seconds while the page shows a waiting state; reloads once it moves. */
+function watchConsoleAddress(): void {
+  window.clearTimeout(watching);
+  const root = document.querySelector<HTMLElement>("[data-console-domain-watch]");
+  const shown = root?.dataset.consoleDomainWatch;
+  if (!root || !shown) return;
+  watching = window.setTimeout(async () => {
+    if (!root.isConnected) return;
+    // A tab in the background waits until it's looked at again.
+    if (document.hidden) {
+      watchConsoleAddress();
+      return;
+    }
+    try {
+      const answer = await callApi<AboutAddress>("POST", "/about/address/check");
+      if (answer.checklist.consoleAddress.state !== shown) {
+        await refreshPage();
+        return;
+      }
+      const checked = document.querySelector<HTMLElement>("[data-console-domain-checked]");
+      if (checked) checked.textContent = "Checked just now";
+    } catch {
+      // A blip: ask again next time.
+    }
+    watchConsoleAddress();
+  }, WATCH_MS);
+}
+
+/** Change shows the hostname form under the table and puts the cursor in it; Cancel hides it. */
+function toggleAddressForm(open: boolean): void {
+  const form = document.getElementById("nz-console-domain-edit");
+  if (!form) return;
+  form.hidden = !open;
+  for (const button of Array.from(
+    document.querySelectorAll<HTMLElement>("[data-console-domain-edit]"),
+  )) {
+    button.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+  if (open) document.getElementById("nz-public-host")?.focus();
+  else document.querySelector<HTMLElement>("[data-console-domain-edit]")?.focus();
 }
 
 // ---------- Clean up now (spec 32.41)
@@ -104,6 +154,19 @@ export function initAbout(): void {
     event.preventDefault();
     void checkConsoleAddress(button);
   });
+
+  document.addEventListener("click", (event) => {
+    const target = event.target as Element | null;
+    const change = target?.closest<HTMLElement>("[data-console-domain-edit]");
+    const cancel = target?.closest<HTMLElement>("[data-console-domain-edit-cancel]");
+    if (!change && !cancel) return;
+    event.preventDefault();
+    toggleAddressForm(Boolean(change) && change?.getAttribute("aria-expanded") !== "true");
+  });
+
+  // Pages with the client router start the watch on each page load; the others, now.
+  document.addEventListener("astro:page-load", watchConsoleAddress);
+  watchConsoleAddress();
 
   // Clean up now (spec 32.41): the dialog's button starts it; a page that opens while one runs
   // follows it too.

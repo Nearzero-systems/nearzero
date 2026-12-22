@@ -33,8 +33,8 @@ function about(
         state,
         label: {
           ready: "Ready",
-          dns: "DNS",
-          https_pending: "HTTPS pending",
+          dns: "Waiting for DNS",
+          https_pending: "Getting a certificate",
           needs_setup: "Needs setup",
         }[state],
         message: null,
@@ -78,7 +78,7 @@ describe("Settings → Domain (spec 32.5)", () => {
       about("dns", { message, checkedAt: "2026-11-29T11:57:00Z" }),
       NOW,
     );
-    expect(view.pill).toEqual({ status: "warn", label: "DNS" });
+    expect(view.pill).toEqual({ status: "warn", label: "Waiting for DNS" });
     expect(view.summary).toBe(message);
     expect(view.record).toEqual({ type: "A", name: "nz.example.org", value: "203.0.113.10" });
     expect(view.certificate).toBe("Requested once DNS points here");
@@ -90,7 +90,7 @@ describe("Settings → Domain (spec 32.5)", () => {
   test("pointing here: the certificate is on its way, and warnings are kept", () => {
     const warning = "An AAAA (IPv6) record points to 2001:db8::1.";
     const view = consoleDomainView(about("https_pending", { warnings: [warning] }), NOW);
-    expect(view.pill).toEqual({ status: "run", label: "HTTPS pending" });
+    expect(view.pill).toEqual({ status: "run", label: "Getting a certificate" });
     expect(view.summary).toContain("nz.example.org points at this server.");
     expect(view.certificate).toBe("Requested from Let's Encrypt");
     expect(view.warnings).toEqual([warning]);

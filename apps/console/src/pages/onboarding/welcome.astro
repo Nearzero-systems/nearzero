@@ -32,7 +32,7 @@ if (Astro.request.method === "POST") {
 ---
 
 <FocusLayout title="Welcome to the team" description="Tell your new team what to call you.">
-  <AuthFrame heading="Welcome to the team">
+  <AuthFrame heading="Welcome to the team" showcase>
     {workspace && <p slot="note">You're in {workspace.name}. What should everyone call you?</p>}
     <form method="post" class="nz-form" data-validate novalidate data-astro-reload>
       <Field

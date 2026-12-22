@@ -5,7 +5,7 @@ import { relativeTime } from "./time.ts";
 /**
  * Settings → Domain (spec 32.5, 10.9): what the page says about the console's own address. The
  * hostname, the record to add with "Check again", and the certificate, in plain words for each
- * state the control plane reports (Ready, DNS, HTTPS pending, Needs setup).
+ * state the control plane reports (Ready, Waiting for DNS, Getting a certificate, Needs setup).
  */
 
 export type ConsoleDomainState = AboutAddress["checklist"]["consoleAddress"]["state"];

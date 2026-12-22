@@ -277,37 +277,6 @@
   .nz-gate .nz-results {
     margin: 0;
   }
-
-  /* Onboarding's steps: two short bars over "Step 1 of 2" in the note row. */
-  .nz-steps-note {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 8px;
-    font-size: 12px;
-    line-height: 16px;
-  }
-
-  .nz-steps {
-    display: flex;
-    justify-content: center;
-    gap: 4px;
-  }
-
-  .nz-steps span {
-    width: 18px;
-    height: 2px;
-    border-radius: 2px;
-    background: var(--nz-line-strong);
-  }
-
-  .nz-steps span[data-done="true"] {
-    background: var(--nz-text);
-  }
-
-  :root[data-theme="dusk"] .nz-steps span[data-done="true"] {
-    background: var(--nz-accent-soft);
-  }
 }
 
 /* Phones: the same rows, a little shorter, and a 24px title. */
@@ -346,5 +315,511 @@
     margin-top: 14px;
     text-align: center;
     overflow-wrap: anywhere;
+  }
+}
+
+/*
+ * The split page (spec 45.1): on screens 1024px and wider, the frame takes the left half and a
+ * picture of the console (components/auth/AuthShowcase.astro) the right. Narrower, only the
+ * frame. Pages without `showcase` keep the frame alone at any width.
+ */
+@layer components {
+  .nz-split-none {
+    display: contents;
+  }
+
+  .nz-split {
+    display: block;
+  }
+
+  /* Onboarding's progress in the frame's first row (spec 45.2). */
+  .nz-gate-row--onboard {
+    height: auto;
+    min-height: 90px;
+  }
+
+  .nz-gate-row--onboard > .nz-gate-cell--mid {
+    display: flex;
+    align-items: flex-end;
+    padding: 20px 16px 14px;
+  }
+
+  .nz-onboard-progress {
+    display: grid;
+    gap: 10px;
+    width: 100%;
+  }
+
+  .nz-onboard-progress-line {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 0;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--nz-text-dim);
+  }
+
+  .nz-onboard-progress-what {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-onboard-progress-what strong {
+    color: var(--nz-text);
+    font-weight: 500;
+  }
+
+  .nz-onboard-progress-step {
+    flex: none;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .nz-onboard-progress-bars {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    gap: 6px;
+  }
+
+  .nz-onboard-progress-bars span {
+    height: 3px;
+    border-radius: 2px;
+    background: var(--nz-line-strong);
+    transition: background-color 240ms ease;
+  }
+
+  .nz-onboard-progress-bars span[data-done="true"] {
+    background: var(--nz-primary);
+  }
+
+  /* The picture: a blue field and a dark console, the same in every theme; decoration only. */
+  .nz-show {
+    display: none;
+  }
+
+  @media (min-width: 1024px) {
+    .nz-split {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      min-height: 100dvh;
+    }
+
+    .nz-split > .nz-gate {
+      min-width: 0;
+    }
+
+    .nz-show {
+      position: sticky;
+      top: 0;
+      display: block;
+      height: 100dvh;
+      overflow: hidden;
+      isolation: isolate;
+      container-type: inline-size;
+      background: linear-gradient(160deg, #6a88f2 0%, #3e64e6 42%, #23389a 100%);
+      color: #e7e9f2;
+      user-select: none;
+    }
+  }
+
+  .nz-show-squares {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    width: 100%;
+    height: 100%;
+    -webkit-mask-image: linear-gradient(200deg, #000 25%, rgb(0 0 0 / 0.35) 100%);
+    mask-image: linear-gradient(200deg, #000 25%, rgb(0 0 0 / 0.35) 100%);
+  }
+
+  /* The console, from a quarter of the way down, running off the right and bottom edges. */
+  .nz-show-window {
+    position: absolute;
+    top: max(96px, 22%);
+    left: max(40px, 10%);
+    width: 920px;
+    min-height: 100dvh;
+    overflow: hidden;
+    border: 1px solid rgb(255 255 255 / 0.14);
+    border-radius: 10px 0 0;
+    background: #0a0b10;
+    font-size: 13px;
+    line-height: 18px;
+  }
+
+  .nz-show-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 40px;
+    padding: 0 14px;
+    border-bottom: 1px solid rgb(255 255 255 / 0.08);
+    color: #e7e9f2;
+    font-weight: 500;
+  }
+
+  .nz-show-slash {
+    color: rgb(255 255 255 / 0.25);
+  }
+
+  .nz-show-avatar {
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border: 1px solid rgb(255 255 255 / 0.16);
+    border-radius: 4px;
+    font-size: 10px;
+    color: #c8cce0;
+  }
+
+  .nz-show-bell {
+    display: inline-flex;
+    margin-left: auto;
+    color: #8a8fa6;
+  }
+
+  .nz-show-body {
+    display: grid;
+    grid-template-columns: 180px minmax(0, 1fr);
+    min-height: 100dvh;
+  }
+
+  /* A narrow half: the page without its menu. */
+  @container (max-width: 600px) {
+    .nz-show .nz-show-body {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .nz-show .nz-show-nav {
+      display: none;
+    }
+  }
+
+  .nz-show-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 12px 8px;
+    border-right: 1px solid rgb(255 255 255 / 0.08);
+  }
+
+  .nz-show-nav-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    color: #a3a8bd;
+  }
+
+  .nz-show-nav-item.is-current {
+    background: rgb(255 255 255 / 0.07);
+    color: #fff;
+  }
+
+  .nz-show-nav-group {
+    margin: 14px 8px 4px;
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #6b7088;
+  }
+
+  .nz-show-main {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px 20px;
+  }
+
+  .nz-show-crumb {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin: 0;
+    color: #8a8fa6;
+  }
+
+  .nz-show-crumb span {
+    color: #e7e9f2;
+  }
+
+  .nz-show-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-family: var(--nz-font-grotesk);
+    font-size: 20px;
+    line-height: 26px;
+    font-weight: 600;
+    color: #fff;
+  }
+
+  .nz-show .nz-pill[data-status="ok"] {
+    border-color: rgb(74 222 128 / 0.35);
+    background: rgb(74 222 128 / 0.08);
+    color: #4ade80;
+    font-family: var(--nz-font-ui);
+  }
+
+  .nz-show-tabs {
+    display: flex;
+    gap: 18px;
+    border-bottom: 1px solid rgb(255 255 255 / 0.08);
+    color: #8a8fa6;
+  }
+
+  .nz-show-tabs span {
+    padding-bottom: 8px;
+  }
+
+  .nz-show-tabs .is-current {
+    border-bottom: 1px solid #7b9bff;
+    color: #fff;
+  }
+
+  .nz-show-card {
+    padding: 12px 14px;
+    border: 1px solid rgb(255 255 255 / 0.09);
+    border-radius: 6px;
+    background: rgb(255 255 255 / 0.02);
+  }
+
+  .nz-show-card-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 10px;
+    color: #fff;
+    font-weight: 500;
+  }
+
+  .nz-show-facts {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px 16px;
+    margin: 0;
+  }
+
+  .nz-show-facts dt {
+    color: #6b7088;
+  }
+
+  .nz-show-facts dd {
+    margin: 2px 0 0;
+    color: #e7e9f2;
+  }
+
+  .nz-show-code {
+    font-family: var(--nz-font-code);
+  }
+
+  .nz-show-ask {
+    display: flex;
+    gap: 8px;
+    margin: 0 0 10px;
+    padding: 6px 10px;
+    border-radius: 6px;
+    background: rgb(255 255 255 / 0.06);
+    color: #e7e9f2;
+  }
+
+  .nz-show-ask span {
+    color: #8a8fa6;
+  }
+
+  .nz-show-note {
+    margin: 0;
+    max-width: 380px;
+    color: #c4c8da;
+  }
+
+  .nz-show-actions {
+    display: flex;
+    gap: 6px;
+    margin: 12px 0 0;
+  }
+
+  .nz-show-btn {
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: #3e64e6;
+    color: #fff;
+    font-weight: 500;
+  }
+
+  .nz-show-btn--quiet {
+    border: 1px solid rgb(255 255 255 / 0.14);
+    background: transparent;
+    color: #c4c8da;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nz-onboard-progress-bars span {
+      transition: none;
+    }
+  }
+}
+
+/* Onboarding's address step (spec 45.2): the record, then what happens next. */
+@layer components {
+  .nz-onboard-address {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .nz-onboard-record {
+    display: grid;
+    margin: 0;
+    border: 1px solid var(--nz-line);
+    border-radius: 6px;
+  }
+
+  .nz-onboard-record > div {
+    display: grid;
+    grid-template-columns: 52px minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 6px 10px;
+  }
+
+  .nz-onboard-record > div + div {
+    border-top: 1px solid var(--nz-line);
+  }
+
+  .nz-onboard-record dt {
+    color: var(--nz-text-dim);
+    font-size: 12px;
+  }
+
+  .nz-onboard-record dd {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    margin: 0;
+    font-size: 13px;
+  }
+
+  .nz-onboard-stages {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--nz-line);
+    border-radius: 6px;
+    list-style: none;
+  }
+
+  .nz-onboard-stages li {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr);
+    gap: 12px;
+    padding: 12px;
+  }
+
+  .nz-onboard-stages li + li {
+    border-top: 1px solid var(--nz-line);
+  }
+
+  .nz-onboard-stage-mark {
+    position: relative;
+    width: 16px;
+    height: 16px;
+    margin-top: 1px;
+    border: 1.5px solid var(--nz-line-strong);
+    border-radius: 50%;
+  }
+
+  .nz-onboard-stages li[data-stage="now"] .nz-onboard-stage-mark {
+    border-color: color-mix(in srgb, var(--nz-primary) 25%, transparent);
+    border-top-color: var(--nz-primary);
+    animation: nz-onboard-spin 0.9s linear infinite;
+  }
+
+  .nz-onboard-stages li[data-stage="done"] .nz-onboard-stage-mark {
+    border-color: var(--nz-primary);
+    background: var(--nz-primary);
+  }
+
+  /* A tick drawn with two borders. */
+  .nz-onboard-stages li[data-stage="done"] .nz-onboard-stage-mark::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 4.5px;
+    width: 4px;
+    height: 7px;
+    border: solid #fff;
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(45deg);
+  }
+
+  @keyframes nz-onboard-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  .nz-onboard-stage-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .nz-onboard-stage-label {
+    color: var(--nz-text);
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 500;
+  }
+
+  .nz-onboard-stages li[data-stage="next"] .nz-onboard-stage-label {
+    color: var(--nz-text-dim);
+  }
+
+  .nz-onboard-stage-detail {
+    color: var(--nz-text-dim);
+    font-size: 12px;
+    line-height: 17px;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-onboard-checked {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px 12px;
+    margin: -4px 0 0;
+    color: var(--nz-text-dim);
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .nz-onboard-address .nz-gate-actions {
+    margin-top: 4px;
+  }
+
+  .nz-onboard-later {
+    margin: 0;
+    font-size: 12px;
+    line-height: 17px;
+    text-align: center;
+  }
+
+  .nz-onboard-later a {
+    color: var(--nz-text);
+    font-weight: 500;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nz-onboard-stages li[data-stage="now"] .nz-onboard-stage-mark {
+      animation: none;
+      border-color: var(--nz-primary);
+    }
   }
 }

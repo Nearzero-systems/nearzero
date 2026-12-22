@@ -28,7 +28,7 @@ No access: "You do not have access to this section." with "Back to Agent". Failu
 ## 18.2 About Nearzero
 
 For everyone, with administrator controls marked below.
-- **First-time setup** checklist: the console's address (Ready / DNS / HTTPS pending / Needs setup), the managed DNS zone when configured (ready only when it reads Live in 10.8: delegated in public DNS and answered for by the host, otherwise "Delegation pending" with the reasons, 31c G3-10), "Deploy the first application". Each item links to where it's done.
+- **First-time setup** checklist: the console's address (Ready / Waiting for DNS / Getting a certificate / Needs setup), the managed DNS zone when configured (ready only when it reads Live in 10.8: delegated in public DNS and answered for by the host, otherwise "Delegation pending" with the reasons, 31c G3-10), "Deploy the first application". Each item links to where it's done.
 - **Version** (the running Nearzero version) and, when decision D4's update check is accepted, "Update available: <version>" with the install command to run.
 - **Server IP** (with Copy). Instance administrators can correct it when detection was wrong (today this control is unreachable, though the domain wizard points to it).
 - **Public URL** of the console, and **Configure public domain** for instance administrators ([10](10-domains-and-certificates.md) 10.9).

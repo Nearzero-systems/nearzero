@@ -1,0 +1,196 @@
+---
+import AuthFrame from "../../components/auth/AuthFrame.astro";
+import OnboardingProgress from "../../components/auth/OnboardingProgress.astro";
+import Button from "../../components/ui/Button.astro";
+import CopyButton from "../../components/ui/CopyButton.astro";
+import Field from "../../components/ui/Field.astro";
+import FormError from "../../components/ui/FormError.astro";
+import UrlRow from "../../components/ui/UrlRow.astro";
+import FocusLayout from "../../layouts/FocusLayout.astro";
+import { isApiError } from "../../lib/api-error.ts";
+import { consoleDomainView } from "../../lib/console-domain.ts";
+import type { AboutAddress } from "../../lib/data/index.ts";
+import { consoleData } from "../../lib/data/index.ts";
+import { onboardingPath } from "../../lib/next-step.ts";
+import { sessionOrUnavailable } from "../../lib/page.ts";
+import { agentPath, settingsPath } from "../../lib/routes.ts";
+
+// Owner onboarding, step 3 of 3 (spec 45.2): the console's own address, for an instance
+// administrator whose console has no hostname yet. A hostname and the certificate email; then the
+// record to add with Copy, and the three things that happen next (DNS points here, the
+// certificate, ready), checked again every 15 seconds (client/about.ts). "I'll do this later"
+// goes to the Agent; Settings → Domain has the same at any time. Everyone else, and anyone who
+// can't set the address, goes straight on.
+const data = consoleData(Astro);
+const session = await sessionOrUnavailable(Astro);
+if (session instanceof Response) return session;
+if (!session.signedIn) return Astro.redirect("/sign-in");
+const step = session.viewer.onboardingStep;
+if (step) return Astro.redirect(onboardingPath(step));
+const workspace = session.workspace;
+if (!workspace) return Astro.redirect("/");
+const later = agentPath(workspace.slug);
+
+let about: AboutAddress | null = null;
+try {
+  about = await data.about();
+} catch (error) {
+  if (!isApiError(error)) throw error;
+  if (error.code === "control_unreachable") return Astro.rewrite("/unavailable");
+}
+if (!about?.publicDomain.canConfigure) return Astro.redirect(later);
+const view = consoleDomainView(about);
+const watching = view.state === "dns" || view.state === "https_pending";
+const stages = [
+  {
+    label: "DNS points here",
+    detail: view.state === "dns" ? view.summary : `${view.hostname} points at this server.`,
+    state: view.state === "dns" ? "now" : "done",
+  },
+  {
+    label: "HTTPS certificate",
+    detail:
+      view.state === "ready"
+        ? "Let's Encrypt gave a certificate. It renews on its own."
+        : "Requested from Let's Encrypt once DNS points here. Usually a minute or two.",
+    state: view.state === "ready" ? "done" : view.state === "https_pending" ? "now" : "next",
+  },
+  {
+    label: "Ready",
+    detail: `Open the console at https://${view.hostname ?? ""}.`,
+    state: view.state === "ready" ? "done" : "next",
+  },
+] as const;
+const heading =
+  view.state === "ready"
+    ? "Nearzero has its address"
+    : view.hostname
+      ? "Point your domain here"
+      : "Give Nearzero its address";
+---
+
+<FocusLayout
+  title={heading}
+  description="Give this Nearzero console its own domain, with HTTPS from Let's Encrypt."
+>
+  <AuthFrame heading={heading} showcase>
+    <OnboardingProgress slot="top" step={3} total={3} workspace={workspace.name} />
+    <p slot="note">
+      {
+        view.hostname
+          ? "Add the record below where the domain's DNS is managed. This page checks by itself and moves on once it's live."
+          : "People open the console at this address, with HTTPS. Nearzero gets the certificate and renews it on its own."
+      }
+    </p>
+
+    <div class="nz-onboard-address" data-console-domain data-console-domain-watch={watching ? view.state : undefined}>
+      {
+        !view.hostname ? (
+          <form method="post" class="nz-form" data-api="PUT /about/public-domain" data-validate novalidate>
+            <FormError />
+            <Field
+              id="nz-public-host"
+              name="hostname"
+              label="Hostname"
+              placeholder="nearzero.example.com"
+              autocomplete="off"
+              spellcheck="false"
+              hint="A name you own, pointed at this server with an A record."
+              data-required="Enter the console's hostname, like nearzero.example.com."
+              autofocus
+            />
+            <Field
+              id="nz-public-email"
+              name="email"
+              type="email"
+              label="Certificate email"
+              placeholder="you@company.com"
+              autocomplete="email"
+              inputmode="email"
+              value={about.publicDomain.email ?? session.viewer.email}
+              hint="Let's Encrypt writes here about certificates."
+              data-required="Enter an email for HTTPS certificates."
+              data-email="Enter a valid email address, like you@company.com."
+            />
+            <Button variant="primary" type="submit" block>Save and request HTTPS</Button>
+            <Button variant="ghost" href={later} block>I'll do this later</Button>
+          </form>
+        ) : (
+          <>
+            {view.record && view.state !== "ready" && (
+              <dl class="nz-onboard-record" data-console-domain-record>
+                <div>
+                  <dt>Type</dt>
+                  <dd><span class="nz-code">{view.record.type}</span></dd>
+                </div>
+                <div>
+                  <dt>Name</dt>
+                  <dd>
+                    <span class="nz-code nz-record-value" title={view.record.name}>{view.record.name}</span>
+                    <CopyButton text={view.record.name} what="record name" />
+                  </dd>
+                </div>
+                <div>
+                  <dt>Value</dt>
+                  <dd>
+                    {view.record.value ? (
+                      <>
+                        <span class="nz-code nz-record-value">{view.record.value}</span>
+                        <CopyButton text={view.record.value} what="record value" />
+                      </>
+                    ) : (
+                      <span class="nz-dim">Unknown</span>
+                    )}
+                  </dd>
+                </div>
+              </dl>
+            )}
+            {view.addressUnknown && <p class="nz-inline-note nz-warn-note">{view.addressUnknown}</p>}
+            {view.warnings.map((warning) => <p class="nz-inline-note nz-warn-note">{warning}</p>)}
+
+            <ol class="nz-onboard-stages">
+              {stages.map((stage) => (
+                <li data-stage={stage.state}>
+                  <span class="nz-onboard-stage-mark" aria-hidden="true" />
+                  <span class="nz-onboard-stage-text">
+                    <span class="nz-onboard-stage-label">
+                      {stage.label}
+                      <span class="nz-visually-hidden">
+                        {stage.state === "done" ? ", done" : stage.state === "now" ? ", in progress" : ", next"}
+                      </span>
+                    </span>
+                    <span class="nz-onboard-stage-detail">{stage.detail}</span>
+                  </span>
+                </li>
+              ))}
+            </ol>
+            {watching && (
+              <p class="nz-onboard-checked">
+                <span data-console-domain-checked aria-live="polite">{view.checked ?? "Not checked yet"}</span>
+                <span>Checking again every 15 seconds</span>
+              </p>
+            )}
+            {view.state === "ready" && view.url && <UrlRow url={view.url} />}
+
+            <div class="nz-gate-actions nz-gate-actions--block">
+              {view.state === "ready" ? (
+                <Button variant="primary" href={later}>Continue to the Agent</Button>
+              ) : (
+                <>
+                  <Button variant="outline" data-console-domain-check>Check now</Button>
+                  <Button variant="ghost" href={later}>I'll finish this later</Button>
+                </>
+              )}
+            </div>
+            {view.state !== "ready" && (
+              <p class="nz-onboard-later nz-dim">
+                It keeps going without this page. Settings → Domain shows where it stands, and{" "}
+                <a href={settingsPath(workspace.slug, "domain")}>changes the hostname</a>.
+              </p>
+            )}
+          </>
+        )
+      }
+    </div>
+  </AuthFrame>
+</FocusLayout>

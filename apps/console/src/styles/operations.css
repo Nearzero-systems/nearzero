@@ -1865,6 +1865,259 @@
     }
   }
 
+  /* ---------- Settings → Domain as one table of Nearzero's addresses (spec 45.3) ---------- */
+  .nz-addr {
+    overflow: hidden;
+  }
+
+  .nz-addr-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 16px;
+  }
+
+  .nz-addr-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border: 1px solid var(--nz-line);
+    border-radius: 6px;
+    color: var(--nz-text-dim);
+  }
+
+  .nz-addr-heading {
+    min-width: 0;
+  }
+
+  .nz-addr-title {
+    margin: 0;
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 600;
+    color: var(--nz-text);
+  }
+
+  .nz-addr-heading p {
+    max-width: 44rem;
+    margin: 2px 0 0;
+    font-size: 13px;
+    line-height: 18px;
+  }
+
+  .nz-addr-table {
+    border-top: 1px solid var(--nz-line);
+  }
+
+  .nz-addr-table table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    line-height: 18px;
+  }
+
+  .nz-addr-table thead th {
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--nz-line);
+    color: var(--nz-text-dim);
+    font-size: 12px;
+    font-weight: 500;
+    text-align: left;
+  }
+
+  .nz-addr-row > th,
+  .nz-addr-row > td {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--nz-line);
+    text-align: left;
+    vertical-align: middle;
+  }
+
+  .nz-addr-row > th {
+    width: 24%;
+    font-weight: 500;
+  }
+
+  .nz-addr-for {
+    display: block;
+    color: var(--nz-text);
+  }
+
+  .nz-addr-sub {
+    display: block;
+    font-size: 12px;
+    font-weight: 400;
+  }
+
+  .nz-addr-row .nz-url {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /* The hostname with its Copy right after it, not at the column's far end. */
+  .nz-addr-host {
+    width: fit-content;
+  }
+
+  .nz-addr-host .nz-url-text {
+    flex: 0 1 auto;
+  }
+
+  .nz-addr-actions {
+    width: 1%;
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  .nz-addr-actions > .nz-btn + .nz-btn {
+    margin-left: 6px;
+  }
+
+  .nz-addr-detail > td {
+    padding: 0 16px 16px;
+    border-bottom: 1px solid var(--nz-line);
+  }
+
+  .nz-addr-panel {
+    padding: 14px;
+    border: 1px solid var(--nz-line);
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--nz-text) 2%, transparent);
+  }
+
+  .nz-addr-summary {
+    max-width: 48rem;
+    margin: 0;
+    color: var(--nz-text);
+    overflow-wrap: anywhere;
+  }
+
+  .nz-addr-panel .nz-console-domain-record {
+    margin-top: 12px;
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .nz-addr-facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 40px;
+    margin: 14px 0 0;
+  }
+
+  .nz-addr-facts dt {
+    color: var(--nz-text-dim);
+    font-size: 12px;
+  }
+
+  .nz-addr-facts dd {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    margin: 2px 0 0;
+    color: var(--nz-text);
+  }
+
+  .nz-addr-live {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--nz-text-dim);
+    font-size: 12px;
+  }
+
+  .nz-addr-live-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--nz-run-dot);
+    animation: nz-addr-pulse 1.6s ease-in-out infinite;
+  }
+
+  @keyframes nz-addr-pulse {
+    50% {
+      opacity: 0.35;
+    }
+  }
+
+  .nz-addr-edit {
+    padding: 14px 16px 16px;
+    border-bottom: 1px solid var(--nz-line);
+  }
+
+  .nz-addr-edit-title {
+    margin: 0;
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 600;
+    color: var(--nz-text);
+  }
+
+  .nz-addr-foot {
+    margin: 0;
+    padding: 12px 16px;
+    font-size: 12px;
+    line-height: 18px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nz-addr-live-dot {
+      animation: none;
+    }
+  }
+
+  /* Phones: each address is a block, its status beside its name. */
+  @media (max-width: 639.98px) {
+    .nz-addr-table thead {
+      display: none;
+    }
+
+    .nz-addr-table table,
+    .nz-addr-table tbody,
+    .nz-addr-detail,
+    .nz-addr-detail > td {
+      display: block;
+    }
+
+    .nz-addr-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 8px 12px;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--nz-line);
+    }
+
+    .nz-addr-row > th,
+    .nz-addr-row > td {
+      width: auto;
+      padding: 0;
+      border: 0;
+    }
+
+    .nz-addr-row > td[data-label="Status"] {
+      grid-row: 1;
+      grid-column: 2;
+      justify-self: end;
+    }
+
+    .nz-addr-row > td[data-label="Domain"],
+    .nz-addr-row > .nz-addr-actions {
+      grid-column: 1 / -1;
+    }
+
+    .nz-addr-actions {
+      text-align: left;
+      white-space: normal;
+    }
+
+    .nz-addr-actions:empty {
+      display: none;
+    }
+  }
+
   .nz-checked-at {
     flex: none;
   }

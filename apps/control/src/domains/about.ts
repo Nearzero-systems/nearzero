@@ -31,8 +31,8 @@ const CONSOLE_RUNNER_ROUTE = "nearzero-console-runner";
 export type ConsoleAddressState = "ready" | "dns" | "https_pending" | "needs_setup";
 const STATE_LABELS: Record<ConsoleAddressState, string> = {
   ready: "Ready",
-  dns: "DNS",
-  https_pending: "HTTPS pending",
+  dns: "Waiting for DNS",
+  https_pending: "Getting a certificate",
   needs_setup: "Needs setup",
 };
 

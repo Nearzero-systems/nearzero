@@ -139,7 +139,7 @@ const wayOut = signedIn
   title="Invitation"
   description="Accept an invitation to join a workspace on this Nearzero console."
 >
-  <AuthFrame heading={heading}>
+  <AuthFrame heading={heading} showcase>
     {note && <p slot="note">{note}</p>}
     {
       view.kind === "pending" ? (
