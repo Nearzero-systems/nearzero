@@ -99,13 +99,29 @@ describe("the Services page (spec 42.5)", () => {
     expect(pages).toMatch(/\.nz-services--page > \.nz-service-list \{[^}]*display: grid;/);
   });
 
-  test("a card's head leaves its name line the width; the status sits beside the source", () => {
+  test("a card's status sits beside its name, the branch beside the source", () => {
     expect(pages).toMatch(
-      /\.nz-service-card-head \{[^}]*grid-template-columns: 32px minmax\(0, 1fr\) auto;/,
+      /\.nz-service-card-head \{[^}]*grid-template-columns: 32px minmax\(0, 1fr\) auto auto;/,
     );
+    expect(pages).toMatch(/"tile name status menu"\s*"tile kind kind kind"/);
+    const head = between(list, '<div class="nz-service-card-head">', "{menu}");
+    expect(head).toContain("nz-service-dot");
     const line = between(list, '<div class="nz-service-card-line">', "</div>");
     expect(line).toContain("nz-service-source");
-    expect(line).toContain("nz-service-dot");
+    expect(line).toContain("nz-service-branch");
+    expect(line).not.toContain("nz-service-dot");
+  });
+
+  test("a card's commit and time sit under its message, not beside it", () => {
+    const title = between(
+      list,
+      '<span class="nz-service-deploy-message">{last.title}</span>',
+      "</span>",
+    );
+    expect(title).not.toContain("shortCommit");
+    const when = between(list, ": last &&", "</div>");
+    expect(when).toContain("nz-service-deploy-commit");
+    expect(when).toContain("<Time date={last.finishedAt}");
   });
 });
 
@@ -157,7 +173,8 @@ describe("nothing pushes a page sideways or hides what it says (review fixes, sp
 
   test("a card names the branch its last deploy came from, and a failure even without a time", () => {
     expect(list).toContain("const branch = last ? (last.branch ?? null) : branchOf(service);");
-    expect(list).toContain("{(last?.finishedAt || branch || failed) && (");
+    expect(list).toContain("(failed || last.shortCommit || last.finishedAt) && (");
+    expect(list).toContain("{(source || branch) && (");
     expect(read("../../control/src/deploys/records.ts")).toContain(
       "branch: branchOfSource(row.source),",
     );

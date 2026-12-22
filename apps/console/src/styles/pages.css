@@ -575,21 +575,71 @@
     padding: 12px 10px 14px 12px;
   }
 
+  /* The name with its status beside it and ⋯ at the end; the address or type under them, the
+     card's full width. */
   .nz-service-card-head {
     display: grid;
-    grid-template-columns: 32px minmax(0, 1fr) auto;
+    grid-template-columns: 32px minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "tile name status menu"
+      "tile kind kind kind";
     align-items: center;
-    gap: 0 10px;
+    gap: 3px 10px;
   }
 
-  /* Where it comes from at the left, how it is at the right; they wrap on a narrow card. */
+  .nz-service-card-head > .nz-service-tile {
+    grid-area: tile;
+  }
+
+  .nz-service-card .nz-service-main {
+    display: contents;
+  }
+
+  .nz-service-card .nz-service-name {
+    grid-area: name;
+  }
+
+  .nz-service-card .nz-service-kind {
+    grid-area: kind;
+  }
+
+  .nz-service-card-head > .nz-service-dot {
+    grid-area: status;
+    margin-left: 0;
+  }
+
+  .nz-service-card-head > .nz-service-more {
+    grid-area: menu;
+  }
+
+  /* Where the code or image comes from, with its branch beside it; they wrap on a narrow card. */
   .nz-service-card-line {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: 6px 12px;
+    gap: 6px 10px;
     min-width: 0;
+  }
+
+  .nz-service-branch {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    color: var(--nz-text-dim);
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .nz-service-branch > svg {
+    flex: none;
+    color: var(--nz-text-faint);
+  }
+
+  .nz-service-branch > .nz-code {
+    color: var(--nz-text);
+    font-size: 12px;
+    overflow-wrap: anywhere;
   }
 
   .nz-service-card .nz-service-name,
@@ -658,18 +708,15 @@
     white-space: normal;
   }
 
-  .nz-service-card .nz-service-deploy-when > svg {
-    flex: none;
+  /* Under the message: its commit and when, with a dot between them. */
+  .nz-service-card .nz-service-deploy-when > * + *::before {
+    content: "·";
+    margin-right: 4px;
     color: var(--nz-text-faint);
-  }
-
-  .nz-service-card .nz-service-deploy-when > .nz-code {
-    color: var(--nz-text);
-    font-size: 12px;
+    font-family: var(--nz-font-ui);
   }
 
   .nz-service-failed {
-    margin-right: 4px;
     color: var(--nz-fail);
   }
 

@@ -25,9 +25,10 @@ import Time from "../ui/Time.astro";
  * On the Overview it is the "All services" card (`heading`).
  *
  * On the Services page (`selectable`) the services are cards instead (spec 42.5), like a
- * project list: an application's screenshot (spec 43; other kinds show their type), the tile and
- * name with the address or type, the status, a menu (Open service, Delete service), where the
- * code or image comes from, and the last deploy with when and on which branch. The page
+ * project list: an application's screenshot (spec 43; other kinds show their type); the tile,
+ * the name with its status beside it and a menu (Open service, Delete service), the address or
+ * type under them; where the code or image comes from with its branch; and the last deploy's
+ * message, with its commit and when under it. The page
  * header's "Select" button (`id` names this list for it) turns the rows into
  * selectable ones: a tap anywhere on a row picks it, its tile becomes a round tick, and a
  * floating bar shows the count, "Select all", "Cancel" and "Delete N services", which opens the
@@ -214,19 +215,27 @@ const kindLine = (service: ServiceView) => {
                     </a>
                     <span class="nz-service-kind">{address ?? kindLine(service)}</span>
                   </div>
-                  {menu}
-                </div>
-                <div class="nz-service-card-line">
-                  {source && (
-                    <span class="nz-service-source">
-                      <Icon name={source.icon} size={14} />
-                      <span>{source.text}</span>
-                    </span>
-                  )}
                   <span class="nz-fact-status nz-service-dot" data-status={status.pill}>
                     {status.label}
                   </span>
+                  {menu}
                 </div>
+                {(source || branch) && (
+                  <div class="nz-service-card-line">
+                    {source && (
+                      <span class="nz-service-source">
+                        <Icon name={source.icon} size={14} />
+                        <span>{source.text}</span>
+                      </span>
+                    )}
+                    {branch && (
+                      <span class="nz-service-branch">
+                        <Icon name="branch" size={12} />
+                        <span class="nz-code">{branch}</span>
+                      </span>
+                    )}
+                  </div>
+                )}
                 <div class="nz-service-card-deploy">
                   {running ? (
                     <span class="nz-service-deploy-title">
@@ -236,26 +245,28 @@ const kindLine = (service: ServiceView) => {
                   ) : last ? (
                     <span class="nz-service-deploy-title">
                       <span class="nz-service-deploy-message">{last.title}</span>
-                      {last.shortCommit && (
-                        <span class="nz-service-deploy-commit">{last.shortCommit}</span>
-                      )}
                     </span>
                   ) : (
                     <span class="nz-service-deploy-title nz-dim">Not deployed yet</span>
                   )}
-                  {(last?.finishedAt || branch || failed) && (
-                    <span class="nz-service-deploy-when">
-                      {failed && <span class="nz-service-failed">{last?.statusLabel}</span>}
-                      {last?.finishedAt && <Time date={last.finishedAt} now={now} />}
-                      {branch && (
-                        <>
-                          {last?.finishedAt ? " on " : "From "}
-                          <Icon name="branch" size={12} />
-                          <span class="nz-code">{branch}</span>
-                        </>
+                  {running
+                    ? last?.finishedAt && (
+                        <span class="nz-service-deploy-when">
+                          <span>
+                            Last deployed <Time date={last.finishedAt} now={now} />
+                          </span>
+                        </span>
+                      )
+                    : last &&
+                      (failed || last.shortCommit || last.finishedAt) && (
+                        <span class="nz-service-deploy-when">
+                          {failed && <span class="nz-service-failed">{last.statusLabel}</span>}
+                          {last.shortCommit && (
+                            <span class="nz-service-deploy-commit">{last.shortCommit}</span>
+                          )}
+                          {last.finishedAt && <Time date={last.finishedAt} now={now} />}
+                        </span>
                       )}
-                    </span>
-                  )}
                 </div>
               </div>
               {pick}

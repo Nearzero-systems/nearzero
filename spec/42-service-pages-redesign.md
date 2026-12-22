@@ -45,9 +45,9 @@ The summary card becomes the same screenshot card: the screenshot (it opens the 
 The services are **cards in a grid** (about 300px each, one column on phones) instead of rows, like a hosting dashboard's projects:
 
 - On top, an application's screenshot (2:1, the top of the page); other kinds show their type with its icon (phones leave this out for them).
-- The type tile and the name, with the address under it (else the type line), the status as a dot and word, and ⋯ (Open service; Visit when it has an address; Delete service in red).
-- Where the code or image comes from, as a small outlined chip with its icon (the repository, Git URL or image).
-- The last deploy's message and commit, and under it how long ago and on which branch ("Deploying now" with a spinner while it runs, "Not deployed yet" before the first).
+- The type tile and the name, with the status beside the name as a dot and word, and ⋯ (Open service; Visit when it has an address; Delete service in red); the address under them, the card's full width (else the type line).
+- Where the code or image comes from, as a small outlined chip with its icon (the repository, Git URL or image), and the branch beside it (the last deploy's, else the one it builds from).
+- The last deploy's message on its own line, and under it its commit and when, with a dot between ("Failed" first when it failed; "Deploying now" with a spinner and "Last deployed …" while one runs; "Not deployed yet" before the first).
 
 Select still works as in 32.x: a tap anywhere on a card picks it, its tile becomes a round tick, and a picked card takes a blue edge. The Overview's "All services" card keeps its rows.
 
