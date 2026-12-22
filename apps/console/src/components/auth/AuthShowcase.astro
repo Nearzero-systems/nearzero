@@ -1,39 +1,20 @@
 ---
 import type { IconName } from "../../lib/icons.ts";
+import { skyStars } from "../../lib/sky.ts";
 import Icon from "../ui/Icon.astro";
 import StatusPill from "../ui/StatusPill.astro";
 
 /**
- * The right half of sign-in, sign-up, invitation and onboarding on wide screens (spec 45.1): a
- * blue field of squares, lighter and darker than it, and a picture of the console running off
- * the right and bottom edges (a server's page and the Agent answering a question, waiting for a
- * yes before it changes anything), built from the console's own pieces. All of it is
- * decoration: hidden from screen readers, never focusable, and gone below 1024px. The same in
- * every theme.
+ * The right half of sign-in, sign-up, invitation and onboarding on wide screens (spec 45.1):
+ * Nearzero's night sky, as on nearzero.dev (black, the Dusk stars twinkling, a pale moon with a
+ * blue glow at the top right), and a picture of the console running off the right and bottom
+ * edges (a server's page and the Agent answering a question, waiting for a yes before it changes
+ * anything), built from the console's own pieces. All of it is decoration: hidden from screen
+ * readers, never focusable, and gone below 1024px. The same in every theme.
  */
 
-// The squares: the same picture on every load (a small seeded generator, not Math.random).
-const COLUMNS = 40;
-const ROWS = 30;
-const CELL = 24;
-const SHADES = ["#5b7cf0", "#7b9bff", "#9db4ff", "#2f4fc4", "#23389a"];
-let seed = 7;
-const next = () => {
-  seed = (seed * 16807) % 2147483647;
-  return seed / 2147483647;
-};
-const squares: { x: number; y: number; fill: string; opacity: number }[] = [];
-for (let row = 0; row < ROWS; row += 1) {
-  for (let column = 0; column < COLUMNS; column += 1) {
-    // Thickest at the top right corner, never quite empty.
-    const distance = Math.hypot((COLUMNS - column) / COLUMNS, row / ROWS);
-    const chance = Math.max(0.08, 0.7 - distance * 0.5);
-    const roll = next();
-    const shade = SHADES[Math.floor(next() * SHADES.length)] ?? "#5b7cf0";
-    const opacity = 0.35 + next() * 0.5;
-    if (roll < chance) squares.push({ x: column * CELL, y: row * CELL, fill: shade, opacity });
-  }
-}
+// Nearzero's night sky: the Dusk theme's own stars (lib/sky.ts), the same on every load.
+const stars = skyStars();
 
 const nav: { label: string; icon: IconName; current?: boolean }[] = [
   { label: "Agent", icon: "agent" },
@@ -58,16 +39,15 @@ const facts = [
 ---
 
 <aside class="nz-show" aria-hidden="true" inert>
-  <svg
-    class="nz-show-squares"
-    viewBox={`0 0 ${COLUMNS * CELL} ${ROWS * CELL}`}
-    preserveAspectRatio="xMaxYMin slice"
-    focusable="false"
-  >
-    {squares.map((square) => (
-      <rect x={square.x} y={square.y} width={CELL} height={CELL} fill={square.fill} fill-opacity={square.opacity.toFixed(2)} />
+  <div class="nz-show-sky">
+    {stars.map((star) => (
+      <span
+        class="nz-show-star"
+        style={`left:${star.x}%;top:${star.y}%;width:${star.size}px;height:${star.size}px;animation-delay:${star.delay}s`}
+      />
     ))}
-  </svg>
+    <span class="nz-show-moon" />
+  </div>
 
   <div class="nz-show-window">
     <div class="nz-show-bar">

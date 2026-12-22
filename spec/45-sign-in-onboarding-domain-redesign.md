@@ -4,7 +4,7 @@ The owner's request after 1.4.7: sign in and onboarding should feel as friendly 
 
 ## 45.1 The split page
 
-- On screens 1024px and wider, sign in, sign up, the invitation page and every onboarding step are two halves. The left is the page as before (spec 21's frame, its grid lines and its single column). The right is a picture: a field of Nearzero blue squares, lighter and darker than the field, and a picture of the console running off the right and bottom edges, showing a server's page (its summary, Ready) and the Agent answering "Why did api restart last night?" with a change it waits to be told yes to.
+- On screens 1024px and wider, sign in, sign up, the invitation page and every onboarding step are two halves. The left is the page as before (spec 21's frame, its grid lines and its single column). The right is a picture: Nearzero's own night sky, as on nearzero.dev (black, the Dusk theme's stars twinkling, and a pale moon with a blue glow in the top right corner; owner's request, 2026-12-22, in place of a field of squares), and a picture of the console running off the right and bottom edges, showing a server's page (its summary, Ready) and the Agent answering "Why did api restart last night?" with a change it waits to be told yes to.
 - The picture is the same in Light, Dark and Dusk. It is decoration only: hidden from screen readers, never focusable, and made from the console's own pieces, so it never needs a screenshot updated. When the right half is narrower than 600px the picture's menu is left out.
 - Below 1024px only the left half shows. Error pages (404, 500, unavailable), "No workspace yet", confirming an email and the style guide keep the single column.
 

@@ -305,6 +305,29 @@ describe("sign-in", () => {
     expect(html).toContain('data-theme="dark"');
     await context.close();
   }, 60_000);
+
+  test("45.1: sign-in's picture is Nearzero's night sky, with the moon clear of the console", async () => {
+    const context = await newContext({ session: null });
+    const page = await context.newPage();
+    await page.goto(`${base}/sign-in`, { waitUntil: "load" });
+    const sky = await page.evaluate(() => {
+      const panel = document.querySelector(".nz-show");
+      const moon = document.querySelector(".nz-show-moon")?.getBoundingClientRect();
+      const picture = document.querySelector(".nz-show-window")?.getBoundingClientRect();
+      return {
+        background: panel ? getComputedStyle(panel).backgroundColor : "",
+        stars: document.querySelectorAll(".nz-show-star").length,
+        squares: document.querySelectorAll(".nz-show > svg, .nz-show-squares").length,
+        moonBottom: moon?.bottom ?? Number.POSITIVE_INFINITY,
+        pictureTop: picture?.top ?? 0,
+      };
+    });
+    expect(sky.background).toBe("rgb(0, 0, 0)");
+    expect(sky.stars).toBe(110);
+    expect(sky.squares).toBe(0);
+    expect(sky.moonBottom).toBeLessThan(sky.pictureTop);
+    await context.close();
+  }, 60_000);
 });
 
 describe("the shell", () => {

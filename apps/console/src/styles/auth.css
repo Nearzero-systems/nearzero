@@ -422,20 +422,69 @@
       overflow: hidden;
       isolation: isolate;
       container-type: inline-size;
-      background: linear-gradient(160deg, #6a88f2 0%, #3e64e6 42%, #23389a 100%);
+      background: #000000;
       color: #e7e9f2;
       user-select: none;
     }
   }
 
-  .nz-show-squares {
+  /* Nearzero's night sky, as on nearzero.dev: the Dusk stars twinkling, and a pale moon with a
+     blue glow in the top right corner, above the console picture. */
+  .nz-show-sky {
     position: absolute;
     inset: 0;
     z-index: -1;
-    width: 100%;
-    height: 100%;
-    -webkit-mask-image: linear-gradient(200deg, #000 25%, rgb(0 0 0 / 0.35) 100%);
-    mask-image: linear-gradient(200deg, #000 25%, rgb(0 0 0 / 0.35) 100%);
+    overflow: hidden;
+  }
+
+  .nz-show-star {
+    position: absolute;
+    border-radius: 9999px;
+    background: #ffffff;
+    opacity: 0.15;
+    animation: nz-twinkle 5s ease-in-out infinite both;
+  }
+
+  .nz-show-moon {
+    position: absolute;
+    top: max(24px, 5%);
+    right: 12%;
+    width: clamp(72px, 14cqw, 128px);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: radial-gradient(
+      circle at 35% 35%,
+      #edf3ff 0%,
+      #c3d5ff 38%,
+      rgb(123 155 255 / 0.25) 62%,
+      transparent 70%
+    );
+    animation: nz-show-float 9s ease-in-out infinite;
+  }
+
+  .nz-show-moon::after {
+    content: "";
+    position: absolute;
+    inset: -70%;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgb(62 100 230 / 0.35), transparent 65%);
+  }
+
+  @keyframes nz-show-float {
+    50% {
+      transform: translateY(-10px);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nz-show-star {
+      animation: none;
+      opacity: 0.5;
+    }
+
+    .nz-show-moon {
+      animation: none;
+    }
   }
 
   /* The console, from a quarter of the way down, running off the right and bottom edges. */
