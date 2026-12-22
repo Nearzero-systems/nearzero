@@ -221,3 +221,14 @@
     opacity: 0.5;
   }
 }
+
+/* No scrollbars anywhere (spec 21.1): every area still scrolls by wheel, trackpad, touch and
+   keyboard. Outside the layers, so no component can bring one back. The terminal draws its own
+   scrollbar and hides it in operations.css. */
+* {
+  scrollbar-width: none;
+}
+
+*::-webkit-scrollbar {
+  display: none;
+}

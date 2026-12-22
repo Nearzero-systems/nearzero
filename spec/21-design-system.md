@@ -11,6 +11,7 @@ The console has one look in three themes. It must be rebuilt so that someone who
 5. **One accent at most.** The accent is blue in every theme (21.11). Light and Dark are otherwise black, white and greys. No other hues except status colors (success green, running blue or amber, failure red) and the destructive red.
 6. **Nothing grays out while loading.** The page being left stays at full brightness until the next one is ready (see 21.7).
 7. **Every URL gets Copy and Visit.** Wherever the console shows a service address, a Copy button and a Visit button (opens in a new tab) sit beside it.
+8. **No scrollbars.** No page, panel, menu, dialog, table, code block or terminal shows a scrollbar; each still scrolls by wheel, trackpad, touch and keyboard (owner's request, 2026-12-22).
 
 ## 21.2 Themes
 

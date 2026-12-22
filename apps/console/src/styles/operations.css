@@ -16,6 +16,12 @@
   box-shadow: none;
 }
 
+/* No scrollbars anywhere (spec 21.1). xterm draws its own as page elements; the terminal still
+   scrolls by wheel, trackpad and keyboard. */
+.xterm .xterm-scrollable-element > .scrollbar {
+  display: none;
+}
+
 @layer components {
   /* ---------- Small helpers ---------- */
   .nz-block {
