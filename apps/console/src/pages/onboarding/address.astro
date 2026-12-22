@@ -18,9 +18,10 @@ import { agentPath, settingsPath } from "../../lib/routes.ts";
 // Owner onboarding, step 3 of 3 (spec 45.2): the console's own address, for an instance
 // administrator whose console has no hostname yet. A hostname and the certificate email; then the
 // record to add with Copy, and the three things that happen next (DNS points here, the
-// certificate, ready), checked again every 15 seconds (client/about.ts). "I'll do this later"
-// goes to the Agent; Settings → Domain has the same at any time. Everyone else, and anyone who
-// can't set the address, goes straight on.
+// certificate, ready), checked again every 15 seconds (client/about.ts). Until it has HTTPS, "Use a
+// different hostname" opens the hostname, filled in, to correct it (spec 45.4). "I'll do this
+// later" goes to the Agent; Settings → Domain has the same at any time. Everyone else, and anyone
+// who can't set the address, goes straight on.
 const data = consoleData(Astro);
 const session = await sessionOrUnavailable(Astro);
 if (session instanceof Response) return session;
@@ -77,9 +78,11 @@ const heading =
     <OnboardingProgress slot="top" step={3} total={3} workspace={workspace.name} />
     <p slot="note">
       {
-        view.hostname
-          ? "Add the record below where the domain's DNS is managed. This page checks by itself and moves on once it's live."
-          : "People open the console at this address, with HTTPS. Nearzero gets the certificate and renews it on its own."
+        view.state === "ready"
+          ? "The console answers at this address with HTTPS. Nearzero renews the certificate on its own."
+          : view.hostname
+            ? "Add the record below where the domain's DNS is managed. This page checks by itself and moves on once it's live."
+            : "People open the console at this address, with HTTPS. Nearzero gets the certificate and renews it on its own."
       }
     </p>
 
@@ -144,6 +147,47 @@ const heading =
                   </dd>
                 </div>
               </dl>
+            )}
+            {about.publicDomain.canRemove && (
+              <div class="nz-onboard-redo">
+                <p class="nz-dim">
+                  Typed the wrong name?{" "}
+                  <button
+                    type="button"
+                    class="nz-onboard-redo-button"
+                    aria-controls="nz-console-domain-edit"
+                    aria-expanded="false"
+                    data-console-domain-edit
+                  >
+                    Use a different hostname
+                  </button>
+                </p>
+                <form
+                  id="nz-console-domain-edit"
+                  class="nz-form"
+                  data-api="PUT /about/public-domain"
+                  data-validate
+                  novalidate
+                  hidden
+                >
+                  <FormError />
+                  <Field
+                    id="nz-public-host"
+                    name="hostname"
+                    label="Hostname"
+                    placeholder="nearzero.example.com"
+                    autocomplete="off"
+                    spellcheck="false"
+                    value={view.hostname}
+                    data-required="Enter the console's hostname, like nearzero.example.com."
+                  />
+                  <input type="hidden" name="email" value={about.publicDomain.email ?? session.viewer.email} />
+                  <div class="nz-form-actions">
+                    <Button variant="primary" type="submit">Save and request HTTPS</Button>
+                    <Button variant="ghost" type="button" data-console-domain-edit-cancel>Cancel</Button>
+                  </div>
+                </form>
+              </div>
             )}
             {view.addressUnknown && <p class="nz-inline-note nz-warn-note">{view.addressUnknown}</p>}
             {view.warnings.map((warning) => <p class="nz-inline-note nz-warn-note">{warning}</p>)}

@@ -1,6 +1,6 @@
 import type { RunnerLinkAddress } from "@nearzero/shared";
 import { consoleHostname, hostAddress } from "../domains/addresses.ts";
-import { loadSnapshots } from "../domains/certificates.ts";
+import { consoleHostnameFixed, loadSnapshots } from "../domains/certificates.ts";
 import type { ControlServices } from "../services.ts";
 import { HOST_TARGET } from "./hub.ts";
 
@@ -77,7 +77,11 @@ export async function preferredRunnerLink(
   }
   const pinned = await pinnedRunnerLink(services, settings);
   if (pinned) return pinned;
-  return hostname ? { url: `https://${hostname}`, fingerprint: null } : null;
+  // Without the TLS port, a hostname that can still be changed or removed isn't handed to
+  // servers (spec 45.4): they'd keep it after it's corrected.
+  return hostname && (await consoleHostnameFixed(services, hostname))
+    ? { url: `https://${hostname}`, fingerprint: null }
+    : null;
 }
 
 /** How a runner address reads in commands and messages: the URL, and the fingerprint flag. */

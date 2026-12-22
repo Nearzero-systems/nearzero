@@ -3,6 +3,7 @@ import LoadFailed from "../../../../components/settings/LoadFailed.astro";
 import NoAccess from "../../../../components/settings/NoAccess.astro";
 import Button from "../../../../components/ui/Button.astro";
 import CopyButton from "../../../../components/ui/CopyButton.astro";
+import Dialog from "../../../../components/ui/Dialog.astro";
 import Field from "../../../../components/ui/Field.astro";
 import FormError from "../../../../components/ui/FormError.astro";
 import Icon from "../../../../components/ui/Icon.astro";
@@ -17,11 +18,11 @@ import { settingsPath, settingsVisibility } from "../../../../lib/routes.ts";
 import { fullDate } from "../../../../lib/time.ts";
 
 // Settings → Domain (spec 32.5, 10.9, 45.3): Nearzero's addresses in one table. The console's own
-// hostname with its status, Check again and Change; under it the DNS record to add with Copy,
-// the certificate and when DNS was last asked (again every 15 seconds while it's on its way,
-// client/about.ts); then the domain apps get automatic hostnames under. Connecting or changing
-// the hostname opens the form under the table. For instance administrators; everyone else gets
-// the hub's refusal.
+// hostname with its status, Check again, Change and, until it has HTTPS, Remove (45.4); under it
+// the DNS record to add with Copy, the certificate and when DNS was last asked (again every 15
+// seconds while it's on its way, client/about.ts); then the domain apps get automatic hostnames
+// under. Connecting or changing the hostname opens the form under the table. For instance
+// administrators; everyone else gets the hub's refusal.
 const ctx = await dashboardContext(Astro);
 if (ctx instanceof Response) return ctx;
 const visible = settingsVisibility(ctx.access).domain;
@@ -39,6 +40,8 @@ if (visible) {
 if (!visible) Astro.response.status = 403;
 const view = about ? consoleDomainView(about) : null;
 const canConfigure = about?.publicDomain.canConfigure ?? false;
+// A hostname saved here with no HTTPS yet can still be changed or removed (spec 45.4).
+const canRemove = canConfigure && (about?.publicDomain.canRemove ?? false);
 const aboutPath = settingsPath(ctx.workspace.slug, "about");
 // While DNS or the certificate is on its way, the page asks again by itself (spec 45.3).
 const watch = canConfigure && (view?.state === "dns" || view?.state === "https_pending");
@@ -109,7 +112,7 @@ const watch = canConfigure && (view?.state === "dns" || view?.state === "https_p
                   </td>
                   <td class="nz-addr-actions">
                     {canConfigure && view.hostname && view.state !== "ready" && (
-                      <Button variant="outline" icon="refresh" data-console-domain-check>Check again</Button>
+                      <Button variant="outline" data-console-domain-check>Check again</Button>
                     )}
                     {canConfigure && view.hostname && (
                       <Button
@@ -120,6 +123,9 @@ const watch = canConfigure && (view?.state === "dns" || view?.state === "https_p
                       >
                         Change
                       </Button>
+                    )}
+                    {canRemove && view.hostname && (
+                      <Button variant="ghost" data-dialog-open="nz-console-domain-remove">Remove</Button>
                     )}
                   </td>
                 </tr>
@@ -253,7 +259,12 @@ const watch = canConfigure && (view?.state === "dns" || view?.state === "https_p
                   </div>
                   <p class="nz-hint">{about.publicDomain.note}</p>
                   {about.publicDomain.changeNote && (
-                    <p class="nz-inline-note nz-warn-note" data-console-domain-change-note>{about.publicDomain.changeNote}</p>
+                    <p
+                      class:list={canRemove ? "nz-hint" : "nz-inline-note nz-warn-note"}
+                      data-console-domain-change-note
+                    >
+                      {about.publicDomain.changeNote}
+                    </p>
                   )}
                   <div class="nz-form-actions">
                     <Button variant="primary" type="submit">Save and request HTTPS</Button>
@@ -270,6 +281,24 @@ const watch = canConfigure && (view?.state === "dns" || view?.state === "https_p
             Use a hostname you own, like nearzero.example.com, with an A record pointing at this server.
           </p>
         </section>
+
+        {
+          canRemove && view.hostname && (
+            <Dialog id="nz-console-domain-remove" title="Remove this hostname?">
+              <form class="nz-form" data-api="DELETE /about/public-domain" novalidate>
+                <p class="nz-dim">
+                  Nearzero stops answering at <span class="nz-code">{view.hostname}</span> and forgets it, so you can
+                  connect another. The certificate email stays. If you added a DNS record for it, you can delete it.
+                </p>
+                <FormError />
+                <div class="nz-dialog-foot">
+                  <Button variant="outline" data-dialog-close>Cancel</Button>
+                  <Button variant="danger" type="submit">Remove hostname</Button>
+                </div>
+              </form>
+            </Dialog>
+          )
+        }
       </div>
     )
   }

@@ -187,7 +187,30 @@ describe("deploys, domains, servers and deployments, end to end", () => {
     await page.getByRole("button", { name: "Add Server" }).first().click();
     const serverDialog = page.locator("#nz-server-add");
     await serverDialog.locator("#nz-server-add-name").fill("prod-1");
+    // No key chosen, no line to run; choosing one shows the line that puts it on the server
+    // (spec 45.5), in full, with Copy.
+    const authorize = serverDialog.locator("[data-server-authorize]");
+    expect(await authorize.isVisible()).toBe(false);
     await serverDialog.locator("#nz-server-add-key").selectOption({ label: "deploy" });
+    await authorize.waitFor();
+    const line = (await authorize.locator("#nz-server-add-authorize").textContent()) ?? "";
+    expect(line).toStartWith("mkdir -p ~/.ssh && chmod 700 ~/.ssh && ");
+    // Coloured: the programs, the key as quoted text, the operators.
+    expect(await authorize.locator(".nz-cmd-command").allTextContents()).toEqual([
+      "mkdir",
+      "chmod",
+      "touch",
+      "chmod",
+      "grep",
+      "printf",
+    ]);
+    expect(await authorize.locator(".nz-cmd-string").first().textContent()).toBe(
+      `'${publicKey.trim()}'`,
+    );
+    expect(line).toContain(`grep -qxF '${publicKey.trim()}' ~/.ssh/authorized_keys || printf`);
+    expect(await authorize.getByRole("button", { name: "Copy" }).getAttribute("data-copy")).toBe(
+      line,
+    );
     await serverDialog.locator("#nz-server-add-address").fill("https://203.0.113.50/");
     await serverDialog.locator("#nz-server-add-user").fill("ubuntu");
     await serverDialog.getByRole("button", { name: "Create" }).click();

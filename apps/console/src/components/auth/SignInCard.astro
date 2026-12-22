@@ -2,6 +2,7 @@
 import Button from "../ui/Button.astro";
 import Field from "../ui/Field.astro";
 import Icon from "../ui/Icon.astro";
+import ShellCode from "../ui/ShellCode.astro";
 import AuthFrame from "./AuthFrame.astro";
 
 /**
@@ -49,7 +50,7 @@ const prefilled = footer.kind === "existing" ? footer.email : email;
     {
       footer.kind === "no-owner" ? (
         <>
-          No admin account yet. On the server, run <code>sudo nearzero create-owner</code>, then
+          No admin account yet. On the server, run <ShellCode command="sudo nearzero create-owner" />, then
           sign in here.
         </>
       ) : footer.kind === "sign-up" ? (

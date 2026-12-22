@@ -20,9 +20,12 @@ import {
 import { sql } from "kysely";
 import { ObjectRegistry } from "../src/access/objects.ts";
 import { onRunnerReady, sweepOrphanRoutes } from "../src/domains/background.ts";
+import { refreshSnapshot } from "../src/domains/certificates.ts";
 import { type DnsLookup, LookupError } from "../src/domains/settings.ts";
 import { checkZoneHealth } from "../src/domains/zones.ts";
+import { publicHttpsBase } from "../src/git-providers/connect.ts";
 import { registerProjectObjects } from "../src/projects/objects.ts";
+import { preferredRunnerLink } from "../src/runners/link.ts";
 import { registerServerObjects } from "../src/servers/servers.ts";
 import {
   addMemberThroughInvitation,
@@ -2021,6 +2024,304 @@ describe("About Nearzero: the console's address (spec 18.2, 10.9)", () => {
     host.commands.length = 0;
     await onRunnerReady(harness.services, "host");
     expect(host.of("certificates.contact")).toEqual([{ email: "ops@example.org" }]);
+  });
+});
+
+describe("Removing the console's hostname before it has HTTPS (spec 45.4)", () => {
+  test("a hostname saved by mistake can be changed, then removed with its routes", async () => {
+    const installed = harness.services.domains.managementHostname;
+    harness.services.domains.managementHostname = null;
+    try {
+      const typo = "consle.example.org";
+      const saved = await owner.put("/about/public-domain", {
+        hostname: typo,
+        email: "ops@example.org",
+      });
+      expect(saved.status).toBe(200);
+      expect(saved.body.publicDomain).toMatchObject({ hostname: typo, canRemove: true });
+      expect(saved.body.publicDomain.changeNote).toBe(
+        "Until it has HTTPS, you can change this hostname or remove it.",
+      );
+      const keys = async () =>
+        (
+          await harness.test.db
+            .selectFrom("router_route")
+            .select("key")
+            .where("target", "=", "host")
+            .execute()
+        )
+          .map((row) => row.key)
+          .sort();
+      expect(await keys()).toEqual(["nearzero-console", "nearzero-console-runner"]);
+
+      // Changing it rewrites both routes with the new hostname.
+      const fixed = "console.example.org";
+      const changed = await owner.put("/about/public-domain", {
+        hostname: fixed,
+        email: "ops@example.org",
+      });
+      expect(changed.status).toBe(200);
+      expect(changed.body.publicDomain).toMatchObject({ hostname: fixed, canRemove: true });
+      const routes = await harness.test.db
+        .selectFrom("router_route")
+        .select(["key", "spec"])
+        .where("target", "=", "host")
+        .orderBy("key")
+        .execute();
+      expect(
+        routes.map((row) => [row.key, (row.spec as { hostnames: string[] }).hostnames]),
+      ).toEqual([
+        ["nearzero-console", [fixed]],
+        ["nearzero-console-runner", [fixed]],
+      ]);
+      const change = await harness.test.db
+        .selectFrom("audit_event")
+        .select(["details"])
+        .where("action", "=", "console.public-domain-configured")
+        .orderBy("id", "desc")
+        .executeTakeFirstOrThrow();
+      expect(change.details).toEqual({ hostname: fixed, previous: typo });
+
+      // Someone without the right can't remove it.
+      const member = await addMember(harness, owner, `remover-${Date.now()}@example.com`);
+      expect((await member.delete("/about/public-domain")).status).toBe(403);
+
+      host.commands.length = 0;
+      const removed = await owner.delete("/about/public-domain");
+      expect(removed.status).toBe(200);
+      expect(removed.body.message).toBe(
+        `Removed ${fixed}. Nearzero no longer answers there. If you added a DNS record for it, you can delete it.`,
+      );
+      expect(removed.body.publicDomain).toMatchObject({
+        hostname: null,
+        canRemove: false,
+        changeNote: null,
+        // The certificate email stays, for the next hostname.
+        email: "ops@example.org",
+      });
+      expect(host.of("router.remove")).toEqual([
+        { keys: ["nearzero-console-runner"] },
+        { keys: ["nearzero-console"] },
+      ]);
+      expect(await keys()).toEqual([]);
+      const audit = await harness.test.db
+        .selectFrom("audit_event")
+        .select(["details"])
+        .where("action", "=", "console.public-domain-removed")
+        .executeTakeFirstOrThrow();
+      expect(audit.details).toMatchObject({ hostname: fixed });
+
+      // Nothing is left to remove, and the right hostname can be saved now.
+      const again = await owner.delete("/about/public-domain");
+      expect(again.status).toBe(409);
+      expect(again.body.error.message).toBe(
+        "The console has no hostname to remove. Connect one instead.",
+      );
+      const reconnected = await owner.put("/about/public-domain", {
+        hostname: fixed,
+        email: "ops@example.org",
+      });
+      expect(reconnected.status).toBe(200);
+      expect(reconnected.body.publicDomain.hostname).toBe(fixed);
+    } finally {
+      harness.services.domains.managementHostname = installed;
+    }
+  });
+
+  test("it's refused once the hostname has HTTPS, or when it was set at install", async () => {
+    const installed = harness.services.domains.managementHostname;
+    harness.services.domains.managementHostname = null;
+    try {
+      const live = "console.example.org";
+      expect(
+        (await owner.put("/about/public-domain", { hostname: live, email: "ops@example.org" }))
+          .status,
+      ).toBe(200);
+      await harness.test.db
+        .insertInto("certificate_snapshot")
+        .values({
+          target: "host",
+          status: JSON.stringify({
+            ...emptyStatus(),
+            certificates: [
+              {
+                names: [live],
+                notBefore: 0,
+                notAfter: Date.now() + 60 * 86_400_000,
+                issuer: "Let's Encrypt",
+              },
+            ],
+          }),
+          error: null,
+        })
+        .execute();
+      const about = await owner.get("/about/address");
+      expect(about.body.publicDomain).toMatchObject({ hostname: live, canRemove: false });
+      expect(about.body.publicDomain.changeNote).toBe(
+        "Changing the console's address needs the migration steps in the install guide.",
+      );
+      host.commands.length = 0;
+      const refused = await owner.delete("/about/public-domain");
+      expect(refused.status).toBe(409);
+      expect(refused.body.error.message).toBe(
+        `${live} already has HTTPS, so links, other servers and Git providers may use it. Moving off it needs the migration steps in the install guide.`,
+      );
+      expect(host.of("router.remove")).toEqual([]);
+      // Changing it needs the install guide's migration now.
+      const moved = await owner.put("/about/public-domain", {
+        hostname: "other.example.org",
+        email: "ops@example.org",
+      });
+      expect(moved.status).toBe(409);
+      expect(moved.body.error.message).toStartWith(`The console already has the address ${live}.`);
+      expect((await owner.get("/about/address")).body.publicDomain.hostname).toBe(live);
+    } finally {
+      harness.services.domains.managementHostname = installed;
+    }
+
+    // The install's own hostname is changed by running the install command again.
+    await sql`truncate address_setting, certificate_snapshot`.execute(harness.test.db);
+    const about = await owner.get("/about/address");
+    expect(about.body.publicDomain).toMatchObject({
+      hostname: "nearzero.example.com",
+      canRemove: false,
+    });
+    const installedRefusal = await owner.delete("/about/public-domain");
+    expect(installedRefusal.status).toBe(409);
+    expect(installedRefusal.body.error.message).toBe(
+      "nearzero.example.com was set when Nearzero was installed, so it can't be removed here. Run the install command again to change it.",
+    );
+  });
+
+  test("a certificate seen once fixes it, even after it lapses or the store reads empty", async () => {
+    const installed = harness.services.domains.managementHostname;
+    harness.services.domains.managementHostname = null;
+    const base = () => publicHttpsBase(harness.services);
+    const unpinned = () =>
+      preferredRunnerLink(harness.services, { outright: null, pinned: null, publicIp: null });
+    try {
+      const live = "console.example.org";
+      await owner.put("/about/public-domain", { hostname: live, email: "ops@example.org" });
+      // Pending: Git providers and new servers aren't given it.
+      expect(await base()).toBeNull();
+      expect(await unpinned()).toBeNull();
+      // The host's router gets its certificate…
+      host.certificates = {
+        ...emptyStatus(),
+        certificates: [
+          { names: [live], notBefore: 0, notAfter: Date.now() + 86_400_000, issuer: "R11" },
+        ],
+      };
+      await refreshSnapshot(harness.services, "host");
+      expect(await base()).toBe(`https://${live}`);
+      expect(await unpinned()).toEqual({ url: `https://${live}`, fingerprint: null });
+      // …and the store then reads empty (the router being made again): it stays fixed.
+      host.certificates = emptyStatus();
+      await refreshSnapshot(harness.services, "host");
+      expect((await owner.get("/about/address")).body.publicDomain.canRemove).toBe(false);
+      const refused = await owner.delete("/about/public-domain");
+      expect(refused.status).toBe(409);
+      expect(refused.body.error.message).toStartWith(`${live} already has HTTPS`);
+      expect(await base()).toBe(`https://${live}`);
+
+      // Without that memory, a lapsed certificate or an uploaded one that covers it counts too.
+      await sql`truncate address_setting, certificate_snapshot`.execute(harness.test.db);
+      const other = "dash.example.org";
+      await owner.put("/about/public-domain", { hostname: other, email: "ops@example.org" });
+      const snapshot = async (status: CertificateStatus) => {
+        await harness.test.db
+          .insertInto("certificate_snapshot")
+          .values({ target: "host", status: JSON.stringify(status), error: null })
+          .onConflict((c) => c.column("target").doUpdateSet({ status: JSON.stringify(status) }))
+          .execute();
+        return (await owner.get("/about/address")).body.publicDomain.canRemove;
+      };
+      expect(
+        await snapshot({
+          ...emptyStatus(),
+          certificates: [{ names: [other], notBefore: 0, notAfter: 1, issuer: "R11" }],
+        }),
+      ).toBe(false);
+      expect(
+        await snapshot({
+          ...emptyStatus(),
+          uploaded: [{ id: "u1", names: ["*.example.org"], notAfter: Date.now() + 86_400_000 }],
+        }),
+      ).toBe(false);
+      // A store that can't be read, for a hostname never seen with a certificate, is still free.
+      expect(await snapshot({ ...emptyStatus(), readable: false, error: "No router" })).toBe(true);
+    } finally {
+      harness.services.domains.managementHostname = installed;
+    }
+  });
+
+  test("Nearzero's record for the old hostname goes with it; the nameservers' records stay", async () => {
+    const installed = harness.services.domains.managementHostname;
+    harness.services.domains.managementHostname = null;
+    try {
+      const zone = (
+        await owner.post("/domains/zones", {
+          domain: "example.org",
+          adminEmail: "dns@example.org",
+          nameservers: ["ns1.example.org", "ns2.example.org"],
+        })
+      ).body.zone;
+      const names = async () =>
+        (
+          (await owner.get(`/domains/zones/${zone.id}`)).body.records as {
+            name: string;
+            type: string;
+          }[]
+        )
+          .filter((record) => record.type === "A")
+          .map((record) => record.name)
+          .sort();
+      expect(await names()).toEqual(["ns1", "ns2"]);
+      await owner.put("/about/public-domain", {
+        hostname: "consle.example.org",
+        email: "ops@example.org",
+      });
+      expect(await names()).toEqual(["consle", "ns1", "ns2"]);
+      // Corrected: the typo's record goes, the right one comes, and the zone is published.
+      await owner.put("/about/public-domain", {
+        hostname: "console.example.org",
+        email: "ops@example.org",
+      });
+      expect(await names()).toEqual(["console", "ns1", "ns2"]);
+      const published = host.of("dns.apply").at(-1) as { zones: { content: string }[] };
+      const content = published.zones.find((item) => item.content.includes("ns1"))?.content ?? "";
+      expect(content).toContain(`console 300 IN A ${HOST_IP}`);
+      expect(content).not.toContain("consle");
+      // Removed: its record goes too.
+      expect((await owner.delete("/about/public-domain")).status).toBe(200);
+      expect(await names()).toEqual(["ns1", "ns2"]);
+    } finally {
+      harness.services.domains.managementHostname = installed;
+    }
+  });
+
+  test("changing to the hostname set at install takes the routes made here away", async () => {
+    const installed = harness.services.domains.managementHostname;
+    harness.services.domains.managementHostname = null;
+    try {
+      await owner.put("/about/public-domain", {
+        hostname: "consle.example.org",
+        email: "ops@example.org",
+      });
+      expect(
+        (await harness.test.db.selectFrom("router_route").select("key").execute()).length,
+      ).toBe(2);
+      // The installer's own route serves the hostname it set.
+      harness.services.domains.managementHostname = "console.example.org";
+      const changed = await owner.put("/about/public-domain", {
+        hostname: "console.example.org",
+        email: "ops@example.org",
+      });
+      expect(changed.status).toBe(200);
+      expect(await harness.test.db.selectFrom("router_route").select("key").execute()).toEqual([]);
+    } finally {
+      harness.services.domains.managementHostname = installed;
+    }
   });
 });
 

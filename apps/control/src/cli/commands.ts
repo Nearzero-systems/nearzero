@@ -7,6 +7,7 @@ import {
 } from "@nearzero/shared";
 import { sql } from "kysely";
 import { recordAudit } from "../audit/audit.ts";
+import { consoleHostnameFixed } from "../domains/certificates.ts";
 import { setVouchedEmail } from "../identity/email-confirmation.ts";
 import { createPerson, findPersonByEmail } from "../identity/people.ts";
 import { endOtherSessions } from "../identity/sessions.ts";
@@ -482,11 +483,20 @@ export async function runCommand(
         .where("key", "=", "console_hostname")
         .executeTakeFirst();
       const hostname = row?.value ?? null;
-      if (json) io.out(JSON.stringify({ hostname }));
+      // "pending" while it has never had HTTPS: it can still be changed or removed there, so the
+      // installer doesn't write it into the settings, which would fix it (spec 45.4).
+      const state = hostname
+        ? (await consoleHostnameFixed(services, hostname))
+          ? "fixed"
+          : "pending"
+        : null;
+      if (json) io.out(JSON.stringify({ hostname, state }));
       else
         io.out(
           hostname
-            ? `The console's hostname, saved in Settings → Domain, is ${hostname}.`
+            ? state === "pending"
+              ? `The console's hostname, saved in Settings → Domain, is ${hostname}. It has no HTTPS yet, so it can still be changed or removed there.`
+              : `The console's hostname, saved in Settings → Domain, is ${hostname}.`
             : "No hostname is saved in Settings → Domain.",
         );
       return 0;

@@ -112,7 +112,7 @@ export interface CertificateSnapshotTable {
 }
 
 export interface AddressSettingTable {
-  key: "public_ipv4" | "console_hostname" | "console_acme_email";
+  key: "public_ipv4" | "console_hostname" | "console_acme_email" | "console_hostname_secured";
   value: string;
   updated_by: string | null;
   updated_at: DbTime;

@@ -270,3 +270,13 @@ export function noticeForView(
       : null;
   return noticeForRun(next, view.run);
 }
+
+/**
+ * Create Server's "Let Nearzero sign in with this key" (spec 45.5): the line to run on the server
+ * as its SSH user, which adds the key's public half to that user's authorized keys once, with the
+ * modes SSH insists on. Running it again changes nothing.
+ */
+export function authorizeKeyCommand(publicKey: string): string {
+  const quoted = `'${publicKey.trim().replace(/'/g, `'\\''`)}'`;
+  return `mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && grep -qxF ${quoted} ~/.ssh/authorized_keys || printf '%s\\n' ${quoted} >> ~/.ssh/authorized_keys`;
+}

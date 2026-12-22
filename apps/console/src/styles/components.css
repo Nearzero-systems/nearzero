@@ -1528,6 +1528,49 @@
     overflow-wrap: anywhere;
   }
 
+  /* A command to copy and run (spec 45.5), in full: it wraps at spaces, and only a word longer than
+     the line (a key) breaks inside; a very long one scrolls in its box. Its pieces are coloured
+     from the theme's terminal colours, so they read in Light, Dark and Dusk alike. */
+  .nz-cmd {
+    max-height: 15rem;
+    margin: 0;
+    padding: 8px 12px;
+    overflow-y: auto;
+    border: 1px solid var(--nz-field-line);
+    border-radius: 6px;
+    background: var(--nz-field);
+    color: var(--nz-text);
+    font-family: var(--nz-font-code);
+    font-size: 12px;
+    line-height: 18px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  :is(.nz-cmd, .nz-cmd-inline) .nz-cmd-command {
+    color: var(--nz-ansi-4);
+  }
+
+  :is(.nz-cmd, .nz-cmd-inline) .nz-cmd-flag {
+    color: var(--nz-ansi-6);
+  }
+
+  :is(.nz-cmd, .nz-cmd-inline) .nz-cmd-string {
+    color: var(--nz-ansi-2);
+  }
+
+  :is(.nz-cmd, .nz-cmd-inline) :is(.nz-cmd-number, .nz-cmd-variable) {
+    color: var(--nz-ansi-3);
+  }
+
+  :is(.nz-cmd, .nz-cmd-inline) .nz-cmd-operator {
+    color: var(--nz-ansi-5);
+  }
+
+  :is(.nz-cmd, .nz-cmd-inline) .nz-cmd-comment {
+    color: var(--nz-ansi-8);
+  }
+
   .nz-kbd {
     display: inline-flex;
     padding: 0 4px;

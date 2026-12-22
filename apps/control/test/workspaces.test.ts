@@ -77,6 +77,16 @@ describe("onboarding (spec 04 4.3)", () => {
     ]);
     expect(sent.body.onboarding.step).toBeNull();
 
+    // A console the install gave an https:// address has one already (spec 45.2).
+    expect((await owner.get("/onboarding")).body.addressStep).toBe(true);
+    const consoleUrl = h.services.consoleUrl;
+    h.services.consoleUrl = () => "https://console.example.com";
+    try {
+      expect((await owner.get("/onboarding")).body.addressStep).toBe(false);
+    } finally {
+      h.services.consoleUrl = consoleUrl;
+    }
+
     // Once the console has its own hostname, the address step (spec 45.2) is done.
     await h.services.db
       .insertInto("address_setting")

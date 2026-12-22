@@ -2310,6 +2310,24 @@
     gap: 8px;
   }
 
+  /* "Let Nearzero sign in with this key" (spec 45.5): the line in full, coloured (.nz-cmd). */
+  .nz-server-authorize {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .nz-server-authorize-foot {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .nz-server-authorize-foot .nz-hint {
+    margin: 0;
+  }
+
   .nz-server-dialog .nz-hint code {
     font-family: var(--nz-font-code);
     font-size: 11.5px;

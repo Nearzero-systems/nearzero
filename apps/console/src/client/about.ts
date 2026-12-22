@@ -33,34 +33,50 @@ async function checkConsoleAddress(button: HTMLElement): Promise<void> {
 // ---------- Watching the console's address (spec 45.2, 45.3)
 
 const WATCH_MS = 15_000;
+const CHECKED_NOW = "Checked just now";
 let watching: number | undefined;
+let asking = false;
 
-/** Asks DNS again in 15 seconds while the page shows a waiting state; reloads once it moves. */
+/** The page's address panel while it shows a waiting state (DNS, or the certificate). */
+function watchedAddress(): HTMLElement | null {
+  const root = document.querySelector<HTMLElement>("[data-console-domain-watch]");
+  return root?.dataset.consoleDomainWatch ? root : null;
+}
+
+/** Asks DNS again in 15 seconds while the page shows a waiting state. */
 function watchConsoleAddress(): void {
   window.clearTimeout(watching);
-  const root = document.querySelector<HTMLElement>("[data-console-domain-watch]");
-  const shown = root?.dataset.consoleDomainWatch;
-  if (!root || !shown) return;
-  watching = window.setTimeout(async () => {
+  if (watchedAddress()) watching = window.setTimeout(askAgain, WATCH_MS);
+}
+
+/** Asks now, and reloads the page once the state moves. */
+async function askAgain(): Promise<void> {
+  const root = watchedAddress();
+  // A tab in the background asks again once it's looked at (the visibilitychange listener).
+  if (!root || asking || document.hidden) return;
+  const shown = root.dataset.consoleDomainWatch;
+  asking = true;
+  try {
+    const answer = await callApi<AboutAddress>("POST", "/about/address/check");
+    // The page may have moved on while DNS was asked.
     if (!root.isConnected) return;
-    // A tab in the background waits until it's looked at again.
-    if (document.hidden) {
-      watchConsoleAddress();
+    // With the hostname form or a dialog open, the reload waits until they're closed: it would
+    // throw away what's being typed or asked.
+    const editing = document.getElementById("nz-console-domain-edit");
+    const busy = (editing !== null && !editing.hidden) || document.querySelector("dialog[open]");
+    if (answer.checklist.consoleAddress.state !== shown && !busy) {
+      await refreshPage();
       return;
     }
-    try {
-      const answer = await callApi<AboutAddress>("POST", "/about/address/check");
-      if (answer.checklist.consoleAddress.state !== shown) {
-        await refreshPage();
-        return;
-      }
-      const checked = document.querySelector<HTMLElement>("[data-console-domain-checked]");
-      if (checked) checked.textContent = "Checked just now";
-    } catch {
-      // A blip: ask again next time.
-    }
-    watchConsoleAddress();
-  }, WATCH_MS);
+    // Only when it changes: screen readers read the line out each time it's written.
+    const checked = document.querySelector<HTMLElement>("[data-console-domain-checked]");
+    if (checked && checked.textContent !== CHECKED_NOW) checked.textContent = CHECKED_NOW;
+  } catch {
+    // A blip: ask again next time.
+  } finally {
+    asking = false;
+  }
+  if (root.isConnected) watchConsoleAddress();
 }
 
 /** Change shows the hostname form under the table and puts the cursor in it; Cancel hides it. */
@@ -166,6 +182,12 @@ export function initAbout(): void {
 
   // Pages with the client router start the watch on each page load; the others, now.
   document.addEventListener("astro:page-load", watchConsoleAddress);
+  // Back in front, the page asks at once rather than at its next turn.
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden || !watchedAddress()) return;
+    window.clearTimeout(watching);
+    void askAgain();
+  });
   watchConsoleAddress();
 
   // Clean up now (spec 32.41): the dialog's button starts it; a page that opens while one runs

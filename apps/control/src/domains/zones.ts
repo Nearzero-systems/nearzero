@@ -827,6 +827,57 @@ export async function consoleRecord(
   return true;
 }
 
+/**
+ * Takes the console's record for a hostname it no longer uses out of the zones that hold one
+ * (spec 45.4): in each, the records Nearzero manages are made again, the nameservers' and the
+ * console's for its hostname now, so a nameserver with the same name keeps its record. Records
+ * people added themselves stay.
+ */
+export async function dropConsoleRecord(
+  services: ControlServices,
+  hostname: string,
+): Promise<void> {
+  const zones = await services.db
+    .selectFrom("dns_zone")
+    .select(["id", "name", "nameservers", "workspace_id"])
+    .execute();
+  const changed: string[] = [];
+  for (const zone of zones.filter((item) => isWithin(hostname, item.name))) {
+    const name = hostname === zone.name ? "@" : hostname.slice(0, -(zone.name.length + 1));
+    const held = await services.db
+      .selectFrom("dns_record")
+      .select("id")
+      .where("zone_id", "=", zone.id)
+      .where("name", "=", name)
+      .where("type", "=", "A")
+      .where("managed", "=", true)
+      .where("hostname_id", "is", null)
+      .executeTakeFirst();
+    if (!held) continue;
+    try {
+      await services.db.transaction().execute(async (trx) => {
+        await nameserverRecords(services, trx, zone);
+        await consoleRecord(services, trx, {
+          id: zone.id,
+          name: zone.name,
+          workspaceId: zone.workspace_id,
+        });
+      });
+      changed.push(zone.id);
+    } catch (error) {
+      services.log.warn("couldn't take the console's old record out of a DNS zone", {
+        zone: zone.name,
+        error,
+      });
+    }
+  }
+  if (changed.length > 0) {
+    await publishZones(services, changed).catch((error: unknown) =>
+      services.log.warn("couldn't publish DNS zones to the host", { error }),
+    );
+  }
+}
+
 function defaultNameservers(services: ControlServices, zone: string): string[] {
   const parent = services.domains.platformDomain ?? zone;
   return [`ns1.${parent}`, `ns2.${parent}`];

@@ -7,13 +7,13 @@ import {
 } from "@nearzero/shared";
 import { recordAudit } from "../audit/audit.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
-import { upsertRoute } from "../routing/routes.ts";
+import { removeRoute, upsertRoute } from "../routing/routes.ts";
 import { HOST_TARGET } from "../runners/hub.ts";
 import type { ControlServices } from "../services.ts";
 import { consoleAcmeEmail, consoleHostname, hostAddress } from "./addresses.ts";
-import { loadSnapshots, pushCertificateContact } from "./certificates.ts";
+import { consoleHostnameFixed, loadSnapshots, pushCertificateContact } from "./certificates.ts";
 import { dnsChecks } from "./hostnames.ts";
-import { consoleRecord, publishZones, zoneChecklist } from "./zones.ts";
+import { consoleRecord, dropConsoleRecord, publishZones, zoneChecklist } from "./zones.ts";
 
 /**
  * The console's own address (spec 18.2, 10.9, 32.5): the public URL and the server IP under
@@ -83,6 +83,8 @@ export async function aboutAddress(
   // Only the zones the person was given (32.13).
   const managedZone = await zoneChecklist(services, actor.workspace.id, actor.access);
   const canConfigure = actor.access.can("console-domain.configure");
+  const canRemove =
+    canConfigure && hostname !== null && (await removableHostname(services, hostname));
   return {
     consoleUrl: services.consoleUrl() ?? (hostname ? `https://${hostname}` : null),
     serverIp: {
@@ -114,8 +116,12 @@ export async function aboutAddress(
       record: hostname ? { type: "A", name: hostname, value: ip } : null,
       note: PORTS_NOTE,
       changeNote: hostname
-        ? "Changing the console's address needs the migration steps in the install guide."
+        ? canRemove
+          ? "Until it has HTTPS, you can change this hostname or remove it."
+          : "Changing the console's address needs the migration steps in the install guide."
         : null,
+      /** A hostname saved here that never got HTTPS can be changed or removed (spec 45.4). */
+      canRemove,
     },
   };
 }
@@ -191,7 +197,9 @@ export async function configurePublicDomain(
     });
   const host = checked.hostname;
   const current = await consoleHostname(services);
-  if (current && current !== host) {
+  // Until it has HTTPS, a hostname saved here can be changed (spec 45.4): nothing uses it yet, and
+  // the console's two routes are rewritten with the new one below.
+  if (current && current !== host && !(await removableHostname(services, current))) {
     const message = `The console already has the address ${current}. Changing it needs the migration steps in the install guide: run the install command again with NEARZERO_MANAGEMENT_HOSTNAME=${host} and NEARZERO_CONFIRM_ADDRESS_CHANGE=true once you've followed them.`;
     throw new AppError("conflict", message, { fields: { hostname: message } });
   }
@@ -204,8 +212,14 @@ export async function configurePublicDomain(
     const message = duplicateHostnameMessage(host);
     throw new AppError("conflict", message, { fields: { hostname: message } });
   }
-  // The installer's own console route serves a hostname chosen at install.
-  if (host !== services.domains.managementHostname) {
+  // The installer's own console route serves a hostname chosen at install, so the routes made
+  // here for the one before go.
+  if (host === services.domains.managementHostname) {
+    if (current && current !== host) {
+      await removeRoute(services, HOST_TARGET, CONSOLE_RUNNER_ROUTE);
+      await removeRoute(services, HOST_TARGET, CONSOLE_ROUTE);
+    }
+  } else {
     // The console's own requests stay out of Analytics (spec 13.1, R3-26).
     await upsertRoute(services, HOST_TARGET, {
       key: CONSOLE_ROUTE,
@@ -235,7 +249,14 @@ export async function configurePublicDomain(
       )
       .execute();
   }
-  // A zone of the instance administrators that covers the new address gets its record (R3-12).
+  // The record Nearzero made for the hostname before goes (spec 45.4)…
+  if (current && current !== host) {
+    await dropConsoleRecord(services, current).catch((error: unknown) =>
+      services.log.warn("couldn't take the console's old DNS record out", { error }),
+    );
+  }
+  // …and a zone of the instance administrators that covers the new address gets its record
+  // (R3-12).
   const covering = await services.db
     .selectFrom("dns_zone")
     .select(["id", "name", "workspace_id"])
@@ -251,7 +272,8 @@ export async function configurePublicDomain(
   await recordAudit(services.db, services.log, auditActor(actor), {
     action: "console.public-domain-configured",
     workspaceId: actor.workspace.id,
-    details: { hostname: host },
+    details:
+      current && current !== host ? { hostname: host, previous: current } : { hostname: host },
   });
   // The certificate email is the one every router uses for new certificates (spec 10.1); routers
   // connecting later get it when they connect.
@@ -261,4 +283,52 @@ export async function configurePublicDomain(
     ...(await aboutAddress(services, actor, { fresh: true })),
     message: `Saved. Add the record ${host} A ${ip ?? "<this server's public IPv4>"}; HTTPS starts once it points here. ${PORTS_NOTE}`,
   };
+}
+
+/**
+ * Settings → Domain's and onboarding's "Remove" (spec 45.4): forgets a hostname saved here that
+ * never got HTTPS, so a typo can be fixed without the install guide's migration. Nothing builds
+ * links to it, moves servers to it, gives it to new servers or tells Git providers about it before
+ * the host's router holds a certificate for it, so once it does, or did, removing it is refused.
+ * The record Nearzero made for it in a zone it manages goes; records people added stay, since the
+ * same name can belong to something else.
+ */
+export async function removePublicDomain(services: ControlServices, actor: WorkspaceActor) {
+  await actor.access.require("console-domain.configure");
+  const host = await consoleHostname(services);
+  if (!host) {
+    throw new AppError("conflict", "The console has no hostname to remove. Connect one instead.");
+  }
+  if (host === services.domains.managementHostname) {
+    throw new AppError(
+      "conflict",
+      `${host} was set when Nearzero was installed, so it can't be removed here. Run the install command again to change it.`,
+    );
+  }
+  if (!(await removableHostname(services, host))) {
+    throw new AppError(
+      "conflict",
+      `${host} already has HTTPS, so links, other servers and Git providers may use it. Moving off it needs the migration steps in the install guide.`,
+    );
+  }
+  await removeRoute(services, HOST_TARGET, CONSOLE_RUNNER_ROUTE);
+  await removeRoute(services, HOST_TARGET, CONSOLE_ROUTE);
+  await services.db.deleteFrom("address_setting").where("key", "=", "console_hostname").execute();
+  await dropConsoleRecord(services, host).catch((error: unknown) =>
+    services.log.warn("couldn't take the console's old DNS record out", { error }),
+  );
+  await recordAudit(services.db, services.log, auditActor(actor), {
+    action: "console.public-domain-removed",
+    workspaceId: actor.workspace.id,
+    details: { hostname: host },
+  });
+  return {
+    ...(await aboutAddress(services, actor)),
+    message: `Removed ${host}. Nearzero no longer answers there. If you added a DNS record for it, you can delete it.`,
+  };
+}
+
+/** A console hostname that isn't fixed yet (see `consoleHostnameFixed`) can be changed or removed. */
+async function removableHostname(services: ControlServices, hostname: string): Promise<boolean> {
+  return !(await consoleHostnameFixed(services, hostname));
 }

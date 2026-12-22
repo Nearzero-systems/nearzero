@@ -17,6 +17,8 @@ import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
  *   Members & access (and the other way round), and Remove turns it off in both;
  * - Settings → Domain: the console's domain with its record, Copy and "Check again", reached
  *   from the Domains page's More menu and from About Nearzero, which has no checklist any more;
+ *   Remove before it has HTTPS, and correcting a mistyped hostname on onboarding's address
+ *   step (spec 45.4);
  * - the Add user dialog and the keys page at 375px in Light, Dark and Dusk: measured for
  *   sideways scrolling, clipped text and controls that can't be reached or pressed.
  *
@@ -688,8 +690,9 @@ describe("Settings → Domain and About Nearzero (spec 32.5)", () => {
       "console.acme.test",
       "203.0.113.10",
     ]);
+    // Until it has HTTPS, the hostname can still be changed or removed (spec 45.4).
     expect(await page.locator("[data-console-domain-change-note]").textContent()).toBe(
-      "Changing the console's address needs the migration steps in the install guide.",
+      "Until it has HTTPS, you can change this hostname or remove it.",
     );
     expect(await page.locator("[data-console-domain-certificate]").textContent()).toBe(
       "Requested once DNS points here",
@@ -704,18 +707,80 @@ describe("Settings → Domain and About Nearzero (spec 32.5)", () => {
     await page.getByRole("button", { name: "Copy record value" }).click();
     await page.waitForTimeout(300);
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("203.0.113.10");
-    // Check again asks DNS now.
-    const checked = page.waitForRequest(
-      (request) =>
-        request.method() === "POST" && request.url().endsWith("/api/v1/about/address/check"),
-    );
+    // Check again asks DNS now. The answer is held back so the button's own "Checking DNS…" shows
+    // for as long as it takes: the 15-second watch asks too, but never writes that.
+    let release = () => {};
+    const held = new Promise<void>((done) => {
+      release = done;
+    });
+    const check = "**/api/v1/about/address/check";
+    const answered: Promise<void>[] = [];
+    await page.route(check, (route) => {
+      // Already let through if the route is taken away first.
+      const done = held.then(() => route.continue()).catch(() => {});
+      answered.push(done);
+      return done;
+    });
     await page.getByRole("button", { name: "Check again" }).click();
-    await checked;
+    await page
+      .locator("[data-console-domain-checked]", { hasText: "Checking DNS…" })
+      .waitFor({ timeout: 5_000 });
+    release();
+    await Promise.all(answered);
+    await page.unroute(check);
     await page.locator("[data-console-domain-checked]", { hasText: "Checked just now" }).waitFor();
     expect(await page.locator("[data-console-domain-summary]").textContent()).toBe(
       "Couldn't look up console.acme.test just now. Try again in a moment.",
     );
     await shot(page, "domain-desktop-light");
+
+    // Remove asks first, then forgets the hostname and keeps the certificate email (spec 45.4).
+    await page.getByRole("button", { name: "Remove", exact: true }).click();
+    const remove = page.locator("#nz-console-domain-remove");
+    await remove.waitFor();
+    expect(await remove.locator("p").first().textContent()).toContain(
+      "Nearzero stops answering at console.acme.test and forgets it",
+    );
+    await remove.getByRole("button", { name: "Remove hostname" }).click();
+    expect(await toast(page, "Removed")).toContain(
+      "Removed console.acme.test. Nearzero no longer answers there.",
+    );
+    await page.locator('[data-console-domain-state="needs_setup"]').waitFor();
+    expect(await page.locator("#nz-public-host").inputValue()).toBe("");
+    expect(await page.locator("#nz-public-email").inputValue()).toBe("ops@acme.test");
+    expect(await page.getByRole("button", { name: "Remove", exact: true }).count()).toBe(0);
+
+    // Onboarding's address step: a mistyped hostname is corrected where it was typed.
+    await page.goto(`${stack.consoleUrl}/onboarding/address`, { waitUntil: "networkidle" });
+    await page.locator("#nz-public-host").fill("consle.acme.test");
+    await page.getByRole("button", { name: "Save and request HTTPS" }).click();
+    await page.locator("[data-console-domain-record]").waitFor();
+    // Saving reloads this page in full: its scripts load before the buttons work.
+    await page.waitForLoadState("networkidle");
+    expect(await page.locator(".nz-gate-title").textContent()).toContain("Point your domain here");
+    const redo = page.getByRole("button", { name: "Use a different hostname" });
+    await redo.click();
+    expect(await redo.getAttribute("aria-expanded")).toBe("true");
+    const field = page.locator("#nz-public-host");
+    expect(await field.inputValue()).toBe("consle.acme.test");
+    await field.fill("console.acme.test");
+    await page.getByRole("button", { name: "Save and request HTTPS" }).click();
+    await page
+      .locator("[data-console-domain-record] .nz-record-value", { hasText: "console.acme.test" })
+      .waitFor();
+    // Both of the console's routes on the host now answer for the corrected name.
+    for (const key of ["nearzero-console", "nearzero-console-runner"]) {
+      expect(
+        (host?.runner.routes.get(key) as { hostnames: string[] } | undefined)?.hostnames,
+      ).toEqual(["console.acme.test"]);
+    }
+    await owner.call("DELETE", "/about/public-domain");
+    expect(host?.runner.routes.has("nearzero-console")).toBe(false);
+    // Saved again for the phone width checks below, which show its record.
+    await owner.call("PUT", "/about/public-domain", {
+      hostname: "console.acme.test",
+      email: "ops@acme.test",
+    });
 
     // The old checklist link leads here, with or without the workspace in the address.
     const address = await owner.call<{ checklist: { consoleAddress: { link: string } } }>(

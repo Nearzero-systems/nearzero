@@ -585,6 +585,8 @@ export interface AboutAddress {
     record: { type: string; name: string; value: string | null } | null;
     note: string;
     changeNote: string | null;
+    /** A hostname saved in Settings → Domain with no HTTPS yet: it can be changed or removed. */
+    canRemove?: boolean;
   };
 }
 

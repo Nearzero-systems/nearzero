@@ -439,7 +439,7 @@ export function identityRoutes(services: ControlServices): Hono<AppEnv> {
   // ---- Onboarding (spec 04 4.3)
 
   // `addressStep`: the owner's third step, the console's own address (spec 45.2), for an
-  // instance administrator when the console has no hostname yet.
+  // instance administrator when the console has no hostname and no https:// address yet.
   app.get("/onboarding", async (c) => {
     const actor = await actorFor(c, services);
     const [view, admin, hostname] = await Promise.all([
@@ -447,7 +447,9 @@ export function identityRoutes(services: ControlServices): Hono<AppEnv> {
       isInstanceAdmin(db, actor.personId),
       consoleHostname(services),
     ]);
-    return c.json({ ...view, addressStep: admin && hostname === null });
+    // A console the install gave an https:// address already has one (NEARZERO_CONSOLE_URL).
+    const httpsAlready = services.consoleUrl()?.startsWith("https:") === true;
+    return c.json({ ...view, addressStep: admin && hostname === null && !httpsAlready });
   });
 
   app.post("/onboarding/workspace", async (c) => {

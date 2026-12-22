@@ -9,6 +9,7 @@ import type { ServerRecord } from "../lib/data/operations-types.ts";
 import { asApiError, callApi, clearErrors, refreshPage, showErrors } from "./api.ts";
 import { openDialog } from "./dialogs.ts";
 import { updateRunner } from "./server-state.ts";
+import { paintCommand } from "./shell-code.ts";
 import { showToast } from "./toasts.ts";
 
 /**
@@ -63,7 +64,7 @@ async function showJoinCommand(serverId: string, opener: Element | null): Promis
         "For a server Nearzero can't reach over SSH: run this on it to install its runner and join. It works once, within an hour.";
     }
     const command = dialog.querySelector<HTMLElement>("[data-server-connect-command]");
-    if (command) command.textContent = answer.command;
+    if (command) paintCommand(command, answer.command);
     const copy = dialog.querySelector<HTMLElement>("[data-server-connect-copy]");
     if (copy) copy.dataset.copy = answer.command;
     if (row) row.hidden = false;
@@ -480,19 +481,47 @@ function syncFillToSubmit(form: HTMLFormElement): void {
   submit.disabled = empty;
 }
 
+/**
+ * Create Server's "Let Nearzero sign in with this key" (spec 45.5): once a key is chosen, the
+ * line that puts its public half on the server, with Copy; hidden while no key is chosen.
+ */
+function syncAuthorize(form: HTMLFormElement): void {
+  const box = form.querySelector<HTMLElement>("[data-server-authorize]");
+  const select = form.querySelector<HTMLSelectElement>('select[name="sshKeyId"]');
+  if (!box || !select) return;
+  let commands: Record<string, string> = {};
+  try {
+    commands = JSON.parse(box.dataset.serverAuthorize ?? "{}") as Record<string, string>;
+  } catch {
+    commands = {};
+  }
+  const command = commands[select.value] ?? "";
+  box.hidden = command === "";
+  const text = box.querySelector<HTMLElement>("[data-server-authorize-command]");
+  if (text) paintCommand(text, command);
+  const copy = box.querySelector<HTMLElement>("[data-server-authorize-copy]");
+  if (copy) copy.dataset.copy = command;
+}
+
 export function initServers(): void {
   for (const type of ["input", "change"]) {
     document.addEventListener(type, (event) => {
       const form = (event.target as Element | null)?.closest?.<HTMLFormElement>(
         "form[data-fill-to-submit]",
       );
-      if (form) syncFillToSubmit(form);
+      if (form) {
+        syncFillToSubmit(form);
+        syncAuthorize(form);
+      }
     });
   }
   document.addEventListener("reset", (event) => {
     const form = event.target;
     if (form instanceof HTMLFormElement && form.matches("[data-fill-to-submit]")) {
-      setTimeout(() => syncFillToSubmit(form), 0);
+      setTimeout(() => {
+        syncFillToSubmit(form);
+        syncAuthorize(form);
+      }, 0);
     }
   });
   document.addEventListener("nz:api-success", (event) => {

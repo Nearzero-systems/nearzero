@@ -1,0 +1,15 @@
+---
+import { shellTokens } from "../../lib/shell-tokens.ts";
+
+/**
+ * A command in a sentence, coloured like the command boxes (spec 45.5): the program, flags, quoted
+ * text and operators. The text is exactly the command given.
+ */
+interface Props {
+  command: string;
+}
+
+const { command } = Astro.props;
+---
+
+<code class="nz-cmd-inline">{shellTokens(command).map((token) => (token.kind === "text" ? token.text : <span class={`nz-cmd-${token.kind}`}>{token.text}</span>))}</code>

@@ -12,6 +12,7 @@ import {
 } from "@nearzero/shared/browser";
 import type { ServerRecord } from "../src/lib/data/operations-types.ts";
 import {
+  authorizeKeyCommand,
   dnsCardError,
   isSettling,
   mayHaveStoppedReporting,
@@ -346,6 +347,18 @@ describe("spec 32.23c: setup and the console", () => {
   test("the DNS tab says why its card couldn't be read", () => {
     expect(dnsCardError("The DNS lookup timed out. Try again.")).toBe(
       "Couldn't look up the server's DNS record: The DNS lookup timed out. Try again.",
+    );
+  });
+});
+
+describe("Create Server: putting the key on the server (spec 45.5)", () => {
+  test("adds the public key once, with the modes SSH needs, quoted for any comment", () => {
+    expect(authorizeKeyCommand("ssh-ed25519 AAAAC3Nza maya@laptop\n")).toBe(
+      "mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && grep -qxF 'ssh-ed25519 AAAAC3Nza maya@laptop' ~/.ssh/authorized_keys || printf '%s\\n' 'ssh-ed25519 AAAAC3Nza maya@laptop' >> ~/.ssh/authorized_keys",
+    );
+    // A quote in the comment can't end the quoting early.
+    expect(authorizeKeyCommand("ssh-rsa AAAAB3Nza maya's key")).toContain(
+      "'ssh-rsa AAAAB3Nza maya'\\''s key'",
     );
   });
 });

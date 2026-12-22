@@ -156,7 +156,7 @@ Errors: "Enter your first name." (a name can't be cleared), "Current password is
 
 | Endpoint | Request | Response |
 | --- | --- | --- |
-| `GET /onboarding` | | `{ step, suggestedWorkspaceName, addressStep }` (`"<First>'s workspace"` when a real first name is known; `addressStep` is true for an instance administrator while the console has no hostname of its own, spec 45.2) |
+| `GET /onboarding` | | `{ step, suggestedWorkspaceName, addressStep }` (`"<First>'s workspace"` when a real first name is known; `addressStep` is true for an instance administrator while the console has no hostname of its own and no https:// address from the install, spec 45.2) |
 | `POST /onboarding/workspace` | `{ name, workspaceName }` (owner step 1; `name` is the full name) | `{ workspace: { id, name, slug }, onboarding }`; names the workspace and gives it a matching slug |
 | `POST /onboarding/invitations` | `{ emails }`: a string split on commas, semicolons and new lines, or a list; up to 10 | `{ results: [{ email, emailed, message?, link? }], onboarding }`; finishes onboarding |
 | `POST /onboarding/skip-invitations` | | `{ onboarding }`; finishes onboarding |

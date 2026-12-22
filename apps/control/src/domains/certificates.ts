@@ -11,9 +11,14 @@ import {
   httpsStatus,
   retryRefusal,
 } from "@nearzero/shared";
-import { RunnerCommandError } from "../runners/hub.ts";
+import { HOST_TARGET, RunnerCommandError } from "../runners/hub.ts";
 import type { ControlServices } from "../services.ts";
-import { consoleAcmeEmail } from "./addresses.ts";
+import {
+  consoleAcmeEmail,
+  consoleHostname,
+  rememberSecuredConsoleHostname,
+  securedConsoleHostname,
+} from "./addresses.ts";
 import type { DnsCheck } from "./dns-check.ts";
 
 /**
@@ -68,6 +73,8 @@ export async function refreshSnapshot(
       { timeoutMs: 20_000 },
     );
     const status = certificateStatusSchema.parse(data);
+    // Before anything can read the certificate: from then on the console's hostname is fixed.
+    if (target === HOST_TARGET) await rememberSecuredConsole(services, status);
     await services.db
       .insertInto("certificate_snapshot")
       .values({ target, status: JSON.stringify(status), error: null, read_at: new Date() })
@@ -87,6 +94,47 @@ export async function refreshSnapshot(
       .execute();
     const [kept] = (await loadSnapshots(services, [target])).values();
     return kept ?? { ...EMPTY, error: message };
+  }
+}
+
+/** Whether a certificate the router holds or was given names the hostname, valid or not. */
+function namesHostname(status: CertificateStatus, hostname: string): boolean {
+  return (
+    status.certificates.some((certificate) => certificate.names.includes(hostname)) ||
+    status.uploaded.some((upload) => certificateCovers(upload.names, hostname))
+  );
+}
+
+/** Remembers the console's hostname once the host's router holds a certificate for it. */
+async function rememberSecuredConsole(
+  services: ControlServices,
+  status: CertificateStatus,
+): Promise<void> {
+  const hostname = await consoleHostname(services);
+  if (!hostname || !namesHostname(status, hostname)) return;
+  if ((await securedConsoleHostname(services)) === hostname) return;
+  await rememberSecuredConsoleHostname(services, hostname);
+}
+
+/**
+ * Whether the console's hostname is fixed (spec 45.4): set at install, or one the host's router
+ * holds or has held a certificate for. Links, runner moves, join commands and Git providers only
+ * get a hostname saved in Settings → Domain once it is, so until then it can still be changed or
+ * removed. A certificate seen once is remembered (`refreshSnapshot`), so a certificate store that
+ * later reads empty or a certificate that lapses doesn't free it again. When the database can't
+ * be read, it counts as fixed.
+ */
+export async function consoleHostnameFixed(
+  services: ControlServices,
+  hostname: string,
+): Promise<boolean> {
+  if (hostname === services.domains.managementHostname) return true;
+  try {
+    if ((await securedConsoleHostname(services)) === hostname) return true;
+    const status = (await loadSnapshots(services, [HOST_TARGET])).get(HOST_TARGET)?.status;
+    return status ? namesHostname(status, hostname) : false;
+  } catch {
+    return true;
   }
 }
 

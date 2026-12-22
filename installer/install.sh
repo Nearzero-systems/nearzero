@@ -867,8 +867,10 @@ NZ_OWNER_EMAIL=""
 NZ_PUBLIC_IP=""
 NZ_DOMAIN_NOTE=""
 # The console's hostname saved under About Nearzero (in the database), read from the running
-# control plane on a rerun (G4-20).
+# control plane on a rerun (G4-20), and "pending" while it can still be changed there because
+# it has never had HTTPS (spec 45.4).
 NZ_CONSOLE_SAVED_HOSTNAME=""
+NZ_CONSOLE_SAVED_STATE=""
 
 nz_decide_mode() {
   if [ "$(nz_bool "${NZ_ENV_NEARZERO_UNATTENDED:-false}" 2>/dev/null)" = true ]; then
@@ -1109,6 +1111,7 @@ nz_probe_owner() {
   answer=$(nz_json_line "$(nz_compose exec -T control nearzero-control console-hostname --json </dev/null 2>/dev/null)")
   NZ_CONSOLE_SAVED_HOSTNAME=$(nz_lower "$(nz_json_field "$answer" hostname)")
   nz_is_hostname "$NZ_CONSOLE_SAVED_HOSTNAME" || NZ_CONSOLE_SAVED_HOSTNAME=""
+  NZ_CONSOLE_SAVED_STATE=$(nz_json_field "$answer" state)
 }
 
 # The domain question is offered until a domain is set, unless the console already has a
@@ -1282,15 +1285,21 @@ nz_ask_domain() {
 
 # Fills NZ_FINAL_<KEY> for every known key. Secrets are kept when saved, generated otherwise.
 nz_decide_settings() {
-  local key value saved
+  local key value saved pending
   local confirm_change
   confirm_change=$(nz_bool "${NZ_ENV_NEARZERO_CONFIRM_ADDRESS_CHANGE:-false}")
 
   # Addresses: a saved hostname, domain or zone never changes without the migration steps.
   for key in NEARZERO_MANAGEMENT_HOSTNAME NEARZERO_PLATFORM_DOMAIN NEARZERO_MANAGED_DNS_ZONE; do
     saved=$(nz_lower "$(nz_get "NZ_SAVED_$key")")
-    # The hostname saved under About Nearzero counts as a saved one (G4-20).
-    [ "$key" = NEARZERO_MANAGEMENT_HOSTNAME ] && [ -z "$saved" ] && saved="$NZ_CONSOLE_SAVED_HOSTNAME"
+    pending=false
+    # The hostname saved under About Nearzero counts as a saved one (G4-20). One that has never
+    # had HTTPS stays there, where it can still be changed or removed (spec 45.4): it isn't
+    # written into the settings, which would fix it.
+    if [ "$key" = NEARZERO_MANAGEMENT_HOSTNAME ] && [ -z "$saved" ] && [ -n "$NZ_CONSOLE_SAVED_HOSTNAME" ]; then
+      saved="$NZ_CONSOLE_SAVED_HOSTNAME"
+      if [ "$NZ_CONSOLE_SAVED_STATE" = pending ]; then pending=true; fi
+    fi
     value=$(nz_lower "$(nz_get "NZ_ENV_$key")")
     value="${value#\*.}"
     value="${value%.}"
@@ -1298,6 +1307,10 @@ nz_decide_settings() {
       NEARZERO_MANAGEMENT_HOSTNAME) [ -n "$value" ] || value="$NZ_CHOSEN_HOSTNAME" ;;
       NEARZERO_PLATFORM_DOMAIN) [ -n "$value" ] || value="$NZ_CHOSEN_DOMAIN" ;;
     esac
+    if [ "$pending" = true ] && [ -n "$value" ] && [ "$saved" != "$value" ]; then
+      nz_stop "The console's hostname $saved, saved in Settings → Domain, doesn't have HTTPS yet, so nothing was changed." \
+        "Change it or remove it in Settings → Domain, then run the install command again."
+    fi
     if [ -n "$saved" ] && [ -n "$value" ] && [ "$saved" != "$value" ] && [ "$confirm_change" != true ]; then
       nz_stop "This server's $key is $saved. Changing it to $value requires a migration, so nothing was changed." \
         "Sign-in, invitation links, Git provider callbacks and app hostnames use it. To move it:" \
@@ -1306,7 +1319,7 @@ nz_decide_settings() {
         "  3. Run the install command again with $key=$value NEARZERO_CONFIRM_ADDRESS_CHANGE=true." \
         "Existing app hostnames keep their names until you change them on the Domains page."
     fi
-    [ -n "$value" ] || value="$saved"
+    [ -n "$value" ] || [ "$pending" = true ] || value="$saved"
     nz_set "NZ_FINAL_$key" "$value"
   done
 

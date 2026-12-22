@@ -19,6 +19,7 @@ import { sql } from "kysely";
 import type { z } from "zod";
 import { recordAudit } from "../audit/audit.ts";
 import { consoleHostname } from "../domains/addresses.ts";
+import { consoleHostnameFixed } from "../domains/certificates.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { checkOutboundHost, OutboundRefused, systemResolve } from "../security/outbound.ts";
 import { readableCode } from "../security/tokens.ts";
@@ -114,8 +115,10 @@ export async function publicHttpsBase(services: ControlServices): Promise<string
   };
   if (configured && usable(configured)) return configured.replace(/\/+$/, "");
   const hostname = await consoleHostname(services);
-  if (hostname && usable(`https://${hostname}`)) return `https://${hostname}`;
-  return null;
+  if (!hostname || !usable(`https://${hostname}`)) return null;
+  // A hostname saved in Settings → Domain counts once it has had a certificate: until then it can
+  // still be changed or removed, and the provider would keep sending to the old one (spec 45.4).
+  return (await consoleHostnameFixed(services, hostname)) ? `https://${hostname}` : null;
 }
 
 function refuseWithFields(message: string, fields: Record<string, string>): AppError {

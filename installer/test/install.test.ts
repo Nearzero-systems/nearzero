@@ -1429,6 +1429,25 @@ NZ_ENV_NEARZERO_MANAGEMENT_HOSTNAME=nz.example.com
 (nz_decide_settings) 2>&1 | head -n 3`);
     expect(same.out).not.toContain("requires a migration");
   });
+
+  test("one without HTTPS yet stays in Settings → Domain, where it can still change (spec 45.4)", async () => {
+    const decide = (state: string, env = "") =>
+      callFunction(`NZ_CONSOLE_SAVED_HOSTNAME=consle.example.com NZ_CONSOLE_SAVED_STATE=${state} NZ_PUBLIC_IP=93.184.215.9
+${env}
+(nz_decide_settings; printf 'final=%s\\n' "$NZ_FINAL_NEARZERO_MANAGEMENT_HOSTNAME") 2>&1 | tail -n 3`);
+    // Not written into the settings, which would fix it…
+    expect((await decide("pending")).out).toBe("final=\n");
+    // …while one that has had HTTPS is, as before.
+    expect((await decide("fixed")).out).toBe("final=consle.example.com\n");
+    // Another hostname is refused, confirmed or not: the console would keep the saved one.
+    const other = await decide(
+      "pending",
+      "NZ_ENV_NEARZERO_MANAGEMENT_HOSTNAME=console.example.com NZ_ENV_NEARZERO_CONFIRM_ADDRESS_CHANGE=true",
+    );
+    expect(other.out).toBe(
+      "The console's hostname consle.example.com, saved in Settings → Domain, doesn't have HTTPS yet, so nothing was changed.\nChange it or remove it in Settings → Domain, then run the install command again.\n",
+    );
+  });
 });
 
 describe("Docker after a full upgrade replaced the kernel (C2-22, Arch)", () => {

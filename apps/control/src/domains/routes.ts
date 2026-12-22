@@ -24,6 +24,7 @@ import {
   checkConsoleAddress,
   configurePublicDomain,
   correctServerIp,
+  removePublicDomain,
 } from "./about.ts";
 import { automaticCard, checkTargetRecord, reachableTarget, serverDnsCard } from "./cards.ts";
 import { listDefaults, updateDefault, workspaceZones } from "./defaults.ts";
@@ -418,6 +419,11 @@ export function domainRoutes(services: ControlServices): Hono<AppEnv> {
     const actor = await workspaceActorFor(c, services);
     const input = await readBody(c, publicDomainSchema);
     return c.json(await configurePublicDomain(services, actor, input));
+  });
+
+  app.delete("/about/public-domain", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    return c.json(await removePublicDomain(services, actor));
   });
 
   return app;

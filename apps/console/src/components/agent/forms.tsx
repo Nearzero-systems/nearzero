@@ -34,6 +34,7 @@ import {
 } from "../../lib/agent/variables-form.ts";
 import { ApiError } from "../../lib/api-error.ts";
 import { browserCopyEnvironment, copyText } from "../../lib/copy-text.ts";
+import { shellTokens } from "../../lib/shell-tokens.ts";
 import { Icon, useAgent, useStore, workspacePath } from "./context.tsx";
 import { usePresence } from "./motion.tsx";
 
@@ -857,7 +858,19 @@ function ServerCommandForm({ turn, part, form }: FormProps<"server_command">) {
       <p className="nz-chatform-text">{form.reason}</p>
       <div className="nz-command-box">
         <pre className="nz-command-text">
-          <code>{form.command}</code>
+          {/* Coloured like every command to run (spec 45.5); the text is exactly form.command. */}
+          <code className="nz-cmd-inline">
+            {shellTokens(form.command).map((token, index) =>
+              token.kind === "text" ? (
+                token.text
+              ) : (
+                // biome-ignore lint/suspicious/noArrayIndexKey: the pieces never move or change.
+                <span key={index} className={`nz-cmd-${token.kind}`}>
+                  {token.text}
+                </span>
+              ),
+            )}
+          </code>
         </pre>
         <button
           type="button"

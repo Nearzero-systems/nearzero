@@ -64,13 +64,18 @@ describe("generated links follow the saved hostname once it serves HTTPS (G4-21)
 
 describe("the installer reads the saved hostname (G4-20)", () => {
   test("console-hostname --json answers it, or null", async () => {
-    const io = fakeIo([]);
-    expect(await runCommand(["console-hostname", "--json"], h.services, io)).toBe(0);
-    expect(JSON.parse(io.output.at(-1) ?? "")).toEqual({ hostname: "nz.example.com" });
+    const answer = async () => {
+      const io = fakeIo([]);
+      expect(await runCommand(["console-hostname", "--json"], h.services, io)).toBe(0);
+      return JSON.parse(io.output.at(-1) ?? "");
+    };
+    // It has had a certificate (the one that lapsed above): fixed.
+    expect(await answer()).toEqual({ hostname: "nz.example.com", state: "fixed" });
+    // Never one: still pending, so a rerun leaves it in Settings → Domain (spec 45.4).
+    await h.test.db.deleteFrom("certificate_snapshot").execute();
+    expect(await answer()).toEqual({ hostname: "nz.example.com", state: "pending" });
     await h.test.db.deleteFrom("address_setting").execute();
-    const none = fakeIo([]);
-    await runCommand(["console-hostname", "--json"], h.services, none);
-    expect(JSON.parse(none.output.at(-1) ?? "")).toEqual({ hostname: null });
+    expect(await answer()).toEqual({ hostname: null, state: null });
   });
 });
 

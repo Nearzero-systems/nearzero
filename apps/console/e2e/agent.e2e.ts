@@ -873,6 +873,13 @@ describe("the Agent chat", () => {
       expect(await card.locator(".nz-command-text").textContent()).toBe(
         "sudo systemctl restart nginx && systemctl is-active nginx",
       );
+      // Coloured like every command to run (spec 45.5): the programs and the operator.
+      expect(await card.locator(".nz-cmd-command").allTextContents()).toEqual([
+        "sudo",
+        "systemctl",
+        "systemctl",
+      ]);
+      expect(await card.locator(".nz-cmd-operator").allTextContents()).toEqual(["&&"]);
       expect(await card.textContent()).toContain(
         "Restart nginx so it loads the new configuration.",
       );

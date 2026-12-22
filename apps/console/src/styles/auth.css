@@ -285,6 +285,11 @@
     height: 84px;
   }
 
+  /* Onboarding's progress row grows with its text here too (spec 45.2). */
+  .nz-gate-row--onboard {
+    height: auto;
+  }
+
   .nz-gate-row--title {
     min-height: 120px;
   }
@@ -814,6 +819,39 @@
   .nz-onboard-later a {
     color: var(--nz-text);
     font-weight: 500;
+  }
+
+  /* "Use a different hostname" (spec 45.4): a quiet line under the record, a link-like button
+     that opens the hostname, filled in, under it. */
+  .nz-onboard-redo {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .nz-onboard-redo p {
+    margin: 0;
+    font-size: 12px;
+    line-height: 17px;
+  }
+
+  .nz-onboard-redo-button {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--nz-text);
+    font: inherit;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .nz-onboard-redo-button:hover {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .nz-onboard-redo .nz-form-actions {
+    justify-content: flex-start;
   }
 
   @media (prefers-reduced-motion: reduce) {

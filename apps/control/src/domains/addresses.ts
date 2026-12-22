@@ -121,7 +121,7 @@ export function serverIPv4(
 
 async function setting(
   services: ControlServices,
-  key: "public_ipv4" | "console_hostname" | "console_acme_email",
+  key: "public_ipv4" | "console_hostname" | "console_acme_email" | "console_hostname_secured",
 ) {
   const row = await services.db
     .selectFrom("address_setting")
@@ -139,6 +139,25 @@ export async function hostAddress(services: ControlServices): Promise<string | n
 /** The console's hostname: set under About Nearzero, else the install's. */
 export async function consoleHostname(services: ControlServices): Promise<string | null> {
   return (await setting(services, "console_hostname")) ?? services.domains.managementHostname;
+}
+
+/**
+ * The console hostname the host's router has held a certificate for (spec 45.4), remembered so it
+ * stays fixed even when the certificate store later reads empty or the certificate expires.
+ */
+export function securedConsoleHostname(services: ControlServices): Promise<string | null> {
+  return setting(services, "console_hostname_secured");
+}
+
+export async function rememberSecuredConsoleHostname(
+  services: ControlServices,
+  hostname: string,
+): Promise<void> {
+  await services.db
+    .insertInto("address_setting")
+    .values({ key: "console_hostname_secured", value: hostname, updated_at: new Date() })
+    .onConflict((c) => c.column("key").doUpdateSet({ value: hostname, updated_at: new Date() }))
+    .execute();
 }
 
 /** The certificate contact: set under About Nearzero, else the install's (spec 10.1, 10.9). */
