@@ -9,11 +9,13 @@ import {
   COUNTRY_VALUE_PATTERN,
   deletedExceptNote,
   describeTaskSchedule,
+  groupVisits,
   HOST_SERVER,
   NO_SERVICE,
   nextRunAfter,
   pageRangeText,
   parseCron,
+  type RequestEntry,
   rangeWindow,
   STATUS_CLASSES,
   type StatusClass,
@@ -189,6 +191,26 @@ export const analyticsQuerySchema = z.object({
     .refine((value) => !value || HOSTNAME.test(value), {
       message: "Pick a host from the list.",
     }),
+  /**
+   * Several services' ids, comma separated (a project's Logs, spec 37.4): only the requests that
+   * reached one of them.
+   */
+  services: z
+    .string()
+    .trim()
+    .max(8_000)
+    .optional()
+    .transform((value) =>
+      (value ?? "")
+        .split(",")
+        .map((item) => item.trim().toLowerCase())
+        .filter(Boolean),
+    )
+    .refine((ids) => ids.length <= 200 && ids.every((id) => SERVICE_ID.test(id)), {
+      message: "Pick a service from the list.",
+    }),
+  /** "visits": the table lists visits (spec 37.4), and its page and counts are of visits. */
+  group: z.enum(["requests", "visits"]).default("requests"),
   page: z.coerce.number().int().min(1).max(100_000).default(1),
   sort: z.enum(["time-desc", "time-asc"]).default("time-desc"),
 });
@@ -388,7 +410,9 @@ export async function analyticsPage(
   const parsed = analyticsQuerySchema.safeParse(input);
   if (!parsed.success) {
     const country = parsed.error.issues.some((issue) => issue.path[0] === "country");
-    const service = parsed.error.issues.some((issue) => issue.path[0] === "service");
+    const service = parsed.error.issues.some(
+      (issue) => issue.path[0] === "service" || issue.path[0] === "services",
+    );
     const server = parsed.error.issues.some((issue) => issue.path[0] === "server");
     throw new AppError(
       "invalid_request",
@@ -453,7 +477,13 @@ export async function analyticsPage(
   const consoleHost = await consoleHostname(services);
   const hosts = await analyticsHosts(services, actor);
   const all = readers.flatMap((reader) => reader.entries());
-  const entries = hosts ? all.filter((entry) => hosts.has(entry.host.toLowerCase())) : all;
+  const visible = hosts ? all.filter((entry) => hosts.has(entry.host.toLowerCase())) : all;
+  // A project's Logs ask for its services at once, so one visit can span them (spec 37.4).
+  const picked = new Set(query.services);
+  const entries =
+    picked.size > 0
+      ? visible.filter((entry) => entry.serviceId !== null && picked.has(entry.serviceId))
+      : visible;
   const manage = actor.access.can("analytics.manage");
   const servers = serverViews(sources, actor);
   // Only servers this person may see are named in the note; the host always is.
@@ -486,14 +516,25 @@ export async function analyticsPage(
     excludeHosts: consoleHost ? [consoleHost.toLowerCase()] : [],
   });
   const ordered = query.sort === "time-asc" ? [...summary.entries].reverse() : summary.entries;
-  const total = ordered.length;
+  // Grouped into visits, the table pages through visits instead (spec 37.4).
+  const byVisit = query.group === "visits";
+  const visits = byVisit
+    ? groupVisits(summary.entries, { oldestFirst: query.sort === "time-asc" })
+    : [];
+  const total = byVisit ? visits.length : ordered.length;
   const pages = Math.max(1, Math.ceil(total / ANALYTICS_PAGE_SIZE));
   const page = Math.min(query.page, pages);
-  const rows = ordered.slice((page - 1) * ANALYTICS_PAGE_SIZE, page * ANALYTICS_PAGE_SIZE);
+  const pageSlice = <T>(list: readonly T[]) =>
+    list.slice((page - 1) * ANALYTICS_PAGE_SIZE, page * ANALYTICS_PAGE_SIZE);
+  const rows = byVisit ? [] : pageSlice(ordered);
+  const visitRows = pageSlice(visits);
   // The service picked stays in the filter even with no requests in the range.
   const named = await serviceViews(services, actor, [
     ...summary.serviceChoices.flatMap((item) => (item.serviceId ? [item.serviceId] : [])),
     ...rows.flatMap((entry) => (entry.serviceId ? [entry.serviceId] : [])),
+    ...visitRows.flatMap((visit) =>
+      visit.entries.flatMap((entry) => (entry.serviceId ? [entry.serviceId] : [])),
+    ),
     ...(query.service && query.service !== NO_SERVICE ? [query.service] : []),
   ]);
   const serviceOf = (id: string | null) => (id ? (named.get(id) ?? null) : null);
@@ -503,6 +544,22 @@ export async function analyticsPage(
   const pickedServer = query.server
     ? serverOf(query.server === HOST_SERVER ? null : query.server)
     : null;
+  const entryView = (entry: RequestEntry) => ({
+    id: entry.id,
+    at: new Date(entry.at).toISOString(),
+    method: entry.method,
+    host: entry.host,
+    path: entry.path,
+    status: entry.status,
+    durationMs: entry.durationMs,
+    client: entry.client,
+    country: entry.country ?? null,
+    /** Null: the request reached no service (spec 32.33). */
+    service: serviceOf(entry.serviceId),
+    /** The server whose router answered (spec 37.1). */
+    server: serverOf(entry.serverId),
+    fields: entry.fields,
+  });
   return {
     /** When the logs were read for this answer: the page's "Last refreshed" (spec 32.33). */
     readAt: new Date(now).toISOString(),
@@ -545,22 +602,27 @@ export async function analyticsPage(
     selectedServer: pickedServer,
     countryTable: countryTableInfo(services.log),
     table: {
-      entries: rows.map((entry) => ({
-        id: entry.id,
-        at: new Date(entry.at).toISOString(),
-        method: entry.method,
-        host: entry.host,
-        path: entry.path,
-        status: entry.status,
-        durationMs: entry.durationMs,
-        client: entry.client,
-        country: entry.country ?? null,
-        /** Null: the request reached no service (spec 32.33). */
-        service: serviceOf(entry.serviceId),
-        /** The server whose router answered (spec 37.1). */
-        server: serverOf(entry.serverId),
-        fields: entry.fields,
-      })),
+      entries: rows.map(entryView),
+      /** "visits" when the table lists visits (spec 37.4). */
+      group: query.group,
+      /** With group=visits: one visitor's requests close together, the newest visit first. */
+      ...(byVisit
+        ? {
+            visits: visitRows.map((visit) => ({
+              id: visit.id,
+              client: visit.client,
+              userAgent: visit.userAgent,
+              country: visit.country ?? null,
+              first: new Date(visit.first).toISOString(),
+              last: new Date(visit.last).toISOString(),
+              requests: visit.requests,
+              clientErrors: visit.clientErrors,
+              serverErrors: visit.serverErrors,
+              /** Its newest requests, newest first (at most 50). */
+              entries: visit.entries.map(entryView),
+            })),
+          }
+        : {}),
       page,
       pages,
       pageSize: ANALYTICS_PAGE_SIZE,

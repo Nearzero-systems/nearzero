@@ -122,6 +122,27 @@ export interface AnalyticsEntryView {
   fields: Record<string, unknown>;
 }
 
+/**
+ * One visitor's requests close together (spec 37.4): an address and a browser, with no gap longer
+ * than 30 minutes. A project's Logs show each as one row.
+ */
+export interface AnalyticsVisitView {
+  /** Its first request's id. */
+  id: string;
+  client: string;
+  /** Empty when the browser sent none. */
+  userAgent: string;
+  country: string | null;
+  /** When its first and newest requests came. */
+  first: string;
+  last: string;
+  requests: number;
+  clientErrors: number;
+  serverErrors: number;
+  /** Its newest requests, newest first: at most 50. */
+  entries: AnalyticsEntryView[];
+}
+
 export interface AnalyticsPageView {
   /** When the log was read for this page: "Last refreshed" (spec 32.33). */
   readAt: string;
@@ -172,6 +193,9 @@ export interface AnalyticsPageView {
   };
   table: {
     entries: AnalyticsEntryView[];
+    /** "visits" when asked with group=visits: then the page and counts are of visits. */
+    group?: "requests" | "visits";
+    visits?: AnalyticsVisitView[];
     page: number;
     pages: number;
     pageSize: number;
@@ -248,8 +272,10 @@ export function m10Data(ctx: DataContext): M10Data {
         "status",
         "country",
         "service",
+        "services",
         "server",
         "host",
+        "group",
         "page",
         "sort",
       ]) {

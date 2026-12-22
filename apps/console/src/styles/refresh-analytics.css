@@ -433,6 +433,92 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* Visits (spec 37.4): a visitor's newest request with a chevron and how many it made; opened,
+     its facts and its requests, newest first, indented under it on a quieter ground. */
+  .nz-logs-table .nz-visit-row {
+    cursor: pointer;
+  }
+
+  .nz-logs-table .nz-visit-row:hover,
+  .nz-logs-table .nz-visit-row:focus-visible {
+    background: var(--nz-hover);
+  }
+
+  .nz-logs-table .nz-visit-row:focus-visible {
+    outline: 2px solid var(--nz-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .nz-visit-chevron {
+    flex: none;
+    margin-left: -2px;
+    color: var(--nz-text-faint);
+    transition: transform 160ms ease;
+  }
+
+  .nz-visit-row[aria-expanded="true"] .nz-visit-chevron {
+    transform: rotate(90deg);
+  }
+
+  /* Drawn like the status pill beside it, in grey: an outline, so it stays seen on a hovered row. */
+  .nz-visit-count {
+    flex: none;
+    padding: 0 6px;
+    border: 1px solid var(--nz-line-strong);
+    border-radius: 6px;
+    color: var(--nz-text-dim);
+    font-size: 12px;
+    line-height: 16px;
+    white-space: nowrap;
+  }
+
+  .nz-logs-table .nz-visit-info,
+  .nz-logs-table .nz-visit-request {
+    background: var(--nz-muted);
+  }
+
+  .nz-logs-table .nz-visit-request:hover,
+  .nz-logs-table .nz-visit-request:focus-visible {
+    background: var(--nz-hover);
+  }
+
+  .nz-logs-table .nz-visit-request td.nz-request-cell,
+  .nz-logs-table .nz-visit-info td {
+    padding-left: 32px;
+  }
+
+  .nz-logs-table .nz-visit-info td {
+    color: var(--nz-text-dim);
+    font-size: 12px;
+    white-space: normal;
+  }
+
+  /* Each fact has a "·" before it and the row starts one "·" to the left, clipped: a fact that
+     begins a line, the first or one that wraps, never shows its dot. */
+  .nz-visit-facts {
+    display: block;
+    overflow: hidden;
+  }
+
+  .nz-visit-facts-row {
+    display: flex;
+    flex-wrap: wrap;
+    row-gap: 2px;
+    margin-left: -20px;
+  }
+
+  .nz-visit-facts-row > *::before {
+    content: "·";
+    display: inline-block;
+    width: 20px;
+    color: var(--nz-text-faint);
+    text-align: center;
+  }
+
+  .nz-visit-errors {
+    color: var(--nz-danger-text);
+  }
+
   /* App output: the service picker over its live log. */
   .nz-logs-output {
     display: flex;
@@ -576,8 +662,19 @@
       height: 0;
     }
 
-    .nz-logs-table .nz-table tbody tr:last-child {
+    /* Each visit is its own tbody: the line under the table's last visible row goes. */
+    .nz-logs-table .nz-table tbody:last-child > tr:last-child,
+    .nz-logs-table .nz-table tbody:last-child > tr[aria-expanded="false"] {
       border-bottom: 0;
+    }
+
+    .nz-logs-table .nz-table tbody tr.nz-visit-request,
+    .nz-logs-table .nz-table tbody tr.nz-visit-info {
+      padding-left: 32px;
+    }
+
+    .nz-table-wrap.nz-logs-table .nz-table tbody tr.nz-visit-request td.nz-request-cell {
+      padding-left: 0;
     }
 
     .nz-table-wrap.nz-logs-table .nz-table tbody tr td {

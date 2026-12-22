@@ -4,6 +4,7 @@ import {
   ANALYTICS_TOP_COUNTRIES,
   ANALYTICS_TOP_HOSTS,
   type CountryCount,
+  logOrder,
   pageRangeText,
 } from "@nearzero/shared/browser";
 import type { AnalyticsEntryView, AnalyticsPageView } from "./data/index.ts";
@@ -196,9 +197,9 @@ function withParams(query: URLSearchParams, changes: Record<string, string | nul
   return next;
 }
 
-/** "Newest first" as the request log sorts: later time, then the larger id. */
+/** "Newest first" as the request log sorts: later time, then later in the log. */
 function newerFirst(a: AnalyticsEntryView, b: AnalyticsEntryView): number {
-  return Date.parse(b.at) - Date.parse(a.at) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
+  return Date.parse(b.at) - Date.parse(a.at) || logOrder(b.id, a.id);
 }
 
 /** The same answer with nothing in it (a project with no requests in the range). */

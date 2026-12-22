@@ -3,15 +3,15 @@ import {
   ANALYTICS_MESSAGES,
   countryFlag,
   countryName,
+  deviceText,
   durationText,
   STATUS_CLASSES,
 } from "@nearzero/shared/browser";
 import {
   type AnalyticsFetch,
+  emptyAnalytics,
   logTime,
   percentText,
-  projectServiceIds,
-  scopedAnalytics,
 } from "../../lib/analytics-views.ts";
 import { isApiError } from "../../lib/api-error.ts";
 import type {
@@ -22,7 +22,7 @@ import type {
 } from "../../lib/data/index.ts";
 import { chartHtml } from "../../lib/line-chart.ts";
 import { requestText, requestUrl } from "../../lib/long-text.ts";
-import { localTime, statusPill } from "../../lib/m10.ts";
+import { statusPill } from "../../lib/m10.ts";
 import type { DashboardContext } from "../../lib/page.ts";
 import { isRoutable } from "../../lib/projects.ts";
 import { projectLogsViews, projectPath } from "../../lib/routes.ts";
@@ -37,16 +37,19 @@ import Menu from "../ui/Menu.astro";
 import PageHead from "../ui/PageHead.astro";
 import StatusPill from "../ui/StatusPill.astro";
 import TableWrap from "../ui/TableWrap.astro";
+import LogRequestRow from "./LogRequestRow.astro";
 
 /**
  * A project's Logs (one environment): Requests, the request log narrowed to this project's
- * services here (the Analytics data, summed per service in lib/analytics-views.ts; for people
+ * services here (the Analytics data for all of them in one request, `services=`; for people
  * who see Analytics), and App output, a service's own live log (the service page's Logs panel).
  * Requests has a search over hosts and paths, the range, Filters and Refresh (no Follow: taken
  * out 2026-12-15); a summary card with the requests, the share of
- * server errors and, when it can be told, the 95th percentile, with the requests per hour; then
- * Status, Service, Host and Country, and the table, whose rows open the request drawer Analytics
- * uses. Project pages name no servers, so nothing here does.
+ * server errors and the 95th percentile, with the requests per hour; then
+ * Status, Service, Host and Country, and the table. The table lists visits (spec 37.4): one
+ * visitor's requests close together are one row, showing the newest, which opens to list them;
+ * each request opens the request drawer Analytics uses. Project pages name no servers, so
+ * nothing here does.
  */
 interface Props {
   ctx: DashboardContext;
@@ -116,28 +119,25 @@ if (text) api.set("q", text);
 if (host) api.set("host", host);
 if (status) api.set("status", status);
 if (country) api.set("country", country);
-if (pageWanted > 1) api.set("page", String(pageWanted));
 
 let page: AnalyticsPageView | null = null;
-let percentiles = true;
 let failed = false;
 if (view === "requests") {
   try {
     const fetch: AnalyticsFetch = (params) => ctx.data.analytics(params);
-    if (service) {
-      page = await fetch(new URLSearchParams([...api, ["service", service]]));
-    } else {
+    // Every service here in one call, so one visitor's requests to two of them are one visit and
+    // the median and 95th percentile are the project's own; the table lists visits (spec 37.4).
+    const ids = service ? [service] : services.map((item) => item.id);
+    if (ids.length === 0) {
       const all = await fetch(api);
-      if (all) {
-        const scoped = await scopedAnalytics(
-          fetch,
-          all,
-          api,
-          projectServiceIds(all, project.id, environment.id),
-        );
-        page = scoped.page;
-        percentiles = scoped.percentiles;
-      }
+      page = all ? emptyAnalytics(all) : null;
+    } else {
+      const params = new URLSearchParams(api);
+      if (ids.length === 1) params.set("service", ids[0] as string);
+      else params.set("services", ids.join(","));
+      params.set("group", "visits");
+      if (pageWanted > 1) params.set("page", String(pageWanted));
+      page = await fetch(params);
     }
   } catch (error) {
     if (!isApiError(error) || error.code === "control_unreachable") throw error;
@@ -205,6 +205,11 @@ const href = (changes: Record<string, string | null>) => {
 };
 const serviceName = (id: string | undefined) =>
   services.find((item) => item.id === id)?.name ?? null;
+const serviceText = (entry: { service: { id: string; name: string } | null }) =>
+  entry.service ? (serviceName(entry.service.id) ?? entry.service.name) : "—";
+const visits = page?.table.visits ?? [];
+const plural = (count: number, one: string, many: string) =>
+  `${count.toLocaleString("en-US")} ${count === 1 ? one : many}`;
 
 // ---- App output
 const outputService =
@@ -298,7 +303,7 @@ const inPanel = [
                 <p class="nz-stat-value">{percentText(stats?.serverErrors ?? 0, stats?.requests ?? 0)}</p>
                 <p class="nz-stat-note">{(stats?.serverErrors ?? 0).toLocaleString("en-US")} answered 5xx</p>
               </div>
-              {percentiles && stats?.p95Ms !== null && stats?.p95Ms !== undefined && (
+              {stats?.p95Ms !== null && stats?.p95Ms !== undefined && (
                 <div class="nz-logs-stat">
                   <p class="nz-stat-label">95th percentile</p>
                   <p class="nz-stat-value">{durationText(stats.p95Ms)}</p>
@@ -375,25 +380,64 @@ const inPanel = [
                 <th class="nz-logs-duration">Duration</th>
               </tr>
             </thead>
-            <tbody>
-              {page.table.entries.map((entry) => {
-                const full = requestUrl(entry);
+            {visits.map((visit) => {
+              const latest = visit.entries[0];
+              if (!latest) return null;
+              // One request is a plain row; several open to list them, the newest first.
+              if (visit.requests === 1) {
                 return (
-                  <tr class="nz-request-row" tabindex="0" data-request={JSON.stringify(entry)} aria-label={`${entry.method} ${full}, ${entry.status}`}>
-                    <td class="nz-nowrap nz-code nz-logs-time" data-log-time={entry.at} title={localTime(entry.at, true)}>{logTime(entry.at)}</td>
-                    <td class="nz-logs-status"><StatusPill status={statusPill(entry.status)} label={String(entry.status)} /></td>
-                    <td class="nz-logs-service">{entry.service ? (serviceName(entry.service.id) ?? entry.service.name) : "—"}</td>
-                    <td class="nz-request-cell nz-logs-request"><span class="nz-logs-req"><span class="nz-logs-method">{entry.method}</span><CutText text={requestText(entry.host, entry.path, full)} /></span></td>
-                    <td class="nz-logs-country"><CountryName country={entry.country} /></td>
-                    <td class="nz-nowrap nz-logs-duration">{durationText(entry.durationMs)}</td>
-                  </tr>
+                  <tbody class="nz-visit">
+                    <LogRequestRow entry={latest} service={serviceText(latest)} />
+                  </tbody>
                 );
-              })}
-            </tbody>
+              }
+              const full = requestUrl(latest);
+              const device = deviceText(visit.userAgent);
+              const who = visit.client || "An unknown address";
+              return (
+                <tbody class="nz-visit" data-visit>
+                  <tr
+                    class="nz-visit-row"
+                    tabindex="0"
+                    aria-expanded="false"
+                    data-visit-toggle
+                    aria-label={`${plural(visit.requests, "request", "requests")} from ${who}${device ? `, ${device}` : ""}. The newest: ${latest.method} ${full}, ${latest.status}`}
+                  >
+                    <td class="nz-nowrap nz-code nz-logs-time" data-log-time={latest.at}>{logTime(latest.at)}</td>
+                    <td class="nz-logs-status"><StatusPill status={statusPill(latest.status)} label={String(latest.status)} /></td>
+                    <td class="nz-logs-service">{serviceText(latest)}</td>
+                    <td class="nz-request-cell nz-logs-request">
+                      <span class="nz-logs-req">
+                        <Icon name="chevron-right" size={14} class="nz-visit-chevron" />
+                        <span class="nz-logs-method">{latest.method}</span>
+                        <CutText text={requestText(latest.host, latest.path, full)} />
+                        <span class="nz-visit-count">{plural(visit.requests, "request", "requests")}</span>
+                      </span>
+                    </td>
+                    <td class="nz-logs-country"><CountryName country={visit.country} /></td>
+                    <td class="nz-nowrap nz-logs-duration">{durationText(latest.durationMs)}</td>
+                  </tr>
+                  <tr class="nz-visit-info" hidden>
+                    <td colspan="6">
+                      <span class="nz-visit-facts"><span class="nz-visit-facts-row">
+                        <span class="nz-code">{who}</span>
+                        {device && <span>{device}</span>}
+                        <span>
+                          {plural(visit.requests, "request", "requests")} from <time class="nz-code" datetime={visit.first} data-log-time={visit.first}>{logTime(visit.first)}</time> to <time class="nz-code" datetime={visit.last} data-log-time={visit.last}>{logTime(visit.last)}</time>
+                        </span>
+                        {visit.serverErrors > 0 && <span class="nz-visit-errors">{plural(visit.serverErrors, "server error", "server errors")}</span>}
+                        {visit.requests > visit.entries.length && <span>Showing the newest {visit.entries.length}</span>}
+                      </span></span>
+                    </td>
+                  </tr>
+                  {visit.entries.map((entry) => <LogRequestRow entry={entry} service={serviceText(entry)} nested />)}
+                </tbody>
+              );
+            })}
           </TableWrap>
-          {page.table.entries.length === 0 && <p class="nz-requests-empty">{services.length === 0 ? `No services in ${environment.name} yet.` : `${ANALYTICS_MESSAGES.noRequests}. ${ANALYTICS_MESSAGES.noRequestsText}`}</p>}
+          {visits.length === 0 && <p class="nz-requests-empty">{services.length === 0 ? `No services in ${environment.name} yet.` : `${ANALYTICS_MESSAGES.noRequests}. ${ANALYTICS_MESSAGES.noRequestsText}`}</p>}
           <div class="nz-requests-foot">
-            <span>{page.table.total === 0 ? "0 requests" : page.table.rangeText}</span>
+            <span>{page.table.total === 0 ? "0 visits" : page.table.total === 1 ? "1 visit" : `${page.table.rangeText} visits`}</span>
             <span class="flex gap-2">
               <Button variant="outline" href={href({ page: String(page.table.page - 1) })} disabled={page.table.page <= 1}>Previous</Button>
               <Button variant="outline" href={href({ page: String(page.table.page + 1) })} disabled={page.table.page >= page.table.pages}>Next</Button>

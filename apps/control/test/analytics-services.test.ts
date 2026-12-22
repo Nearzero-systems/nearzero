@@ -278,3 +278,73 @@ describe("which service each request went to (spec 32.33)", () => {
     });
   });
 });
+
+describe("a project's services at once, and visits (spec 37.4)", () => {
+  test("services= counts only those services' requests, from one read", async () => {
+    const both = (await owner.get(`/analytics?range=24h&services=${web},${api.toUpperCase()}`))
+      .body;
+    expect(both.stats.requests).toBe(3);
+    expect(
+      both.table.entries.map((entry: { service: { id: string } }) => entry.service.id).sort(),
+    ).toEqual([web, web, api].sort());
+    // Without group, the table is requests, as before.
+    expect(both.table.group).toBe("requests");
+    expect(both.table.visits).toBeUndefined();
+    const bad = await owner.get(`/analytics?range=24h&services=${web},nope`);
+    expect(bad.status).toBe(400);
+    expect(bad.body.error.message).toBe(ANALYTICS_MESSAGES.unknownService);
+  });
+
+  test("group=visits: one visitor's requests are one row, the newest visit first", async () => {
+    const other = (offsetSeconds: number, path: string) =>
+      JSON.stringify({
+        ...JSON.parse(line("web.example.org", path, offsetSeconds, web)),
+        ClientHost: "198.51.100.40",
+        "request_User-Agent": "curl/8.5.0",
+      });
+    log = `${log}${[other(6, "/health"), other(7, "/health")].join("\n")}\n`;
+    const reply = await owner.get(`/analytics?range=24h&services=${web},${api}&group=visits`);
+    expect(reply.status).toBe(200);
+    const table = reply.body.table;
+    expect(table.group).toBe("visits");
+    expect(table.entries).toEqual([]);
+    expect(table.total).toBe(2);
+    expect(table.rangeText).toBe("1–2 of 2");
+    // The requests still count every request.
+    expect(reply.body.stats.requests).toBe(5);
+    const [newest, first] = table.visits as {
+      id: string;
+      client: string;
+      userAgent: string;
+      first: string;
+      last: string;
+      requests: number;
+      clientErrors: number;
+      serverErrors: number;
+      entries: { id: string; path: string; service: { name: string } }[];
+    }[];
+    expect(newest).toMatchObject({
+      client: "198.51.100.40",
+      userAgent: "curl/8.5.0",
+      requests: 2,
+      serverErrors: 0,
+    });
+    // One visit spans the project's services, its newest request first.
+    expect(first).toMatchObject({ client: "192.0.2.7", userAgent: "", requests: 3 });
+    expect(first?.serverErrors).toBe(1);
+    expect(first?.entries.map((entry) => entry.path)).toEqual(["/v1", "/cart", "/"]);
+    expect(first?.entries.map((entry) => entry.service.name)).toEqual([
+      "api-internal",
+      "web",
+      "web",
+    ]);
+    expect(first?.id).toBe(first?.entries.at(-1)?.id as string);
+    expect(Date.parse(first?.last as string) - Date.parse(first?.first as string)).toBe(2_000);
+    // Oldest first: by when each visit began.
+    const oldest = (
+      await owner.get(`/analytics?range=24h&services=${web},${api}&group=visits&sort=time-asc`)
+    ).body.table.visits as { client: string }[];
+    expect(oldest.map((visit) => visit.client)).toEqual(["192.0.2.7", "198.51.100.40"]);
+    expect((await owner.get("/analytics?range=24h&group=sessions")).status).toBe(400);
+  });
+});

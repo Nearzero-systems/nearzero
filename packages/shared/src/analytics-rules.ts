@@ -165,6 +165,23 @@ export function lastRefreshedText(at: Date, now: Date): string {
   return `Last refreshed ${time} · ${hours} ${hours === 1 ? "hour" : "hours"} ago`;
 }
 
+/**
+ * Log order, for requests logged in the same millisecond: an id is the file's and the line's
+ * offset in it ("7-1100"), so two from one file go by offset, as numbers; others by id.
+ */
+export function logOrder(a: string, b: string): number {
+  const cut = (id: string) => {
+    const at = id.lastIndexOf("-");
+    return { file: id.slice(0, at), offset: at < 0 ? Number.NaN : Number(id.slice(at + 1)) };
+  };
+  const one = cut(a);
+  const two = cut(b);
+  if (one.file === two.file && Number.isFinite(one.offset) && Number.isFinite(two.offset)) {
+    return one.offset - two.offset;
+  }
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 /** One request as the router logged it. */
 export interface RequestEntry {
   /** Unique within the log: the file and the line's offset in it. */
@@ -506,7 +523,7 @@ export function summarize(
   const matching = country
     ? ofService.filter((entry) => entry.country === country)
     : [...ofService];
-  matching.sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1));
+  matching.sort((a, b) => b.at - a.at || logOrder(b.id, a.id));
   let clientErrors = 0;
   let serverErrors = 0;
   const durations: number[] = [];
@@ -561,6 +578,141 @@ export function summarize(
     serverChoices: countByServer(ofCountryAny.filter((entry) => inService(entry, service))),
     entries: matching,
   };
+}
+
+/**
+ * A visit (spec 37.4): one visitor's requests close together, which a project's Logs show as one
+ * row. A visitor is an address and a browser (its user agent); a gap longer than this starts a
+ * new visit.
+ */
+export const VISIT_GAP_MS = 30 * 60_000;
+/** The requests an opened visit lists, newest first. */
+export const VISIT_REQUESTS_SHOWN = 50;
+
+export interface RequestVisit {
+  /** Its first request's id: a request belongs to one visit only. */
+  id: string;
+  client: string;
+  /** The browser's user agent as the router logged it; empty when it sent none. */
+  userAgent: string;
+  /** Its newest request's country, or the newest one known. */
+  country: string | null | undefined;
+  /** When its first and newest requests came. */
+  first: number;
+  last: number;
+  requests: number;
+  clientErrors: number;
+  serverErrors: number;
+  /** Its newest requests, newest first: at most VISIT_REQUESTS_SHOWN. */
+  entries: RequestEntry[];
+}
+
+/** The user agent the router logged for a request; empty when it sent none. */
+export function userAgentOf(entry: Pick<RequestEntry, "fields">): string {
+  const value = entry.fields["request_User-Agent"];
+  return typeof value === "string" ? value.trim() : "";
+}
+
+/**
+ * Requests grouped into visits (spec 37.4), the newest visit first (by its newest request), or
+ * the oldest first (by its first request) with `oldestFirst`. Each request belongs to one visit:
+ * the same address and user agent, no more than `gapMs` after that visitor's previous request.
+ */
+export function groupVisits(
+  entries: readonly RequestEntry[],
+  options: { gapMs?: number; shown?: number; oldestFirst?: boolean } = {},
+): RequestVisit[] {
+  const gapMs = options.gapMs ?? VISIT_GAP_MS;
+  const shown = Math.max(1, options.shown ?? VISIT_REQUESTS_SHOWN);
+  const oldest = [...entries].sort((a, b) => a.at - b.at || logOrder(a.id, b.id));
+  interface Open {
+    visit: RequestVisit;
+    all: RequestEntry[];
+  }
+  const open = new Map<string, Open>();
+  const visits: Open[] = [];
+  for (const entry of oldest) {
+    const userAgent = userAgentOf(entry);
+    const key = `${entry.client}\u0000${userAgent}`;
+    let current = open.get(key);
+    if (!current || entry.at - current.visit.last > gapMs) {
+      current = {
+        visit: {
+          id: entry.id,
+          client: entry.client,
+          userAgent,
+          country: entry.country,
+          first: entry.at,
+          last: entry.at,
+          requests: 0,
+          clientErrors: 0,
+          serverErrors: 0,
+          entries: [],
+        },
+        all: [],
+      };
+      open.set(key, current);
+      visits.push(current);
+    }
+    const { visit } = current;
+    visit.last = entry.at;
+    visit.requests++;
+    if (entry.status >= 400 && entry.status < 500) visit.clientErrors++;
+    if (entry.status >= 500) visit.serverErrors++;
+    if (entry.country !== undefined && entry.country !== null) visit.country = entry.country;
+    current.all.push(entry);
+  }
+  for (const { visit, all } of visits) visit.entries = all.slice(-shown).reverse();
+  const order = options.oldestFirst
+    ? (a: RequestVisit, b: RequestVisit) => a.first - b.first
+    : (a: RequestVisit, b: RequestVisit) => b.last - a.last;
+  return visits.map((item) => item.visit).sort((a, b) => order(a, b) || logOrder(a.id, b.id));
+}
+
+/**
+ * A browser and its system in words, from a user agent: "Chrome on macOS", "Safari on iPhone",
+ * "Googlebot", "curl". Empty when it can't be told.
+ */
+export function deviceText(userAgent: string): string {
+  const ua = userAgent.trim();
+  if (!ua) return "";
+  const bot = /\b([A-Za-z][\w-]*(?:bot|crawler|spider))\b/i.exec(ua);
+  if (bot?.[1]) return bot[1];
+  if (!/^Mozilla\//.test(ua) && !/^Opera\//.test(ua)) {
+    // A tool: "curl/8.5.0", "python-requests/2.31", "Go-http-client/1.1".
+    const tool = /^([A-Za-z][\w.-]*)/.exec(ua);
+    return tool?.[1] ?? "";
+  }
+  const system = /iPhone|iPod/.test(ua)
+    ? "iPhone"
+    : /iPad/.test(ua)
+      ? "iPad"
+      : /Android/.test(ua)
+        ? "Android"
+        : /CrOS/.test(ua)
+          ? "ChromeOS"
+          : /Windows/.test(ua)
+            ? "Windows"
+            : /Mac OS X|Macintosh/.test(ua)
+              ? "macOS"
+              : /Linux/.test(ua)
+                ? "Linux"
+                : "";
+  const browser = /Edg(?:e|A|iOS)?\//.test(ua)
+    ? "Edge"
+    : /OPR\/|Opera/.test(ua)
+      ? "Opera"
+      : /SamsungBrowser\//.test(ua)
+        ? "Samsung Internet"
+        : /Firefox\/|FxiOS\//.test(ua)
+          ? "Firefox"
+          : /Chrome\/|CriOS\/|Chromium\//.test(ua)
+            ? "Chrome"
+            : /Safari\//.test(ua) && /Version\//.test(ua)
+              ? "Safari"
+              : "";
+  if (browser && system) return `${browser} on ${system}`;
+  return browser || (system ? `A browser on ${system}` : "");
 }
 
 /** "1–25 of 100". */

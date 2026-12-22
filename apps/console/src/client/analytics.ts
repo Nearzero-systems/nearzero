@@ -101,6 +101,20 @@ function cutLine(text: CutText): HTMLElement {
   return line;
 }
 
+/**
+ * Opens or shuts a visit in a project's Logs (spec 37.4): the rows under it, its facts and its
+ * requests, newest first.
+ */
+function toggleVisit(row: HTMLElement): void {
+  const open = row.getAttribute("aria-expanded") !== "true";
+  row.setAttribute("aria-expanded", String(open));
+  const body = row.closest("tbody");
+  if (!body) return;
+  for (const other of body.querySelectorAll<HTMLElement>(":scope > tr")) {
+    if (other !== row) other.hidden = !open;
+  }
+}
+
 function openDrawer(row: HTMLElement): void {
   const dialog = document.querySelector<HTMLDialogElement>("[data-request-drawer]");
   if (!dialog) return;
@@ -501,6 +515,11 @@ export function initAnalytics(): void {
     }
     // The Service cell links to the service; the rest of the row opens the drawer.
     if (target?.closest("a[href]")) return;
+    const visit = target?.closest<HTMLElement>("[data-visit-toggle]");
+    if (visit) {
+      toggleVisit(visit);
+      return;
+    }
     const row = target?.closest<HTMLElement>("[data-request]");
     if (row) {
       openDrawer(row);
@@ -522,6 +541,12 @@ export function initAnalytics(): void {
   document.addEventListener("keydown", (event) => {
     if (event.target instanceof HTMLInputElement && toolbarKey(event, event.target)) return;
     if ((event.target as Element | null)?.closest?.("a[href]")) return;
+    const visit = (event.target as Element | null)?.closest?.<HTMLElement>("[data-visit-toggle]");
+    if (visit && (event.key === "Enter" || event.key === " ")) {
+      event.preventDefault();
+      toggleVisit(visit);
+      return;
+    }
     const row = (event.target as Element | null)?.closest?.<HTMLElement>("[data-request]");
     if (row && (event.key === "Enter" || event.key === " ")) {
       event.preventDefault();

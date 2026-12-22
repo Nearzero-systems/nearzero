@@ -97,6 +97,9 @@ else params.delete("server");
 // the cards. Only the console reads it; the API never sees it.
 const view = params.get("view") === "requests" ? "requests" : "overview";
 params.delete("view");
+// Visits and a list of services are a project's Logs' (spec 37.4): Analytics lists requests.
+params.delete("group");
+params.delete("services");
 const range = (ANALYTICS_RANGES as readonly string[]).includes(params.get("range") ?? "")
   ? (params.get("range") as string)
   : "24h";

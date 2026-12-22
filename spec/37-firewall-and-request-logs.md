@@ -77,3 +77,26 @@ How the file is made: the rules that change a request's handling (allow lists, l
 **Publishing.** Publish answers once the runner applied the rules, except when where addresses come from changed: the router restarts then, and on the Nearzero host it carries the Publish request itself, so the answer doesn't wait and the page waits for Nearzero to answer again. A runner that hasn't had its routes from the control plane since it started keeps the rules and writes them when they arrive, and says so; a restart that fails leaves the router and the saved rules as they were and says why.
 
 Rules apply to apps' domains only. The console's own route is never filtered, so a mistake can't lock the owner out of Nearzero.
+
+## 37.4 Visits in a project's Logs
+
+A busy page loads its scripts, styles, pictures and API calls at once, so one person opening it fills the request log with rows that all say the same thing. A project's Logs shows each visit as one row instead (owner's request, 2026-12-22).
+
+**A visit** is the requests from one visitor with no more than 30 minutes between one and the next. A visitor is one address (the client the router logged) with one browser (the request's User-Agent): someone's phone and laptop behind the same address are two visitors, and a visitor who comes back after 30 quiet minutes starts a new visit. A visit spans the project's services, so a page and the API it calls are one visit. Requests logged in the same millisecond keep their order in the log.
+
+**The row** shows the visit's newest request: its time, status, service, method, host and path, the country (the newest one known) and how long it took. A visit of more than one request has a chevron before the method and "N requests" at the end of the request cell, drawn in grey like the status pill. A visit of one request is an ordinary request row: clicking it opens the request's detail.
+
+**Opening a visit** (a click, or Enter or Space on the focused row; again to shut it) shows, indented under it on a quieter ground:
+- one line: the address, the browser and system ("Chrome on macOS", "Safari on iPhone"; a crawler's name, such as Googlebot; a tool's, such as curl), "N requests from HH:MM:SS to HH:MM:SS", and "N server errors" in red when there are any;
+- its requests, newest first, each opening its detail as any request row does. A visit lists its newest 50 and says "Showing the newest 50" when it has more.
+
+What opens fades in as anything shown in place does (21.7).
+
+**The page.** Visits are newest first, by their newest request, 25 a page, and the footer counts visits ("1–4 of 4 visits"). The summary, the chart and the filters still count requests. The project's services are read in one request, so the median and 95th percentile are the whole project's. Analytics' Requests view stays one row per request.
+
+**API.** `GET /analytics` takes `services`, several service ids separated by commas (at most 200), for the requests that reached any of them, and `group=visits`, which pages through visits instead of requests: `table.visits` lists them, `table.entries` is empty, and `total`, `pages` and `rangeText` count visits. `sort=time-asc` puts the oldest visit first.
+
+**Acceptance**
+- Ten requests (six from one browser across two services 45 minutes ago, a curl request, the same address on an iPhone, and the first browser again a minute ago) show as four rows: the returning browser's two requests, the iPhone's, curl's, and the six.
+- Opening the six lists them newest first with the address, "Chrome on macOS", the time span and "1 server error"; each opens its detail; it shuts again by click, Enter and Space.
+- At 375, 768 and 1440px in Light, Dark and Dusk, an opened visit stays inside the table and nothing scrolls sideways.

@@ -334,6 +334,7 @@ The owner found Analytics, Deployments, Domains and a service's Overview too cro
 **A project's Logs.**
 - The search sits on its own line on phones, then the range, a **Filters** button and Refresh on one line. There is no Follow in Logs, here or in App output (owner's request, 2026-12-15): the requests stay put until Refresh, and App output stays live. Status, service, host and country are in the Filters panel, which stays open while you pick, as on Analytics. The button counts the filters in use and names them on hover.
 - On phones the summary shows only the three numbers side by side; the chart per hour is left out.
+- Requests are grouped into visits: one row per visitor's visit, showing its newest request and how many it made, that opens to its requests (37.4).
 
 **Deployments.**
 - The search and a **Filters** button on one line, with project, environment and status in the Filters panel and a Clear filters button while any is in use.

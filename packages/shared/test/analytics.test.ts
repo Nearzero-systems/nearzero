@@ -3,9 +3,12 @@ import {
   ANALYTICS_MAX_BUCKETS,
   deletedExceptNote,
   deleteLogsWarning,
+  deviceText,
   durationText,
+  groupVisits,
   lastRefreshedText,
   loggingSwitchWarning,
+  logOrder,
   NO_SERVICE,
   pageRangeText,
   parseAccessLine,
@@ -16,6 +19,8 @@ import {
   serviceIdOfRequest,
   summarize,
   unreadServersNote,
+  VISIT_GAP_MS,
+  VISIT_REQUESTS_SHOWN,
 } from "../src/index.ts";
 
 /** Analytics aggregation (spec 13.2): parsing, stats, chart buckets, busiest hosts. */
@@ -418,5 +423,172 @@ describe("which server answered each request (spec 37.1)", () => {
     expect(deletedExceptNote(["web-2", "web-3"])).toBe(
       "Deleted every recorded request. web-2 and web-3 aren't connected, so their requests stay until you delete them again.",
     );
+  });
+});
+
+describe("visits (spec 37.4)", () => {
+  const CHROME =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+  const SAFARI_PHONE =
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1";
+  let next = 0;
+  function visitor(at: number, client: string, ua: string, status = 200, path = "/"): RequestEntry {
+    next++;
+    return {
+      id: `v-${next}`,
+      at,
+      method: "GET",
+      host: "shop.example.com",
+      path,
+      status,
+      durationMs: 5,
+      client,
+      country: "IN",
+      serviceId: null,
+      fields: { "request_User-Agent": ua },
+    };
+  }
+
+  test("one address and browser close together is one visit; its newest request leads", () => {
+    const visits = groupVisits([
+      visitor(T0, "203.0.113.9", CHROME, 307, "/"),
+      visitor(T0 + 1_000, "203.0.113.9", CHROME, 200, "/_next/static/a.js"),
+      visitor(T0 + 2_000, "203.0.113.9", CHROME, 404, "/missing"),
+      visitor(T0 + 9 * 60_000, "203.0.113.9", CHROME, 502, "/api/cart"),
+    ]);
+    expect(visits).toHaveLength(1);
+    const [visit] = visits;
+    expect(visit?.requests).toBe(4);
+    expect(visit?.clientErrors).toBe(1);
+    expect(visit?.serverErrors).toBe(1);
+    expect(visit?.first).toBe(T0);
+    expect(visit?.last).toBe(T0 + 9 * 60_000);
+    expect(visit?.entries.map((item) => item.path)).toEqual([
+      "/api/cart",
+      "/missing",
+      "/_next/static/a.js",
+      "/",
+    ]);
+    expect(visit?.id).toBe(visit?.entries.at(-1)?.id as string);
+  });
+
+  test("a gap longer than 30 minutes starts a new visit; exactly 30 minutes doesn't", () => {
+    const visits = groupVisits([
+      visitor(T0, "203.0.113.9", CHROME),
+      visitor(T0 + VISIT_GAP_MS, "203.0.113.9", CHROME),
+      visitor(T0 + 2 * VISIT_GAP_MS + 1, "203.0.113.9", CHROME),
+    ]);
+    expect(visits.map((visit) => visit.requests)).toEqual([1, 2]);
+    expect(visits[0]?.first).toBe(T0 + 2 * VISIT_GAP_MS + 1);
+  });
+
+  test("another address, or another browser on the same address, is another visitor", () => {
+    const visits = groupVisits([
+      visitor(T0, "203.0.113.9", CHROME),
+      visitor(T0 + 1_000, "198.51.100.4", CHROME),
+      visitor(T0 + 2_000, "203.0.113.9", SAFARI_PHONE),
+      visitor(T0 + 3_000, "203.0.113.9", CHROME),
+    ]);
+    expect(visits.map((visit) => [visit.client, visit.requests])).toEqual([
+      ["203.0.113.9", 2],
+      ["203.0.113.9", 1],
+      ["198.51.100.4", 1],
+    ]);
+    expect(visits.map((visit) => deviceText(visit.userAgent))).toEqual([
+      "Chrome on macOS",
+      "Safari on iPhone",
+      "Chrome on macOS",
+    ]);
+  });
+
+  test("the newest visit first, or the oldest first; requests in any order", () => {
+    const early = visitor(T0, "203.0.113.9", CHROME);
+    const late = visitor(T0 + 60_000, "198.51.100.4", CHROME);
+    const later = visitor(T0 + 120_000, "203.0.113.9", CHROME);
+    const newest = groupVisits([later, late, early]);
+    expect(newest.map((visit) => visit.client)).toEqual(["203.0.113.9", "198.51.100.4"]);
+    const oldest = groupVisits([later, late, early], { oldestFirst: true });
+    expect(oldest.map((visit) => visit.client)).toEqual(["203.0.113.9", "198.51.100.4"]);
+    expect(oldest[0]?.first).toBe(T0);
+    const flipped = groupVisits(
+      [later, late, early].map((item) => ({ ...item })),
+      {
+        oldestFirst: true,
+        gapMs: 30_000,
+      },
+    );
+    expect(flipped.map((visit) => visit.first)).toEqual([T0, T0 + 60_000, T0 + 120_000]);
+  });
+
+  test("an opened visit lists its newest requests, at most 50, and counts them all", () => {
+    const many = Array.from({ length: 80 }, (_, index) =>
+      visitor(T0 + index * 1_000, "203.0.113.9", CHROME, 200, `/${index}`),
+    );
+    const [visit] = groupVisits(many);
+    expect(VISIT_REQUESTS_SHOWN).toBe(50);
+    expect(visit?.requests).toBe(80);
+    expect(visit?.entries).toHaveLength(50);
+    expect(visit?.entries[0]?.path).toBe("/79");
+    expect(visit?.entries.at(-1)?.path).toBe("/30");
+  });
+
+  test("requests in the same millisecond keep their order in the log", () => {
+    const at = T0;
+    const make = (id: string, path: string): RequestEntry => ({
+      ...visitor(at, "203.0.113.9", CHROME, 200, path),
+      id,
+    });
+    // "1-980" comes before "1-1100" in the file, though not as text.
+    const [visit] = groupVisits([make("1-1100", "/second"), make("1-980", "/first")]);
+    expect(visit?.entries.map((item) => item.path)).toEqual(["/second", "/first"]);
+    expect(logOrder("1-980", "1-1100")).toBeLessThan(0);
+    expect(logOrder("srv-2-5", "srv-2-40")).toBeLessThan(0);
+    expect(logOrder("2-5", "1-40")).toBeGreaterThan(0);
+    // The requests table: newest first, so the later line first.
+    const summary = summarize(
+      [
+        { ...entry(at, 200, 1), id: "1-980", path: "/first" },
+        { ...entry(at, 200, 1), id: "1-1100", path: "/second" },
+      ],
+      { from: T0 - HOUR, to: T0 + HOUR, statuses: [] },
+    );
+    expect(summary.entries.map((item) => item.path)).toEqual(["/second", "/first"]);
+  });
+
+  test("the country is the newest one known", () => {
+    const [visit] = groupVisits([
+      { ...visitor(T0, "203.0.113.9", CHROME), country: "IN" },
+      { ...visitor(T0 + 1_000, "203.0.113.9", CHROME), country: undefined },
+    ]);
+    expect(visit?.country).toBe("IN");
+  });
+
+  test("a browser and its system in words", () => {
+    expect(deviceText(CHROME)).toBe("Chrome on macOS");
+    expect(deviceText(SAFARI_PHONE)).toBe("Safari on iPhone");
+    expect(
+      deviceText(
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0",
+      ),
+    ).toBe("Edge on Windows");
+    expect(
+      deviceText("Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0"),
+    ).toBe("Firefox on Linux");
+    expect(
+      deviceText(
+        "Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/26.0 Chrome/122.0.0.0 Mobile Safari/537.36",
+      ),
+    ).toBe("Samsung Internet on Android");
+    expect(
+      deviceText(
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0.6778.73 Mobile/15E148 Safari/604.1",
+      ),
+    ).toBe("Chrome on iPhone");
+    expect(
+      deviceText("Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"),
+    ).toBe("Googlebot");
+    expect(deviceText("curl/8.5.0")).toBe("curl");
+    expect(deviceText("python-requests/2.31.0")).toBe("python-requests");
+    expect(deviceText("")).toBe("");
   });
 });

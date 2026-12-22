@@ -38,7 +38,7 @@ The requests the routers of the Nearzero host and of every server handled, for e
 
 | Endpoint | Request | Response |
 | --- | --- | --- |
-| `GET /analytics?range=24h\|3d\|7d\|30d\|custom&from=&to=&q=&status=2xx,4xx&country=DE\|private\|unknown&service=<service id>\|none&server=<server id>\|host&page=&sort=time-desc\|time-asc` | | below; 400 with `fields.country` "Pick a country from the list." for any other country value, with `fields.service` "Pick a service from the list." for a service value that isn't an id or `none`, and with `fields.server` "Pick a server from the list." for a server value that isn't an id or `host` |
+| `GET /analytics?range=24h\|3d\|7d\|30d\|custom&from=&to=&q=&status=2xx,4xx&country=DE\|private\|unknown&service=<service id>\|none&services=<service id>,<service id>&server=<server id>\|host&group=requests\|visits&page=&sort=time-desc\|time-asc` | | below; 400 with `fields.country` "Pick a country from the list." for any other country value, with `fields.service` "Pick a service from the list." for a service value that isn't an id or `none` or a `services` list that isn't up to 200 ids, and with `fields.server` "Pick a server from the list." for a server value that isn't an id or `host` |
 | `GET /analytics/settings` | | `{ settings }` |
 | `PATCH /analytics/settings` | `{ enabled?, cleanupCron? }` | `{ settings, message }` |
 | `POST /analytics/delete-all` | | `{ message: "Deleted every recorded request" }`, naming the servers that kept theirs; 503 when no runner is connected |
@@ -59,17 +59,21 @@ The requests the routers of the Nearzero host and of every server handled, for e
   serverChoices: { value /* server id | "host" */, server: Server, requests, errors }[], // every server in the range under the other filters, busiest first
   selectedServer: Server | null,                    // the server filtered by
   countryTable: { available, builtAt, sources: { registry, name, date /* YYYY-MM-DD */ }[] },
-  table: { entries: { id, at, method, host, path, status, durationMs, client, country /* "DE" | "private" | "unknown" | null */, service: Service | null /* null: no route matched */, server: Server, fields }[], page, pages, pageSize: 25, total, rangeText /* "1–25 of N" */, sort },
+  table: { entries: Entry[], group /* "requests" | "visits" */, visits? /* with group=visits */: Visit[], page, pages, pageSize: 25, total, rangeText /* "1–25 of N" */, sort },
   source: { sizeBytes, limited /* the 32 MB limit cut older requests */, error },
   note,                                             // the servers that couldn't be read; "" when none
 }
 ```
 
+`Entry` is `{ id, at, method, host, path, status, durationMs, client, country /* "DE" | "private" | "unknown" | null */, service: Service | null /* null: no route matched */, server: Server, fields }`.
+
+`Visit` (spec 37.4) is `{ id /* its first request's */, client, userAgent, country, first, last, requests, clientErrors, serverErrors, entries: Entry[] /* its newest 50, newest first */ }`. With `group=visits` the table pages through visits, newest first (`sort=time-asc`: oldest first), `entries` is empty, and `total`, `pages` and `rangeText` count visits; everything else still counts requests.
+
 `Server` is `{ id /* server id | "host" */, name }`: "Nearzero host" for the host, and "Another server" for a server someone who isn't an instance administrator may not see.
 
 `Service` is `{ id, name, project, environment, projectId, environmentId }`. Project and environment ids come only for services in the current workspace, so the console links only to pages that exist there. A service that no longer exists is named "Removed service". For someone who isn't an instance administrator, a service they can't see is "Another service", with no project or environment.
 
-- **Filters**: the range (custom `from`/`to` are ISO times), `q` matches host and path together ("app.example.com/api"), `status` is any of 2xx, 3xx, 4xx, 5xx, `country` is one two-letter code (either case), `private` or `unknown`, `service` is one service's id (either case) or `none` for requests that reached no service. Every figure on the page follows the filters, except `countryChoices`, which leaves out the country filter, and `serviceChoices`, which leaves out the service filter.
+- **Filters**: the range (custom `from`/`to` are ISO times), `q` matches host and path together ("app.example.com/api"), `status` is any of 2xx, 3xx, 4xx, 5xx, `country` is one two-letter code (either case), `private` or `unknown`, `service` is one service's id (either case) or `none` for requests that reached no service, and `services` is several services' ids separated by commas (a project's Logs), for the requests that reached any of them. Every figure on the page follows the filters, except `countryChoices`, which leaves out the country filter, and `serviceChoices`, which leaves out the service filter.
 - **Which service** (spec 32.33): the runner names a service's routes `nz-s-<service id>-<hash>` (routers add `-https`, `-http` and the like), and Traefik logs the router and service names with each request. A request's service is read from `ServiceName`, else `RouterName` (an HTTP-to-HTTPS redirect has only the router). With neither, no route of a service matched: the router answered the request itself, usually a 404 to a bare IP address or an unknown hostname. That is "No service" on the page. The table's Service column (in place of Duration, which stays in the request's detail and in the median and 95th percentile) links to the service's page. The page has a Refresh button that reads the log again in place, keeping the filters, and "Last refreshed HH:MM:SS", which adds "· N min ago" in the browser's clock once a minute has passed.
 - **Countries on the page**: a Country column (flag and name, the code on hover; "Private", "Unknown", or "—" for requests from before countries were saved), a country filter, and a "Top countries" card beside Busiest hosts with requests and errors per country and the note "Countries come from where each address block is registered, so VPNs, cloud networks and some mobile networks may show another country." Names come from the runtime's own `Intl.DisplayNames`, flags from Unicode regional indicator letters (`packages/shared/src/countries.ts`).
 - **Stats**: errors are 4xx plus 5xx; the median and the 95th percentile interpolate between the nearest ranks (the median of 1, 2, 3, 4 ms is 2.5 ms).
