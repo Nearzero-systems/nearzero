@@ -1,7 +1,7 @@
 /**
- * The model provider behind the Agent (spec 25 D4: OpenRouter only in 1.0, behind this interface
- * so direct provider keys can follow). Messages and tools use the OpenAI-compatible chat format,
- * which OpenRouter and most providers speak.
+ * The model provider behind the Agent: OpenRouter, or one maker's own API (spec 48.1). Messages
+ * and tools use the OpenAI-compatible chat format, which OpenRouter and most makers speak; the
+ * others' providers (anthropic.ts, responses.ts) turn it into their own.
  */
 
 /** Words inside a message that also carries files. */
@@ -53,8 +53,20 @@ export interface ToolCall {
 export type ModelMessage =
   | { role: "system"; content: string }
   | { role: "user"; content: string | ContentPart[] }
-  | { role: "assistant"; content: string | null; tool_calls?: ToolCall[] }
+  | {
+      role: "assistant";
+      content: string | null;
+      tool_calls?: ToolCall[];
+      /** The reasoning the model returned with its action calls, in its provider's own shape. */
+      reasoning?: ModelReasoning;
+    }
   | { role: "tool"; tool_call_id: string; content: string };
+
+/** Only `model` can read it again; everyone else gets the message without it. */
+export interface ModelReasoning {
+  model: string;
+  items: unknown[];
+}
 
 export interface ToolDefinition {
   type: "function";
@@ -76,6 +88,8 @@ export interface ChatRequest {
 export type StreamChunk =
   | { type: "text"; delta: string }
   | { type: "tool_call"; index: number; id?: string; name?: string; argumentsDelta?: string }
+  /** One piece of reasoning to give back with the results of this answer's action calls. */
+  | { type: "reasoning"; item: unknown }
   | { type: "finish"; reason: string | null };
 
 export type ProviderErrorKind =

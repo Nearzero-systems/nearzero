@@ -41,7 +41,7 @@ import LogRequestRow from "./LogRequestRow.astro";
 
 /**
  * A project's Logs (one environment): Requests, the request log narrowed to this project's
- * services here (the Analytics data for all of them in one request, `services=`; for people
+ * services here (the Analytics data for all of them in one request, `environment=`; for people
  * who see Analytics), and App output, a service's own live log (the service page's Logs panel).
  * Requests has a search over hosts and paths, the range, Filters and Refresh (no Follow: taken
  * out 2026-12-15); a summary card with the requests, the share of
@@ -134,7 +134,7 @@ if (view === "requests") {
     } else {
       const params = new URLSearchParams(api);
       if (ids.length === 1) params.set("service", ids[0] as string);
-      else params.set("services", ids.join(","));
+      else params.set("environment", environment.id);
       params.set("group", "visits");
       if (pageWanted > 1) params.set("page", String(pageWanted));
       page = await fetch(params);
@@ -398,7 +398,7 @@ const inPanel = [
               const count = plural(visit.requests, "request", "requests");
               const label = `${count} from ${who}${device ? `, ${device}` : ""}`;
               return (
-                <tbody class="nz-visit" data-visit>
+                <tbody class="nz-visit" data-visit={visit.id}>
                   <tr
                     class="nz-visit-row"
                     tabindex="0"

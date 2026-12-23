@@ -2224,7 +2224,8 @@ describe("Removing the console's hostname before it has HTTPS (spec 45.4)", () =
       expect(refused.body.error.message).toStartWith(`${live} already has HTTPS`);
       expect(await base()).toBe(`https://${live}`);
 
-      // Without that memory, a lapsed certificate or an uploaded one that covers it counts too.
+      // Without that memory, a lapsed certificate counts too. An uploaded one that covers it doesn't
+      // until its DNS points here (console-domain.test.ts): a wildcard covers a mistyped name as well.
       await sql`truncate address_setting, certificate_snapshot`.execute(harness.test.db);
       const other = "dash.example.org";
       await owner.put("/about/public-domain", { hostname: other, email: "ops@example.org" });
@@ -2247,7 +2248,7 @@ describe("Removing the console's hostname before it has HTTPS (spec 45.4)", () =
           ...emptyStatus(),
           uploaded: [{ id: "u1", names: ["*.example.org"], notAfter: Date.now() + 86_400_000 }],
         }),
-      ).toBe(false);
+      ).toBe(true);
       // A store that can't be read, for a hostname never seen with a certificate, is still free.
       expect(await snapshot({ ...emptyStatus(), readable: false, error: "No router" })).toBe(true);
     } finally {

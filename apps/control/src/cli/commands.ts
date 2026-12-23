@@ -7,6 +7,7 @@ import {
 } from "@nearzero/shared";
 import { sql } from "kysely";
 import { recordAudit } from "../audit/audit.ts";
+import { savedConsoleHostname } from "../domains/addresses.ts";
 import { consoleHostnameFixed } from "../domains/certificates.ts";
 import { setVouchedEmail } from "../identity/email-confirmation.ts";
 import { createPerson, findPersonByEmail } from "../identity/people.ts";
@@ -477,12 +478,7 @@ export async function runCommand(
     case "console-hostname": {
       // The installer asks before its domain question (G4-20): a hostname saved in Settings →
       // Domain counts as the console's, so a rerun neither asks again nor sets another.
-      const row = await services.db
-        .selectFrom("address_setting")
-        .select("value")
-        .where("key", "=", "console_hostname")
-        .executeTakeFirst();
-      const hostname = row?.value ?? null;
+      const hostname = await savedConsoleHostname(services);
       // "pending" while it has never had HTTPS: it can still be changed or removed there, so the
       // installer doesn't write it into the settings, which would fix it (spec 45.4).
       const state = hostname

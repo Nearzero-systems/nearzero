@@ -10,16 +10,17 @@
 
 nz_out() { printf '::nz::%s\n' "$*"; }
 
-NZ_APT_CONF=/etc/apt/apt.conf.d/52nearzero-security-updates
+# Read after every numbered file, the owner's own included, so none turns the restart back on.
+NZ_APT_CONF=/etc/apt/apt.conf.d/zz-nearzero-security-updates
 NZ_NEEDRESTART_CONF=/etc/needrestart/conf.d/52nearzero.conf
 NZ_DNF_SCRIPT=/usr/local/lib/nearzero/security-updates
 NZ_DNF_UNIT=/etc/systemd/system/nearzero-security-updates
 NZ_LAST=/var/lib/nearzero/security-updates.last
 # Never updated automatically: apt's list is unattended-upgrades' Package-Blacklist, whose entries
 # match the start of a name (docker-ce covers docker-ce-cli and docker-ce-rootless-extras,
-# containerd covers containerd.io); dnf's are excluded by name.
+# containerd covers containerd.io); dnf's are excluded by name (docker is Amazon Linux's).
 NZ_APT_KEEP="docker-ce docker-buildx-plugin docker-compose-plugin docker.io containerd runc"
-NZ_DNF_KEEP="docker-ce docker-ce-cli docker-ce-rootless-extras containerd.io docker-buildx-plugin docker-compose-plugin moby-engine containerd runc"
+NZ_DNF_KEEP="docker-ce docker-ce-cli docker-ce-rootless-extras containerd.io docker-buildx-plugin docker-compose-plugin docker docker-cli moby-engine containerd runc"
 
 nz_systemd() { nz_has systemctl && [ -d /run/systemd/system ]; }
 
@@ -33,17 +34,43 @@ nz_wait_pkg() {
 }
 
 # The newest kernel installed, when it isn't the one running (and the running one is installed,
-# so a kernel the provider boots from outside, as in a container, never counts).
+# so a kernel the provider boots from outside, as in a container, never counts). Only kernels of
+# the running one's kind count: a Raspberry Pi has one for each board installed, and the names
+# end in the kind ("-generic", "+rpt-rpi-2712", ".el8_10.x86_64"), which isn't part of the version.
 nz_kernel_new=""
 nz_kernel_newer() {
-  local dir=/lib/modules running newest
+  local dir=/lib/modules running name kernels kind version newest
   [ -d "$dir" ] || dir=/usr/lib/modules
   running=$(uname -r)
   [ -d "$dir/$running" ] || return 1
-  newest=$(ls -1 "$dir" 2>/dev/null | sort -V | awk 'END { print }')
-  [ -n "$newest" ] && [ "$newest" != "$running" ] || return 1
-  [ -e "/boot/vmlinuz-$newest" ] || [ -e "$dir/$newest/vmlinuz" ] || return 1
-  nz_kernel_new=$newest
+  # One line each: kind, version, name.
+  kernels=$(
+    for name in "$dir"/*; do
+      name=${name##*/}
+      if [ "$name" = "$running" ] || [ -e "/boot/vmlinuz-$name" ] || [ -e "$dir/$name/vmlinuz" ]; then
+        printf '%s\n' "$name"
+      fi
+    done | awk '{
+      version = $0
+      kind = ""
+      gsub(/[+](deb|bpo)[0-9.]*/, "", version)
+      if (match(version, /[.](el|fc|amzn)[0-9]/)) {
+        kind = substr(version, RSTART)
+        version = substr(version, 1, RSTART - 1)
+        sub(/[0-9]+(_[0-9]+)*/, "", kind)
+      } else if (match(version, /[-+][a-z]/)) {
+        kind = substr(version, RSTART)
+        version = substr(version, 1, RSTART - 1)
+      }
+      print kind "\t" version "\t" $0
+    }'
+  )
+  kind=$(printf '%s\n' "$kernels" | awk -F'\t' -v name="$running" '$3 == name { print $1 }')
+  version=$(printf '%s\n' "$kernels" | awk -F'\t' -v name="$running" '$3 == name { print $2 }')
+  newest=$(printf '%s\n' "$kernels" | awk -F'\t' -v kind="$kind" '$1 == kind { print $2 "\t" $3 }' |
+    sort -t "$(printf '\t')" -k1,1V | awk 'END { print }')
+  [ "${newest%%"$(printf '\t')"*}" != "$version" ] || return 1
+  nz_kernel_new=${newest#*"$(printf '\t')"}
 }
 
 nz_restart_from_kernel() {
@@ -71,6 +98,8 @@ nz_apt_conf() {
     printf '%s\n' "// Written by Nearzero: automatic security updates (spec 46). Turn them on or off on the"
     printf '%s\n' "// server's Security tab in Nearzero, which writes this file again. The server never"
     printf '%s\n' "// restarts by itself and Docker is never updated, so apps keep running."
+    # A server can have every daily job of apt's switched off here.
+    [ "$1" = 0 ] || printf 'APT::Periodic::Enable "1";\n'
     printf 'APT::Periodic::Update-Package-Lists "1";\n'
     printf 'APT::Periodic::Unattended-Upgrade "%s";\n' "$1"
     printf 'Unattended-Upgrade::Automatic-Reboot "false";\n'
@@ -106,6 +135,9 @@ nz_apt_enable() {
   nz_apt_conf 1
   nz_needrestart_conf
   if nz_systemd; then
+    # Some images mask apt's daily jobs, which then can't be enabled.
+    systemctl unmask apt-daily.timer apt-daily.service apt-daily-upgrade.timer \
+      apt-daily-upgrade.service >/dev/null 2>&1 || true
     systemctl enable --now apt-daily.timer apt-daily-upgrade.timer >/dev/null 2>&1 || true
   fi
   nz_out "changed on"
@@ -145,11 +177,37 @@ nz_apt_update() {
   fi
 }
 
+# apt's daily jobs: one refreshes the lists, the other installs.
+nz_apt_timers() {
+  local unit
+  nz_systemd || return 0
+  for unit in apt-daily.timer apt-daily-upgrade.timer; do
+    systemctl is-enabled --quiet "$unit" 2>/dev/null || return 1
+  done
+}
+
+# Of the packages given ("NAME INSTALLED" lines) that an ordinary update waits for, those a
+# security update waits for too: apt offers only the newest version, but unattended-upgrades
+# installs the security one.
+nz_apt_hidden() {
+  local name version installed
+  [ -n "$1" ] || return 0
+  # shellcheck disable=SC2046
+  apt-cache madison $(printf '%s\n' "$1" | awk '{ print $1 }') 2>/dev/null |
+    awk -F'|' 'index(tolower($3), "security") { gsub(/ /, "", $1); gsub(/ /, "", $2); print $1, $2 }' |
+    while read -r name version; do
+      installed=$(printf '%s\n' "$1" | awk -v name="$name" '$1 == name { print $2 }')
+      if [ -n "$installed" ] && dpkg --compare-versions "$version" gt "$installed"; then
+        printf '%s\n' "$name"
+      fi
+    done | sort -u
+}
+
 nz_apt_check() {
-  local uu="" stamp age sim log line when
-  eval "$(apt-config shell uu APT::Periodic::Unattended-Upgrade)"
-  if nz_apt_installed unattended-upgrades && [ -n "$uu" ] && [ "$uu" != 0 ] &&
-    { ! nz_systemd || systemctl is-enabled --quiet apt-daily-upgrade.timer 2>/dev/null; }; then
+  local uu="" all="" stamp age sim list hidden log line when
+  eval "$(apt-config shell uu APT::Periodic::Unattended-Upgrade all APT::Periodic::Enable)"
+  if nz_apt_installed unattended-upgrades && [ -n "$uu" ] && [ "$uu" != 0 ] && [ "$all" != 0 ] &&
+    nz_apt_timers; then
     nz_out "automatic on"
   else
     nz_out "automatic off"
@@ -170,12 +228,25 @@ nz_apt_check() {
     printf '%s\n' "$sim" | awk 'NF { last = $0 } END { print last }' >&2
     return 1
   }
-  # "Inst NAME [OLD] (NEW ORIGINS [ARCH])": from a security pocket when its origins say so.
-  printf '%s\n' "$sim" | awk '
+  # "Inst NAME [OLD] (NEW ORIGINS [ARCH])": from a security pocket when its origins say so. What
+  # Nearzero never updates (Docker) waits for the person, so it is among the others.
+  list=$(printf '%s\n' "$sim" | awk -v keep="$NZ_APT_KEEP" '
+    BEGIN { kept = split(keep, names, " ") }
     /^Inst / {
-      rest = tolower(substr($0, length($1) + length($2) + 3))
-      if (index(rest, "security")) { s++; if (s <= 50) print "::nz::securitypkg " $2 } else o++
+      kind = index(tolower(substr($0, length($1) + length($2) + 3)), "security") ? "security" : "other"
+      for (i = 1; i <= kept; i++) if (index($2, names[i]) == 1) kind = "kept"
+      print kind, $2, ($3 ~ /^\[/ ? substr($3, 2, length($3) - 2) : "")
+    }')
+  hidden=$(nz_apt_hidden "$(printf '%s\n' "$list" | awk '$1 == "other" && NF == 3 { print $2, $3 }')") ||
+    hidden=""
+  printf '%s\n' "$list" | awk -v hidden="$hidden" '
+    BEGIN { n = split(hidden, names, "\n"); for (i = 1; i <= n; i++) fix[names[i]] = 1 }
+    NF && ($1 == "security" || ($1 == "other" && $2 in fix)) {
+      s++
+      if (s <= 50) print "::nz::securitypkg " $2
+      next
     }
+    NF { o++ }
     END { print "::nz::security " s + 0; print "::nz::other " o + 0 }'
   if [ -e /var/run/reboot-required ]; then
     nz_out "restart yes"
@@ -191,7 +262,9 @@ nz_apt_check() {
     # some lists them as "Packages that were upgraded:".
     line=$(awk '/All upgrades installed|Packages that were upgraded:/ { last = $0 } END { print last }' "$log")
     [ -n "$line" ] || continue
-    when=$(date -u -d "${line:0:19}" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null) || when=""
+    # The log is in the server's own time.
+    when=$(date -d "${line:0:19}" +%s 2>/dev/null) &&
+      when=$(date -u -d "@$when" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null) || when=""
     [ -z "$when" ] || nz_out "lastinstalled $when"
     break
   done
@@ -200,11 +273,14 @@ nz_apt_check() {
 # ---- Fedora and the Red Hat family: a daily timer of Nearzero's running dnf
 
 nz_dnf=dnf
+# Amazon Linux keeps a server on the release it was made from, whose repositories never change:
+# fixes come in later releases only, and dnf looks at those when told to.
+nz_dnf_release=""
 nz_dnf_write() {
   local tmp
   install -d -m 0755 /usr/local/lib/nearzero /var/lib/nearzero
   tmp=$(mktemp "$NZ_DNF_SCRIPT.XXXXXX")
-  sed "s|@KEEP@|$NZ_DNF_KEEP|" >"$tmp" <<'NZ_EOF'
+  sed -e "s|@KEEP@|$NZ_DNF_KEEP|" -e "s|@RELEASE@|$nz_dnf_release|" >"$tmp" <<'NZ_EOF'
 #!/bin/bash
 # Written by Nearzero (spec 46): installs the updates this system marks as security fixes, leaving
 # Docker alone and never restarting the server, so apps keep running. Run every day by
@@ -213,7 +289,7 @@ set -uo pipefail
 export LC_ALL=C LANG=C PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 dnf=dnf
 command -v dnf >/dev/null 2>&1 || dnf=dnf5
-args=(-y upgrade --security)
+args=(-y @RELEASE@ upgrade --security)
 for item in @KEEP@; do args+=("--exclude=$item"); done
 before=$(rpm -qa --qf '%{NAME} %{EVR}.%{ARCH}\n' | sort)
 "$dnf" "${args[@]}"
@@ -302,7 +378,8 @@ nz_dnf_check() {
     nz_out "automatic off"
   fi
   for item in $NZ_DNF_KEEP; do args+=("--exclude=$item"); done
-  list=$("$nz_dnf" -q check-update --security "${args[@]}" 2>&1) || rc=$?
+  # shellcheck disable=SC2086
+  list=$("$nz_dnf" -q $nz_dnf_release check-update --security "${args[@]}" 2>&1) || rc=$?
   if [ "$rc" -ne 0 ] && [ "$rc" -ne 100 ]; then
     printf '%s\n' "$list" | awk 'NF { last = $0 } END { print last }' >&2
     return 1
@@ -310,7 +387,8 @@ nz_dnf_check() {
   security=$(printf '%s\n' "$list" | awk -v pkgs=1 "$NZ_DNF_LIST" | awk '/^::nz::/ { print; next } { count = $0 } END { print "::nz::security " count + 0 }')
   printf '%s\n' "$security"
   rc=0
-  all=$("$nz_dnf" -q check-update 2>&1) || rc=$?
+  # shellcheck disable=SC2086
+  all=$("$nz_dnf" -q $nz_dnf_release check-update 2>&1) || rc=$?
   if [ "$rc" -ne 0 ] && [ "$rc" -ne 100 ]; then
     printf '%s\n' "$all" | awk 'NF { last = $0 } END { print last }' >&2
     return 1
@@ -347,6 +425,7 @@ elif nz_has dnf5; then
 fi
 nz_system=$( (. /etc/os-release && printf '%s' "${PRETTY_NAME:-${NAME:-}}") 2>/dev/null || true)
 nz_id=$( (. /etc/os-release && printf '%s' "${ID:-}") 2>/dev/null || true)
+[ "$nz_id" != amzn ] || nz_dnf_release="--releasever=latest"
 nz_out "family $nz_family"
 nz_out "system $nz_system"
 if [ "$nz_family" = other ]; then

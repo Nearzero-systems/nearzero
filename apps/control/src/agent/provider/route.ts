@@ -24,6 +24,7 @@ import type {
   StreamOptions,
 } from "./provider.ts";
 import { ProviderError } from "./provider.ts";
+import { ResponsesProvider } from "./responses.ts";
 
 /**
  * Which provider and model run a workspace's Agent (spec 19.10). One model provider at a time:
@@ -229,9 +230,10 @@ export type ModelRouteResult =
 function makerProvider(settings: AgentSettings, maker: ModelMakerId): ModelProvider {
   const spec = MAKERS[maker];
   const url = settings.makerUrls[maker] ?? spec.baseUrl;
-  return spec.kind === "anthropic"
-    ? new AnthropicProvider(spec, settings.fetch, url)
-    : new CompatProvider(modelProvider(maker).name, spec, settings.fetch, url);
+  const name = modelProvider(maker).name;
+  if (spec.kind === "anthropic") return new AnthropicProvider(spec, settings.fetch, url);
+  if (spec.kind === "responses") return new ResponsesProvider(name, settings.fetch, url);
+  return new CompatProvider(name, spec, settings.fetch, url);
 }
 
 export async function resolveModelRoute(
@@ -257,10 +259,8 @@ export async function resolveModelRoute(
   let inputs: ModelInputs | null = null;
   if (via !== "openrouter") {
     inner = makerProvider(settings, via);
-    const spec = MAKERS[via];
-    const pdfs = spec.kind === "anthropic" || spec.pdfs;
-    const images = spec.kind === "anthropic" || spec.images;
-    inputs = { images, pdfs, video: false, pdfsAsText: !pdfs };
+    const pdfs = MAKERS[via].kind !== "compat";
+    inputs = { images: true, pdfs, video: false, pdfsAsText: !pdfs };
   }
   return {
     status: "ok",
@@ -330,6 +330,12 @@ function outcomeOf(error: ProviderError): KeyOutcome | null {
   return null;
 }
 
+/**
+ * Room for a model to think before a short answer (a title, a follow-up): every provider counts
+ * thinking toward the answer's limit, so a limit fit for the words alone leaves none of them.
+ */
+export const THINKING_ROOM_TOKENS = 4_096;
+
 /** A provider whose calls record what they say about the key, and whose errors name it. */
 export class KeyedProvider implements ModelProvider {
   constructor(
@@ -362,7 +368,13 @@ export class KeyedProvider implements ModelProvider {
 
   async complete(key: string, request: ChatRequest, options: StreamOptions): Promise<string> {
     try {
-      const text = await this.inner.complete(key, request, options);
+      const text = await this.inner.complete(
+        key,
+        request.maxTokens
+          ? { ...request, maxTokens: request.maxTokens + THINKING_ROOM_TOKENS }
+          : request,
+        options,
+      );
       this.record({ kind: "working" });
       return text;
     } catch (error) {

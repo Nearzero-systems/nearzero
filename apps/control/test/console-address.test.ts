@@ -69,5 +69,40 @@ describe("the console's HTTPS address (R1-01)", () => {
       .set({ status: status(Date.now() + 86_400_000) })
       .execute();
     expect(await ask("http://203.0.113.10:4321")).toBe("https://nz.example.com");
+    await h.test.db.deleteFrom("certificate_snapshot").execute();
+    await h.test.db.deleteFrom("address_setting").execute();
+  });
+
+  test("an uploaded certificate counts once the hostname has pointed here with it", async () => {
+    const values = (key: "console_hostname" | "console_hostname_secured") =>
+      h.test.db.insertInto("address_setting").values({ key, value: "nz.example.com" }).execute();
+    await values("console_hostname");
+    await h.test.db
+      .insertInto("certificate_snapshot")
+      .values({
+        target: HOST_TARGET,
+        status: JSON.stringify({
+          readable: true,
+          error: null,
+          certificates: [],
+          uploaded: [
+            {
+              id: "0b7f3b1e-8c1c-4a52-9b55-2f1c3f5a7d10",
+              names: ["*.example.com"],
+              notAfter: Date.now() + 86_400_000,
+            },
+          ],
+          attempts: [],
+          holds: [],
+          backoff: [],
+          checkedAt: Date.now(),
+        }),
+        error: null,
+      })
+      .execute();
+    // A wildcard covers a mistyped name too, so nobody is sent there on its word alone.
+    expect(await ask("http://203.0.113.10:4321")).toBeNull();
+    await values("console_hostname_secured");
+    expect(await ask("http://203.0.113.10:4321")).toBe("https://nz.example.com");
   });
 });

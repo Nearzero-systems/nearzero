@@ -20,9 +20,14 @@ import {
 } from "@nearzero/shared";
 import { recordAudit } from "../audit/audit.ts";
 import type { Db } from "../db/database.ts";
-import { consoleHostname, hostAddress, securedConsoleHostname } from "../domains/addresses.ts";
-import { loadSnapshots } from "../domains/certificates.ts";
-import { dnsChecks, reservedReason } from "../domains/hostnames.ts";
+import { consoleHostnames, hostAddress, securedConsoleHostname } from "../domains/addresses.ts";
+import {
+  certificateValidUntil,
+  hostCertificateUntil,
+  loadSnapshots,
+} from "../domains/certificates.ts";
+import { dnsChecks } from "../domains/dns-check.ts";
+import { reservedReason } from "../domains/hostnames.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { removeRoute, upsertRoute } from "../routing/routes.ts";
 import { HOST_TARGET } from "../runners/hub.ts";
@@ -116,15 +121,11 @@ async function domainState(
       checkedAt: check ? new Date(check.checkedAt).toISOString() : null,
     };
   }
-  const snapshot = (await loadSnapshots(services, [HOST_TARGET])).get(HOST_TARGET);
-  const now = Date.now();
-  const valid = snapshot?.status?.certificates
-    .filter((cert) => cert.names.includes(hostname) && cert.notAfter > now)
-    .sort((a, b) => b.notAfter - a.notAfter)[0];
+  const until = await hostCertificateUntil(services, hostname, fresh);
   return {
-    state: valid ? "ready" : "https_pending",
+    state: until === null ? "https_pending" : "ready",
     message: check.message ?? null,
-    certificateExpires: valid ? new Date(valid.notAfter).toISOString() : null,
+    certificateExpires: until === null ? null : new Date(until).toISOString(),
     checkedAt: new Date(check.checkedAt).toISOString(),
   };
 }
@@ -407,11 +408,16 @@ export async function updateStatusPage(
   return { ...(await statusPageView(services, actor)), message };
 }
 
-/** PUT /status-page/services: the full ordered list. */
+/**
+ * PUT /status-page/services: the full ordered list. `known` is the services the page had when it
+ * was opened, in any order: when they aren't what it has now, nothing changes, since a service
+ * someone else added would leave the page with its history.
+ */
 export async function setStatusServices(
   services: ControlServices,
   actor: WorkspaceActor,
   list: readonly { serviceId: string; label?: string | null | undefined }[],
+  known?: readonly string[],
 ) {
   await actor.access.require("status-page.manage");
   await ensurePage(services, actor);
@@ -452,6 +458,12 @@ export async function setStatusServices(
     .where("workspace_id", "=", actor.workspace.id)
     .orderBy("position")
     .execute();
+  if (known) {
+    // A service being deleted is still in the table but no longer on the page.
+    const now = (await onPage(services.db, actor.workspace.id)).map((row) => row.service_id);
+    const same = new Set(known).size === now.length && now.every((id) => known.includes(id));
+    if (!same) throw new AppError("conflict", STATUS_PAGE_TEXT.servicesChanged);
+  }
   await services.db.transaction().execute(async (trx) => {
     const keep = list.map((item) => item.serviceId);
     // Taking a service off drops its history there (47.3).
@@ -494,10 +506,10 @@ async function domainRefusal(
   workspaceId: string,
   host: string,
 ): Promise<string | null> {
-  // The console's own hostnames: the one set under Settings → Domain, the one it last had a
-  // certificate for, the management hostname, and the address it was installed at.
-  const [consoleHost, secured] = await Promise.all([
-    consoleHostname(services),
+  // The console's own hostnames: the ones set at install and under Settings → Domain, the one it
+  // last had a certificate for, and the address it was installed at.
+  const [consoleHosts, secured] = await Promise.all([
+    consoleHostnames(services),
     securedConsoleHostname(services),
   ]);
   let installed: string | null = null;
@@ -508,7 +520,7 @@ async function domainRefusal(
     installed = null;
   }
   if (
-    [consoleHost, secured, services.domains.managementHostname, installed].some(
+    [...consoleHosts, secured, installed].some(
       (own) => own !== null && own !== undefined && own.toLowerCase() === host,
     )
   ) {
@@ -571,7 +583,6 @@ export async function setStatusDomain(
   };
 }
 
-/** DELETE /status-page/domain. The page stays at Nearzero's address. */
 /**
  * A deleted workspace's status page leaves the host's router too, so its hostname is free again.
  * With the router offline, the route leaves the list and goes when the router next connects.
@@ -596,6 +607,7 @@ export async function removeStatusRoute(
   }
 }
 
+/** DELETE /status-page/domain. The page stays at Nearzero's address. */
 export async function removeStatusDomain(services: ControlServices, actor: WorkspaceActor) {
   await actor.access.require("status-page.manage");
   const page = await ensurePage(services, actor);
@@ -617,13 +629,21 @@ export async function removeStatusDomain(services: ControlServices, actor: Works
   };
 }
 
-/** POST /status-page/domain/check: asks DNS again now. */
+/** POST /status-page/domain/check: asks DNS, and the host's router for its certificate, now. */
 export async function checkStatusDomain(services: ControlServices, actor: WorkspaceActor) {
   await actor.access.require("status-page.manage");
   return statusPageView(services, actor, { fresh: true });
 }
 
-async function publicView(services: ControlServices, page: PageRow): Promise<PublicStatusPage> {
+/**
+ * The published page as visitors get it. `onOwnDomain`: asked for on the page's own domain, which
+ * therefore works. Nothing here waits on DNS: the page is read most when something is down.
+ */
+async function publicView(
+  services: ControlServices,
+  page: PageRow,
+  onOwnDomain = false,
+): Promise<PublicStatusPage> {
   const rows = await onPage(services.db, page.workspace_id);
   const names = new Map(
     (rows.length > 0
@@ -651,8 +671,12 @@ async function publicView(services: ControlServices, page: PageRow): Promise<Pub
   }, null);
   let url = nearzeroUrl(services, page.slug);
   if (page.hostname) {
-    const domain = await domainState(services, page.hostname, false).catch(() => null);
-    if (domain?.state === "ready") url = `https://${page.hostname}`;
+    const status = onOwnDomain
+      ? null
+      : (await loadSnapshots(services, [HOST_TARGET])).get(HOST_TARGET)?.status;
+    if (onOwnDomain || certificateValidUntil(status, page.hostname, { uploads: false }) !== null) {
+      url = `https://${page.hostname}`;
+    }
   }
   return {
     title: page.title,
@@ -701,5 +725,8 @@ export async function publicStatusByHost(
     .where("hostname", "=", name)
     .executeTakeFirst();
   if (!page) return { statusDomain: false, page: null };
-  return { statusDomain: true, page: page.published ? await publicView(services, page) : null };
+  return {
+    statusDomain: true,
+    page: page.published ? await publicView(services, page, true) : null,
+  };
 }

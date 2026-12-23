@@ -1,6 +1,11 @@
 import type { RunnerLinkAddress } from "@nearzero/shared";
 import { consoleHostname, hostAddress } from "../domains/addresses.ts";
-import { consoleHostnameFixed, loadSnapshots } from "../domains/certificates.ts";
+import {
+  certificateValidUntil,
+  consoleHostnameFixed,
+  consoleServesHttps,
+  loadSnapshots,
+} from "../domains/certificates.ts";
 import type { ControlServices } from "../services.ts";
 import { HOST_TARGET } from "./hub.ts";
 
@@ -36,18 +41,17 @@ export interface RunnerLinkSettings {
   publicIp: string | null;
 }
 
-/** True when the Nearzero host's router holds a certificate for `hostname` that is still valid. */
+/**
+ * True when Let's Encrypt gave the Nearzero host's router a certificate for `hostname` that is
+ * still valid. An uploaded one doesn't count here: runners only accept a certificate that public
+ * authorities vouch for, and an uploaded one may be private.
+ */
 export async function hostHasValidCertificate(
   services: ControlServices,
   hostname: string,
 ): Promise<boolean> {
-  const snapshot = (await loadSnapshots(services, [HOST_TARGET])).get(HOST_TARGET);
-  const now = Date.now();
-  return Boolean(
-    snapshot?.status?.certificates.some(
-      (certificate) => certificate.names.includes(hostname) && certificate.notAfter > now,
-    ),
-  );
+  const status = (await loadSnapshots(services, [HOST_TARGET])).get(HOST_TARGET)?.status;
+  return certificateValidUntil(status, hostname, { uploads: false }) !== null;
 }
 
 function origin(host: string, port: number): string {
@@ -102,7 +106,7 @@ export async function generatedConsoleUrl(
 ): Promise<string | null> {
   if (configured?.startsWith("https:")) return configured;
   const hostname = await consoleHostname(services).catch(() => null);
-  if (hostname && (await hostHasValidCertificate(services, hostname).catch(() => false))) {
+  if (hostname && (await consoleServesHttps(services, hostname).catch(() => false))) {
     return `https://${hostname}`;
   }
   return configured;

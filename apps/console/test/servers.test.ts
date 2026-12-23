@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   LEGACY_REMOVAL,
   openingTab,
@@ -371,8 +374,27 @@ describe("spec 32.23c: setup and the console", () => {
 describe("Create Server: putting the key on the server (spec 45.5)", () => {
   test("adds the public key once, with the modes SSH needs, quoted for any comment", () => {
     expect(authorizeKeyCommand("ssh-ed25519 AAAAC3Nza maya@laptop\n")).toBe(
-      "mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && grep -qxF 'ssh-ed25519 AAAAC3Nza maya@laptop' ~/.ssh/authorized_keys || printf '%s\\n' 'ssh-ed25519 AAAAC3Nza maya@laptop' >> ~/.ssh/authorized_keys",
+      "mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && grep -qxF 'ssh-ed25519 AAAAC3Nza maya@laptop' ~/.ssh/authorized_keys || printf '\\n%s\\n' 'ssh-ed25519 AAAAC3Nza maya@laptop' >> ~/.ssh/authorized_keys",
     );
+    // On a file whose last line has no end, both keys stay whole; again, nothing changes.
+    const home = mkdtempSync(join(tmpdir(), "nz-keys-"));
+    try {
+      const file = join(home, ".ssh", "authorized_keys");
+      mkdirSync(join(home, ".ssh"));
+      writeFileSync(file, "ssh-ed25519 AAAAFirst someone@else");
+      for (let run = 0; run < 2; run += 1) {
+        const line = authorizeKeyCommand("ssh-ed25519 AAAAC3Nza maya@laptop");
+        expect(
+          Bun.spawnSync(["sh", "-c", line], { env: { ...process.env, HOME: home } }).exitCode,
+        ).toBe(0);
+      }
+      expect(readFileSync(file, "utf8").split("\n").filter(Boolean)).toEqual([
+        "ssh-ed25519 AAAAFirst someone@else",
+        "ssh-ed25519 AAAAC3Nza maya@laptop",
+      ]);
+    } finally {
+      rmSync(home, { recursive: true });
+    }
     // A quote in the comment can't end the quoting early.
     expect(authorizeKeyCommand("ssh-rsa AAAAB3Nza maya's key")).toContain(
       "'ssh-rsa AAAAB3Nza maya'\\''s key'",

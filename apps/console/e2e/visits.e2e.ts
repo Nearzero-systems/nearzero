@@ -318,6 +318,22 @@ describe("visits in a project's Logs (spec 37.4)", () => {
     await context.close();
   }, 120_000);
 
+  test("Refresh keeps the visits that stand open open", async () => {
+    const { context, page } = await newPage(1440, "light");
+    const visit = page.locator("tbody.nz-visit").nth(3);
+    await visit.locator("tr.nz-visit-row").click();
+    await visit.locator("tr.nz-visit-head").waitFor({ state: "visible" });
+    const refresh = page.locator("[data-analytics-refresh]");
+    // The page's rows are new ones after a refresh.
+    await visit.evaluate((body) => body.setAttribute("data-before", ""));
+    await refresh.click();
+    await page.waitForFunction(() => !document.querySelector("[data-before]"));
+    await visit.locator("tr.nz-visit-head").waitFor({ state: "visible" });
+    expect(await visit.locator("tr.nz-visit-row").isHidden()).toBe(true);
+    expect(await page.locator("tbody.nz-visit[data-open]").count()).toBe(1);
+    await context.close();
+  }, 60_000);
+
   test("by keyboard: Enter and Space open and shut a visit", async () => {
     const { context, page } = await newPage(1024, "dark");
     const visit = page.locator("tbody.nz-visit").first();

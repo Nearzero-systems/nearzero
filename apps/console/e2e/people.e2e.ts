@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
 import { resolve } from "node:path";
-import { $ } from "bun";
+import { $, SQL } from "bun";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
 import { type Stack, startStack } from "../test-support/stack.ts";
 
@@ -288,6 +288,29 @@ describe("people and access, end to end", () => {
     expect(await card.locator("[data-model-replace]").textContent()).toContain(
       "Saving replaces your OpenRouter key. The Agent then runs on OpenAI",
     );
+    // Check on the saved key keeps the new one being typed, and the provider it is for.
+    await page.locator("#nz-key-input-model").fill("sk-proj-typed-but-not-saved");
+    await card.getByRole("button", { name: "Check" }).click();
+    await toast(page, "couldn't be reached");
+    await page.waitForFunction(
+      () => document.querySelector("[data-key-check]")?.getAttribute("aria-disabled") !== "true",
+    );
+    expect(await page.locator("#nz-key-input-model").inputValue()).toBe(
+      "sk-proj-typed-but-not-saved",
+    );
+    expect(await page.locator("#nz-model-provider").inputValue()).toBe("openai");
+    await card.getByRole("button", { name: "Switch" }).waitFor();
+    // A model chosen before the list went missing stays chosen in the menu.
+    const db = new SQL(stack.env.DATABASE_URL as string);
+    await db`insert into workspace_settings
+        (workspace_id, agent_model, agent_model_provider, agent_model_saved_at)
+      select id, 'google/gemini-4-neon', 'openrouter', now() from workspace
+      on conflict (workspace_id) do update set agent_model = excluded.agent_model,
+        agent_model_provider = excluded.agent_model_provider,
+        agent_model_saved_at = excluded.agent_model_saved_at`;
+    await db.close();
+    await page.goto(`${stack.consoleUrl}/acme/dashboard/settings/api-keys`);
+    expect(await page.locator("#nz-agent-model").inputValue()).toBe("google/gemini-4-neon");
     const remove = card.getByRole("button", { name: "Remove" });
     await remove.click();
     await card.getByRole("button", { name: "Confirm remove" }).click();

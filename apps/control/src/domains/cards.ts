@@ -15,8 +15,8 @@ import {
   type TargetInfo,
   wildcardRecord,
 } from "./addresses.ts";
-import { type DnsCheck, dnsMessage, wildcardProbe } from "./dns-check.ts";
-import { dnsChecks, withoutHostnameOn } from "./hostnames.ts";
+import { type DnsCheck, dnsChecks, dnsMessage, wildcardProbe } from "./dns-check.ts";
+import { withoutHostnameOn } from "./hostnames.ts";
 import { detectProvider, providerSteps, recordTitle } from "./providers.ts";
 
 /**

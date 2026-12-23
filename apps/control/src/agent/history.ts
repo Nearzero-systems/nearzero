@@ -1,6 +1,6 @@
 import type { Db } from "../db/database.ts";
 import { type FileRow, newBudget, renderMessage, sessionFiles } from "./files.ts";
-import type { ModelInputs, ModelMessage, ToolCall } from "./provider/provider.ts";
+import type { ModelInputs, ModelMessage, ModelReasoning, ToolCall } from "./provider/provider.ts";
 import { clipMiddle } from "./servers/output.ts";
 import "./tables.ts";
 
@@ -16,6 +16,8 @@ export type ModelItem =
       role: "assistant";
       text: string;
       toolCalls: { id: string; name: string; arguments: string }[];
+      /** Kept for the actions of the turn in progress only: later turns don't need it. */
+      reasoning?: ModelReasoning;
     }
   | { role: "tool"; toolCallId: string; name: string; content: string }
   | { role: "note"; text: string }
@@ -53,6 +55,9 @@ export async function saveItem(
 const HISTORY_TURNS = 40;
 const HISTORY_CHARS = 400_000;
 
+/** What of an item counts toward the history's size: not the reasoning, which isn't sent again. */
+const spoken = (key: string, value: unknown) => (key === "reasoning" ? undefined : value);
+
 /** Keeps the newest whole turns that fit, so action calls and their results stay together. */
 function window(items: StoredItem[], currentTurnId: string): StoredItem[] {
   const order: string[] = [];
@@ -61,7 +66,7 @@ function window(items: StoredItem[], currentTurnId: string): StoredItem[] {
   const size = (ids: string[]) =>
     items
       .filter((entry) => ids.includes(entry.turnId))
-      .reduce((sum, entry) => sum + JSON.stringify(entry.item).length, 0);
+      .reduce((sum, entry) => sum + JSON.stringify(entry.item, spoken).length, 0);
   while (turns.length > 1 && turns[0] !== currentTurnId && size(turns) > HISTORY_CHARS)
     turns = turns.slice(1);
   const keep = new Set(turns);
@@ -165,6 +170,7 @@ export async function buildMessages(
         role: "assistant",
         content: item.text || null,
         ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
+        ...(item.reasoning && turnId === currentTurnId ? { reasoning: item.reasoning } : {}),
       };
     } else {
       let content = item.content;

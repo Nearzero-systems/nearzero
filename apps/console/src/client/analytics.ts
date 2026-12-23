@@ -120,6 +120,14 @@ function toggleVisit(row: HTMLElement): void {
   if (focused) (open ? head : summary)?.focus();
 }
 
+/** The visits standing open, by their first request, which stays the same as a visit grows. */
+function openVisits(): string[] {
+  return Array.from(
+    document.querySelectorAll<HTMLElement>("tbody[data-visit][data-open]"),
+    (body) => body.dataset.visit ?? "",
+  );
+}
+
 function openDrawer(row: HTMLElement): void {
   const dialog = document.querySelector<HTMLDialogElement>("[data-request-drawer]");
   if (!dialog) return;
@@ -510,8 +518,15 @@ export function initAnalytics(): void {
       if (refresh.getAttribute("aria-disabled") === "true") return;
       refresh.setAttribute("aria-disabled", "true");
       refresh.setAttribute("aria-busy", "true");
+      const opened = openVisits();
       try {
         await refreshPage();
+        for (const id of opened) {
+          const row = document.querySelector<HTMLElement>(
+            `tbody[data-visit="${CSS.escape(id)}"]:not([data-open]) > tr.nz-visit-row`,
+          );
+          if (row) toggleVisit(row);
+        }
       } finally {
         refresh.removeAttribute("aria-disabled");
         refresh.removeAttribute("aria-busy");

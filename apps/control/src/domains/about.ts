@@ -11,9 +11,18 @@ import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { removeRoute, upsertRoute } from "../routing/routes.ts";
 import { HOST_TARGET } from "../runners/hub.ts";
 import type { ControlServices } from "../services.ts";
-import { consoleAcmeEmail, consoleHostname, hostAddress } from "./addresses.ts";
-import { consoleHostnameFixed, loadSnapshots, pushCertificateContact } from "./certificates.ts";
-import { dnsChecks } from "./hostnames.ts";
+import {
+  consoleAcmeEmail,
+  consoleHostname,
+  hostAddress,
+  savedConsoleHostname,
+} from "./addresses.ts";
+import {
+  consoleHostnameFixed,
+  hostCertificateUntil,
+  pushCertificateContact,
+} from "./certificates.ts";
+import { dnsChecks } from "./dns-check.ts";
 import { consoleRecord, dropConsoleRecord, publishZones, zoneChecklist } from "./zones.ts";
 
 /**
@@ -41,7 +50,8 @@ const STATE_LABELS: Record<ConsoleAddressState, string> = {
 export const CONSOLE_DOMAIN_PAGE = "/dashboard/settings/domain";
 
 /**
- * `fresh` asks DNS again instead of using an answer from the last few seconds ("Check again").
+ * `fresh` asks DNS and the host's router again instead of using their last answers ("Check
+ * again").
  */
 export async function aboutAddress(
   services: ControlServices,
@@ -72,13 +82,9 @@ export async function aboutAddress(
     if (check?.status !== "points_here") state = "dns";
     else {
       warnings = check.warnings ?? [];
-      const snapshot = (await loadSnapshots(services, [HOST_TARGET])).get(HOST_TARGET);
-      const now = Date.now();
-      const valid = snapshot?.status?.certificates
-        .filter((cert) => cert.names.includes(hostname) && cert.notAfter > now)
-        .sort((a, b) => b.notAfter - a.notAfter)[0];
-      state = valid ? "ready" : "https_pending";
-      certificateExpires = valid ? new Date(valid.notAfter).toISOString() : null;
+      const until = await hostCertificateUntil(services, hostname, options.fresh === true);
+      state = until === null ? "https_pending" : "ready";
+      certificateExpires = until === null ? null : new Date(until).toISOString();
     }
   }
   // Only the zones the person was given (32.13).
@@ -128,8 +134,9 @@ export async function aboutAddress(
 }
 
 /**
- * Settings → Domain's "Check again" (spec 32.5): asks DNS for the console's hostname now, then
- * says where it stands, for the instance administrators who set the domain up.
+ * Settings → Domain's "Check again" (spec 32.5): asks DNS for the console's hostname now, and the
+ * host's router for its certificate, then says where it stands, for the instance administrators
+ * who set the domain up.
  */
 export async function checkConsoleAddress(services: ControlServices, actor: WorkspaceActor) {
   await actor.access.require("console-domain.configure");
@@ -224,9 +231,18 @@ export async function configurePublicDomain(
     throw new AppError("conflict", message, { fields: { hostname: message } });
   }
   // The installer's own console route serves a hostname chosen at install, so the routes made
-  // here for the one before go.
+  // here for one saved before go, unless links and servers may still use that one: a console that
+  // moved by the migration steps keeps answering on its old name.
+  const saved = await savedConsoleHostname(services);
+  const movedFrom =
+    host === services.domains.managementHostname &&
+    saved !== null &&
+    saved !== host &&
+    (await consoleHostnameFixed(services, saved))
+      ? saved
+      : null;
   if (host === services.domains.managementHostname) {
-    if (current && current !== host) {
+    if (saved && saved !== host && !movedFrom) {
       await removeRoute(services, HOST_TARGET, CONSOLE_RUNNER_ROUTE);
       await removeRoute(services, HOST_TARGET, CONSOLE_ROUTE);
     }
@@ -249,7 +265,7 @@ export async function configurePublicDomain(
     });
   }
   for (const [key, value] of [
-    ["console_hostname", host],
+    ["console_hostname", movedFrom ?? host],
     ["console_acme_email", input.email],
   ] as const) {
     await services.db

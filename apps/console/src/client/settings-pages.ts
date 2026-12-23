@@ -77,7 +77,8 @@ async function checkKey(button: HTMLElement): Promise<void> {
       {},
     );
     showToast(answer.message, { tone: answer.ok ? "success" : "error" });
-    await refreshPage();
+    // A new key being typed below stays.
+    await refreshPage({ keepTyped: true });
   } catch (error) {
     if (form) showFormError(form, asApiError(error).message);
   } finally {
@@ -186,7 +187,15 @@ async function saveAgentPolicies(form: HTMLFormElement): Promise<void> {
   }
 }
 
+/** The provider menu as it now stands: a browser going back, or a refresh, keeps what was picked. */
+function showPickedProvider(): void {
+  const select = document.querySelector<HTMLSelectElement>("select[data-model-provider]");
+  if (select && !select.selectedOptions[0]?.defaultSelected) showProvider(select);
+}
+
 export function initSettingsPages(): void {
+  document.addEventListener("astro:page-load", showPickedProvider);
+  window.addEventListener("pageshow", showPickedProvider);
   document.addEventListener("click", (event) => {
     const target = event.target as Element | null;
     const check = target?.closest<HTMLElement>("[data-key-check]");

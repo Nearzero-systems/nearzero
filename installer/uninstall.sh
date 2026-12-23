@@ -1115,7 +1115,7 @@ nzu_remove_security_updates() {
     systemctl stop "$unit.service" >/dev/null 2>&1 || true
   fi
   rm -f "/etc/systemd/system/$unit.timer" "/etc/systemd/system/$unit.service" \
-    /etc/apt/apt.conf.d/52nearzero-security-updates /etc/needrestart/conf.d/52nearzero.conf
+    /etc/apt/apt.conf.d/zz-nearzero-security-updates /etc/needrestart/conf.d/52nearzero.conf
   if nzu_has systemctl && [ -d /run/systemd/system ]; then
     systemctl daemon-reload >/dev/null 2>&1 || true
   fi

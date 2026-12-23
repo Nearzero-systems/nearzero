@@ -39,6 +39,10 @@ const servicesSchema = z.object({
       { error: "Send services as a list of { serviceId, label }." },
     )
     .max(200),
+  known: z
+    .array(z.string({ error: "Send known as a list of service ids." }).max(64))
+    .max(200)
+    .optional(),
 });
 
 function notFound(): never {
@@ -62,7 +66,7 @@ export function statusPageRoutes(services: ControlServices): Hono<AppEnv> {
   app.put("/status-page/services", async (c) => {
     const actor = await workspaceActorFor(c, services);
     const input = await readBody(c, servicesSchema);
-    return c.json(await setStatusServices(services, actor, input.services));
+    return c.json(await setStatusServices(services, actor, input.services, input.known));
   });
 
   app.put("/status-page/domain", async (c) => {

@@ -22,16 +22,18 @@ On by default (owner's decision, 2026-12-23):
 
 **On Debian and Ubuntu:**
 - unattended-upgrades is installed when it's missing.
-- Nearzero writes `/etc/apt/apt.conf.d/52nearzero-security-updates`, which comes after the system's own files and so wins over them:
+- Nearzero writes `/etc/apt/apt.conf.d/zz-nearzero-security-updates`. apt reads those files by name and the last one wins, so it wins over the system's own and over any numbered file the owner added:
   - package lists refresh and updates install once a day;
   - the server never restarts by itself (`Unattended-Upgrade::Automatic-Reboot "false"`);
   - Docker and what it runs on are never updated: docker-ce, docker-ce-cli, containerd.io, docker-buildx-plugin, docker-compose-plugin, docker-ce-rootless-extras, docker.io, containerd and runc.
+- Where apt's daily jobs were switched off (`APT::Periodic::Enable "0"`, or their timers disabled or masked), turning automatic installs on switches them on again.
 - Which updates install is the list unattended-upgrades already has: on Ubuntu the release's security updates, on Debian its security updates and point releases. Nearzero doesn't change that list.
 - Where needrestart is installed (Ubuntu), `/etc/needrestart/conf.d/52nearzero.conf` keeps it from restarting Docker, containerd and Nearzero's runner after an update.
 
 **On the dnf systems:**
 - Nearzero writes `/usr/local/lib/nearzero/security-updates` and a systemd service and timer, `nearzero-security-updates`. The timer runs once a day at 06:00 server time plus up to an hour at random, and catches up after the server was off.
-- It runs `dnf -y upgrade --security`, leaving out the same Docker packages (docker-ce, docker-ce-cli, docker-ce-rootless-extras, containerd.io, docker-buildx-plugin, docker-compose-plugin, moby-engine, containerd and runc).
+- It runs `dnf -y upgrade --security`, leaving out the same Docker packages (docker-ce, docker-ce-cli, docker-ce-rootless-extras, containerd.io, docker-buildx-plugin, docker-compose-plugin, docker, docker-cli, moby-engine, containerd and runc).
+- **On Amazon Linux** it adds `--releasever=latest`, and so does the check: a server there stays on the release it was made from, whose repositories never change, and fixes come only in later releases.
 
 **Turning them off:**
 - Debian and Ubuntu: the same file says `APT::Periodic::Unattended-Upgrade "0"`. Package lists still refresh daily, so the check stays current, and the no-restart and Docker rules stay.
@@ -39,7 +41,7 @@ On by default (owner's decision, 2026-12-23):
 
 **Restarts are never automatic.** When updates need a restart to take effect (a new kernel, say), the server says so (46.3), and the person restarts it when it suits them.
 
-**Uninstalling Nearzero** (`nearzero uninstall`, or deleting a server) removes the timer, the service and both files: the server goes back to its own update settings. unattended-upgrades stays installed.
+**Uninstalling Nearzero** (`nearzero uninstall`, or deleting a server) removes the timer, the service, its script and both files: the server goes back to its own update settings. unattended-upgrades stays installed.
 
 ## 46.3 What people see
 
@@ -47,7 +49,7 @@ On by default (owner's decision, 2026-12-23):
 - **Switch** "Install security updates automatically" with "Every day, from <system>'s own update sources. The server never restarts by itself and Docker is never updated, so apps keep running." People who may add and remove servers change it (the host: instance administrators); others see it read-only. Toasts: "Automatic security updates are on for <server>." and "Automatic security updates are off for <server>."
 - **Where it stands**, from the last check, one line each:
   - "Up to date", or "N security updates waiting" ("1 security update waiting") with up to 6 package names and "and N more".
-  - "N other updates available" ("1 other update available") when there are any. They aren't security fixes, so they wait for the person.
+  - "N other updates available" ("1 other update available") when there are any. They aren't security fixes, or they are Docker's, so they wait for the person.
   - "Restart needed to finish updates", and "Restart the server when it suits you: its apps stop for a minute or two. Use the provider's console, or run sudo reboot in Terminal."
   - "Updates last installed <time ago>", when the server says.
   - "Checked <time ago>" ("Checking…" while one runs, "Not checked yet" before the first) and **Check now**.
@@ -56,11 +58,12 @@ On by default (owner's decision, 2026-12-23):
   - While it runs the button says "Installing updates…" and is disabled; a window opened meanwhile follows it.
   - Then a toast: "Installed N updates on <server>." (N counts every package it changed, libraries pulled in included; "Nothing to install: <server> is up to date." when nothing was left), or "Updates on <server> failed: <its last line>". The output stays under "Show the output" until the next run.
 - **When a check can't run:** "Couldn't check <server>: <reason>", for example "its runner isn't connected", "the user deploy needs passwordless sudo", or "update its runner, then check again" (a runner too old to run scripts).
+- **When the tab can't be read** (Nearzero didn't answer): "Couldn't read <server>'s security updates: <reason>", with **Try again** in place of Check now. The switch isn't shown, since what it stands at isn't known.
 - **Unsupported systems** see only the line from 46.1.
 
 **The Servers page:** a card shows, beside its readiness badge, the first of these that applies:
 - "Restart needed";
-- "N security updates waiting", when automatic installs are off, or the updates have waited more than 2 days.
+- "N security updates waiting", when automatic installs are off, or one of them has waited more than 2 days (each package counts from the check that first found it).
 
 The line is the theme's warning colour, under the card's other lines, never cut short.
 
@@ -68,6 +71,10 @@ The line is the theme's warning colour, under the card's other lines, never cut 
 
 - A check only reads: the system, whether automatic installs are on, the security updates waiting and their packages, how many other updates wait, whether a restart is needed and which packages asked for it, and when updates last installed automatically.
 - It runs on the server through its runner, as root (`sudo -n` for a server set up as another user), so the Nearzero host is checked the same way.
+- **Automatic installs are on** when the setting says so and the jobs that carry it out are enabled too.
+- **Security updates on Debian and Ubuntu** are the packages whose newest version comes from a security source, and those whose newest version is an ordinary update with a security version, newer than the one installed, behind it: that one still installs.
+- **A restart is needed** when the system says so, or when a newer kernel of the running one's kind is installed. Kernels for other hardware (a Raspberry Pi has one for each board) don't count.
+- **When updates last installed** comes from the system's own log, which is in the server's time zone; it is shown in the visitor's.
 - **When:**
   - once a day for every ready server (6 hours after one that failed), from an hourly tick;
   - right after setup;
@@ -88,9 +95,10 @@ The line is the theme's warning colour, under the card's other lines, never cut 
 - On Debian and Ubuntu it first writes Nearzero's file when it isn't there, with the setting the server has, so Docker stays out even on a server never checked.
 - **Not before setup:** 409 "Set up <server> first: its security updates are checked once it's ready."
 - **One at a time per server:** 409 "Security updates are already being installed on <server>."
-- **Not during setup:** 409 "Setup is running on <server>. Try again when it ends."
+- **Not during setup:** 409 "Setup is running on <server>. Try again when it ends." An install that was waiting its turn when setup started waits for setup to end.
+- **Setup waits too:** it replaces the runner that installs the updates, so starting it while they install is refused with 409 "Security updates are already being installed on <server>."
 - **Time limit:** 30 minutes.
-- A check follows every run.
+- A check follows every run, one that failed or was cut off included.
 
 ## 46.6 API and audit
 
@@ -107,11 +115,14 @@ The line is the theme's warning colour, under the card's other lines, never cut 
   - The scripts match the system: apt, dnf, or nothing for the others.
   - The check's output reads into the view, for each system, including restart, other updates and an unreadable answer.
   - The first check of an undecided server turns them on; one turned off stays off.
-  - A second Update now while one runs is refused, and so is one during setup.
+  - A second Update now while one runs is refused, and so is one during setup, or setup during one.
+  - Which kernels ask for a restart: Debian, Ubuntu, Raspberry Pi, the Red Hat family and Amazon Linux names.
+  - A security fix behind a newer ordinary update counts; Docker's updates never count as security.
+  - The 2 days count from the package that has waited longest.
   - A member is refused changes, and a check of the host needs an instance administrator.
   - The restart notification is sent once.
-- **Real Debian (a container):**
-  - Turning on installs unattended-upgrades and writes the file. `apt-config` then shows daily installs, no restart and every Docker package left out.
+- **Real Debian and Ubuntu (containers):**
+  - Turning on installs unattended-upgrades and writes the file. `apt-config` then shows daily installs, no restart and every Docker package left out, also when a file of the owner's (`99local`) says otherwise.
   - Turning off sets installs to 0, even with the system's own file saying 1.
   - The check reads them as on and off, and says when only the system's own setting is there.
   - Update now runs unattended-upgrade and succeeds, and the check after it finds nothing waiting.

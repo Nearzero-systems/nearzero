@@ -81,6 +81,14 @@ export const SERVER_FILES = {
   ],
   systemdUnit: "/etc/systemd/system/nearzero-runner.service",
   openrcService: "/etc/init.d/nearzero-runner",
+  /** Automatic security updates (spec 46.2): the server goes back to its own settings. */
+  securityUnit: "nearzero-security-updates",
+  securityFiles: [
+    "/etc/systemd/system/nearzero-security-updates.timer",
+    "/etc/systemd/system/nearzero-security-updates.service",
+    "/etc/apt/apt.conf.d/zz-nearzero-security-updates",
+    "/etc/needrestart/conf.d/52nearzero.conf",
+  ],
   pidFile: "/run/nearzero-runner.pid",
 } as const;
 
@@ -122,13 +130,19 @@ export function removalScript(options: {
   setupPlugins?: readonly string[];
 }): string {
   const { folders, files, systemdUnit, openrcService, pidFile } = SERVER_FILES;
+  const { securityUnit, securityFiles } = SERVER_FILES;
   return `#!/bin/sh
 # Nearzero: removes the runner's service and files from this server (spec 32.10).
 exec </dev/null >/dev/null 2>&1
 sleep ${Math.max(0, Math.floor(options.delaySeconds))}
 if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
   systemctl disable --now nearzero-runner.service
+  systemctl disable --now ${securityUnit}.timer
+  systemctl stop ${securityUnit}.service
   rm -f ${systemdUnit}
+fi
+rm -f ${securityFiles.join(" ")}
+if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
   systemctl daemon-reload
 fi
 if [ -f ${openrcService} ]; then

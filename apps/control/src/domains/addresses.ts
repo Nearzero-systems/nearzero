@@ -136,9 +136,27 @@ export async function hostAddress(services: ControlServices): Promise<string | n
   return (await setting(services, "public_ipv4")) ?? services.runners.hostPublicIPv4;
 }
 
-/** The console's hostname: set under About Nearzero, else the install's. */
+/**
+ * The console's hostname: the install's, else the one saved in Settings → Domain. The install's
+ * comes first because moving the console to another name is done there (the install guide's
+ * migration steps): one saved in Settings before that keeps its routes, but is no longer the
+ * console's address.
+ */
 export async function consoleHostname(services: ControlServices): Promise<string | null> {
-  return (await setting(services, "console_hostname")) ?? services.domains.managementHostname;
+  return services.domains.managementHostname ?? (await savedConsoleHostname(services));
+}
+
+/** The hostname saved in Settings → Domain or onboarding, the console's own or one it moved from. */
+export async function savedConsoleHostname(services: ControlServices): Promise<string | null> {
+  return setting(services, "console_hostname");
+}
+
+/** Every hostname the console answers on: its own now, and one saved in Settings before a move. */
+export async function consoleHostnames(services: ControlServices): Promise<string[]> {
+  const names = [services.domains.managementHostname, await savedConsoleHostname(services)].filter(
+    (name): name is string => name !== null,
+  );
+  return [...new Set(names)];
 }
 
 /**

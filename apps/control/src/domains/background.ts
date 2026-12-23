@@ -80,6 +80,17 @@ export async function pushRouterAddress(services: ControlServices, target: strin
   );
 }
 
+/** Whether the host's router serves a hostname of Nearzero's own: the console's, a status page's. */
+async function hostServesOwnNames(services: ControlServices): Promise<boolean> {
+  if (await consoleHostname(services)) return true;
+  const page = await services.db
+    .selectFrom("status_page")
+    .select("workspace_id")
+    .where("hostname", "is not", null)
+    .executeTakeFirst();
+  return page !== undefined;
+}
+
 export async function runCheckCycle(services: ControlServices): Promise<void> {
   await ensureInstallZone(services).catch((error: unknown) =>
     services.log.warn("couldn't connect the install's DNS zone", { error }),
@@ -100,8 +111,9 @@ export async function runCheckCycle(services: ControlServices): Promise<void> {
     }),
   );
   const targets = [...new Set(rows.filter((row) => row.service_id).map((row) => row.target))];
-  // The console's own certificate (About Nearzero) lives on the host's router.
-  if (!targets.includes(HOST_TARGET) && (await consoleHostname(services)))
+  // The certificates of the console's own hostname and of status pages' domains live on the
+  // host's router.
+  if (!targets.includes(HOST_TARGET) && (await hostServesOwnNames(services)))
     targets.push(HOST_TARGET);
   // Every connected server's router hears its address as it is now (R3-10); that also checks
   // its holds again.

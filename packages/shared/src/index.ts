@@ -1,4 +1,5 @@
 export * from "./access.ts";
+export * from "./access-line.ts";
 export * from "./addresses.ts";
 export * from "./agent.ts";
 export * from "./agent-rules.ts";

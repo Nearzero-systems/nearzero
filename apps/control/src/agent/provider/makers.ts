@@ -9,18 +9,19 @@ import { ProviderError } from "./provider.ts";
  * own servers through the Agent's settings.
  */
 
-/** How one maker's OpenAI-compatible Chat Completions API differs from OpenAI's. */
+/** OpenAI's own Responses API. */
+export interface ResponsesSpec {
+  kind: "responses";
+  baseUrl: string;
+}
+
+/**
+ * A maker's OpenAI-compatible Chat Completions API. All of them read images and none reads PDFs
+ * there, so a PDF goes as its text.
+ */
 export interface CompatSpec {
   kind: "compat";
   baseUrl: string;
-  /** Newer OpenAI models refuse `max_tokens`. */
-  maxTokensField: "max_tokens" | "max_completion_tokens";
-  /** OpenAI's reasoning models refuse any temperature but their own, so none is sent there. */
-  temperature: boolean;
-  /** Takes images as `image_url` pieces. */
-  images: boolean;
-  /** Takes PDFs as `file` pieces with `file_data`. */
-  pdfs: boolean;
   /**
    * Gemini wants a thought signature on earlier action calls. The history kept here doesn't hold
    * the real one, so the call carries the value Google documents for history from elsewhere.
@@ -36,7 +37,7 @@ export interface AnthropicSpec {
   version: string;
 }
 
-export type MakerSpec = CompatSpec | AnthropicSpec;
+export type MakerSpec = ResponsesSpec | CompatSpec | AnthropicSpec;
 
 /** The same id in, the same id out, so an action call and its result still match. */
 const stableId = (prefix: string, id: string, length: number) =>
@@ -63,44 +64,23 @@ export const anthropicId = (id: string) =>
   /^[A-Za-z0-9_-]{1,100}$/.test(id) ? id : stableId("toolu_", id, 24);
 
 export const MAKERS: Record<ModelMakerId, MakerSpec> = {
-  openai: {
-    kind: "compat",
-    baseUrl: "https://api.openai.com/v1",
-    maxTokensField: "max_completion_tokens",
-    temperature: false,
-    images: true,
-    pdfs: true,
-    thoughtSignature: false,
-    toolCallId: openAiId,
-  },
+  openai: { kind: "responses", baseUrl: "https://api.openai.com/v1" },
   anthropic: { kind: "anthropic", baseUrl: "https://api.anthropic.com/v1", version: "2023-06-01" },
   google: {
     kind: "compat",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
-    maxTokensField: "max_tokens",
-    temperature: true,
-    images: true,
-    pdfs: false,
     thoughtSignature: true,
     toolCallId: openAiId,
   },
   xai: {
     kind: "compat",
     baseUrl: "https://api.x.ai/v1",
-    maxTokensField: "max_tokens",
-    temperature: true,
-    images: true,
-    pdfs: false,
     thoughtSignature: false,
     toolCallId: openAiId,
   },
   mistral: {
     kind: "compat",
     baseUrl: "https://api.mistral.ai/v1",
-    maxTokensField: "max_tokens",
-    temperature: true,
-    images: true,
-    pdfs: false,
     thoughtSignature: false,
     toolCallId: mistralId,
   },

@@ -18,6 +18,14 @@ import { toAnthropic } from "../../src/agent/provider/anthropic.ts";
 import { usableModels } from "../../src/agent/provider/check.ts";
 import { compatMessages, GEMINI_SKIP_SIGNATURE } from "../../src/agent/provider/compat.ts";
 import { type CompatSpec, keyProblem, MAKERS } from "../../src/agent/provider/makers.ts";
+import { contentText } from "../../src/agent/provider/openrouter.ts";
+import type {
+  ChatRequest,
+  ModelMessage,
+  ModelProvider,
+} from "../../src/agent/provider/provider.ts";
+import { toResponses } from "../../src/agent/provider/responses.ts";
+import { KeyedProvider, THINKING_ROOM_TOKENS } from "../../src/agent/provider/route.ts";
 import { configureAgent } from "../../src/agent/settings.ts";
 import type { ModelKeyKind } from "../../src/db/schema.ts";
 import { agentPolicyNamed } from "../../src/migration/labels.ts";
@@ -186,10 +194,102 @@ describe("conversations in each API's shape", () => {
     expect(google[0].tool_calls[0].extra_content).toEqual({
       google: { thought_signature: GEMINI_SKIP_SIGNATURE },
     });
+    // Gemini signs only the first of the calls it makes together.
+    const together = compatMessages(MAKERS.google as CompatSpec, [
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: ["a", "b"].map((id) => ({
+          id,
+          type: "function",
+          function: { name: "list_projects", arguments: "" },
+        })),
+      },
+      // biome-ignore lint/suspicious/noExplicitAny: the test reads the shape.
+    ]) as any[];
+    expect(together[0].tool_calls.map((call: object) => "extra_content" in call)).toEqual([
+      true,
+      false,
+    ]);
+    // OpenAI's Responses API: instructions apart, calls and results as items, PDFs as files.
+    const openai = toResponses([{ role: "system", content: "Rules." }, ...history], "gpt-6.2-sol");
+    expect(openai.instructions).toBe("Rules.");
     // biome-ignore lint/suspicious/noExplicitAny: the test reads the shape.
-    const openai = compatMessages(MAKERS.openai as CompatSpec, history) as any[];
-    expect(openai[0].tool_calls[0].id).toMatch(/^[A-Za-z0-9_-]{1,40}$/);
-    expect(openai[2].content).toHaveLength(2);
+    const items = openai.input as any[];
+    expect(items.map((item) => item.type ?? item.role)).toEqual([
+      "function_call",
+      "function_call_output",
+      "user",
+    ]);
+    expect(items[0].call_id).toMatch(/^[A-Za-z0-9_-]{1,40}$/);
+    expect(items[1].call_id).toBe(items[0].call_id);
+    expect(items[2].content).toEqual([
+      { type: "input_text", text: "Read this" },
+      { type: "input_file", filename: "a.pdf", file_data: "data:application/pdf;base64,AA" },
+    ]);
+  });
+
+  test("Anthropic: a conversation never ends with the Agent's own words", () => {
+    const { messages } = toAnthropic([
+      { role: "user", content: "Hi" },
+      { role: "assistant", content: "I was saying " },
+    ]);
+    expect(messages.map((message) => message.role)).toEqual(["user", "assistant", "user"]);
+  });
+
+  test("only the model that reasoned gets its reasoning back, before its action call", () => {
+    const history: ModelMessage[] = [
+      { role: "user", content: "List them" },
+      {
+        role: "assistant",
+        content: "Looking.",
+        reasoning: { model: "gpt-6.2-sol", items: [{ type: "reasoning", id: "rs_1" }] },
+        tool_calls: [
+          { id: "call_1", type: "function", function: { name: "list_projects", arguments: "{}" } },
+        ],
+      },
+      { role: "tool", tool_call_id: "call_1", content: "[]" },
+    ];
+    const types = (model: string, withReasoning?: boolean) =>
+      (toResponses(history, model, withReasoning).input as { type?: string; role?: string }[]).map(
+        (item) => item.type ?? item.role,
+      );
+    expect(types("gpt-6.2-sol")).toEqual([
+      "user",
+      "reasoning",
+      "assistant",
+      "function_call",
+      "function_call_output",
+    ]);
+    expect(types("gpt-6-luna")).not.toContain("reasoning");
+    expect(types("gpt-6.2-sol", false)).not.toContain("reasoning");
+  });
+
+  test("an answer sent as a list of pieces gives its words, not its thinking", () => {
+    expect(
+      contentText([
+        { type: "thinking", text: "Hmm" },
+        { type: "text", text: "Two " },
+        { type: "text", text: "projects." },
+      ]),
+    ).toBe("Two projects.");
+    expect(contentText("Plain")).toBe("Plain");
+    expect(contentText(null)).toBe("");
+  });
+
+  test("a short answer leaves the model room to think", async () => {
+    let asked: ChatRequest | null = null;
+    const inner = {
+      name: "Any",
+      complete: async (_key: string, request: ChatRequest) => {
+        asked = request;
+        return "Listing projects";
+      },
+    } as unknown as ModelProvider;
+    const keyed = new KeyedProvider(inner, "Any", () => {});
+    const options = { signal: new AbortController().signal, silenceMs: 1_000 };
+    await keyed.complete("k", { model: "m", messages: [], maxTokens: 24 }, options);
+    expect((asked as ChatRequest | null)?.maxTokens).toBe(24 + THINKING_ROOM_TOKENS);
   });
 });
 
@@ -207,7 +307,12 @@ type AnthropicReply =
   | { tool: { id: string; name: string; input: Record<string, unknown> } }
   | { status: number; type: string; message: string };
 
-/** Anthropic's Messages API and OpenAI's Chat Completions, as far as Nearzero uses them. */
+type OpenAiReply =
+  | { text: string }
+  | { tool: { id: string; name: string; input: Record<string, unknown> } }
+  | { failed: { code: string; message: string } };
+
+/** Anthropic's Messages API and OpenAI's Responses API, as far as Nearzero uses them. */
 class FakeMakers {
   readonly requests: MakerRequest[] = [];
   anthropicModels: { id: string; display_name: string }[] = [
@@ -219,6 +324,9 @@ class FakeMakers {
   /** Keys the makers take. */
   good = new Set(["sk-ant-good-key-0123", "sk-proj-good-key-0123"]);
   anthropic: AnthropicReply[] = [];
+  openai: OpenAiReply[] = [];
+  /** Refuses reasoning made with another account's key, as OpenAI does. */
+  refuseReasoning = false;
   #server: ReturnType<typeof Bun.serve> | null = null;
 
   get url(): string {
@@ -241,6 +349,8 @@ class FakeMakers {
   reset(): void {
     this.requests.length = 0;
     this.anthropic = [];
+    this.openai = [];
+    this.refuseReasoning = false;
     this.anthropicModels = [
       { id: "claude-sonnet-5-6", display_name: "Claude Sonnet 5.6" },
       { id: "claude-opus-5-6", display_name: "Claude Opus 5.6" },
@@ -397,18 +507,64 @@ class FakeMakers {
       return Response.json({ object: "list", data: this.openaiModels.map((id) => ({ id })) });
     }
     const body = JSON.parse(raw);
+    const refuse = (message: string) =>
+      Response.json({ error: { message, type: "invalid_request_error" } }, { status: 400 });
+    if (!url.pathname.endsWith("/responses")) {
+      return refuse("Function tools with reasoning_effort are not supported here.");
+    }
+    if (body.store !== false || body.messages || body.max_tokens) return refuse("Bad request.");
+    if (
+      this.refuseReasoning &&
+      body.input.some((item: { type?: string }) => item.type === "reasoning")
+    ) {
+      return refuse("The encrypted content could not be verified.");
+    }
     if (!body.stream) {
       return Response.json({
-        choices: [{ message: { role: "assistant", content: "Listing projects" } }],
+        output: [
+          { type: "reasoning", summary: [] },
+          { type: "message", content: [{ type: "output_text", text: "Listing projects" }] },
+        ],
       });
     }
-    const line = (value: unknown) => `data: ${JSON.stringify(value)}\n\n`;
-    const text = [
-      line({ choices: [{ delta: { content: "From " } }] }),
-      line({ choices: [{ delta: { content: "OpenAI." } }] }),
-      line({ choices: [{ delta: {}, finish_reason: "stop" }] }),
-      "data: [DONE]\n\n",
-    ].join("");
+    const reply = this.openai.shift() ?? { text: "From OpenAI." };
+    const events: Record<string, unknown>[] = [
+      { type: "response.created", response: {} },
+      { type: "response.output_item.added", output_index: 0, item: { type: "reasoning" } },
+      {
+        type: "response.output_item.done",
+        output_index: 0,
+        item: { type: "reasoning", id: "rs_1", summary: [], encrypted_content: "sealed" },
+      },
+    ];
+    if ("failed" in reply) {
+      events.push({ type: "response.failed", response: { error: reply.failed } });
+    } else if ("text" in reply) {
+      const half = Math.ceil(reply.text.length / 2);
+      events.push(
+        { type: "response.output_item.added", output_index: 1, item: { type: "message" } },
+        { type: "response.output_text.delta", output_index: 1, delta: reply.text.slice(0, half) },
+        { type: "response.output_text.delta", output_index: 1, delta: reply.text.slice(half) },
+        { type: "response.completed", response: {} },
+      );
+    } else {
+      const json = JSON.stringify(reply.tool.input);
+      const item = { type: "function_call", call_id: reply.tool.id, name: reply.tool.name };
+      events.push(
+        { type: "response.output_item.added", output_index: 1, item: { ...item, arguments: "" } },
+        {
+          type: "response.function_call_arguments.delta",
+          output_index: 1,
+          delta: json.slice(0, 1),
+        },
+        { type: "response.function_call_arguments.delta", output_index: 1, delta: json.slice(1) },
+        { type: "response.output_item.done", output_index: 1, item: { ...item, arguments: json } },
+        { type: "response.completed", response: {} },
+      );
+    }
+    const text = events
+      .map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+      .join("");
     return new Response(text, { headers: { "content-type": "text/event-stream" } });
   }
 }
@@ -646,11 +802,75 @@ describe("the Agent on a maker's own key (spec 19.10)", () => {
     const events = await follow(a.h, browser, sent.turn.id);
     expect(answerOf(events)).toBe("From OpenAI.");
     const turn = makers.requests.find(
-      (request) => request.path.endsWith("/chat/completions") && request.body.stream,
+      (request) => request.path.endsWith("/responses") && request.body.stream,
     );
     expect(turn?.headers.get("authorization")).toBe("Bearer sk-proj-good-key-0123");
     expect(turn?.body.model).toBe("gpt-6.2-sol");
     expect(turn?.body.temperature).toBeUndefined();
+    expect(turn?.body.instructions).toContain("Nearzero");
+  });
+
+  test("OpenAI takes actions while it reasons, and gets its reasoning back with the result", async () => {
+    const browser = await setUpNamedOwner(a.h);
+    await browser.put("/workspace/model-providers/openai", { key: "sk-proj-good-key-0123" });
+    makers.openai.push(
+      { tool: { id: "call_01", name: "list_projects", input: {} } },
+      { text: "You have no projects yet." },
+    );
+    const turns = () =>
+      makers.requests.filter(
+        (request) => request.path.endsWith("/responses") && request.body.stream,
+      );
+    const sent = await send(browser, "what projects do I have");
+    const events = await follow(a.h, browser, sent.turn.id);
+    expect(answerOf(events)).toBe("You have no projects yet.");
+    expect(events.find((event) => event.type === "turn.finished")?.data.state).toBe("finished");
+    const [first, second] = turns();
+    const tool = first?.body.tools.find((item: { name: string }) => item.name === "list_projects");
+    expect(tool).toMatchObject({ type: "function", strict: false });
+    expect(second?.body.input.slice(-3)).toMatchObject([
+      { type: "reasoning", encrypted_content: "sealed" },
+      { type: "function_call", call_id: "call_01", name: "list_projects" },
+      { type: "function_call_output", call_id: "call_01" },
+    ]);
+    // Titles leave room for the model to think first.
+    const title = makers.requests.find(
+      (request) => request.path.endsWith("/responses") && !request.body.stream,
+    );
+    expect(title?.body.max_output_tokens).toBeGreaterThan(4_000);
+
+    // The next question doesn't carry the old reasoning.
+    const next = await send(browser, "thanks, and now");
+    await follow(a.h, browser, next.turn.id);
+    expect(
+      turns()
+        .at(-1)
+        ?.body.input.some((item: { type?: string }) => item.type === "reasoning"),
+    ).toBe(false);
+  });
+
+  test("reasoning OpenAI can't read again is left out, and the answer goes on", async () => {
+    const browser = await setUpNamedOwner(a.h);
+    await browser.put("/workspace/model-providers/openai", { key: "sk-proj-good-key-0123" });
+    makers.refuseReasoning = true;
+    makers.openai.push(
+      { tool: { id: "call_01", name: "list_projects", input: {} } },
+      { text: "None yet." },
+    );
+    const sent = await send(browser, "what projects do I have");
+    const events = await follow(a.h, browser, sent.turn.id);
+    expect(answerOf(events)).toBe("None yet.");
+  });
+
+  test("a quota used up in the middle of an answer reads as out of credit", async () => {
+    const browser = await setUpNamedOwner(a.h);
+    await browser.put("/workspace/model-providers/openai", { key: "sk-proj-good-key-0123" });
+    makers.openai.push({
+      failed: { code: "insufficient_quota", message: "You exceeded your current quota." },
+    });
+    const sent = await send(browser, "hello there agent");
+    const events = await follow(a.h, browser, sent.turn.id);
+    expect(events.find((event) => event.type === "error")?.data.code).toBe("out_of_credits");
   });
 
   test("a refused key waits for a new one, naming the provider, and isn't called again", async () => {

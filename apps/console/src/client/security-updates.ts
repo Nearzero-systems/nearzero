@@ -29,6 +29,8 @@ export interface UpdatesContext {
 interface Follow {
   serverId: string;
   view: SecurityUpdatesView | null;
+  /** Why the view couldn't be read, until it is. */
+  failed: string | null;
   timer: number | undefined;
   /** Check now was clicked, so a failed check says so. */
   asked: boolean;
@@ -62,11 +64,15 @@ function packagesLine(names: string[], total: number): string {
   return more > 0 ? `${shown.join(", ")} ${SECURITY_UPDATES_TEXT.andMore(more)}` : shown.join(", ");
 }
 
-/** Paints the group from the server's view; null while it loads or when it can't be read. */
+/**
+ * Paints the group from the server's view; null while it loads, and with `failed` when it couldn't
+ * be read: then the switch goes, since what it stands at isn't known, and Try again takes its place.
+ */
 export function renderUpdates(
   root: HTMLElement,
   view: SecurityUpdatesView | null,
   context: UpdatesContext | null,
+  failed: string | null = null,
 ): void {
   const group = q(root, "[data-sd-updates]");
   if (!group) return;
@@ -75,7 +81,7 @@ export function renderUpdates(
   const unsupported = check?.unsupported ?? null;
 
   const controls = q(group, "[data-updates-controls]");
-  if (controls) controls.hidden = Boolean(unsupported);
+  if (controls) controls.hidden = Boolean(unsupported) || failed !== null;
   const toggle = q<HTMLInputElement>(group, "[data-updates-switch]");
   if (toggle) {
     toggle.checked = view?.automatic ?? true;
@@ -104,6 +110,7 @@ export function renderUpdates(
       lines.push(line(SECURITY_UPDATES_TEXT.lastInstalled(ago(check.lastInstalledAt)), "dim"));
   }
   const name = context?.name ?? "the server";
+  if (failed !== null) lines.push(line(SECURITY_UPDATES_TEXT.loadFailed(name, failed), "danger"));
   if (view?.checkError && !view.checking)
     lines.push(line(SECURITY_UPDATES_TEXT.checkFailed(name, view.checkError.message), "danger"));
   const run = view?.lastRun;
@@ -125,11 +132,13 @@ export function renderUpdates(
   }
   const checkButton = q<HTMLButtonElement>(group, "[data-updates-check]");
   if (checkButton) {
-    checkButton.hidden = !view || !setUp;
+    checkButton.hidden = failed === null && (!view || !setUp);
     checkButton.disabled = Boolean(view?.checking);
     checkButton.textContent = view?.checking
       ? SECURITY_UPDATES_TEXT.checking
-      : SECURITY_UPDATES_TEXT.checkNow;
+      : failed !== null
+        ? SECURITY_UPDATES_TEXT.tryAgain
+        : SECURITY_UPDATES_TEXT.checkNow;
     if (view?.checking) checkButton.setAttribute("aria-busy", "true");
     else checkButton.removeAttribute("aria-busy");
   }
@@ -227,11 +236,20 @@ export async function loadUpdates(
   root: HTMLElement,
   serverId: string,
   context: () => UpdatesContext | null,
+  options: { again?: boolean } = {},
 ): Promise<void> {
   stopUpdates();
-  current = { serverId, view: null, timer: undefined, asked: false, refreshed: false };
+  current = {
+    serverId,
+    view: null,
+    failed: null,
+    timer: undefined,
+    asked: false,
+    refreshed: false,
+  };
   const follow = current;
-  renderUpdates(root, null, context());
+  // Trying again keeps the button in place, busy, until the answer.
+  if (!options.again) renderUpdates(root, null, context());
   try {
     const { updates } = await callApi<{ updates: SecurityUpdatesView }>(
       "GET",
@@ -242,9 +260,8 @@ export async function loadUpdates(
     void refreshIfOld(root, context);
   } catch (error) {
     if (current !== follow) return;
-    renderUpdates(root, null, context());
-    const checked = q(root, "[data-updates-checked]");
-    if (checked) checked.textContent = asApiError(error).message;
+    follow.failed = asApiError(error).message;
+    renderUpdates(root, null, context(), follow.failed);
   }
 }
 
@@ -283,7 +300,7 @@ export function updatesTabShown(root: HTMLElement, context: () => UpdatesContext
 /** The server's readiness or the person's rights changed: paint again. */
 export function repaintUpdates(root: HTMLElement, context: UpdatesContext | null): void {
   if (current && context && current.serverId === context.serverId)
-    renderUpdates(root, current.view, context);
+    renderUpdates(root, current.view, context, current.failed);
 }
 
 export function stopUpdates(): void {
@@ -327,6 +344,12 @@ export function onUpdatesClick(
   const confirm = q(group, "[data-updates-confirm]");
 
   const checkButton = target.closest<HTMLButtonElement>("[data-updates-check]");
+  if (checkButton && !follow.view) {
+    void busy(root, checkButton, context, () =>
+      loadUpdates(root, follow.serverId, context, { again: true }),
+    );
+    return true;
+  }
   if (checkButton) {
     void busy(root, checkButton, context, async () => {
       try {

@@ -341,6 +341,45 @@ describe("a server's security updates (spec 46.3)", () => {
     }
   }, 120_000);
 
+  test("when they can't be read, the tab says so, shows no switch, and Try again reads them", async () => {
+    const { context, page } = await newPage("light", 1440);
+    try {
+      const reason = "The answer didn't come through.";
+      let asked = 0;
+      await page.route("**/api/v1/servers/*/security-updates", async (route) => {
+        asked += 1;
+        await route.fulfill({
+          status: 429,
+          json: { error: { code: "rate_limited", message: reason } },
+        });
+      });
+      await serversPage(page);
+      const dialog = await securityTab(page);
+      const line = dialog.locator("[data-updates-lines] p", {
+        hasText: SECURITY_UPDATES_TEXT.loadFailed("web-1", reason),
+      });
+      await line.waitFor();
+      expect(await dialog.locator("[data-updates-controls]").isHidden()).toBe(true);
+      const again = dialog.locator("[data-updates-check]");
+      expect((await again.textContent())?.trim()).toBe(SECURITY_UPDATES_TEXT.tryAgain);
+      await page.screenshot({ path: `${SHOTS}/unread-light-1440.png` });
+      const before = asked;
+      await again.click();
+      await page.waitForFunction(
+        () => !document.querySelector<HTMLButtonElement>("[data-updates-check]")?.disabled,
+      );
+      expect(asked).toBe(before + 1);
+      expect(await line.isVisible()).toBe(true);
+      await page.unroute("**/api/v1/servers/*/security-updates");
+      await again.click();
+      await dialog.locator("[data-updates-controls]").waitFor({ state: "visible" });
+      expect(await line.count()).toBe(0);
+      expect((await again.textContent())?.trim()).not.toBe(SECURITY_UPDATES_TEXT.tryAgain);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("in every theme at 375 and 1440px: nothing wider than the screen", async () => {
     for (const theme of THEMES) {
       for (const width of WIDTHS) {

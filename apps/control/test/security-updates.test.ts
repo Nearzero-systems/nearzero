@@ -1,7 +1,13 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { SECURITY_UPDATES_TEXT, securitySummaryText } from "@nearzero/shared";
+import { migrate } from "../src/db/migrate.ts";
+import { silentLogger } from "../src/log.ts";
 import { runView, STEP_ADDED_LATER } from "../src/server-setup/runs.ts";
 import { storedCheck } from "../src/server-setup/security-summary.ts";
+import SCRIPT from "../src/server-setup/security-updates.sh" with { type: "text" };
 import {
   checkDue,
   checkOf,
@@ -9,9 +15,11 @@ import {
   failureOf,
   modeFor,
   parseSecurityOutput,
+  recordOutput,
   securityRunnerScript,
   securityScript,
 } from "../src/server-setup/security-updates.ts";
+import { createTestDatabase, MIGRATIONS_DIR, type TestDatabase } from "./support/database.ts";
 
 /** Automatic security updates (spec 46): what the script prints, read back, and what it means. */
 
@@ -207,6 +215,160 @@ describe("the scripts", () => {
         "::nz::family apt\n::nz-doing::Installing the security updates\nUnpacking libc6\n::nz-note::Lists were old.\n::nz::done\n::nz-failed::1::x",
       ),
     ).toBe("Installing the security updates…\nUnpacking libc6\nLists were old.");
+  });
+});
+
+/** Runs a piece of the script on its own, with other commands standing in for the server's. */
+function runPiece(pieces: string[], after: string, swap: [string, string][] = []): string {
+  let script = "set -euo pipefail\n";
+  for (const name of pieces) {
+    const from = SCRIPT.indexOf(`\n${name}() {`) + 1;
+    expect(from).toBeGreaterThan(0);
+    script += SCRIPT.slice(from, SCRIPT.indexOf("\n}\n", from) + 3);
+  }
+  for (const [a, b] of swap) script = script.replaceAll(a, b);
+  const result = Bun.spawnSync(["bash", "-c", `${script}\n${after}`]);
+  expect(result.stderr.toString()).toBe("");
+  return result.stdout.toString().trim();
+}
+
+describe("whether a newer kernel waits for a restart (46.4)", () => {
+  function newer(running: string, ...others: string[]): string {
+    const root = mkdtempSync(join(tmpdir(), "nz-kernels-"));
+    try {
+      mkdirSync(join(root, "boot"));
+      for (const name of [running, ...others]) {
+        mkdirSync(join(root, "modules", name), { recursive: true });
+        writeFileSync(join(root, "boot", `vmlinuz-${name}`), "");
+      }
+      return runPiece(
+        ["nz_kernel_newer"],
+        `uname() { echo '${running}'; }\nif nz_kernel_newer; then echo "$nz_kernel_new"; else echo none; fi`,
+        [
+          ["dir=/lib/modules", `dir='${root}/modules'`],
+          ["/boot/", `${root}/boot/`],
+        ],
+      );
+    } finally {
+      rmSync(root, { recursive: true });
+    }
+  }
+  test("Debian and Ubuntu", () => {
+    expect(newer("6.8.0-51-generic", "6.8.0-9-generic")).toBe("none");
+    expect(newer("6.8.0-51-generic", "6.8.0-100-generic")).toBe("6.8.0-100-generic");
+    expect(newer("6.12.43+deb13-amd64", "6.12.41+deb13-amd64")).toBe("none");
+    expect(newer("6.12.41+deb13-amd64", "6.12.41+deb13+1-amd64")).toBe("6.12.41+deb13+1-amd64");
+  });
+  test("a Raspberry Pi's kernels for other boards don't count", () => {
+    expect(newer("6.6.51+rpt-rpi-2712", "6.6.51+rpt-rpi-v8")).toBe("none");
+    expect(newer("6.6.51+rpt-rpi-2712", "6.6.62+rpt-rpi-2712", "6.6.62+rpt-rpi-v8")).toBe(
+      "6.6.62+rpt-rpi-2712",
+    );
+  });
+  test("the Red Hat family, whose first kernel has a shorter version", () => {
+    const first = "4.18.0-553.el8_10.x86_64";
+    const later = "4.18.0-553.5.1.el8_10.x86_64";
+    expect(newer(later, first)).toBe("none");
+    expect(newer(first, later)).toBe(later);
+    expect(newer("5.14.0-362.8.1.el9_3.x86_64", "5.14.0-427.13.1.el9_4.x86_64")).toBe(
+      "5.14.0-427.13.1.el9_4.x86_64",
+    );
+    expect(newer("6.1.112-124.190.amzn2023.x86_64", "6.1.115-126.197.amzn2023.x86_64")).toBe(
+      "6.1.115-126.197.amzn2023.x86_64",
+    );
+  });
+});
+
+describe("what a check of Debian or Ubuntu counts (46.4)", () => {
+  test("a fix behind a newer ordinary update counts; Docker is for the person", () => {
+    const out = runPiece(
+      ["nz_apt_hidden", "nz_apt_check"],
+      [
+        'nz_out() { printf "::nz::%s\\n" "$*"; }',
+        "nz_has() { return 1; }; nz_systemd() { return 1; }; nz_apt_timers() { return 0; }",
+        "nz_apt_installed() { return 0; }; nz_restart_from_kernel() { :; }; nz_pkg_busy() { return 1; }",
+        "stat() { date +%s; }",
+        `apt-config() { echo "uu='1' all='1'"; }`,
+        "apt-get() { cat <<'EOF'",
+        "Inst openssl [3.0.13-0ubuntu3.4] (3.0.13-0ubuntu3.6 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])",
+        "Inst curl [8.5.0-2ubuntu10.1] (8.5.0-2ubuntu10.7 Ubuntu:24.04/noble-updates [amd64])",
+        "Inst vim [9.1.0-1] (9.1.0-2 Ubuntu:24.04/noble-updates [amd64])",
+        "Inst containerd.io [1.7.1-1] (1.7.2-1 Docker:noble [amd64])",
+        "Inst docker.io [26.1] (27.5 Ubuntu:24.04/noble-security [amd64])",
+        "Conf openssl (3.0.13-0ubuntu3.6 Ubuntu:24.04/noble-updates [amd64])",
+        "EOF",
+        "}",
+        "apt-cache() { cat <<'EOF'",
+        "      curl | 8.5.0-2ubuntu10.7 | http://archive.ubuntu.com/ubuntu noble-updates/main amd64 Packages",
+        "      curl | 8.5.0-2ubuntu10.6 | http://security.ubuntu.com/ubuntu noble-security/main amd64 Packages",
+        "      curl | 8.5.0-2ubuntu10 | http://archive.ubuntu.com/ubuntu noble/main amd64 Packages",
+        "       vim | 9.1.0-0 | http://security.ubuntu.com/ubuntu noble-security/main amd64 Packages",
+        "EOF",
+        "}",
+        // Stands in for dpkg --compare-versions A gt B.
+        'dpkg() { [ "$2" != "$4" ] && [ "$(printf "%s\\n%s\\n" "$2" "$4" | sort -V | tail -n 1)" = "$2" ]; }',
+        "NZ_APT_KEEP='docker-ce docker.io containerd runc'; NZ_APT_CONF=/nowhere; nz_lists_max_age=600",
+        "nz_apt_check",
+      ].join("\n"),
+    );
+    const read = parseSecurityOutput(out);
+    expect(read.waitingPackages).toEqual(["openssl", "curl"]);
+    expect(read).toMatchObject({ waiting: 2, other: 3, automatic: true, managed: false });
+  });
+});
+
+describe("how long updates have waited (46.3)", () => {
+  let base: TestDatabase;
+  beforeAll(async () => {
+    base = await createTestDatabase();
+    await migrate(base.db, { directory: MIGRATIONS_DIR });
+  }, 120_000);
+  afterAll(async () => {
+    await base.drop();
+  }, 60_000);
+
+  test("counts from the package that waits longest, not from the first day any waited", async () => {
+    const services = { db: base.db, log: silentLogger };
+    const target = "8a3c1f52-4b8e-4d0a-9f2e-1b7c6d5e4f30";
+    const record = (...names: string[]) =>
+      recordOutput(
+        services,
+        target,
+        parseSecurityOutput(
+          [
+            "::nz::family apt",
+            "::nz::automatic on",
+            ...names.map((name) => `::nz::securitypkg ${name}`),
+            `::nz::security ${names.length}`,
+            "::nz::restart no",
+            "::nz::done",
+          ].join("\n"),
+        ),
+        null,
+      );
+    const since = async () =>
+      (
+        await base.db
+          .selectFrom("security_updates")
+          .select("waiting_since")
+          .where("target", "=", target)
+          .executeTakeFirstOrThrow()
+      ).waiting_since?.getTime() ?? null;
+    await record("openssl", "curl");
+    const first = (await since()) as number;
+    await Bun.sleep(20);
+    await record("curl", "vim");
+    expect(await since()).toBe(first);
+    await Bun.sleep(20);
+    // curl was installed: vim came with the second check.
+    await record("vim");
+    const second = (await since()) as number;
+    expect(second).toBeGreaterThan(first);
+    await Bun.sleep(20);
+    await record("bash");
+    expect((await since()) as number).toBeGreaterThan(second);
+    await record();
+    expect(await since()).toBeNull();
   });
 });
 

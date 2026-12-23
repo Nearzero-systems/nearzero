@@ -1,4 +1,5 @@
 import { navigate, type TransitionBeforePreparationEvent } from "astro:transitions/client";
+import { keepsTyping } from "./api.ts";
 import { closeOpenSheets, openDialog } from "./dialogs.ts";
 import { addFloating } from "./layers.ts";
 import { takePrefetched } from "./prefetch.ts";
@@ -7,7 +8,8 @@ import { showToast } from "./toasts.ts";
 /**
  * In-app navigation (spec 21.7). Astro's client router fetches the next page and swaps it in
  * without a full reload. Around it:
- * - the page being left stays exactly as it is (full brightness) and takes no clicks;
+ * - the page being left stays exactly as it is (full brightness) and takes no clicks, unless it
+ *   is only being redrawn under someone who is typing on it;
  * - a 2px bar runs along the top: to 85% over 2.4s, then it fills and fades;
  * - a page that hasn't loaded after 25 seconds stops waiting and offers Retry;
  * - a prefetched copy of the page is used when there is a fresh one;
@@ -153,7 +155,7 @@ export function initNavigation(): void {
     const href = preparation.to.href;
     closeOpenSheets();
     startProgress();
-    lockPage();
+    if (!keepsTyping(preparation.to)) lockPage();
 
     const prefetched =
       !preparation.formData && preparation.navigationType !== "traverse"

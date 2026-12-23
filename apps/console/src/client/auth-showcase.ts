@@ -27,6 +27,9 @@ const FIRST_STEP_PAUSE = 450;
 const WORD_GAP = 45;
 const HOLD = 4600;
 
+/** The picture is drawn from this width up (auth.css). */
+const drawn = window.matchMedia("(min-width: 1024px)");
+
 const started = new WeakSet<HTMLElement>();
 
 export function initAuthShowcase(): void {
@@ -270,10 +273,13 @@ class Player {
   }
 
   /** Waits, then says whether the picture is still on the page. */
-  private wait(ms: number): Promise<boolean> {
-    return new Promise((resolve) => {
-      window.setTimeout(() => resolve(this.show.isConnected), ms);
-    });
+  /** Waits, and longer while the window is too narrow for the picture: nothing moves unseen. */
+  private async wait(ms: number): Promise<boolean> {
+    await new Promise((resolve) => window.setTimeout(resolve, ms));
+    if (!drawn.matches && this.show.isConnected) {
+      await new Promise((resolve) => drawn.addEventListener("change", resolve, { once: true }));
+    }
+    return this.show.isConnected;
   }
 }
 

@@ -11,6 +11,8 @@ The owner's requests after the status page: the Agent should not depend on OpenR
 - A key that looks like another provider's (for example `sk-ant-` while OpenAI is chosen) is refused with "This looks like an Anthropic key. Choose Anthropic above."
 - **The model:** Automatic, or one model from the fetched list. Automatic is Claude Sonnet 5.6 on OpenRouter (or the instance's default model when the operator set one), and on a direct provider the first of Nearzero's recommended models for that provider that the key offers, else the first model listed. A chosen model that the provider no longer lists falls back to Automatic, and Settings says so.
 - **When the key stops working mid-use:** a refused key or an empty account makes the turn wait for an owner or admin as before (19.10), naming the provider. When no listed model can be used, the Agent says "<Provider> doesn't offer a model the Agent can use with this workspace's key. An owner or admin can check the key, or choose another provider, in Settings → API keys."
+- **Each provider's own API:** OpenRouter, Google, xAI and Mistral through their OpenAI-compatible chat API; Anthropic through its Messages API; OpenAI through its Responses API, since its newest models refuse tools together with reasoning on the older one. Nothing is stored at OpenAI: what a model reasoned comes back encrypted and goes along with the results of the actions it asked for, within the same turn.
+- **Reasoning has its own room:** providers count what a model thinks against the answer's length, so a turn asks for 4,096 tokens more than the answer may have, and a model that thinks first isn't cut off before it answers.
 - Titles and follow-up suggestions use the same provider: OpenRouter's small default model, or the provider's recommended small model.
 - Audit: `keys.model-saved` (provider, and the provider it replaced), `keys.model-removed`, `agent.model-chosen` (provider and model, or "automatic"). Keys never appear in the audit log.
 
@@ -18,9 +20,9 @@ The owner's requests after the status page: the Agent should not depend on OpenR
 
 One card, **Agent model**, replaces the OpenRouter card. Owners and admins only, as before.
 - Pills: "Required", and the key's state: Not set up, Ready, Key refused, Out of credit, Add it again (the install's secret changed), No model.
-- **The saved key** (when there is one): the provider, the masked key, "Added <date> by <person>", "Last used <when>", **Check** (checks the key again and fetches the list again) and **Remove** (asks first; the Agent stops answering until a key is added).
+- **The saved key** (when there is one): the provider, the masked key, "Added <date> by <person>", "Last used <when>", **Check** (checks the key again and fetches the list again; a new key being typed below stays) and **Remove** (asks first; the Agent stops answering until a key is added).
 - **Adding or changing:** a provider dropdown, the key field (its placeholder is that provider's key shape, such as `sk-ant-…`), and **Add key**, **Replace** (same provider) or **Switch** (another provider). Under them, where to get a key for the chosen provider, with a link. Choosing another provider while a key is saved shows "Saving replaces your <provider> key. The Agent then runs on <new provider>, and its models are fetched from there."
-- **The model:** a dropdown with "Automatic (<model>)" and the fetched models by name (the id is added when two names are the same), and **Save**. Under it: "<N> models from <provider> that can take actions, fetched <date>. Check fetches the list again." (or "<provider>'s model list couldn't be fetched yet. Check fetches it again.") and "The Agent uses <model>, chosen <date> by <person>." or "The Agent uses <model>, picked automatically." When the chosen model is gone: "<provider> no longer offers the model you chose, so the Agent uses Automatic's. Choose another model."
+- **The model:** a dropdown with "Automatic (<model>)" and the fetched models by name (the id is added when two names are the same), and **Save**. Under it: "<N> models from <provider> that can take actions, fetched <date>. Check fetches the list again." (or "<provider>'s model list couldn't be fetched yet. Check fetches it again.", with the model chosen still in the menu, so Save keeps it) and "The Agent uses <model>, chosen <date> by <person>." or "The Agent uses <model>, picked automatically." When the chosen model is gone: "<provider> no longer offers the model you chose, so the Agent uses Automatic's. Choose another model."
 - Toasts: "Saved. <Provider> took the key and offers <N> models the Agent can use.", "Saved. The Agent now runs on <Provider>; the <old provider> key was removed.", "Saved. OpenRouter couldn't be reached to check it; it's checked the first time the Agent uses it.", "The Agent now uses <model>.", "The Agent now picks its model: <model>.", "Key removed".
 - The Firecrawl and Resend cards are unchanged.
 
@@ -52,7 +54,7 @@ Changes to 42.5:
 
 ## 48.7 The sign-in picture
 
-The console in the right half (45.1) is drawn 1.2 times larger than a plain fit, never above its own size: its chat column gives up the room, so nothing is cut at the edge and its text reads at close to the console's own size.
+The console in the right half (45.1) is drawn 1.2 times larger than a plain fit, never above its own size: its chat column gives up the room, so nothing is cut at the edge and its text reads at close to the console's own size. Below 1024px, where it isn't drawn, it doesn't play.
 
 ## Acceptance
 

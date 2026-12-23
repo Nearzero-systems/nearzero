@@ -2,6 +2,7 @@
 import { type PublicStatusPage, STATUS_PAGE_TEXT } from "@nearzero/shared";
 import StatusDocument from "../../layouts/StatusDocument.astro";
 import { statusByHost, statusBySlug } from "../../lib/public-status.ts";
+import { agentPath } from "../../lib/routes.ts";
 import { statusView } from "../../lib/status-view.ts";
 
 // The public status page (spec 47.1): at /status/<address name>, and at / on the page's own
@@ -9,6 +10,9 @@ import { statusView } from "../../lib/status-view.ts";
 // that names none, is a 404: the console's own at its address, a plain one on the page's domain.
 const name = Astro.params.name ?? "";
 const host = name === "_own" ? Astro.locals.statusHost : undefined;
+// A workspace whose address is "status" from before it was reserved: its dashboard's own address
+// reads as this page's. No status page is named "dashboard" (reserved too).
+if (name === "dashboard") return Astro.redirect(agentPath("status"));
 let page: PublicStatusPage | null = null;
 try {
   page = host ? await statusByHost(host) : await statusBySlug(name);

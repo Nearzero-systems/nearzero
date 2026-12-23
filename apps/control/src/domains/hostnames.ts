@@ -31,7 +31,7 @@ import { HOST_ROUTE_REFUSAL, hostRouteRefusal } from "../service-runtime/host-mo
 import type { ControlServices } from "../services.ts";
 import {
   automaticParent,
-  consoleHostname,
+  consoleHostnames,
   describeTarget,
   describeTargets,
   hostnameRouteKey,
@@ -48,7 +48,7 @@ import {
   uploadsFor,
 } from "./certificates.ts";
 import { effectiveDefault } from "./defaults.ts";
-import { CachedChecks, type DnsCheck, proxiedNote } from "./dns-check.ts";
+import { type DnsCheck, dnsChecks, proxiedNote } from "./dns-check.ts";
 import { publishZones, zoneForHost } from "./zones.ts";
 
 /**
@@ -328,18 +328,7 @@ export function kickTarget(services: ControlServices, target: string): void {
     .catch(() => {});
 }
 
-// ---- DNS checks, once per process
-
-const checksByServices = new WeakMap<ControlServices, CachedChecks>();
-
-export function dnsChecks(services: ControlServices): CachedChecks {
-  let checks = checksByServices.get(services);
-  if (!checks) {
-    checks = new CachedChecks(() => services.domains.dns);
-    checksByServices.set(services, checks);
-  }
-  return checks;
-}
+// ---- DNS checks
 
 async function storeCheck(db: Db, id: string, check: DnsCheck): Promise<void> {
   await db
@@ -549,8 +538,7 @@ export async function reservedReason(
   services: ControlServices,
   host: string,
 ): Promise<string | null> {
-  const consoleHost = await consoleHostname(services);
-  if (consoleHost && host === consoleHost) return reservedHostnameMessage(host);
+  if ((await consoleHostnames(services)).includes(host)) return reservedHostnameMessage(host);
   // A status page's own domain serves only that page (spec 47.2).
   const statusPage = await services.db
     .selectFrom("status_page")

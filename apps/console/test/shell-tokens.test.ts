@@ -54,7 +54,7 @@ describe("command colours (spec 45.5)", () => {
       "text:~/.ssh/authorized_keys",
       "operator:||",
       "command:printf",
-      "string:'%s\\n'",
+      "string:'\\n%s\\n'",
       "string:'ssh-ed25519 AAAAC3Nza maya'\\''s laptop'",
       "operator:>>",
       "text:~/.ssh/authorized_keys",

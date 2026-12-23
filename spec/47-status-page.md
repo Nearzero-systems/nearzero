@@ -6,11 +6,11 @@ The owner's request after 1.4.7: one public status page per workspace, for the p
 
 A page of its own, in Nearzero's look, light or dark as the visitor's device prefers. It uses no cookies and loads nothing from other sites. In order:
 - **Title**: the page's title (the workspace's name to start with), with "Status" under it.
-- **Overall line**: "All services are up", "1 service is down" or "N services are down", or "No data yet" before the first checks.
+- **Overall line**: "All services are up", "1 service is down" or "N services are down", "No data for 1 service" or "No data for N services" when none is down and some can't be told, or "No data yet" before the first checks.
 - **Each service**, in the order chosen:
   - its name (the label given, or the service's name);
   - "Up", "Down" or "No data yet";
-  - "99.98% up over the last 90 days" (two decimals, never rounded up to 100% while there was downtime);
+  - "99.98% up over the last 90 days" (two decimals, never rounded up to 100% while there was downtime). Minutes with no data count neither as up nor as down, also inside a downtime;
   - one bar per day for 90 days. Green has no downtime, amber was down less than an hour in all, red an hour or more, grey has no data. Hovering or focusing a bar says "Dec 21: no downtime", "Dec 21: down 12 minutes" or "Dec 21: no data".
 - **Recent downtime**, the last 14 days, newest first:
   - "Website was down for 12 minutes", with "Dec 21, 14:02 to 14:14" and the cause ("Answered 502", "No answer in 10 seconds", "Its container isn't running");
@@ -48,7 +48,8 @@ A page of its own, in Nearzero's look, light or dark as the visitor's device pre
   - A **Label** field, empty for the service's own name.
   - Up and down buttons to reorder, and **Remove**.
   - **Add services** opens a list of the workspace's apps, databases and Compose services, grouped by project and environment, with search. Previews aren't offered.
-  - Changes save at once, with a toast. A label saves when the field is left.
+  - Changes save at once, with a toast. A label saves when the field is left. Quick changes one after another all count, and what is typed elsewhere on the page and not saved stays.
+  - When someone else changed the list since the page was opened, nothing is saved and the list shows as it is now: "The services on the status page changed since this page was opened. Here they are now: make your change again."
   - No services yet: "No services on the status page yet / Add the services your users rely on. Nearzero checks each one every minute."
 - A service on the page is checked from the moment it is added, published or not, so the page has history when it goes live.
 - Removing a service from the page drops its history there. Deleting a service removes it from the page.
@@ -58,17 +59,17 @@ A page of its own, in Nearzero's look, light or dark as the visitor's device pre
 Every minute, for each service on a status page:
 - **A service with an address** (an app's hostname, or a Compose service's): Nearzero asks its first address that has HTTPS (or its first address, when none does yet).
   - `GET https://<hostname><path>`, waiting at most 10 seconds and not following redirects.
-  - User agent `Nearzero-Status/<version> (+https://nearzero.dev)`.
+  - User agent `Nearzero-Status/<version> (+https://nearzero.dev; <mark>)`. The mark is made from the install's secret and the hostname, so nobody can hide their own requests from Analytics by sending the same words.
   - **Up:** any answer below 500.
   - **Down:** a 5xx answer ("Answered 502"), no answer in 10 seconds ("No answer in 10 seconds"), a refused connection ("Connection refused"), a certificate that fails ("Its certificate isn't valid") or a name that doesn't resolve ("Its address doesn't resolve").
 - **A service without an address** (databases, workers): what its server's runner last reported.
   - **Up:** its live containers all run and none is unhealthy.
-  - **Down:** "Its container isn't running" or "Its container is unhealthy".
+  - **Down:** "Its container isn't running" or "Its container is unhealthy". A Compose stack is down when any of its containers stopped with an error; one that ran to its end (a migration) is done.
 - **No data:**
-  - a service that was never deployed;
+  - a service no deploy of which has succeeded yet: its first deploy still running, or failed, isn't downtime;
   - a server whose runner isn't connected;
   - a minute in which every address check failed before getting any answer, when those addresses are on two or more servers. Nearzero then assumes its own connection failed, not every app at once. When they are all on one server, that server is down, and so are they.
-- **Downtime starts on the second down check in a row**, from the first one's time, so a single slow answer isn't downtime. It ends at the first up check.
+- **Downtime starts on the second down check in a row**, from the first one's time, so a single slow answer isn't downtime. Two down checks with no data, or missed minutes, between them aren't in a row. It ends at the first up check.
 - **Downtime is kept for 90 days.** Status checks never show in Analytics or the request log.
 - **Notification:** a new event, **Service down or back up**:
   - "<service> is down: <cause>" when downtime starts;
@@ -83,7 +84,7 @@ Every minute, for each service on a status page:
   - `PUT /status-page`: title, address name, published;
   - `PUT /status-page/domain` and `DELETE /status-page/domain`;
   - `POST /status-page/domain/check`;
-  - `PUT /status-page/services`, the full ordered list `[{ serviceId, label }]`.
+  - `PUT /status-page/services`, the full ordered list `[{ serviceId, label }]`, with the ids the page was opened with (`known`): a list that changed since is a 409.
 - **Public, no sign-in:** `GET /public/status/:name` and `GET /public/status-by-host/:host`. Both answer only for a published page.
 - **Audit:** `status-page.changed`, `status-page.domain-changed` and `status-page.services-changed`.
 - **Rights:** a new action `status-page.manage`, for owners and admins. Members don't see the menu item, and the API answers them with the standard refusal.
@@ -98,7 +99,8 @@ Every minute, for each service on a status page:
   - The runner's report decides services without an address.
   - Uptime and the day bars come out right across midnight and before the first check.
   - Notifications are sent once per start and end.
-  - The status check's requests are left out of Analytics.
+  - The status check's requests are left out of Analytics, and a request that only copies its user agent isn't.
+  - A list changed by someone else in the meantime is refused.
   - Members are refused, and the domain refuses a hostname already in use.
 - **Browser:**
   - Owners see the menu item and set the page up: publish, title, address, add services, label, reorder, remove.

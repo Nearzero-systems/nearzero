@@ -145,7 +145,7 @@ Chosen so the product keeps its look and behavior while every structural layer i
 | Router | Traefik v3 with its file provider, written by the runner | The certificate behavior in [10](10-domains-and-certificates.md) is defined in its terms |
 | Builders | Railpack, Nixpacks, Cloud Native Buildpacks (`pack`), Dockerfile with BuildKit, a static file server image | The builder list in [06](06-applications.md) 6.4 |
 | Backups | rclone for S3-compatible storage, called by the runner | Works with every listed provider |
-| Model provider | OpenRouter's OpenAI-compatible HTTP API, called directly; each direct provider's own API (Anthropic's Messages API, the OpenAI-compatible APIs of the others) | [19](19-agent.md) 19.10, [48](48-model-providers-and-console-polish.md) 48.1 |
+| Model provider | OpenRouter's OpenAI-compatible HTTP API, called directly; each direct provider's own API (Anthropic's Messages API, OpenAI's Responses API, the OpenAI-compatible APIs of the others) | [19](19-agent.md) 19.10, [48](48-model-providers-and-console-polish.md) 48.1 |
 | Lint and format | Biome | One tool, fast |
 | End-to-end tests | Bun test runner driving real installs in Docker-in-Docker hosts and real VMs, browser checks with Playwright | [26](26-build-plan.md) 26.3 |
 

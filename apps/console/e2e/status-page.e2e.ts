@@ -330,6 +330,69 @@ describe("the status page (spec 47)", () => {
     }
   }, 180_000);
 
+  test("quick changes all count, and what's typed elsewhere stays", async () => {
+    const { context, page } = await consolePage("light", 1440);
+    const row = (name: string) => page.locator(`[data-sp-service="${services[name]}"]`);
+    try {
+      await settings(page);
+      await page.locator("#nz-sp-title").fill("A title being written");
+      // A label left by clicking a button: both the label and the click count, however long the
+      // button is held while the label saves.
+      await row("checkout-api").locator("[data-sp-label-input]").fill("Checkout  API");
+      await row("checkout-api").locator('[data-sp-move="down"]').click({ delay: 600 });
+      await page
+        .locator("[data-sp-service]")
+        .first()
+        .and(page.locator(`[data-sp-service="${services.website}"]`))
+        .waitFor();
+      await page
+        .locator(`[data-sp-service="${services["checkout-api"]}"][data-sp-label="Checkout API"]`)
+        .waitFor();
+      expect(await page.locator("#nz-sp-title").inputValue()).toBe("A title being written");
+      // Another label is typed while the first is being saved: it stays, with the cursor.
+      await row("checkout-api").locator("[data-sp-label-input]").fill("API");
+      await row("checkout-api").locator("[data-sp-label-input]").press("Enter");
+      await row("website").locator("[data-sp-label-input]").focus();
+      await page.keyboard.press("End");
+      await page.keyboard.type(" and shop", { delay: 60 });
+      await page
+        .locator(`[data-sp-service="${services["checkout-api"]}"][data-sp-label="API"]`)
+        .waitFor();
+      expect(await row("website").locator("[data-sp-label-input]").inputValue()).toBe(
+        "Website and shop",
+      );
+      expect(
+        await page.evaluate(() => (document.activeElement as HTMLElement | null)?.id ?? ""),
+      ).toBe(`nz-sp-label-${services.website}`);
+      await page.keyboard.press("Escape");
+      // A page opened before someone else's change can't undo it: it says so and shows the list.
+      await api.call("PUT", "/status-page/services", {
+        services: [
+          { serviceId: services.website, label: "Website" },
+          { serviceId: services["checkout-api"], label: null },
+          { serviceId: services.cache, label: null },
+        ],
+      });
+      await row("checkout-api").locator("[data-sp-remove]").click();
+      await toast(page, STATUS_PAGE_TEXT.servicesChanged);
+      await row("cache").waitFor();
+      await expect(rowNames(page)).resolves.toEqual(["website", "checkout-api", "cache"]);
+      expect(await page.locator("#nz-sp-title").inputValue()).toBe("A title being written");
+      // Removed, the keyboard goes on from the service beside it.
+      await row("cache").locator("[data-sp-remove]").click();
+      await row("cache").waitFor({ state: "detached" });
+      await row("checkout-api").locator("[data-sp-remove]:focus").waitFor();
+      await row("checkout-api").locator('[data-sp-move="up"]').click();
+      await page
+        .locator("[data-sp-service]")
+        .first()
+        .and(page.locator(`[data-sp-service="${services["checkout-api"]}"]`))
+        .waitFor();
+    } finally {
+      await context.close();
+    }
+  }, 180_000);
+
   test("the checks find them up; history shows as bars and recent downtime", async () => {
     // Wait for a check: the runner says the containers run.
     const deadline = Date.now() + 150_000;
@@ -468,6 +531,10 @@ describe("the status page (spec 47)", () => {
       expect(`${path} ${answer.status}`).toBe(`${path} 404`);
       expect(answer.body).not.toContain("Sign in");
     }
+    // A workspace named "status" before the word was reserved still has its dashboard.
+    const dashboard = await fetch(`${stack.consoleUrl}/status/dashboard`, { redirect: "manual" });
+    expect(dashboard.headers.get("location")).toBe("/status/dashboard/agent");
+    expect((await onDomain("/status/dashboard")).status).toBe(404);
     // Unpublished: the domain shows nothing at all.
     await sql((db) => db`update status_page set published = false`);
     await Bun.sleep(31_000);

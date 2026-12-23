@@ -11,9 +11,13 @@ import type {
   StreamOptions,
 } from "./provider.ts";
 import { ProviderError } from "./provider.ts";
+import { readEvents } from "./sse.ts";
 
-/** Anthropic needs a cap on every answer; used when the caller sets none. */
-export const ANTHROPIC_DEFAULT_MAX_TOKENS = 16_384;
+/**
+ * Anthropic needs a cap on every answer; used when the caller sets none. Its newest models think
+ * before they answer, and the thinking counts toward it.
+ */
+export const ANTHROPIC_DEFAULT_MAX_TOKENS = 32_000;
 
 const CACHE = { type: "ephemeral" } as const;
 
@@ -130,10 +134,10 @@ export function toAnthropic(messages: ModelMessage[]): {
   if (out[0]?.role === "assistant") {
     out.unshift({ role: "user", content: [{ type: "text", text: "(continuing)" }] });
   }
-  // An answer begun by the assistant may not end in white space.
-  const final = out[out.length - 1];
-  const lastBlock = final?.role === "assistant" ? final.content[final.content.length - 1] : null;
-  if (lastBlock?.type === "text") lastBlock.text = lastBlock.text.trimEnd() || "…";
+  // Nor may it end with the Agent: the newest models refuse to go on from an answer already begun.
+  if (out[out.length - 1]?.role === "assistant") {
+    out.push({ role: "user", content: [{ type: "text", text: "(continue)" }] });
+  }
   return { system: system.join("\n\n"), messages: out };
 }
 
@@ -180,50 +184,10 @@ const STOP_REASON: Record<string, string> = {
   refusal: "content_filter",
 };
 
-/** Server-sent events from a response body: one { event, data } per blank-line separated block. */
-async function* readEvents(
-  body: ReadableStream<Uint8Array>,
-  watch: { touch(): void; silent: boolean },
-  signal: AbortSignal,
-): AsyncIterable<{ event: string; data: string }> {
-  const reader = body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  const parse = (block: string) => {
-    let event = "message";
-    const data: string[] = [];
-    for (const line of block.split("\n")) {
-      if (line.startsWith("event:")) event = line.slice(6).trim();
-      else if (line.startsWith("data:")) data.push(line.slice(5).replace(/^ /, ""));
-    }
-    return data.length ? { event, data: data.join("\n") } : null;
-  };
-  for (;;) {
-    let chunk: Awaited<ReturnType<typeof reader.read>>;
-    try {
-      chunk = await reader.read();
-    } catch (error) {
-      throw failure(error, watch, signal);
-    }
-    if (chunk.done) break;
-    watch.touch();
-    buffer += decoder.decode(chunk.value, { stream: true }).replace(/\r\n/g, "\n");
-    let cut = buffer.indexOf("\n\n");
-    while (cut >= 0) {
-      const event = parse(buffer.slice(0, cut));
-      buffer = buffer.slice(cut + 2);
-      cut = buffer.indexOf("\n\n");
-      if (event) yield event;
-    }
-  }
-  const tail = parse(buffer.trim());
-  if (tail) yield tail;
-}
-
 /**
  * Anthropic's own Messages API, called with the workspace's Anthropic key (spec 19.10). Thinking
- * isn't asked for: it would have to be sent back with its signature on every later turn, which
- * the conversation kept here doesn't hold.
+ * isn't asked for, and what the newest models think on their own isn't kept: Anthropic takes the
+ * conversation without it.
  */
 export class AnthropicProvider implements ModelProvider {
   readonly name = "Anthropic";
@@ -238,7 +202,7 @@ export class AnthropicProvider implements ModelProvider {
     const plain = toAnthropic(request.messages);
     const { system, messages } = withAnthropicCache(plain.system, plain.messages, !stream);
     const tools =
-      request.tools && request.tools.length > 0 && request.toolChoice !== "none"
+      request.tools && request.tools.length > 0
         ? request.tools.map((tool) => ({
             name: tool.function.name,
             description: tool.function.description,
@@ -251,7 +215,10 @@ export class AnthropicProvider implements ModelProvider {
       max_tokens: request.maxTokens ?? ANTHROPIC_DEFAULT_MAX_TOKENS,
       ...(system ? { system } : {}),
       messages,
-      ...(tools.length > 0 ? { tools, tool_choice: { type: "auto" } } : {}),
+      // Told not to act, the model still needs the list: the conversation holds earlier actions.
+      ...(tools.length > 0
+        ? { tools, tool_choice: { type: request.toolChoice === "none" ? "none" : "auto" } }
+        : {}),
       ...(stream ? { stream: true } : {}),
     });
   }

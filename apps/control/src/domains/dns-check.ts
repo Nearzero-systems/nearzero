@@ -1,4 +1,5 @@
 import { inRange, proxyOf } from "@nearzero/shared";
+import type { ControlServices } from "../services.ts";
 import { type DnsLookup, LookupError } from "./settings.ts";
 
 /**
@@ -306,4 +307,16 @@ export class CachedChecks {
   forget(name: string): void {
     for (const key of this.#checks.keys()) if (key.startsWith(`${name}|`)) this.#checks.delete(key);
   }
+}
+
+const checksByServices = new WeakMap<ControlServices, CachedChecks>();
+
+/** The install's DNS checks, once per process. */
+export function dnsChecks(services: ControlServices): CachedChecks {
+  let checks = checksByServices.get(services);
+  if (!checks) {
+    checks = new CachedChecks(() => services.domains.dns);
+    checksByServices.set(services, checks);
+  }
+  return checks;
 }

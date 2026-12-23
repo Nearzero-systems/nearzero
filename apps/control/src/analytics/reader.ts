@@ -38,6 +38,7 @@ export class AccessLogReader {
   #size = 0;
   #syncedAt = 0;
   #syncing: Promise<void> | null = null;
+  #leaveOut: (entry: RequestEntry) => boolean = () => false;
   /** The first read reached back to the 32 MB limit (older requests aren't counted). */
   limited = false;
 
@@ -82,8 +83,13 @@ export class AccessLogReader {
     }
   }
 
-  async sync(hub: Pick<RunnerHub, "command">, force = false): Promise<void> {
-    if (!force && Date.now() - this.#syncedAt < SYNC_EVERY_MS) return;
+  /** `leaveOut` says which requests never count: the status page's own checks (spec 47.4). */
+  async sync(
+    hub: Pick<RunnerHub, "command">,
+    leaveOut: (entry: RequestEntry) => boolean = () => false,
+  ): Promise<void> {
+    if (Date.now() - this.#syncedAt < SYNC_EVERY_MS) return;
+    this.#leaveOut = leaveOut;
     this.#syncing ??= this.#read(hub).finally(() => {
       this.#syncing = null;
       this.#syncedAt = Date.now();
@@ -152,7 +158,7 @@ export class AccessLogReader {
     // The host's ids stay as they were; a server's start with its id, so no two logs share one.
     const id = `${fileId.replace(/[^0-9]/g, "")}-${offset}`;
     const entry = parseAccessLine(line, this.#serverId ? `${this.#serverId}-${id}` : id);
-    if (!entry) return;
+    if (!entry || this.#leaveOut(entry)) return;
     entry.serverId = this.#serverId;
     this.#held.push({ entry, offset, key: lineKey(line) });
   }

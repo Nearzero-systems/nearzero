@@ -9,24 +9,31 @@ import {
 } from "bun:test";
 import {
   checkStatusSlug,
+  downMs,
   duplicateHostnameMessage,
-  isStatusCheckAgent,
+  overallText,
+  overallTone,
   parseAccessLine,
+  type RequestEntry,
   STATUS_CAUSES,
   STATUS_PAGE_TEXT,
+  statusCheckAgent,
   statusDays,
   uptimePercent,
 } from "@nearzero/shared";
 import { type DnsLookup, LookupError } from "../src/domains/settings.ts";
 import { HOST_TARGET } from "../src/runners/hub.ts";
+import { SecretBox } from "../src/security/secret-box.ts";
 import { defaultObjects } from "../src/services.ts";
 import {
   checkAll,
+  noAnswerCause,
   type ProbeOutcome,
   probe,
   runnerResult,
   runStatusChecks,
 } from "../src/status-page/checks.ts";
+import { ownStatusCheck, statusCheckMark } from "../src/status-page/mark.ts";
 import { statusRouteKey } from "../src/status-page/page.ts";
 import { FakeRunner } from "./support/fake-runner.ts";
 import {
@@ -148,9 +155,63 @@ describe("rules (47.1, 47.2)", () => {
         StartUTC: new Date().toISOString(),
         "request_User-Agent": agent,
       });
-    expect(isStatusCheckAgent("Nearzero-Status/1.4.7 (+https://nearzero.dev)")).toBe(true);
-    expect(parseAccessLine(line("Nearzero-Status/1.4.7 (+https://nearzero.dev)"), "r1")).toBeNull();
-    expect(parseAccessLine(line("Mozilla/5.0"), "r2")).not.toBeNull();
+    const services = { secrets: new SecretBox("an install secret for this test") };
+    const own = (agent: string) =>
+      ownStatusCheck(services)(parseAccessLine(line(agent), "r1") as RequestEntry);
+    const mark = statusCheckMark(services, "shop.example.com");
+    expect(own(statusCheckAgent("1.4.7", mark))).toBe(true);
+    expect(own("Mozilla/5.0")).toBe(false);
+    // Only the check knows the host's mark: a visitor can't stay out of Analytics by its name.
+    expect(own("Nearzero-Status/1.4.7 (+https://nearzero.dev)")).toBe(false);
+    expect(own(statusCheckAgent("1.4.7", statusCheckMark(services, "other.example.com")))).toBe(
+      false,
+    );
+  });
+
+  test("a stretch nobody checked inside downtime isn't downtime", () => {
+    const HOUR = 60 * 60_000;
+    const now = Date.now();
+    const service = {
+      firstCheckedAt: now - 10 * HOUR,
+      // Down for 5 hours, of which nobody looked for 4.
+      downtimes: [{ from: now - 6 * HOUR, to: now - 1 * HOUR, cause: "Answered 502" }],
+      gaps: [{ from: now - 5.5 * HOUR, to: now - 1.5 * HOUR }],
+    };
+    expect(downMs(service, now - 24 * HOUR, now, now)).toBe(1 * HOUR);
+    // 6 hours were checked, 1 of them down.
+    expect(uptimePercent(service, now)).toBe(83.33);
+  });
+
+  test("a day with no checks at all is grey, though a downtime spans it", () => {
+    const noon = new Date();
+    noon.setHours(12, 0, 0, 0);
+    const now = noon.getTime();
+    const at = (back: number, hour: number) => {
+      const day = new Date(now);
+      day.setDate(day.getDate() - back);
+      day.setHours(hour, 0, 0, 0);
+      return day.getTime();
+    };
+    const days = statusDays(
+      {
+        firstCheckedAt: at(3, 0),
+        downtimes: [{ from: at(2, 22), to: at(0, 1), cause: "Connection refused" }],
+        gaps: [{ from: at(2, 23), to: at(0, 0) }],
+      },
+      now,
+      4,
+    );
+    expect(days.map((day) => day.tone)).toEqual(["up", "major", "nodata", "major"]);
+  });
+
+  test("the overall line never says all is up while some have no data", () => {
+    const of = (...states: ("up" | "down" | "nodata")[]) => states.map((state) => ({ state }));
+    expect(overallText(of("up", "up"))).toBe("All services are up");
+    expect(overallText(of("up", "nodata"))).toBe("No data for 1 service");
+    expect(overallText(of("up", "nodata", "nodata"))).toBe("No data for 2 services");
+    expect(overallTone(of("up", "nodata"))).toBe("nodata");
+    expect(overallText(of("nodata", "down"))).toBe("1 service is down");
+    expect(overallText(of("nodata"))).toBe("No data yet");
   });
 });
 
@@ -172,28 +233,46 @@ describe("one check (47.4)", () => {
     });
     try {
       const url = `http://127.0.0.1:${server.port}/`;
-      expect(await probe(url)).toEqual({ answered: true, status: 200 });
-      expect(agent).toMatch(/^Nearzero-Status\/\S+ \(\+https:\/\/nearzero\.dev\)$/);
+      expect(await probe(url, "m4rk")).toEqual({ answered: true, status: 200 });
+      expect(agent).toMatch(/^Nearzero-Status\/\S+ \(\+https:\/\/nearzero\.dev; m4rk\)$/);
       // Redirects aren't followed: a 301 is an answer.
       status = 301;
-      expect(await probe(url)).toEqual({ answered: true, status: 301 });
+      expect(await probe(url, "m4rk")).toEqual({ answered: true, status: 301 });
       status = 404;
-      expect(await probe(url)).toEqual({ answered: true, status: 404 });
+      expect(await probe(url, "m4rk")).toEqual({ answered: true, status: 404 });
       status = 503;
-      const down = await probe(url);
+      const down = await probe(url, "m4rk");
       expect(down).toEqual({ answered: true, status: 503 });
       status = 0;
-      expect(await probe(url, 300)).toEqual({ answered: false, cause: STATUS_CAUSES.timeout });
+      expect(await probe(url, "m4rk", 300)).toEqual({
+        answered: false,
+        cause: STATUS_CAUSES.timeout,
+      });
     } finally {
       server.stop(true);
     }
     const closed = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("") });
     const port = closed.port;
     closed.stop(true);
-    expect(await probe(`http://127.0.0.1:${port}/`)).toEqual({
+    expect(await probe(`http://127.0.0.1:${port}/`, "m4rk")).toEqual({
       answered: false,
       cause: STATUS_CAUSES.refused,
     });
+    // Bun calls a name that doesn't resolve a refused connection; the page says which it was.
+    expect(await probe("http://no-such-app.invalid/", "m4rk")).toEqual({
+      answered: false,
+      cause: STATUS_CAUSES.dns,
+    });
+  });
+
+  test("a certificate for other names is a certificate problem, though it lists DNS names", () => {
+    expect(
+      noAnswerCause({
+        code: "ERR_TLS_CERT_ALTNAME_INVALID",
+        message:
+          "Hostname/IP does not match certificate's altnames: Host: a.example.com. is not in the cert's altnames: DNS:b.example.com",
+      }),
+    ).toBe(STATUS_CAUSES.certificate);
   });
 
   test("no address: what the runner last reported", () => {
@@ -233,6 +312,18 @@ describe("one check (47.4)", () => {
         "s1",
       ),
     ).toEqual({ state: "down", cause: STATUS_CAUSES.notRunning });
+    // A Compose stack with one container that stopped with an error is down; one that ran to its
+    // end (a migration) is done. An app's older stopped container means nothing.
+    const stack = (status: string) =>
+      runners(true, [container("running", "Up 2 hours"), container("exited", status)]);
+    expect(runnerResult(stack("Exited (1) 3 minutes ago"), "svc", "s1", "compose")).toEqual({
+      state: "down",
+      cause: STATUS_CAUSES.notRunning,
+    });
+    expect(runnerResult(stack("Exited (0) 3 minutes ago"), "svc", "s1", "compose").state).toBe(
+      "up",
+    );
+    expect(runnerResult(stack("Exited (1) 3 minutes ago"), "svc", "s1").state).toBe("up");
     expect(runnerResult(runners(true, [container("running", "Up", "other")]), "svc", "s1")).toEqual(
       { state: "down", cause: STATUS_CAUSES.notRunning },
     );
@@ -594,6 +685,114 @@ describe("the page, its checks and its notifications", () => {
     });
     expect(some.results.get(web)).toEqual({ state: "up", cause: null });
     expect(some.results.get(api)).toEqual({ state: "down", cause: STATUS_CAUSES.timeout });
+  });
+
+  test("a first deploy that runs or failed isn't downtime; a later one's is checked", async () => {
+    await onPage(web);
+    const row = (status: string) => [{ id: web, kind: "redis", server_id: null, status }];
+    const down = { probe: async (): Promise<ProbeOutcome> => ({ answered: true, status: 502 }) };
+    for (const status of ["idle", "deploying", "failed"]) {
+      const first = await checkAll(h.services, row(status), down);
+      expect(first.results.get(web)).toEqual({ state: "nodata", cause: null });
+    }
+    const service = await h.test.db
+      .selectFrom("service")
+      .select(["project_id", "environment_id"])
+      .where("id", "=", web)
+      .executeTakeFirstOrThrow();
+    await h.test.db
+      .insertInto("deployment")
+      .values({
+        workspace_id: workspaceId,
+        service_id: web,
+        project_id: service.project_id,
+        environment_id: service.environment_id,
+        service_kind: "redis",
+        service_name: "web",
+        app_name: "web",
+        project_name: "storefront",
+        environment_name: "production",
+        server_name: "Nearzero host",
+        status: "not_running",
+        trigger: "manual",
+      })
+      .execute();
+    const later = await checkAll(h.services, row("failed"), down);
+    expect(later.results.get(web)).toEqual({ state: "down", cause: "Answered 502" });
+  });
+
+  test("two downs with no data between them aren't two in a row; downtime keeps its cause", async () => {
+    await onPage(web);
+    const start = new Date(Date.now() - 60 * MINUTE);
+    const at = (minute: number) => new Date(start.getTime() + minute * MINUTE);
+    const service = async () => (await owner.get("/status-page")).body.services[0];
+    const check = (minute: number, status: number) =>
+      runStatusChecks(h.services, {
+        now: at(minute),
+        probe: async () => ({ answered: true, status }),
+      });
+    const setStatus = (status: "idle" | "running") =>
+      h.test.db.updateTable("service").set({ status }).where("id", "=", web).execute();
+    await check(0, 200);
+    await check(1, 502);
+    // A minute with nothing to check…
+    await setStatus("idle");
+    await check(2, 502);
+    await setStatus("running");
+    // …so this is the first down again.
+    await check(3, 502);
+    expect((await service()).state).not.toBe("down");
+    await check(4, 502);
+    expect(await service()).toMatchObject({ state: "down", cause: "Answered 502" });
+    // Minutes nobody checked start the count over too, and downtime gets its cause back.
+    await setStatus("idle");
+    await check(5, 502);
+    await setStatus("running");
+    await check(6, 503);
+    expect(await service()).toMatchObject({ state: "down", cause: "Answered 502" });
+    await check(7, 200);
+    await check(8, 502);
+    await check(20, 502);
+    expect((await service()).state).toBe("up");
+  });
+
+  test("a list from a page opened before someone else's change is refused", async () => {
+    await onPage(web, api);
+    // Opened when only web was on the page.
+    const stale = await owner.put("/status-page/services", {
+      services: [{ serviceId: db, label: null }],
+      known: [web],
+    });
+    expect(stale.status).toBe(409);
+    expect(stale.body.error.message).toBe(STATUS_PAGE_TEXT.servicesChanged);
+    const kept = await owner.get("/status-page");
+    expect(kept.body.services.map((item: { name: string }) => item.name)).toEqual(["web", "api"]);
+    const fresh = await owner.put("/status-page/services", {
+      services: [{ serviceId: api, label: "API" }],
+      known: [api, web],
+    });
+    expect(fresh.status).toBe(200);
+    expect(fresh.body.services.map((item: { name: string }) => item.name)).toEqual(["api"]);
+  });
+
+  test("the public page never waits on DNS, and names its own domain once that has HTTPS", async () => {
+    await onPage(web);
+    await owner.put("/status-page", { published: true });
+    await owner.put("/status-page/domain", { hostname: "status.example.org" });
+    const real = h.services.domains.dns;
+    h.services.domains.dns = {
+      ...noDns,
+      resolve4: () => new Promise(() => {}),
+    };
+    try {
+      const page = await h.browser().get("/public/status/acme-inc");
+      expect(page.status).toBe(200);
+      expect(page.body.page.url).toBe("https://console.example.com/status/acme-inc");
+      const own = await h.browser().get("/public/status-by-host/status.example.org");
+      expect(own.body.page.url).toBe("https://status.example.org");
+    } finally {
+      h.services.domains.dns = real;
+    }
   });
 
   test("deleting a service takes it off the page", async () => {

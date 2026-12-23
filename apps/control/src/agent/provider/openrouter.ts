@@ -68,10 +68,19 @@ async function readError(response: Response): Promise<ProviderError> {
   return errorFor(response.status, detail, retryAfter(response));
 }
 
+/** An answer's content: words, or a list of pieces (Mistral's models that reason send one). */
+export type ChatContent = string | { type?: string; text?: string }[] | null | undefined;
+
+/** The words of an answer; its reasoning pieces are left out. */
+export function contentText(content: ChatContent): string {
+  if (!Array.isArray(content)) return content ?? "";
+  return content.map((part) => (part.type === "text" ? (part.text ?? "") : "")).join("");
+}
+
 interface StreamDelta {
   choices?: {
     delta?: {
-      content?: string | null;
+      content?: ChatContent;
       tool_calls?: {
         index?: number;
         id?: string;
@@ -127,7 +136,8 @@ export async function* readChatStream(
       }
       for (const choice of parsed.choices ?? []) {
         const delta = choice.delta;
-        if (delta?.content) yield { type: "text", delta: delta.content };
+        const text = contentText(delta?.content);
+        if (text) yield { type: "text", delta: text };
         for (const call of delta?.tool_calls ?? []) {
           yield {
             type: "tool_call",
@@ -161,7 +171,11 @@ function carriesPdf(request: ChatRequest): boolean {
 function body(request: ChatRequest, stream: boolean): string {
   return JSON.stringify({
     model: request.model,
-    messages: request.messages,
+    messages: request.messages.map((message) => {
+      if (message.role !== "assistant" || !message.reasoning) return message;
+      const { reasoning: _, ...plain } = message;
+      return plain;
+    }),
     stream,
     // OpenRouter's file parser, named, so a PDF never falls to the paid OCR by default (G4-10).
     ...(request.pdfEngine && carriesPdf(request)
@@ -282,11 +296,11 @@ export class OpenRouterProvider implements ModelProvider {
       if (!response.ok) throw await readError(response);
       try {
         const parsed = (await response.json()) as {
-          choices?: { message?: { content?: string | null } }[];
+          choices?: { message?: { content?: ChatContent } }[];
           error?: { code?: number; message?: string };
         };
         if (parsed.error) throw errorFor(parsed.error.code ?? 502, parsed.error.message ?? "");
-        return parsed.choices?.[0]?.message?.content ?? "";
+        return contentText(parsed.choices?.[0]?.message?.content);
       } catch (error) {
         throw failure(error, watch, options.signal);
       }

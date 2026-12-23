@@ -113,6 +113,12 @@ const sharedNames = new Set(
     .filter((name, index, names) => names.indexOf(name) !== index),
 );
 const modelChoice = models?.model;
+// The model chosen stays in the menu when the provider's list couldn't be read, so saving the form
+// doesn't quietly go back to Automatic.
+const unlisted =
+  modelChoice?.choice && !listedModels.some((model) => model.id === modelChoice.choice?.id)
+    ? [modelChoice.choice]
+    : [];
 const modelOptions = modelChoice
   ? [
       {
@@ -120,7 +126,7 @@ const modelOptions = modelChoice
         label: modelChoice.automatic ? `Automatic (${modelChoice.automatic.name})` : "Automatic",
         selected: modelChoice.choice === null,
       },
-      ...listedModels.map((model) => ({
+      ...[...unlisted, ...listedModels].map((model) => ({
         value: model.id,
         label: sharedNames.has(model.name) ? `${model.name} (${model.id})` : model.name,
         selected: model.id === modelChoice.choice?.id,

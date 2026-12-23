@@ -6,12 +6,12 @@ import type {
 import type { ControlServices } from "../services.ts";
 import { describeTarget, type TargetInfo, wildcardRecord } from "./addresses.ts";
 import { checkWildcard } from "./cards.ts";
+import { dnsChecks } from "./dns-check.ts";
 import {
   assignAutomatic,
   automaticBase,
   composeServicesOf,
   composeWebService,
-  dnsChecks,
   dropRoute,
   HOSTNAME_COLUMNS,
   type HostnameRow,

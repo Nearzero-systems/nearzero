@@ -37,6 +37,7 @@ export const RESERVED_SLUGS = new Set([
   "sign-up",
   "signin",
   "signup",
+  "status",
   "static",
   "www",
 ]);

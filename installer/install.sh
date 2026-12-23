@@ -1107,11 +1107,18 @@ nz_probe_owner() {
       ;;
     missing) NZ_OWNER_STATE="missing" ;;
   esac
-  # A hostname saved under About Nearzero is the console's too (G4-20).
+  nz_probe_console_hostname
+}
+
+# A hostname saved in Settings → Domain is the console's too (G4-20), and whether it is fixed yet
+# (spec 45.4): "pending" or "fixed", or nothing from 1.4.7 and older, which only name it.
+nz_probe_console_hostname() {
+  local answer
   answer=$(nz_json_line "$(nz_compose exec -T control nearzero-control console-hostname --json </dev/null 2>/dev/null)")
   NZ_CONSOLE_SAVED_HOSTNAME=$(nz_lower "$(nz_json_field "$answer" hostname)")
   nz_is_hostname "$NZ_CONSOLE_SAVED_HOSTNAME" || NZ_CONSOLE_SAVED_HOSTNAME=""
   NZ_CONSOLE_SAVED_STATE=$(nz_json_field "$answer" state)
+  return 0
 }
 
 # The domain question is offered until a domain is set, unless the console already has a
@@ -1285,7 +1292,7 @@ nz_ask_domain() {
 
 # Fills NZ_FINAL_<KEY> for every known key. Secrets are kept when saved, generated otherwise.
 nz_decide_settings() {
-  local key value saved pending
+  local key value saved pending keep
   local confirm_change
   confirm_change=$(nz_bool "${NZ_ENV_NEARZERO_CONFIRM_ADDRESS_CHANGE:-false}")
 
@@ -1293,12 +1300,14 @@ nz_decide_settings() {
   for key in NEARZERO_MANAGEMENT_HOSTNAME NEARZERO_PLATFORM_DOMAIN NEARZERO_MANAGED_DNS_ZONE; do
     saved=$(nz_lower "$(nz_get "NZ_SAVED_$key")")
     pending=false
-    # The hostname saved under About Nearzero counts as a saved one (G4-20). One that has never
-    # had HTTPS stays there, where it can still be changed or removed (spec 45.4): it isn't
-    # written into the settings, which would fix it.
+    keep=false
+    # The hostname saved in Settings → Domain counts as a saved one (G4-20). Until it is known to
+    # have had HTTPS it stays there, where it can still be changed or removed (spec 45.4): it isn't
+    # written into the settings, which would fix it. Nearzero 1.4.7 and older don't say.
     if [ "$key" = NEARZERO_MANAGEMENT_HOSTNAME ] && [ -z "$saved" ] && [ -n "$NZ_CONSOLE_SAVED_HOSTNAME" ]; then
       saved="$NZ_CONSOLE_SAVED_HOSTNAME"
       if [ "$NZ_CONSOLE_SAVED_STATE" = pending ]; then pending=true; fi
+      if [ "$NZ_CONSOLE_SAVED_STATE" != fixed ]; then keep=true; fi
     fi
     value=$(nz_lower "$(nz_get "NZ_ENV_$key")")
     value="${value#\*.}"
@@ -1319,7 +1328,7 @@ nz_decide_settings() {
         "  3. Run the install command again with $key=$value NEARZERO_CONFIRM_ADDRESS_CHANGE=true." \
         "Existing app hostnames keep their names until you change them on the Domains page."
     fi
-    [ -n "$value" ] || [ "$pending" = true ] || value="$saved"
+    [ -n "$value" ] || [ "$keep" = true ] || value="$saved"
     nz_set "NZ_FINAL_$key" "$value"
   done
 
@@ -2221,6 +2230,8 @@ nz_console_address() {
     printf '%s' "${NZ_FINAL_NEARZERO_CONSOLE_URL%/}"
   elif [ -n "$NZ_FINAL_NEARZERO_MANAGEMENT_HOSTNAME" ]; then
     printf 'https://%s' "$NZ_FINAL_NEARZERO_MANAGEMENT_HOSTNAME"
+  elif [ -n "$NZ_CONSOLE_SAVED_HOSTNAME" ] && [ "$NZ_CONSOLE_SAVED_STATE" = fixed ]; then
+    printf 'https://%s' "$NZ_CONSOLE_SAVED_HOSTNAME"
   elif [ "$NZ_FINAL_NEARZERO_MANAGEMENT_BIND_ADDRESS" = 127.0.0.1 ]; then
     printf 'http://localhost:%s' "$NZ_FINAL_NEARZERO_CONSOLE_PORT"
   elif [ "$NZ_FINAL_NEARZERO_MANAGEMENT_BIND_ADDRESS" != 0.0.0.0 ]; then
@@ -2232,6 +2243,11 @@ nz_console_address() {
 
 nz_summary() {
   local address
+  # The Nearzero running now says whether the hostname saved in Settings → Domain has HTTPS, which
+  # the one before an upgrade may not have.
+  if [ -z "$NZ_FINAL_NEARZERO_MANAGEMENT_HOSTNAME" ] && [ -n "$NZ_CONSOLE_SAVED_HOSTNAME" ]; then
+    nz_probe_console_hostname
+  fi
   address=$(nz_console_address)
   nz_say ""
   nz_say "Nearzero is ready."
@@ -2277,8 +2293,10 @@ nz_summary() {
   if [ -n "$NZ_DOMAIN_NOTE" ]; then
     printf '%s\n' "$NZ_DOMAIN_NOTE" | sed '/^$/d'
   fi
-  if [ -z "$NZ_FINAL_NEARZERO_MANAGEMENT_HOSTNAME" ]; then
+  if [ -z "$NZ_FINAL_NEARZERO_MANAGEMENT_HOSTNAME$NZ_CONSOLE_SAVED_HOSTNAME" ]; then
     nz_say "Add a domain with HTTPS any time: run this install command again."
+  elif [ -z "$NZ_FINAL_NEARZERO_MANAGEMENT_HOSTNAME" ] && [ "$NZ_CONSOLE_SAVED_STATE" != fixed ]; then
+    nz_say "The console's hostname $NZ_CONSOLE_SAVED_HOSTNAME doesn't have HTTPS yet. Settings → Domain says what it waits for."
   fi
   [ -z "$NZ_HOST_WORK_NOTE" ] || nz_say "$NZ_HOST_WORK_NOTE"
   return 0

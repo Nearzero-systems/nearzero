@@ -354,6 +354,35 @@ async function upsert(
     .execute();
 }
 
+/** Since when each package of a check has waited: from the check before when it was there too. */
+function waitingSince(
+  row: Pick<Row, "check_result"> | null,
+  check: Pick<SecurityUpdatesCheckView, "waitingPackages">,
+  now: Date,
+): Record<string, string> {
+  const before = (row?.check_result as { waitingSince?: Record<string, unknown> } | null)
+    ?.waitingSince;
+  return Object.fromEntries(
+    check.waitingPackages.map((name) => {
+      const at = before?.[name];
+      return [name, typeof at === "string" ? at : now.toISOString()];
+    }),
+  );
+}
+
+/** Since when the longest waiting update has waited; null when none waits. */
+function oldestWaiting(
+  check: Pick<SecurityUpdatesCheckView, "waiting">,
+  since: Record<string, string>,
+  now: Date,
+): Date | null {
+  if (check.waiting === 0) return null;
+  const times = Object.values(since)
+    .map((at) => Date.parse(at))
+    .filter(Number.isFinite);
+  return new Date(Math.min(now.getTime(), ...times));
+}
+
 /**
  * Keeps what a script found: the switch it changed, its check, and the "Server needs a restart"
  * notification the first time a restart is found (46.4). A check it didn't finish keeps the one
@@ -381,12 +410,13 @@ export async function recordOutput(
     return;
   }
   const restartNew = check.restart && !(row?.restart_notified ?? false);
+  const since = waitingSince(row, check, now);
   await upsert(db, target, {
-    check_result: JSON.stringify(check),
+    check_result: JSON.stringify({ ...check, waitingSince: since }),
     checked_at: now,
     check_error: null,
     check_error_at: null,
-    waiting_since: check.waiting > 0 ? (row?.waiting_since ?? now) : null,
+    waiting_since: oldestWaiting(check, since, now),
     restart_notified: check.restart ? (row?.restart_notified ?? false) || restartNew : false,
   });
   if (!restartNew) return;
@@ -557,6 +587,8 @@ export function securityRunJob(services: ControlServices) {
       if (await otherRunning(db, target, job.id)) {
         throw new DeferJob(15_000, "another security updates job is running on this server");
       }
+      // Setup replaces the runner, which would stop the updates half-way.
+      if (await setupRunning(db, target)) throw new DeferJob(60_000, "setup is running");
       let result: Awaited<ReturnType<typeof runOnServer>>;
       try {
         result = await runOnServer(
@@ -573,6 +605,8 @@ export function securityRunJob(services: ControlServices) {
         const reason = runnerFailure(error);
         await upsert(db, target, { run_finished_at: new Date(), run_error: reason });
         log.info("Update now couldn't run", { target, reason: reasonOf(error) });
+        // Part of it may have been installed.
+        await enqueueCheck(db, target, false);
         return;
       }
       const out = parseSecurityOutput(result.output);
@@ -605,6 +639,11 @@ async function securityTargets(db: Db): Promise<string[]> {
     .where("setup_state", "=", "ready")
     .execute();
   return [HOST_TARGET, ...servers.map((row) => row.id)];
+}
+
+/** Whether Update now is installing on a server, or about to. */
+export function updatesInstalling(db: Db, target: string): Promise<boolean> {
+  return pending(db, target, [SECURITY_RUN_JOB], ["queued", "running"]);
 }
 
 async function pending(db: Db, target: string, kinds: string[], states: ("queued" | "running")[]) {

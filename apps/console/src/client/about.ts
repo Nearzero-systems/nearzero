@@ -21,7 +21,10 @@ async function checkConsoleAddress(button: HTMLElement): Promise<void> {
   if (status) status.textContent = "Checking DNS…";
   try {
     await callApi("POST", "/about/address/check");
-    await refreshPage();
+    // With the hostname form open, the page is redrawn once it's closed (askAgain).
+    if (editingAddress()) {
+      if (status) status.textContent = CHECKED_NOW;
+    } else await refreshPage({ keepTyped: true });
   } catch (error) {
     if (status) status.textContent = "";
     showToast(asApiError(error).message, { tone: "error" });
@@ -43,6 +46,12 @@ function watchedAddress(): HTMLElement | null {
   return root?.dataset.consoleDomainWatch ? root : null;
 }
 
+/** Whether the hostname form is open under the address, with something perhaps typed in it. */
+function editingAddress(): boolean {
+  const form = document.getElementById("nz-console-domain-edit");
+  return form !== null && !form.hidden;
+}
+
 /** Asks DNS again in 15 seconds while the page shows a waiting state. */
 function watchConsoleAddress(): void {
   window.clearTimeout(watching);
@@ -62,8 +71,7 @@ async function askAgain(): Promise<void> {
     if (!root.isConnected) return;
     // With the hostname form or a dialog open, the reload waits until they're closed: it would
     // throw away what's being typed or asked.
-    const editing = document.getElementById("nz-console-domain-edit");
-    const busy = (editing !== null && !editing.hidden) || document.querySelector("dialog[open]");
+    const busy = editingAddress() || document.querySelector("dialog[open]");
     if (answer.checklist.consoleAddress.state !== shown && !busy) {
       await refreshPage();
       return;

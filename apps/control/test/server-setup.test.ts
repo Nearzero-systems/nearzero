@@ -15,6 +15,7 @@ import {
   passwordlessSudoMessage,
   SETUP_MESSAGES,
   SETUP_STALLED_MS,
+  SETUP_STEPS,
   SETUP_STOPPED_REPORTING_MS,
   VALIDATION_VERDICTS,
   wrongUserMessage,
@@ -646,6 +647,35 @@ describe("runs (spec 9.3)", () => {
     expect(setup.run.state).toBe("failed");
     expect(setup.run.stateLine).toBe("Setup stopped.");
     expect(setup.notice).toBeNull();
+  });
+
+  test("a run can be on every one of the steps", async () => {
+    server.users.root = { kind: "ok" };
+    const id = await addServer("root");
+    const row = await harness.test.db
+      .selectFrom("server")
+      .select("workspace_id")
+      .where("id", "=", id)
+      .executeTakeFirstOrThrow();
+    const run = await harness.test.db
+      .insertInto("server_setup_run")
+      .values({
+        server_id: id,
+        workspace_id: row.workspace_id,
+        steps: JSON.stringify([]),
+        ssh_user: "root",
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    for (let step = 1; step <= SETUP_STEPS.length; step++) {
+      const saved = await harness.test.db
+        .updateTable("server_setup_run")
+        .set({ step })
+        .where("id", "=", run.id)
+        .returning("step")
+        .executeTakeFirstOrThrow();
+      expect(saved.step).toBe(step);
+    }
   });
 
   test("C2-23: a setup the move runs itself isn't taken for stalled while it beats", async () => {

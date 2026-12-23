@@ -19,7 +19,7 @@ export const STATUS_CHECK_EVERY_MS = 60_000;
 export const STATUS_CHECK_TIMEOUT_MS = 10_000;
 /** Downtime of an hour or more in a day shows red, less amber (47.1). */
 export const STATUS_MAJOR_MS = 60 * 60_000;
-/** The status check's user agent starts with this; Analytics and the request log leave it out. */
+/** The status check's user agent starts with this. */
 export const STATUS_USER_AGENT_PREFIX = "Nearzero-Status/";
 export const STATUS_NOTIFICATION_EVENT = "service.downtime";
 
@@ -46,6 +46,8 @@ export const STATUS_PAGE_TEXT = {
   previewRefused: "Pull request previews can't go on the status page.",
   noServicesTitle: "No services on the status page yet",
   noServicesBody: "Add the services your users rely on. Nearzero checks each one every minute.",
+  servicesChanged:
+    "The services on the status page changed since this page was opened. Here they are now: make your change again.",
   servicesSaved: "Services saved",
   labelSaved: "Label saved",
   domainSaved: (host: string) =>
@@ -152,17 +154,24 @@ export function observedMs(
   return Math.max(0, end - start - missing);
 }
 
-/** Downtime within [from, to). */
+/**
+ * Downtime within [from, to) that was observed: a service down before and after a stretch nobody
+ * checked wasn't seen down during it.
+ */
 export function downMs(
-  service: Pick<PublicStatusService, "downtimes">,
+  service: Pick<PublicStatusService, "downtimes" | "gaps">,
   from: number,
   to: number,
   now: number,
 ): number {
-  return service.downtimes.reduce(
-    (sum, downtime) => sum + overlap(from, Math.min(to, now), downtime, now),
-    0,
-  );
+  const until = Math.min(to, now);
+  return service.downtimes.reduce((sum, downtime) => {
+    const start = Math.max(from, downtime.from);
+    const end = Math.min(until, downtime.to ?? now);
+    if (end <= start) return sum;
+    const missing = service.gaps.reduce((gone, gap) => gone + overlap(start, end, gap, now), 0);
+    return sum + Math.max(0, end - start - missing);
+  }, 0);
 }
 
 /**
@@ -252,23 +261,22 @@ export function statusDays(
   return days;
 }
 
-/** "All services are up", "1 service is down", "No data yet" (47.1). */
+/** "All services are up", "1 service is down", "No data for 2 services", "No data yet" (47.1). */
 export function overallText(services: readonly Pick<PublicStatusService, "state">[]): string {
   const down = services.filter((service) => service.state === "down").length;
   if (down === 1) return "1 service is down";
   if (down > 1) return `${down} services are down`;
-  if (services.length === 0 || services.every((service) => service.state === "nodata")) {
-    return "No data yet";
-  }
+  const unknown = services.filter((service) => service.state === "nodata").length;
+  if (unknown === services.length) return "No data yet";
+  if (unknown > 0) return `No data for ${unknown === 1 ? "1 service" : `${unknown} services`}`;
   return "All services are up";
 }
 
 export function overallTone(services: readonly Pick<PublicStatusService, "state">[]): StatusState {
   if (services.some((service) => service.state === "down")) return "down";
-  if (services.length === 0 || services.every((service) => service.state === "nodata")) {
-    return "nodata";
-  }
-  return "up";
+  return services.length === 0 || services.some((service) => service.state === "nodata")
+    ? "nodata"
+    : "up";
 }
 
 export function stateText(state: StatusState): string {
@@ -350,7 +358,15 @@ export function lastCheckedText(checkedAt: number | null, now: number): string {
   return `Checked every minute. Last checked ${ago}.`;
 }
 
-/** Whether a request's user agent is the status check's (left out of Analytics, 47.4). */
-export function isStatusCheckAgent(userAgent: string): boolean {
-  return userAgent.startsWith(STATUS_USER_AGENT_PREFIX);
+/**
+ * The status check's user agent for a host. `mark` is that host's own, made from the install's
+ * secret, so Analytics can tell Nearzero's checks from a request that only says it is one (47.4).
+ */
+export function statusCheckAgent(version: string, mark: string): string {
+  return `${STATUS_USER_AGENT_PREFIX}${version} (+https://nearzero.dev; ${mark})`;
+}
+
+/** Whether a request's user agent is the status check's, by its host's mark. */
+export function isStatusCheckAgent(userAgent: string, mark: string): boolean {
+  return userAgent.startsWith(STATUS_USER_AGENT_PREFIX) && userAgent.endsWith(`; ${mark})`);
 }

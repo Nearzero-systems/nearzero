@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { VERSION } from "@nearzero/shared";
+import { SETUP_STEPS, VERSION } from "@nearzero/shared";
 import { $, SQL } from "bun";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
 import { FakeDns } from "../test-support/fake-dns.ts";
@@ -396,7 +396,7 @@ describe("spec 32.1: the server dialog", () => {
       "nz-sd-panel-setup",
     );
     // The steps and the log of the run going.
-    expect(await dialog().locator(".nz-setup-step").count()).toBe(15);
+    expect(await dialog().locator(".nz-setup-step").count()).toBe(SETUP_STEPS.length);
     expect(await dialog().locator('.nz-setup-step[data-state="running"]').textContent()).toContain(
       "5. Install Docker",
     );

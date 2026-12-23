@@ -472,7 +472,7 @@ describe("server.uninstall (spec 32.10)", () => {
     expect(answer.files).toBe("removing");
   });
 
-  test("the removal script stops the service, then removes exactly setup's files", () => {
+  test("the removal script stops the service, then removes exactly setup's files", async () => {
     const script = removalScript({ delaySeconds: 7, runnerPid: 321 });
     expect(script).toContain("sleep 7\n");
     expect(script).toContain("systemctl disable --now nearzero-runner.service");
@@ -485,6 +485,19 @@ describe("server.uninstall (spec 32.10)", () => {
     // The runner, with the one an update kept and one it staged (spec 32.25).
     expect(script).toContain(
       "rm -f /usr/local/bin/nearzero-runner /usr/local/bin/nearzero-runner.previous /usr/local/bin/nearzero-runner.new /var/log/nearzero-runner.log /run/nearzero-runner.pid\n",
+    );
+    // Automatic security updates go too: the server gets its own update settings back (46.2).
+    expect(script).toContain("systemctl disable --now nearzero-security-updates.timer");
+    for (const file of SERVER_FILES.securityFiles) {
+      expect(script).toContain(file);
+    }
+    // The same ones the uninstaller removes.
+    const uninstaller = await readFile(
+      join(import.meta.dir, "..", "..", "installer", "uninstall.sh"),
+      "utf8",
+    );
+    expect(uninstaller).toContain(
+      "zz-nearzero-security-updates /etc/needrestart/conf.d/52nearzero.conf",
     );
     // Nothing broad: every path it removes is one of Nearzero's.
     for (const line of script.split("\n").filter((one) => /^rm /.test(one))) {

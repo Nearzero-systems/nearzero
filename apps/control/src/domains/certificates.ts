@@ -16,10 +16,11 @@ import type { ControlServices } from "../services.ts";
 import {
   consoleAcmeEmail,
   consoleHostname,
+  hostAddress,
   rememberSecuredConsoleHostname,
   securedConsoleHostname,
 } from "./addresses.ts";
-import type { DnsCheck } from "./dns-check.ts";
+import { type DnsCheck, dnsChecks } from "./dns-check.ts";
 
 /**
  * HTTPS for hostnames (spec 10.7). The router on each server keeps the certificates and asks
@@ -72,7 +73,13 @@ export async function refreshSnapshot(
       {},
       { timeoutMs: 20_000 },
     );
-    const status = certificateStatusSchema.parse(data);
+    let status = certificateStatusSchema.parse(data);
+    // The router's store couldn't be read (it is being made again, say): the certificates it held
+    // at the last good read stay, so nothing takes HTTPS for gone.
+    if (!status.readable) {
+      const last = (await loadSnapshots(services, [target])).get(target)?.status;
+      status = { ...status, certificates: last?.certificates ?? [] };
+    }
     // Before anything can read the certificate: from then on the console's hostname is fixed.
     if (target === HOST_TARGET) await rememberSecuredConsole(services, status);
     await services.db
@@ -97,32 +104,97 @@ export async function refreshSnapshot(
   }
 }
 
-/** Whether a certificate the router holds or was given names the hostname, valid or not. */
-function namesHostname(status: CertificateStatus, hostname: string): boolean {
-  return (
-    status.certificates.some((certificate) => certificate.names.includes(hostname)) ||
-    status.uploaded.some((upload) => certificateCovers(upload.names, hostname))
-  );
+/** Whether the router got a certificate for the hostname itself, valid still or not. */
+function issuedFor(status: CertificateStatus, hostname: string): boolean {
+  return status.certificates.some((certificate) => certificate.names.includes(hostname));
 }
 
-/** Remembers the console's hostname once the host's router holds a certificate for it. */
+/**
+ * When the certificate a router answers a hostname with runs out: Let's Encrypt's for that name,
+ * or an uploaded one that covers it, for which the router never asks Let's Encrypt (left out with
+ * `uploads: false`). Null when it has none that is valid now.
+ */
+export function certificateValidUntil(
+  status: CertificateStatus | null | undefined,
+  hostname: string,
+  options: { uploads?: boolean } = {},
+): number | null {
+  if (!status) return null;
+  const now = Date.now();
+  const ends = [
+    ...status.certificates.filter((certificate) => certificate.names.includes(hostname)),
+    ...(options.uploads === false
+      ? []
+      : status.uploaded.filter((upload) => certificateCovers(upload.names, hostname))),
+  ]
+    .map((certificate) => certificate.notAfter)
+    .filter((notAfter) => notAfter > now);
+  return ends.length > 0 ? Math.max(...ends) : null;
+}
+
+/**
+ * When the certificate the Nearzero host's router has for one of Nearzero's own hostnames (the
+ * console's, a status page's) runs out, null with none valid now. `fresh` asks the router first,
+ * for "Check again": it is read every 5 minutes otherwise.
+ */
+export async function hostCertificateUntil(
+  services: ControlServices,
+  hostname: string,
+  fresh = false,
+): Promise<number | null> {
+  const snapshot =
+    fresh && services.runners.isOnline(HOST_TARGET)
+      ? await refreshSnapshot(services, HOST_TARGET)
+      : (await loadSnapshots(services, [HOST_TARGET])).get(HOST_TARGET);
+  return certificateValidUntil(snapshot?.status, hostname);
+}
+
+/**
+ * Remembers the console's hostname once the host's router serves it over HTTPS: Let's Encrypt
+ * gave it a certificate, or an uploaded one covers it and its DNS points here. An uploaded
+ * wildcard covers a mistyped name too, so by itself it says nothing about the name.
+ */
 async function rememberSecuredConsole(
   services: ControlServices,
   status: CertificateStatus,
 ): Promise<void> {
   const hostname = await consoleHostname(services);
-  if (!hostname || !namesHostname(status, hostname)) return;
-  if ((await securedConsoleHostname(services)) === hostname) return;
+  if (!hostname || (await securedConsoleHostname(services)) === hostname) return;
+  if (!issuedFor(status, hostname)) {
+    if (!status.uploaded.some((upload) => certificateCovers(upload.names, hostname))) return;
+    const dns = await dnsChecks(services)
+      .check(hostname, await hostAddress(services), false)
+      .catch(() => null);
+    if (dns?.status !== "points_here") return;
+  }
   await rememberSecuredConsoleHostname(services, hostname);
 }
 
 /**
+ * Whether people can be sent to https://<the console's hostname>: the host's router has a valid
+ * certificate for it, Let's Encrypt's, or an uploaded one once the hostname's DNS has pointed here
+ * with it (`rememberSecuredConsole`).
+ */
+export async function consoleServesHttps(
+  services: ControlServices,
+  hostname: string,
+): Promise<boolean> {
+  const status = (await loadSnapshots(services, [HOST_TARGET])).get(HOST_TARGET)?.status;
+  if (!status || certificateValidUntil(status, hostname) === null) return false;
+  return (
+    certificateValidUntil(status, hostname, { uploads: false }) !== null ||
+    hostname === services.domains.managementHostname ||
+    (await securedConsoleHostname(services)) === hostname
+  );
+}
+
+/**
  * Whether the console's hostname is fixed (spec 45.4): set at install, or one the host's router
- * holds or has held a certificate for. Links, runner moves, join commands and Git providers only
- * get a hostname saved in Settings → Domain once it is, so until then it can still be changed or
- * removed. A certificate seen once is remembered (`refreshSnapshot`), so a certificate store that
- * later reads empty or a certificate that lapses doesn't free it again. When the database can't
- * be read, it counts as fixed.
+ * holds or has held a certificate for, uploaded ones once its DNS points here. Links, runner
+ * moves, join commands and Git providers only get a hostname saved in Settings → Domain once it
+ * is, so until then it can still be changed or removed. A certificate seen once is remembered
+ * (`refreshSnapshot`), so a certificate store that later reads empty or a certificate that
+ * lapses doesn't free it again. When the database can't be read, it counts as fixed.
  */
 export async function consoleHostnameFixed(
   services: ControlServices,
@@ -132,7 +204,7 @@ export async function consoleHostnameFixed(
   try {
     if ((await securedConsoleHostname(services)) === hostname) return true;
     const status = (await loadSnapshots(services, [HOST_TARGET])).get(HOST_TARGET)?.status;
-    return status ? namesHostname(status, hostname) : false;
+    return status ? issuedFor(status, hostname) : false;
   } catch {
     return true;
   }

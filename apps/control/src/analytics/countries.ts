@@ -18,6 +18,7 @@ import { JobQueue } from "../jobs/queue.ts";
 import type { Logger } from "../log.ts";
 import type { RunnerHub } from "../runners/hub.ts";
 import type { ControlServices } from "../services.ts";
+import { ownStatusCheck } from "../status-page/mark.ts";
 import { logSources, saveSourceState, sourceStates } from "./sources.ts";
 
 /**
@@ -246,7 +247,7 @@ export interface RecordResult {
   saved: number;
 }
 
-type RecordServices = Pick<ControlServices, "db" | "log"> & {
+type RecordServices = Pick<ControlServices, "db" | "log" | "secrets"> & {
   runners: Pick<RunnerHub, "command" | "isOnline">;
 };
 
@@ -297,6 +298,7 @@ async function recordOne(
   result: RecordResult,
 ): Promise<void> {
   const { db } = services;
+  const ownCheck = ownStatusCheck(services);
   let fileId = state?.country_file_id ?? null;
   let offset = fileId ? (state?.country_offset ?? null) : null;
   let budget = ACCESS_LOG_READ_LIMIT_BYTES + ACCESS_LOG_PIECE_BYTES;
@@ -326,7 +328,7 @@ async function recordOne(
     const items: CountryItem[] = [];
     for (const line of linesOf(piece)) {
       const entry = parseAccessLine(line, "");
-      if (!entry) continue;
+      if (!entry || ownCheck(entry)) continue;
       items.push({ key: lineKey(line), at: entry.at, client: entry.client });
     }
     result.lines += items.length;

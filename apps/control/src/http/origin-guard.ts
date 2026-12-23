@@ -7,7 +7,7 @@ import {
   ORIGIN_CHECKED_HEADER,
 } from "@nearzero/shared";
 import type { MiddlewareHandler } from "hono";
-import { consoleHostname } from "../domains/addresses.ts";
+import { consoleHostnames } from "../domains/addresses.ts";
 import type { ControlServices } from "../services.ts";
 import { isTrustedPeer } from "./client.ts";
 import type { AppEnv } from "./context.ts";
@@ -53,7 +53,7 @@ async function ownOrigins(services: ControlServices, requestUrl: string): Promis
   const origins = [new URL(requestUrl).origin, ...services.trustedOrigins];
   const configured = services.consoleUrl();
   if (configured) origins.push(configured);
-  const hostname = await consoleHostname(services).catch(() => null);
-  if (hostname) origins.push(`https://${hostname}`);
+  const hostnames = await consoleHostnames(services).catch(() => []);
+  origins.push(...hostnames.map((hostname) => `https://${hostname}`));
   return origins.map((item) => normalizeOrigin(item)).filter((item): item is string => !!item);
 }

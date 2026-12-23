@@ -3,6 +3,7 @@ import {
   beingDeletedMessage,
   isSshUser,
   RUNNER_UPDATE_MESSAGES,
+  SECURITY_UPDATES_TEXT,
   SETUP_MESSAGES,
   SETUP_STALLED_MS,
   SETUP_STATE_LABELS,
@@ -25,6 +26,7 @@ import { setupBus } from "./log.ts";
 import { controlAddressView } from "./reach.ts";
 import { beingDeleted } from "./removing.ts";
 import { endStalled } from "./runner-update.ts";
+import { updatesInstalling } from "./security-updates.ts";
 import { endStaleRuns } from "./stale.ts";
 import type { SetupRunState, StoredStep } from "./tables.ts";
 
@@ -326,6 +328,11 @@ export async function startSetup(
       .where("state", "=", "running")
       .executeTakeFirst();
     if (updating) throw new AppError("conflict", RUNNER_UPDATE_MESSAGES.setupWhileUpdating);
+    // Update now runs through the runner setup replaces: stopping it would leave packages half
+    // installed (spec 46.5).
+    if (await updatesInstalling(trx, serverId)) {
+      throw new AppError("conflict", SECURITY_UPDATES_TEXT.busy(server.name));
+    }
     const running = await latestRun(trx, serverId);
     let retried = false;
     if (running?.state === "running") {

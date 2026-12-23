@@ -27,7 +27,7 @@ import { z } from "zod";
 import { recordAudit } from "../audit/audit.ts";
 import { serverTimeZone } from "../backups/schedules.ts";
 import type { Db } from "../db/database.ts";
-import { consoleHostname } from "../domains/addresses.ts";
+import { consoleHostnames } from "../domains/addresses.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { defineJob } from "../jobs/definition.ts";
 import { JobQueue } from "../jobs/queue.ts";
@@ -36,6 +36,7 @@ import { serviceTarget } from "../projects/objects.ts";
 import { HOST_TARGET } from "../runners/hub.ts";
 import { reasonOf } from "../service-runtime/server-ops.ts";
 import type { ControlServices } from "../services.ts";
+import { ownStatusCheck } from "../status-page/mark.ts";
 import {
   countryResolver,
   countryTableInfo,
@@ -209,6 +210,18 @@ export const analyticsQuerySchema = z.object({
     .refine((ids) => ids.length <= 200 && ids.every((id) => SERVICE_ID.test(id)), {
       message: "Pick a service from the list.",
     }),
+  /**
+   * One environment (a project's Logs, spec 37.4): only the requests that reached its services,
+   * however many it has.
+   */
+  environment: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) => value?.toLowerCase() || undefined)
+    .refine((value) => !value || SERVICE_ID.test(value), {
+      message: "Pick a service from the list.",
+    }),
   /** "visits": the table lists visits (spec 37.4), and its page and counts are of visits. */
   group: z.enum(["requests", "visits"]).default("requests"),
   page: z.coerce.number().int().min(1).max(100_000).default(1),
@@ -255,11 +268,12 @@ async function readSources(
   services: ControlServices,
   sources: readonly LogSource[],
 ): Promise<{ offline: LogSource[]; failed: { source: LogSource; reason: string }[] }> {
+  const ownCheck = ownStatusCheck(services);
   const outcome = await Promise.all(
     sources.map(async (source) => {
       if (!services.runners.isOnline(source.target)) return { source, state: "offline" as const };
       try {
-        await readerFor(source.target).sync(services.runners);
+        await readerFor(source.target).sync(services.runners, ownCheck);
         return { source, state: "read" as const };
       } catch (error) {
         return { source, state: "failed" as const, reason: reasonOf(error) };
@@ -400,6 +414,24 @@ export async function analyticsHosts(
   );
 }
 
+/** The services of one environment of this workspace that this person may see, previews aside. */
+async function environmentServices(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  environmentId: string,
+): Promise<Set<string>> {
+  const rows = await services.db
+    .selectFrom("service")
+    .select(["id", "project_id", "environment_id", "preview_of"])
+    .where("workspace_id", "=", actor.workspace.id)
+    .where("environment_id", "=", environmentId)
+    .where("preview_of", "is", null)
+    .execute();
+  return new Set(
+    rows.filter((row) => actor.access.can("service.see", serviceTarget(row))).map((row) => row.id),
+  );
+}
+
 /** The page: recording state, stats, chart, busiest hosts and one page of the table. */
 export async function analyticsPage(
   services: ControlServices,
@@ -410,8 +442,8 @@ export async function analyticsPage(
   const parsed = analyticsQuerySchema.safeParse(input);
   if (!parsed.success) {
     const country = parsed.error.issues.some((issue) => issue.path[0] === "country");
-    const service = parsed.error.issues.some(
-      (issue) => issue.path[0] === "service" || issue.path[0] === "services",
+    const service = parsed.error.issues.some((issue) =>
+      ["service", "services", "environment"].includes(String(issue.path[0])),
     );
     const server = parsed.error.issues.some((issue) => issue.path[0] === "server");
     throw new AppError(
@@ -474,16 +506,19 @@ export async function analyticsPage(
   }
   // The console's own requests are never counted (spec 13.1, R3-26), and someone who isn't an
   // instance administrator sees only the requests to their own services (32.13).
-  const consoleHost = await consoleHostname(services);
+  const consoleHosts = await consoleHostnames(services);
   const hosts = await analyticsHosts(services, actor);
   const all = readers.flatMap((reader) => reader.entries());
   const visible = hosts ? all.filter((entry) => hosts.has(entry.host.toLowerCase())) : all;
   // A project's Logs ask for its services at once, so one visit can span them (spec 37.4).
-  const picked = new Set(query.services);
-  const entries =
-    picked.size > 0
-      ? visible.filter((entry) => entry.serviceId !== null && picked.has(entry.serviceId))
-      : visible;
+  const picked = query.environment
+    ? await environmentServices(services, actor, query.environment)
+    : query.services.length > 0
+      ? new Set(query.services)
+      : null;
+  const entries = picked
+    ? visible.filter((entry) => entry.serviceId !== null && picked.has(entry.serviceId))
+    : visible;
   const manage = actor.access.can("analytics.manage");
   const servers = serverViews(sources, actor);
   // Only servers this person may see are named in the note; the host always is.
@@ -513,7 +548,7 @@ export async function analyticsPage(
     ...(query.service ? { service: query.service } : {}),
     ...(query.server ? { server: query.server } : {}),
     ...(query.host ? { host: query.host } : {}),
-    excludeHosts: consoleHost ? [consoleHost.toLowerCase()] : [],
+    excludeHosts: consoleHosts.map((host) => host.toLowerCase()),
   });
   const ordered = query.sort === "time-asc" ? [...summary.entries].reverse() : summary.entries;
   // Grouped into visits, the table pages through visits instead (spec 37.4).

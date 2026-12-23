@@ -1,6 +1,5 @@
 import { consoleHostname } from "../domains/addresses.ts";
-import { loadSnapshots } from "../domains/certificates.ts";
-import { HOST_TARGET } from "../runners/hub.ts";
+import { consoleServesHttps } from "../domains/certificates.ts";
 import type { ControlServices } from "../services.ts";
 
 /**
@@ -22,10 +21,5 @@ export async function httpsConsoleAddress(services: ControlServices): Promise<st
   }
   const hostname = await consoleHostname(services);
   if (!hostname) return null;
-  const snapshot = (await loadSnapshots(services, [HOST_TARGET])).get(HOST_TARGET);
-  const now = Date.now();
-  const ready = snapshot?.status?.certificates.some(
-    (cert) => cert.names.includes(hostname) && cert.notAfter > now,
-  );
-  return ready ? `https://${hostname}` : null;
+  return (await consoleServesHttps(services, hostname)) ? `https://${hostname}` : null;
 }

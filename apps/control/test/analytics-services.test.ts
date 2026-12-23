@@ -290,6 +290,12 @@ describe("a project's services at once, and visits (spec 37.4)", () => {
     // Without group, the table is requests, as before.
     expect(both.table.group).toBe("requests");
     expect(both.table.visits).toBeUndefined();
+    // One environment's, however many services it has (a project's Logs).
+    const whole = (await owner.get(`/analytics?range=24h&environment=${environmentId}`)).body;
+    expect(whole.stats.requests).toBe(3);
+    const none = (await owner.get(`/analytics?range=24h&environment=${crypto.randomUUID()}`)).body;
+    expect(none.stats.requests).toBe(0);
+    expect((await owner.get("/analytics?range=24h&environment=nope")).status).toBe(400);
     const bad = await owner.get(`/analytics?range=24h&services=${web},nope`);
     expect(bad.status).toBe(400);
     expect(bad.body.error.message).toBe(ANALYTICS_MESSAGES.unknownService);

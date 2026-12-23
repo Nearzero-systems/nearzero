@@ -8,8 +8,12 @@ import {
   test,
 } from "bun:test";
 import { sql } from "kysely";
+import { consoleHostnames } from "../src/domains/addresses.ts";
+import { refreshSnapshot } from "../src/domains/certificates.ts";
 import { type DnsLookup, LookupError } from "../src/domains/settings.ts";
+import { listRoutes } from "../src/routing/routes.ts";
 import { HOST_TARGET } from "../src/runners/hub.ts";
+import { FakeRunner } from "./support/fake-runner.ts";
 import {
   addMemberThroughInvitation,
   type Browser,
@@ -99,6 +103,33 @@ function certificateStatus(names: string[], notAfter: number) {
   });
 }
 
+function uploadedStatus(names: string[], notAfter: number) {
+  return JSON.stringify({
+    ...JSON.parse(certificateStatus([], 0)),
+    certificates: [],
+    uploaded: [{ id: "0b7f3b1e-8c1c-4a52-9b55-2f1c3f5a7d10", names, notAfter }],
+  });
+}
+
+async function saveSnapshot(status: string) {
+  await h.test.db
+    .insertInto("certificate_snapshot")
+    .values({ target: HOST_TARGET, status, error: null })
+    .onConflict((c) => c.column("target").doUpdateSet({ status }))
+    .execute();
+}
+
+/** Runs `body` with a host runner connected whose router answers what `status` says. */
+async function withRouter(status: () => unknown, body: () => Promise<void>) {
+  const runner = await FakeRunner.connect(h.test.db, h.services.runners, null);
+  runner.extraHandlers.set("certificates.status", async () => status());
+  try {
+    await body();
+  } finally {
+    runner.disconnect();
+  }
+}
+
 describe("Settings → Domain (spec 32.5)", () => {
   test("without a hostname it needs setup, and the old checklist link points at the new page", async () => {
     const about = await owner.get("/about/address");
@@ -182,6 +213,115 @@ describe("Settings → Domain (spec 32.5)", () => {
     expect(ready).toMatchObject({ state: "ready", label: "Ready" });
     expect(ready.certificateExpires).toBe(new Date(valid).toISOString());
   });
+
+  test("Check again asks the host's router for its certificate too", async () => {
+    h.services.domains.managementHostname = HOSTNAME;
+    a.set(HOSTNAME, [HOST_IP]);
+    const valid = Date.now() + 60 * 86_400_000;
+    let names: string[] = [];
+    await withRouter(
+      () => JSON.parse(certificateStatus(names, valid)),
+      async () => {
+        await owner.post("/about/address/check");
+        // The certificate arrives.
+        names = [HOSTNAME];
+        // The page itself reads the last answer, which is every 5 minutes'.
+        const read = await owner.get("/about/address");
+        expect(read.body.checklist.consoleAddress.state).toBe("https_pending");
+        const checked = await owner.post("/about/address/check");
+        expect(checked.body.checklist.consoleAddress).toMatchObject({
+          state: "ready",
+          certificateExpires: new Date(valid).toISOString(),
+        });
+      },
+    );
+  });
+
+  test("an uploaded certificate that covers the hostname makes it ready", async () => {
+    h.services.domains.managementHostname = HOSTNAME;
+    a.set(HOSTNAME, [HOST_IP]);
+    const valid = Date.now() + 60 * 86_400_000;
+    await saveSnapshot(uploadedStatus(["*.example.org"], valid));
+    expect((await owner.get("/about/address")).body.checklist.consoleAddress).toMatchObject({
+      state: "ready",
+      certificateExpires: new Date(valid).toISOString(),
+    });
+  });
+
+  test("an uploaded wildcard fixes the saved hostname only once its DNS points here", async () => {
+    h.services.domains.managementHostname = null;
+    a.set(HOSTNAME, ["192.0.2.77"]);
+    const status = uploadedStatus(["*.example.org"], Date.now() + 60 * 86_400_000);
+    await withRouter(
+      () => JSON.parse(status),
+      async () => {
+        await owner.put("/about/public-domain", { hostname: HOSTNAME, email: "ops@example.org" });
+        const canRemove = async () => {
+          await refreshSnapshot(h.services, HOST_TARGET);
+          return (await owner.get("/about/address")).body.publicDomain.canRemove;
+        };
+        // A wildcard covers a mistyped name as well, so it says nothing by itself.
+        expect(await canRemove()).toBe(true);
+        a.set(HOSTNAME, [HOST_IP]);
+        await owner.post("/about/address/check");
+        expect(await canRemove()).toBe(false);
+      },
+    );
+  });
+
+  test("a store that can't be read for a while doesn't lose the certificates it held", async () => {
+    h.services.domains.managementHostname = HOSTNAME;
+    a.set(HOSTNAME, [HOST_IP]);
+    const valid = Date.now() + 60 * 86_400_000;
+    await saveSnapshot(certificateStatus([HOSTNAME], valid));
+    const unreadable = {
+      ...JSON.parse(certificateStatus([], 0)),
+      readable: false,
+      error: "Couldn't read the router's certificates: no such container",
+      certificates: [],
+    };
+    await withRouter(
+      () => unreadable,
+      async () => {
+        const checked = await owner.post("/about/address/check");
+        expect(checked.body.checklist.consoleAddress.state).toBe("ready");
+      },
+    );
+  });
+
+  test("a console moved by the migration steps uses its new hostname and still answers on the old", async () => {
+    a.set(HOSTNAME, [HOST_IP]);
+    const valid = Date.now() + 60 * 86_400_000;
+    await withRouter(() => JSON.parse(certificateStatus([HOSTNAME], valid)), movedConsole);
+  });
+
+  async function movedConsole() {
+    // Saved in Settings → Domain, with HTTPS…
+    const first = await owner.put("/about/public-domain", {
+      hostname: HOSTNAME,
+      email: "ops@example.org",
+    });
+    expect(first.status).toBe(200);
+    await owner.post("/about/address/check");
+    // …then the install command ran with NEARZERO_MANAGEMENT_HOSTNAME and the confirmation.
+    const moved = "console.example.net";
+    h.services.domains.managementHostname = moved;
+    a.set(moved, [HOST_IP]);
+    const about = await owner.get("/about/address");
+    expect(about.body.publicDomain).toMatchObject({ hostname: moved, canRemove: false });
+    // Saving the email there keeps the old name's routes: links and servers may still use it.
+    const saved = await owner.put("/about/public-domain", {
+      hostname: moved,
+      email: "new@example.org",
+    });
+    expect(saved.status).toBe(200);
+    const routes = await listRoutes(h.services, HOST_TARGET);
+    expect(routes.map((route) => [route.key, route.hostnames])).toEqual([
+      ["nearzero-console", [HOSTNAME]],
+      ["nearzero-console-runner", [HOSTNAME]],
+    ]);
+    expect(await consoleHostnames(h.services)).toEqual([moved, HOSTNAME]);
+  }
 
   test("an AAAA record beside the right A record is named, since Let's Encrypt may use it", async () => {
     h.services.domains.managementHostname = HOSTNAME;

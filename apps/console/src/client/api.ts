@@ -60,18 +60,98 @@ export async function callApi<T = unknown>(
 let keptScroll: number | null = null;
 /** Which folds (details with an id) were open, so a refresh keeps them as the person left them. */
 let keptFolds: Map<string, boolean> | null = null;
+/** The page being refreshed with what is typed on it kept, until it is redrawn. */
+let keepingTyped: string | null = null;
+/** What was typed and not saved yet, and where the cursor was, just before the redraw. */
+let keptTyped: TypedFields | null = null;
+
+interface TypedFields {
+  fields: { id: string; value: string; checked: boolean | null }[];
+  focus: { id: string; start: number | null; end: number | null } | null;
+}
+
+/** Whether the navigation starting now only redraws this page with what is typed on it kept. */
+export function keepsTyping(to: URL): boolean {
+  return keepingTyped !== null && keepingTyped === to.pathname;
+}
+
+/** The fields with an id that differ from what the page came with, outside dialogs. */
+function typedFields(): TypedFields {
+  const fields: TypedFields["fields"] = [];
+  for (const select of document.querySelectorAll<HTMLSelectElement>("select[id]")) {
+    if (select.closest("dialog") || select.multiple) continue;
+    const picked = select.selectedOptions[0];
+    const came = [...select.options].find((option) => option.defaultSelected) ?? select.options[0];
+    if (picked && picked !== came)
+      fields.push({ id: select.id, value: select.value, checked: null });
+  }
+  for (const field of document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+    "input[id], textarea[id]",
+  )) {
+    if (field.closest("dialog")) continue;
+    if (field instanceof HTMLInputElement && ["checkbox", "radio"].includes(field.type)) {
+      if (field.checked !== field.defaultChecked) {
+        fields.push({ id: field.id, value: field.value, checked: field.checked });
+      }
+    } else if (field.value !== field.defaultValue) {
+      fields.push({ id: field.id, value: field.value, checked: null });
+    }
+  }
+  const active = document.activeElement;
+  let focus: TypedFields["focus"] = null;
+  if (active instanceof HTMLElement && active.id && !active.closest("dialog")) {
+    const text = active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement;
+    focus = {
+      id: active.id,
+      start: text ? active.selectionStart : null,
+      end: text ? active.selectionEnd : null,
+    };
+  }
+  return { fields, focus };
+}
+
+/** Puts back what was typed. `input` tells the page's scripts, as typing it did. */
+function restoreTyped(kept: TypedFields): void {
+  for (const item of kept.fields) {
+    const field = document.getElementById(item.id);
+    if (field instanceof HTMLSelectElement) {
+      // No event: a menu can save as it changes. The page's scripts read it as the page loads.
+      if ([...field.options].some((option) => option.value === item.value))
+        field.value = item.value;
+      continue;
+    }
+    if (field instanceof HTMLInputElement && item.checked !== null) field.checked = item.checked;
+    else if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) {
+      field.value = item.value;
+    } else continue;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  if (!kept.focus || (document.activeElement && document.activeElement !== document.body)) return;
+  const field = document.getElementById(kept.focus.id);
+  if (!field) return;
+  field.focus({ preventScroll: true });
+  if (
+    kept.focus.start !== null &&
+    (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)
+  ) {
+    field.setSelectionRange(kept.focus.start, kept.focus.end);
+  }
+}
 
 /**
  * Loads this page's data again in place (in-app navigation), keeping the scroll position and
  * which folds are open (C3-04: Create URL kept Deployment settings open on the new URL).
+ * `keepTyped` also keeps what was typed in the page's fields and not saved, and the cursor: for a
+ * refresh the person didn't ask for, or one that saved something else on the page.
  */
-export async function refreshPage(): Promise<void> {
+export async function refreshPage(options: { keepTyped?: boolean } = {}): Promise<void> {
   const routed = document.querySelector('meta[name="astro-view-transitions-enabled"]') !== null;
   if (!routed) {
     location.reload();
     return;
   }
   keptScroll = window.scrollY;
+  keepingTyped = options.keepTyped ? location.pathname : null;
   keptFolds = new Map(
     Array.from(document.querySelectorAll<HTMLDetailsElement>("details[id]")).map((fold) => [
       fold.id,
@@ -263,6 +343,17 @@ export function initApiForms(): void {
     void sendForm(form);
   });
 
+  // Taken at the last moment: typing goes on while the page's data is on its way.
+  document.addEventListener("astro:before-swap", (event) => {
+    const { to } = event as Event & { to?: URL };
+    keptTyped = to && keepsTyping(to) ? typedFields() : null;
+    keepingTyped = null;
+  });
+  // Put back at once, so the next key typed lands in the same field.
+  document.addEventListener("astro:after-swap", () => {
+    if (keptTyped) restoreTyped(keptTyped);
+    keptTyped = null;
+  });
   document.addEventListener("astro:page-load", () => {
     if (keptFolds) {
       restoreFolds(document, keptFolds);

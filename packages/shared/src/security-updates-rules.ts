@@ -112,6 +112,10 @@ export const SECURITY_UPDATES_TEXT = {
   notSetUp: (server: string) =>
     `Set up ${server} first: its security updates are checked once it's ready.`,
   notSetUpLine: "Checked once the server is set up.",
+  /** The tab couldn't read the server's settings, so it shows none. */
+  loadFailed: (server: string, reason: string) =>
+    `Couldn't read ${server}'s security updates: ${reason}`,
+  tryAgain: "Try again",
   busy: (server: string) => `Security updates are already being installed on ${server}.`,
   setupRunning: (server: string) => `Setup is running on ${server}. Try again when it ends.`,
   // Why a check or a run couldn't reach the server.

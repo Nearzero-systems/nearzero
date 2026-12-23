@@ -1,3 +1,4 @@
+import { lookup } from "node:dns/promises";
 import {
   answeredCause,
   NEARZERO_LABELS,
@@ -6,18 +7,20 @@ import {
   STATUS_CHECK_TIMEOUT_MS,
   STATUS_DAYS,
   STATUS_NOTIFICATION_EVENT,
-  STATUS_USER_AGENT_PREFIX,
   type StatusState,
+  statusCheckAgent,
   VERSION,
 } from "@nearzero/shared";
 import { z } from "zod";
 import type { Db } from "../db/database.ts";
-import { loadSnapshots } from "../domains/certificates.ts";
+import { deployedAmong } from "../deploys/pending.ts";
+import { certificateValidUntil, loadSnapshots } from "../domains/certificates.ts";
 import { defineJob } from "../jobs/definition.ts";
 import { JobQueue } from "../jobs/queue.ts";
 import { type Logger, silentLogger } from "../log.ts";
 import { HOST_TARGET } from "../runners/hub.ts";
 import type { ControlServices } from "../services.ts";
+import { statusCheckMark } from "./mark.ts";
 import "./tables.ts";
 
 /**
@@ -61,7 +64,8 @@ interface ServiceRow {
 
 /**
  * What each service is checked by (47.4): its first address with HTTPS, else its first address;
- * with none, its server's runner. A service never deployed has nothing to check.
+ * with none, its server's runner. A service no deploy of which has succeeded yet has nothing to
+ * check: it isn't down while its first deploy runs, or after that one failed.
  */
 export async function checkTargets(
   services: Pick<ControlServices, "db" | "runners" | "log">,
@@ -84,14 +88,16 @@ export async function checkTargets(
     services as ControlServices,
     hostnames.map((row) => row.target),
   );
-  const now = Date.now();
   const secured = (host: string, target: string) =>
-    snapshots
-      .get(target)
-      ?.status?.certificates.some((cert) => cert.names.includes(host) && cert.notAfter > now) ??
-    false;
+    certificateValidUntil(snapshots.get(target)?.status, host) !== null;
+  const deployed = await deployedAmong(
+    services.db,
+    rows.filter((row) => row.status !== "idle").map((row) => row.id),
+  );
+  const everRan = (row: ServiceRow) =>
+    row.status === "running" || row.status === "stopped" || deployed.has(row.id);
   for (const row of rows) {
-    if (row.status === "idle") {
+    if (!everRan(row)) {
       out.set(row.id, { kind: "none" });
       continue;
     }
@@ -138,21 +144,39 @@ function errorCode(error: unknown): string {
 export function noAnswerCause(error: unknown): string {
   const code = errorCode(error);
   if (/TimeoutError|AbortError|timed? ?out|ETIMEDOUT/i.test(code)) return STATUS_CAUSES.timeout;
-  if (/ECONNREFUSED|ConnectionRefused|connection refused/i.test(code)) return STATUS_CAUSES.refused;
-  if (/ENOTFOUND|EAI_AGAIN|EAI_NONAME|DNS|getaddrinfo|resolve|lookup/i.test(code)) {
-    return STATUS_CAUSES.dns;
-  }
+  // Before the name: a certificate for another name lists its names as "DNS:other.example.com".
   if (
     /CERT|certificate|SSL|TLS|self.signed|ALTNAME|UNABLE_TO_VERIFY|HOSTNAME_MISMATCH/i.test(code)
   ) {
     return STATUS_CAUSES.certificate;
   }
+  if (/ECONNREFUSED|ConnectionRefused|connection refused/i.test(code)) return STATUS_CAUSES.refused;
+  if (/ENOTFOUND|EAI_AGAIN|EAI_NONAME|DNS|getaddrinfo|resolve|lookup/i.test(code)) {
+    return STATUS_CAUSES.dns;
+  }
   return STATUS_CAUSES.unreachable;
 }
 
-/** One address check: a GET that waits at most 10 seconds and doesn't follow redirects. */
+/**
+ * Whether a host's name doesn't resolve. Bun's fetch reports that as a refused connection, so a
+ * refused one is looked up before the page says why.
+ */
+async function unresolved(host: string): Promise<boolean> {
+  const late = Bun.sleep(3_000).then(() => false);
+  const asked = lookup(host.replace(/^\[|\]$/g, "")).then(
+    () => false,
+    (error: { code?: unknown }) => error.code === "ENOTFOUND" || error.code === "EAI_NONAME",
+  );
+  return Promise.race([asked, late]);
+}
+
+/**
+ * One address check: a GET that waits at most 10 seconds and doesn't follow redirects. `mark` is
+ * the host's own (mark.ts).
+ */
 export async function probe(
   url: string,
+  mark: string,
   timeoutMs = statusChecks.timeoutMs,
 ): Promise<ProbeOutcome> {
   try {
@@ -161,14 +185,21 @@ export async function probe(
       redirect: "manual",
       signal: AbortSignal.timeout(timeoutMs),
       headers: {
-        "user-agent": `${STATUS_USER_AGENT_PREFIX}${VERSION} (+https://nearzero.dev)`,
+        "user-agent": statusCheckAgent(VERSION, mark),
         accept: "*/*",
       },
     });
     await response.body?.cancel().catch(() => {});
     return { answered: true, status: response.status };
   } catch (error) {
-    return { answered: false, cause: noAnswerCause(error) };
+    const cause = noAnswerCause(error);
+    return {
+      answered: false,
+      cause:
+        cause === STATUS_CAUSES.refused && (await unresolved(new URL(url).hostname))
+          ? STATUS_CAUSES.dns
+          : cause,
+    };
   }
 }
 
@@ -179,11 +210,16 @@ export function probeResult(outcome: ProbeOutcome): CheckResult {
     : { state: "up", cause: null };
 }
 
-/** A service with no address, by what its runner last reported (47.4). */
+/**
+ * A service with no address, by what its runner last reported (47.4). A Compose stack is down
+ * when any of its containers stopped with an error, as its deploy counts it: one that ran to its
+ * end (a migration, exit code 0) is done.
+ */
 export function runnerResult(
   runners: Pick<ControlServices["runners"], "isOnline" | "state">,
   serviceId: string,
   server: string,
+  kind = "application",
 ): CheckResult {
   if (!runners.isOnline(server)) return { state: "nodata", cause: null };
   const state = runners.state(server);
@@ -192,7 +228,13 @@ export function runnerResult(
     (item) => item.labels[NEARZERO_LABELS.service] === serviceId,
   );
   const running = containers.filter((item) => item.state === "running");
-  const crashing = containers.some((item) => item.state === "restarting");
+  const crashing = containers.some(
+    (item) =>
+      item.state === "restarting" ||
+      (kind === "compose" &&
+        (item.state === "dead" ||
+          (item.state === "exited" && !/^Exited \(0\)/i.test(item.status)))),
+  );
   if (running.length === 0 || crashing) return { state: "down", cause: STATUS_CAUSES.notRunning };
   if (running.some((item) => /\(unhealthy\)/i.test(item.status))) {
     return { state: "down", cause: STATUS_CAUSES.unhealthy };
@@ -240,7 +282,7 @@ export interface ChecksOutcome {
 
 /** This minute's results for every service on a status page, before they are recorded. */
 export async function checkAll(
-  services: Pick<ControlServices, "db" | "runners" | "log">,
+  services: Pick<ControlServices, "db" | "runners" | "log" | "secrets">,
   rows: readonly ServiceRow[],
   options: { probe?: (url: string) => Promise<ProbeOutcome> } = {},
 ): Promise<ChecksOutcome> {
@@ -251,10 +293,12 @@ export async function checkAll(
     const target = targets.get(row.id);
     if (!target || target.kind === "none") results.set(row.id, { state: "nodata", cause: null });
     else if (target.kind === "runner") {
-      results.set(row.id, runnerResult(services.runners, row.id, target.server));
+      results.set(row.id, runnerResult(services.runners, row.id, target.server, row.kind));
     } else addressed.push({ id: row.id, url: target.url, server: target.server });
   }
-  const ask = options.probe ?? ((url: string) => probe(url));
+  const ask =
+    options.probe ??
+    ((url: string) => probe(url, statusCheckMark(services, new URL(url).hostname)));
   const outcomes = await inBatches(addressed, statusChecks.concurrency, (item) => ask(item.url));
   // When every address went unanswered, and they are on more than one server, Nearzero's own
   // connection most likely failed, not every app at once: the minute has no data. On a single
@@ -290,13 +334,11 @@ export async function recordResult(
   now: Date,
 ): Promise<Notice | null> {
   const id = row.service_id;
+  const missed =
+    row.last_checked_at !== null &&
+    now.getTime() - row.last_checked_at.getTime() > statusChecks.missedMs;
   // Minutes nobody checked (the control plane was down) have no data.
-  if (
-    row.first_checked_at &&
-    row.last_checked_at &&
-    !row.gap_from &&
-    now.getTime() - row.last_checked_at.getTime() > statusChecks.missedMs
-  ) {
+  if (row.first_checked_at && row.last_checked_at && !row.gap_from && missed) {
     await db
       .insertInto("status_gap")
       .values({
@@ -318,6 +360,10 @@ export async function recordResult(
         cause: null,
         last_checked_at: now,
         gap_from: row.first_checked_at ? (row.gap_from ?? now) : null,
+        // Two downs with no data between them aren't two in a row.
+        ...(row.open_downtime_id
+          ? {}
+          : { down_streak: 0, first_down_at: null, first_down_cause: null }),
       })
       .where("service_id", "=", id)
       .execute();
@@ -378,12 +424,18 @@ export async function recordResult(
   if (row.open_downtime_id) {
     await db
       .updateTable("status_page_service")
-      .set({ ...base, state: "down", down_streak: row.down_streak + 1 })
+      .set({
+        ...base,
+        state: "down",
+        // No data in between took the cause off the page: it is the downtime's again.
+        cause: row.first_down_cause ?? cause,
+        down_streak: row.down_streak + 1,
+      })
       .where("service_id", "=", id)
       .execute();
     return null;
   }
-  const streak = row.down_streak + 1;
+  const streak = (missed ? 0 : row.down_streak) + 1;
   const firstAt = streak === 1 || !row.first_down_at ? now : row.first_down_at;
   const firstCause = streak === 1 || !row.first_down_cause ? cause : row.first_down_cause;
   if (streak < 2) {
@@ -513,7 +565,7 @@ async function sendNotices(
 
 /** One minute's checks, recorded. */
 export async function runStatusChecks(
-  services: Pick<ControlServices, "db" | "runners" | "log" | "consoleUrl">,
+  services: Pick<ControlServices, "db" | "runners" | "log" | "secrets" | "consoleUrl">,
   options: { now?: Date; probe?: (url: string) => Promise<ProbeOutcome> } = {},
 ): Promise<{ checked: number; notices: number; assumedOwnFailure: boolean }> {
   const { db } = services;

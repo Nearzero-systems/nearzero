@@ -172,6 +172,19 @@ export async function deployedServicesIn(db: Db, environmentId: string): Promise
   return row?.count ?? 0;
 }
 
+/** Which of these services have had a deploy succeed, whatever became of that version. */
+export async function deployedAmong(db: Db, serviceIds: readonly string[]): Promise<Set<string>> {
+  if (serviceIds.length === 0) return new Set();
+  const rows = await db
+    .selectFrom("deployment")
+    .select("service_id")
+    .distinct()
+    .where("service_id", "in", [...serviceIds])
+    .where("status", "in", ["active", "not_running", "previous"])
+    .execute();
+  return new Set(rows.flatMap((row) => (row.service_id ? [row.service_id] : [])));
+}
+
 /** Whether a service has a running (or stopped) version. */
 export async function hasDeployedVersion(db: Db, serviceId: string): Promise<boolean> {
   const row = await db

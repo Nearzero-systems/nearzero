@@ -1,6 +1,13 @@
 import type { HttpFetch } from "../../services.ts";
 import { type CompatSpec, errorWords, makerErrorFor } from "./makers.ts";
-import { failure, readChatStream, retryAfter, silenceWatch } from "./openrouter.ts";
+import {
+  type ChatContent,
+  contentText,
+  failure,
+  readChatStream,
+  retryAfter,
+  silenceWatch,
+} from "./openrouter.ts";
 import type {
   ChatRequest,
   ContentPart,
@@ -17,8 +24,7 @@ export const GEMINI_SKIP_SIGNATURE = "skip_thought_signature_validator";
 
 /**
  * The conversation in the plain Chat Completions shape every compatible API takes, with action
- * call ids of this API's shape, and PDFs only where the API reads them (the Agent sends their
- * text instead elsewhere: spec 19.10).
+ * call ids of this API's shape, and no PDFs (the Agent sends their text instead: spec 19.10).
  */
 export function compatMessages(spec: CompatSpec, messages: ModelMessage[]): unknown[] {
   return messages.map((message) => {
@@ -29,14 +35,15 @@ export function compatMessages(spec: CompatSpec, messages: ModelMessage[]): unkn
           content: message.content ?? null,
           ...(message.tool_calls?.length
             ? {
-                tool_calls: message.tool_calls.map((call) => ({
+                tool_calls: message.tool_calls.map((call, index) => ({
                   id: spec.toolCallId(call.id),
                   type: "function",
                   function: {
                     name: call.function.name,
                     arguments: call.function.arguments || "{}",
                   },
-                  ...(spec.thoughtSignature
+                  // Gemini signs only the first of the calls it makes together.
+                  ...(spec.thoughtSignature && index === 0
                     ? { extra_content: { google: { thought_signature: GEMINI_SKIP_SIGNATURE } } }
                     : {}),
                 })),
@@ -52,9 +59,7 @@ export function compatMessages(spec: CompatSpec, messages: ModelMessage[]): unkn
       case "user":
         return {
           role: "user",
-          content: Array.isArray(message.content)
-            ? message.content.filter((part) => takes(spec, part))
-            : message.content,
+          content: Array.isArray(message.content) ? message.content.filter(takes) : message.content,
         };
       default:
         return { role: message.role, content: message.content };
@@ -62,16 +67,11 @@ export function compatMessages(spec: CompatSpec, messages: ModelMessage[]): unkn
   });
 }
 
-function takes(spec: CompatSpec, part: ContentPart): boolean {
-  if (part.type === "text") return true;
-  if (part.type === "image_url") return spec.images;
-  if (part.type === "file") return spec.pdfs;
-  return false;
-}
+const takes = (part: ContentPart) => part.type === "text" || part.type === "image_url";
 
 /**
- * A maker's own OpenAI-compatible Chat Completions API (OpenAI, Google, xAI, Mistral), called with
- * the workspace's key for that maker (spec 19.10).
+ * A maker's own OpenAI-compatible Chat Completions API (Google, xAI, Mistral), called with the
+ * workspace's key for that maker (spec 19.10).
  */
 export class CompatProvider implements ModelProvider {
   constructor(
@@ -83,18 +83,15 @@ export class CompatProvider implements ModelProvider {
   ) {}
 
   #body(request: ChatRequest, stream: boolean): string {
-    const spec = this.spec;
     return JSON.stringify({
       model: request.model,
-      messages: compatMessages(spec, request.messages),
+      messages: compatMessages(this.spec, request.messages),
       stream,
       ...(request.tools && request.tools.length > 0 && request.toolChoice !== "none"
         ? { tools: request.tools, tool_choice: request.toolChoice ?? "auto" }
         : {}),
-      ...(request.maxTokens ? { [spec.maxTokensField]: request.maxTokens } : {}),
-      ...(request.temperature !== undefined && spec.temperature
-        ? { temperature: request.temperature }
-        : {}),
+      ...(request.maxTokens ? { max_tokens: request.maxTokens } : {}),
+      ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
     });
   }
 
@@ -155,9 +152,9 @@ export class CompatProvider implements ModelProvider {
       }
       try {
         const parsed = (await response.json()) as {
-          choices?: { message?: { content?: string | null } }[];
+          choices?: { message?: { content?: ChatContent } }[];
         };
-        return parsed.choices?.[0]?.message?.content ?? "";
+        return contentText(parsed.choices?.[0]?.message?.content);
       } catch (error) {
         throw failure(error, watch, options.signal);
       }
@@ -166,8 +163,8 @@ export class CompatProvider implements ModelProvider {
     }
   }
 
-  /** What the API takes is known without asking: images, and PDFs where it reads them. */
+  /** What these APIs take is known without asking. */
   async modelInputs(): Promise<ModelInputs> {
-    return { images: this.spec.images, pdfs: this.spec.pdfs, video: false };
+    return { images: true, pdfs: false, video: false };
   }
 }

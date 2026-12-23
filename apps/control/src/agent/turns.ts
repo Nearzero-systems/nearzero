@@ -669,15 +669,7 @@ async function runLoop(
         : []),
     ];
     note = null;
-    const reply = await askModel(
-      services,
-      ctx,
-      messages,
-      toolsOff ? [] : tools,
-      state,
-      events,
-      status,
-    );
+    const reply = await askModel(services, ctx, messages, tools, toolsOff, state, events, status);
     if (!atLimit) state.rounds++;
     if (reply.kind === "stopped") {
       if (reply.text) await remember({ role: "assistant", text: reply.text, toolCalls: [] });
@@ -707,7 +699,14 @@ async function runLoop(
       return fail(code, text);
     }
     const calls = toolsOff ? [] : reply.calls;
-    await remember({ role: "assistant", text: reply.text, toolCalls: calls });
+    await remember({
+      role: "assistant",
+      text: reply.text,
+      toolCalls: calls,
+      ...(calls.length > 0 && reply.reasoning.length > 0
+        ? { reasoning: { model: ctx.model, items: reply.reasoning } }
+        : {}),
+    });
 
     if (atLimit) {
       if (!reply.text.trim())
@@ -854,7 +853,13 @@ function newFormId(): string {
 }
 
 type ModelReply =
-  | { kind: "ok"; text: string; calls: { id: string; name: string; arguments: string }[] }
+  | {
+      kind: "ok";
+      text: string;
+      calls: { id: string; name: string; arguments: string }[];
+      /** What the model reasoned, to give back with the results of these calls. */
+      reasoning: unknown[];
+    }
   | { kind: "stopped"; text: string }
   | { kind: "error"; text: string; error: ProviderError };
 
@@ -869,6 +874,7 @@ async function askModel(
   ctx: AgentContext,
   messages: ModelMessage[],
   tools: ToolDefinition[],
+  toolsOff: boolean,
   state: LoopState,
   events: TurnEvents,
   status: (kind: "thinking" | "writing" | "step" | "stopping" | "waiting", label: string) => void,
@@ -880,6 +886,7 @@ async function askModel(
     let raw = "";
     let shownAny = false;
     const calls = new Map<number, { id: string; name: string; arguments: string }>();
+    const reasoning: unknown[] = [];
     const show = (piece: string) => {
       if (piece === "") return;
       if (!shownAny) {
@@ -900,9 +907,8 @@ async function askModel(
         {
           model: ctx.model,
           messages,
-          ...(tools.length > 0
-            ? { tools, toolChoice: "auto" as const }
-            : { toolChoice: "none" as const }),
+          tools,
+          toolChoice: toolsOff || tools.length === 0 ? "none" : "auto",
           // Never the provider's paid OCR unless the operator chose it (31d G4-10).
           pdfEngine: settings.pdfEngine ?? (ctx.modelInputs.pdfs ? "native" : "pdf-text"),
         },
@@ -917,7 +923,7 @@ async function askModel(
           if (chunk.name) entry.name += chunk.name;
           if (chunk.argumentsDelta) entry.arguments += chunk.argumentsDelta;
           calls.set(chunk.index, entry);
-        }
+        } else if (chunk.type === "reasoning") reasoning.push(chunk.item);
       }
       show(text.flush());
       if (ctx.signal.aborted) return { kind: "stopped", text: raw };
@@ -929,7 +935,7 @@ async function askModel(
           arguments: call.arguments,
         }))
         .filter((call) => call.name !== "");
-      return { kind: "ok", text: raw, calls: gathered };
+      return { kind: "ok", text: raw, calls: gathered, reasoning };
     } catch (error) {
       show(text.flush());
       if (ctx.signal.aborted) return { kind: "stopped", text: raw };

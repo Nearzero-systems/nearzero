@@ -192,6 +192,8 @@ describe("workspace slugs (spec 04 4.4)", () => {
   test("console words are reserved", () => {
     expect(RESERVED_SLUGS.has("dashboard")).toBe(true);
     expect(RESERVED_SLUGS.has("api")).toBe(true);
+    // The public status pages' own path (spec 47.2).
+    expect(RESERVED_SLUGS.has("status")).toBe(true);
   });
 });
 

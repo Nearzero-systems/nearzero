@@ -1439,7 +1439,10 @@ ${env}
     expect((await decide("pending")).out).toBe("final=\n");
     // …while one that has had HTTPS is, as before.
     expect((await decide("fixed")).out).toBe("final=consle.example.com\n");
-    // Another hostname is refused, confirmed or not: the console would keep the saved one.
+    // Nearzero 1.4.7 only names the hostname, without its state: it stays there too, since
+    // written into the settings a mistyped one could no longer be changed.
+    expect((await decide("")).out).toBe("final=\n");
+    // Another hostname is refused, confirmed or not: this one can simply be changed there.
     const other = await decide(
       "pending",
       "NZ_ENV_NEARZERO_MANAGEMENT_HOSTNAME=console.example.com NZ_ENV_NEARZERO_CONFIRM_ADDRESS_CHANGE=true",

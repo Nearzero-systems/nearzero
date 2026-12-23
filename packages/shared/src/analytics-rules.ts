@@ -1,5 +1,3 @@
-import { isStatusCheckAgent } from "./status-page-rules.ts";
-
 /**
  * Analytics (spec 13): the router's request log read as entries, and what the page shows of
  * them: the stats (requests, errors with the 4xx/5xx split, median and 95th percentile
@@ -210,59 +208,6 @@ export interface RequestEntry {
   serverId?: string | null;
   /** Every field the router wrote, for the drawer. */
   fields: Record<string, unknown>;
-}
-
-function text(value: unknown): string {
-  return typeof value === "string"
-    ? value
-    : value === undefined || value === null
-      ? ""
-      : String(value);
-}
-
-function number(value: unknown): number | null {
-  const parsed =
-    typeof value === "number" ? value : typeof value === "string" ? Number(value) : NaN;
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
-/**
- * Reads one line of Traefik's JSON access log. Lines that aren't requests (or aren't JSON) give
- * null. Duration is in nanoseconds; the status is what the client got (DownstreamStatus).
- */
-export function parseAccessLine(line: string, id: string): RequestEntry | null {
-  const trimmed = line.trim();
-  if (!trimmed.startsWith("{")) return null;
-  let fields: Record<string, unknown>;
-  try {
-    const parsed = JSON.parse(trimmed) as unknown;
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
-    fields = parsed as Record<string, unknown>;
-  } catch {
-    return null;
-  }
-  const status = number(fields.DownstreamStatus ?? fields.OriginStatus);
-  const method = text(fields.RequestMethod);
-  if (status === null || method === "") return null;
-  // The status page's own checks are never a visit (spec 47.4).
-  if (isStatusCheckAgent(text(fields["request_User-Agent"]).trim())) return null;
-  const atText = text(fields.StartUTC ?? fields.time ?? fields.StartLocal);
-  const at = Date.parse(atText);
-  if (!Number.isFinite(at)) return null;
-  const host = text(fields.RequestHost || fields.RequestAddr).toLowerCase();
-  const durationNs = number(fields.Duration) ?? 0;
-  return {
-    id,
-    at,
-    method,
-    host,
-    path: text(fields.RequestPath) || "/",
-    status,
-    durationMs: Math.max(0, Math.round((durationNs / 1e6) * 100) / 100),
-    client: text(fields.ClientHost || fields.ClientAddr),
-    serviceId: serviceIdOfRequest(fields),
-    fields,
-  };
 }
 
 export function statusClassOf(status: number): StatusClass | null {
