@@ -169,6 +169,43 @@ On by default for the host, off for other servers (`server.docker_cleanup`, also
 
 **Stopped containers** (spec 36). `GET …/docker-cleanup/containers` lists, through the runner's `container.list`, the target's containers that are created, exited or dead and carry no `dev.nearzero.managed` label (Nearzero's own stopped containers stay: Start starts them again, a failed deploy's logs stay readable, a cancelled deploy starts the previous version again), oldest first. While a move from 0.1.x isn't finalized (`migration_state.phase` other than `finalized`), the list is empty with `blocked: { reason: "move", message }`, since going back to 0.1.x starts its stopped containers again. `POST …/run` with `{ containers: [ids] }` (at most 200) reads the list again and refuses with 400 "<name> isn't a stopped container Nearzero doesn't manage, so it stays. Open Clean up now again to see the list as it is now." when one isn't on it (or the move message while a move is open); with a cleanup already queued or running it answers 409 "A Docker cleanup is already running on <server>. Try again when it ends." instead of starting nothing. The job's payload carries the full ids (`{ target, manual: true, containers }`), and the run sends them with the prune (`system.prune … containers`), dropping them if a move opened meanwhile. `last` gains `removedContainers` (null when none were asked for, 0 when none went) and `containersNote`: which stayed and why ("1 stopped container stayed: old-web (it started again)."), that a move from 0.1.x kept them, or, from a runner that answers without `removedContainers`, "Stopped containers stayed: update this server's runner, then clean up again." The daily run never removes a container, and clears both.
 
+## Automatic security updates (spec 46)
+
+| Endpoint | Needs | Request | Response |
+| --- | --- | --- | --- |
+| `GET /servers/:id/security-updates` | Server access (host: instance administrator) | | `{ updates: SecurityUpdatesView }` |
+| `PUT /servers/:id/security-updates` | Add and remove servers on that server (host: instance administrator) | `{ automatic }` | the same, with a check queued that writes the setting on the server; audited `server.security-updates-changed` with `automatic` |
+| `POST /servers/:id/security-updates/check` | Server access (host: instance administrator) | | 202, the same with `checking: true`. 409 "Set up <server> first: its security updates are checked once it's ready." before setup. |
+| `POST /servers/:id/security-updates/run` | Add and remove servers on that server (host: instance administrator) | | 202, the same with `installing: true`; audited `server.security-updates-started`. 409 before setup, while one runs ("Security updates are already being installed on <server>.") and during setup ("Setup is running on <server>. Try again when it ends."). |
+
+```ts
+interface SecurityUpdatesView {
+  automatic: boolean;                 // on unless turned off for this server
+  check: {
+    at: string;                       // when it was checked
+    system: string | null;            // "Ubuntu 24.04.1 LTS"
+    family: "apt" | "dnf" | "other";
+    unsupported: string | null;       // the line for systems Nearzero doesn't update
+    automatic: boolean;               // what the server says
+    managed?: boolean;                // Nearzero's own settings are there (absent: yes)
+    waiting: number;
+    waitingPackages: string[];        // up to 50
+    other: number;
+    restart: boolean;
+    restartPackages: string[];        // up to 20
+    lastInstalledAt: string | null;
+  } | null;
+  checkError: { at: string; message: string } | null;
+  checking: boolean;
+  installing: boolean;
+  lastRun: { at: string; finishedAt: string | null; installed: number | null; error: string | null; output: string } | null;
+}
+```
+
+The scripts run through the runner's `script.run` as root (`sudo -n` for a server set up as another user; the host too) and print `::nz::` lines that `parseSecurityOutput` reads (`apps/control/src/server-setup/security-updates.ts`). Debian and Ubuntu get `/etc/apt/apt.conf.d/52nearzero-security-updates` (daily installs or `"0"`, never a restart, the Docker packages blacklisted) and, where needrestart is installed, `/etc/needrestart/conf.d/52nearzero.conf`; dnf systems get `/usr/local/lib/nearzero/security-updates` with the `nearzero-security-updates` service and timer. Setup's step 16 runs the same script over SSH and never fails setup. `installer/uninstall.sh` and server removal take all of it away.
+
+Jobs, in the cleanup lanes: `servers.security-updates-tick` every hour (one chain) queues `servers.security-updates-check` for each ready server whose last check is a day old (6 hours after a failure), key `security-check:<target>:<hour>`; Check now, the switch, the Security tab's stale look and every run queue one too. `servers.security-updates-run` waits up to 5 minutes for the package lock and stops after 30. The newest check, the last run and the choice live in `security_updates` (one row per target). A check that first finds a restart needed writes the notification event `server.restart-needed` with `{ server: { id, name }, packages, foundAt }`, once until a check finds none. Server cards read `{ restart, waiting }` from the server list (`securityUpdates`), shown as "Restart needed" or "N security updates waiting" (when automatic installs are off, or they waited more than 2 days).
+
 ## Deleting a server (spec 9.6)
 
 Every delete is a removal the person follows, carried out by one job (`servers.remove`), and deleting a server removes Nearzero from it (spec 32.28e):

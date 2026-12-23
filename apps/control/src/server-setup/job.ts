@@ -7,6 +7,7 @@ import {
   type RunnerLinkAddress,
   reachUncheckedMessage,
   runnerMoveTarget,
+  SECURITY_UPDATES_TEXT,
   SETUP_MESSAGES,
   SETUP_STEPS,
   type SetupFailureView,
@@ -85,13 +86,21 @@ import {
   startRunnerScript,
   swapScript,
 } from "./scripts.ts";
+import {
+  failureOf,
+  parseSecurityOutput,
+  recordOutput,
+  securityScript,
+  setupSecurityMode,
+  unsupportedText,
+} from "./security-updates.ts";
 import { setupSettings } from "./settings.ts";
 import { SshFailure, type SshSession, shellQuote } from "./ssh.ts";
 import type { StoredStep } from "./tables.ts";
 import { validateServer } from "./validation.ts";
 
 /**
- * The setup job (spec 09 9.3): signs in over SSH, then runs the fifteen numbered steps, each
+ * The setup job (spec 09 9.3): signs in over SSH, then runs the sixteen numbered steps, each
  * titled in the live log, and ends with the validation of 9.4. Any failure stops the run with
  * the dialog's words; the server is kept and "Run setup again" is offered. Running it again is
  * safe: every step checks what is there first and keeps running apps, databases and routes.
@@ -583,7 +592,7 @@ class SetupProcess {
     this.#note("Removed Nearzero 0.1.x from this server.");
   }
 
-  // ---- The fifteen steps (spec 9.3)
+  // ---- The sixteen steps (spec 9.3)
 
   async #body(number: number): Promise<void> {
     const facts = this.#factsOrThrow;
@@ -659,6 +668,9 @@ class SetupProcess {
         return;
       case 15:
         await this.#configureMonitoring();
+        return;
+      case 16:
+        await this.#securityUpdates();
         return;
     }
   }
@@ -849,6 +861,39 @@ class SetupProcess {
     this.#skip(
       "Monitoring setup skipped: the runner hasn't sent metrics yet; they show on the server's details once it does.",
     );
+  }
+
+  /**
+   * Step 16 (spec 46.2): automatic security updates, on unless they were turned off for this
+   * server. It never fails setup: what stops it is noted and setup goes on. What it found is the
+   * server's first check.
+   */
+  async #securityUpdates(): Promise<void> {
+    const mode = await setupSecurityMode(this.#db, this.#server.id);
+    let out: string;
+    try {
+      out = await this.#script(securityScript(mode), { echo: false, timeoutMs: 15 * MINUTE });
+    } catch (error) {
+      if (this.#signal.aborted || !(error instanceof SetupStop)) throw error;
+      const cause = /Cause: (.*)$/.exec(error.failure.message)?.[1] ?? error.failure.message;
+      this.#skip(SECURITY_UPDATES_TEXT.setupSkipped(`${cause.replace(/[.\s]+$/, "")}.`));
+      return;
+    }
+    const parsed = parseSecurityOutput(out);
+    if (!parsed.done) {
+      const reason = failureOf(parsed, this.#server.user);
+      await recordOutput(this.#services, this.#server.id, parsed, reason);
+      this.#skip(SECURITY_UPDATES_TEXT.setupSkipped(reason));
+      return;
+    }
+    await recordOutput(this.#services, this.#server.id, parsed, null);
+    if (parsed.unsupported) {
+      this.#skip(
+        SECURITY_UPDATES_TEXT.setupSkipped(unsupportedText(parsed.unsupported, parsed.system)),
+      );
+      return;
+    }
+    this.#note(mode === "disable" ? SECURITY_UPDATES_TEXT.setupOff : SECURITY_UPDATES_TEXT.setupOn);
   }
 
   // ---- The end

@@ -605,7 +605,7 @@ describe("(a) a cloud image that refuses root", () => {
     if (view.run.state !== "succeeded")
       throw new Error(`${view.run.failure?.message}\n\n${text.slice(-4000)}`);
     for (const [index, title] of SETUP_STEPS.entries())
-      expect(text).toContain(`[${index + 1}/15] ${title}`);
+      expect(text).toContain(`[${index + 1}/${SETUP_STEPS.length}] ${title}`);
     expect(text).toContain("Setup Server: ✅");
     // Spec 32.14: bash's /dev/tcp checked first that the server reaches Nearzero.
     expect(text).toContain(`This server reaches Nearzero at host.docker.internal:${LINK_PORT}.`);

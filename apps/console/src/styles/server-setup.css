@@ -116,6 +116,32 @@
     display: none;
   }
 
+  /* Security updates (spec 46.3): where the server stands, one line each, and the hairline that
+     parts the group from the security audit under it. */
+  .nz-sd-updates-lines {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .nz-sd-updates-lines:empty {
+    display: none;
+  }
+
+  .nz-sd-updates-lines p {
+    margin: 0;
+  }
+
+  .nz-sd-updates-lines .nz-sd-updates-warn {
+    color: var(--nz-warn);
+  }
+
+  .nz-sd-panel > .nz-sd-group + .nz-sd-panel-head {
+    padding-top: 12px;
+    border-top: 1px solid var(--nz-line);
+  }
+
   .nz-sd-group-head,
   .nz-sd-panel-head {
     display: flex;

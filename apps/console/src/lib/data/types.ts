@@ -97,6 +97,8 @@ export interface WorkspaceRights {
   domains: boolean;
   backups: boolean;
   channels: boolean;
+  /** Status page: owners and admins (spec 47.3). */
+  statusPage: boolean;
 }
 
 export interface WorkspaceAccess {

@@ -7,6 +7,7 @@ import {
   HOST_SERVER_ID,
   isIPv4,
   SERVER_MESSAGES,
+  type SecurityUpdatesSummary,
   type ServerReadiness,
   type updateServerRequestSchema,
 } from "@nearzero/shared";
@@ -27,6 +28,7 @@ import { publishZones } from "../domains/zones.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { isOurId, ourIds, serviceTarget } from "../projects/objects.ts";
 import { type RunnerView, runnerViews } from "../runners/records.ts";
+import { securitySummaries } from "../server-setup/security-summary.ts";
 import { endStaleRuns } from "../server-setup/stale.ts";
 import type { ControlServices } from "../services.ts";
 import { workspaceMayUseHost } from "../workspaces/workspaces.ts";
@@ -59,6 +61,8 @@ export interface ServerView {
   };
   readiness: ServerReadiness;
   dockerCleanup: boolean;
+  /** What its card says of its security updates (spec 46.3), or null when nothing. */
+  securityUpdates: SecurityUpdatesSummary | null;
   runner: RunnerView;
   services: number;
   createdAt: string;
@@ -176,7 +180,7 @@ async function loadViews(
   const rows = await query.execute();
   if (rows.length === 0) return [];
   const serverIds = rows.map((row) => row.id);
-  const [runners, placed] = await Promise.all([
+  const [runners, placed, security] = await Promise.all([
     runnerViews(services, serverIds),
     services.db
       .selectFrom("service")
@@ -185,6 +189,7 @@ async function loadViews(
       .where("workspace_id", "=", workspaceId)
       .where("server_id", "in", serverIds)
       .execute(),
+    securitySummaries(services.db, serverIds),
   ]);
   const counted = viewer
     ? placed.filter((service) => viewer.can("service.see", serviceTarget(service)))
@@ -217,6 +222,7 @@ async function loadViews(
       },
       readiness: readinessOf(row.setup_state, runner),
       dockerCleanup: row.docker_cleanup,
+      securityUpdates: security.get(row.id) ?? null,
       runner,
       services: counted.filter((service) => service.server_id === row.id).length,
       createdAt: row.created_at.toISOString(),

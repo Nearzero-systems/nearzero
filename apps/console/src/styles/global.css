@@ -20,6 +20,7 @@
 @import "./firewall.css";
 @import "./refresh-analytics.css";
 @import "./previews.css";
+@import "./status-page.css";
 @import "./motion.css";
 
 /* Nothing in the console has a shadow or a ring (spec 21.9): comments that say "no shadow" or

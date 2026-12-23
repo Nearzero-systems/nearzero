@@ -39,6 +39,16 @@ import { confirmedContainerIds, loadCleanupContainers } from "./cleanup-containe
 import { openDialog } from "./dialogs.ts";
 import { logLineElement } from "./log-lines.ts";
 import {
+  loadUpdates,
+  onUpdatesChange,
+  onUpdatesClick,
+  renderUpdates,
+  repaintUpdates,
+  stopUpdates,
+  type UpdatesContext,
+  updatesTabShown,
+} from "./security-updates.ts";
+import {
   followServer,
   latestServer,
   publishServer,
@@ -89,6 +99,24 @@ let session: Session | null = null;
 
 function dialog(): HTMLDialogElement | null {
   return document.querySelector<HTMLDialogElement>("#nz-server-details");
+}
+
+/** The server shown, as the Security tab's security updates need it (spec 46.3). */
+function updatesContext(): UpdatesContext | null {
+  const root = dialog();
+  if (!session || !root) return null;
+  const server = latestServer(session.serverId);
+  return {
+    serverId: session.serverId,
+    name: server?.name ?? "the server",
+    readiness: server?.readiness ?? root.dataset.readiness ?? "",
+    canManage: session.canManage,
+  };
+}
+
+/** A tab was picked by click or key: the Security tab may check its updates again (46.4). */
+function tabPicked(root: HTMLElement): void {
+  window.setTimeout(() => updatesTabShown(root, updatesContext), 0);
 }
 
 function q<T extends Element = HTMLElement>(root: ParentNode, selector: string): T | null {
@@ -804,6 +832,7 @@ function reset(root: HTMLElement, server: ServerView | null): void {
   }
   renderChecking(root);
   renderAudit(root, null);
+  renderUpdates(root, null, null);
   renderCleanup(root, null);
   noticeOf(root, null, "run");
   paintControlAddress(q(root, "[data-control-address]"), null);
@@ -904,6 +933,7 @@ export async function openServer(serverId: string, options: OpenOptions = {}): P
     followCleanup(root, serverId);
   void loadValidation(root, serverId);
   void loadAddresses(root, serverId, false);
+  void loadUpdates(root, serverId, updatesContext);
   if (options.start) await start(root, serverId);
   if (session?.serverId === serverId && root.open) follow(root, serverId);
 }
@@ -928,8 +958,11 @@ function onClick(event: MouseEvent): void {
   const id = encodeURIComponent(serverId);
   if (target.closest("[data-sd-tab]")) {
     session.tabChosen = true;
+    tabPicked(root);
     return;
   }
+  // Security updates (spec 46.3): Check now, Update now and its confirmation.
+  if (onUpdatesClick(root, target, updatesContext)) return;
   // Clean up now (spec 36): asks first, listing the stopped containers it would remove.
   const cleanupConfirm = q(root, "[data-sd-cleanup-confirm]");
   if (target.closest("[data-sd-cleanup-open]") && cleanupConfirm) {
@@ -1111,7 +1144,9 @@ function onClick(event: MouseEvent): void {
 function onChange(event: Event): void {
   const toggle = event.target as HTMLInputElement | null;
   const root = dialog();
-  if (!toggle?.matches?.("[data-cleanup-switch]") || !root || !session) return;
+  if (!toggle?.matches || !root || !session || !root.contains(toggle)) return;
+  if (onUpdatesChange(root, toggle, updatesContext)) return;
+  if (!toggle.matches("[data-cleanup-switch]")) return;
   const serverId = session.serverId;
   const enabled = toggle.checked;
   toggle.disabled = true;
@@ -1163,6 +1198,7 @@ export function initServerDialog(): void {
     ).detail;
     if (!root || !session || session.serverId !== server.id) return;
     renderServer(root, server);
+    repaintUpdates(root, updatesContext());
     if (session.setupLoaded && !session.run) renderRun(root, null);
     if (setUpChanged(before?.readiness, server.readiness)) {
       void loadAddresses(root, server.id, false);
@@ -1175,14 +1211,21 @@ export function initServerDialog(): void {
 
   document.addEventListener("click", onClick);
   document.addEventListener("keydown", (event) => {
-    if ((event.target as Element | null)?.closest?.("#nz-server-details [data-sd-tab]") && session)
+    if (
+      (event.target as Element | null)?.closest?.("#nz-server-details [data-sd-tab]") &&
+      session
+    ) {
       session.tabChosen = true;
+      const root = dialog();
+      if (root) tabPicked(root);
+    }
   });
   document.addEventListener("change", onChange);
 
   // Leaving the page with the dialog open (Open Domains) removes it without a close event.
   document.addEventListener("astro:after-swap", () => {
     if (!session || dialog()?.open) return;
+    stopUpdates();
     session.source?.close();
     followServer(session.serverId, false);
     session = null;
@@ -1194,6 +1237,7 @@ export function initServerDialog(): void {
     (event) => {
       if (event.target !== dialog() || !session) return;
       window.clearTimeout(cleanupTimer);
+      stopUpdates();
       session.source?.close();
       followServer(session.serverId, false);
       session = null;

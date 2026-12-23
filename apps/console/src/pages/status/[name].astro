@@ -1,0 +1,118 @@
+---
+import { type PublicStatusPage, STATUS_PAGE_TEXT } from "@nearzero/shared";
+import StatusDocument from "../../layouts/StatusDocument.astro";
+import { statusByHost, statusBySlug } from "../../lib/public-status.ts";
+import { statusView } from "../../lib/status-view.ts";
+
+// The public status page (spec 47.1): at /status/<address name>, and at / on the page's own
+// domain (the middleware rewrites that here as "_own"). A page that isn't published, or a name
+// that names none, is a 404: the console's own at its address, a plain one on the page's domain.
+const name = Astro.params.name ?? "";
+const host = name === "_own" ? Astro.locals.statusHost : undefined;
+let page: PublicStatusPage | null = null;
+try {
+  page = host ? await statusByHost(host) : await statusBySlug(name);
+} catch {
+  if (!host) return Astro.rewrite("/unavailable");
+  return new Response("This status page couldn't be read. Try again in a minute.\n", {
+    status: 503,
+    headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+  });
+}
+if (!page) {
+  if (host) {
+    return new Response("Not found\n", {
+      status: 404,
+      headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+    });
+  }
+  return Astro.rewrite("/404");
+}
+Astro.response.headers.set("cache-control", "no-store");
+const now = Date.now();
+const view = statusView(page, now);
+const json = host ? "/status.json" : `/status/${page.slug}.json`;
+const data = JSON.stringify({ page, now }).replace(/</g, "\\u003c");
+---
+
+<StatusDocument title={`${page.title} status`} description={`Whether ${page.title}'s services are up, and their downtime over the last 90 days.`}>
+  <main class="nz-statuspage" data-status-root data-status-json={json}>
+    <header class="nz-statuspage-head">
+      <p class="nz-statuspage-sub nz-eyebrow">{STATUS_PAGE_TEXT.subtitle}</p>
+      <h1 class="nz-statuspage-title" data-status-title>{view.title}</h1>
+    </header>
+
+    <section class="nz-statuspage-card nz-statuspage-overall" data-tone={view.tone} data-status-overall-card aria-live="polite">
+      <span class="nz-statuspage-dot" aria-hidden="true"></span>
+      <p class="nz-statuspage-overall-text" data-status-overall>{view.overall}</p>
+    </section>
+
+    <section class="nz-statuspage-card nz-statuspage-services" aria-label="Services" data-status-services>
+      {
+        view.services.length === 0 ? (
+          <p class="nz-statuspage-empty">No services are on this page yet.</p>
+        ) : (
+          view.services.map((service) => (
+            <article class="nz-statuspage-service">
+              <div class="nz-statuspage-service-head">
+                <h2 class="nz-statuspage-name">{service.name}</h2>
+                <span class="nz-statuspage-state" data-state={service.state}>
+                  <span class="nz-statuspage-dot" aria-hidden="true" />
+                  {service.stateText}
+                </span>
+              </div>
+              {service.cause && <p class="nz-statuspage-cause">{service.cause}</p>}
+              <ol class="nz-statuspage-bars" aria-label={`${service.name}, day by day`}>
+                {service.days.map((day, index) => (
+                  <li
+                    class="nz-statuspage-bar"
+                    data-tone={day.tone}
+                    data-label={day.label}
+                    aria-label={day.label}
+                    tabindex={index === service.days.length - 1 ? 0 : -1}
+                  />
+                ))}
+              </ol>
+              <div class="nz-statuspage-scale">
+                <span class="nz-statuspage-scale-long">90 days ago</span>
+                <span class="nz-statuspage-scale-short">30 days ago</span>
+                <span class="nz-statuspage-uptime">{service.uptime}</span>
+                <span>Today</span>
+              </div>
+            </article>
+          ))
+        )
+      }
+    </section>
+
+    <section class="nz-statuspage-card nz-statuspage-recent" aria-labelledby="nz-statuspage-recent-title">
+      <h2 class="nz-statuspage-section-title" id="nz-statuspage-recent-title">Recent downtime</h2>
+      <div data-status-recent>
+        {
+          view.recent.length === 0 ? (
+            <p class="nz-statuspage-empty">No downtime in the last 14 days.</p>
+          ) : (
+            <ul class="nz-statuspage-incidents">
+              {view.recent.map((item) => (
+                <li class="nz-statuspage-incident" data-ongoing={item.to === null ? "" : undefined}>
+                  <p class="nz-statuspage-incident-title">{item.title}</p>
+                  <p class="nz-statuspage-incident-meta">{item.when ? `${item.when} · ${item.cause}` : item.cause}</p>
+                </li>
+              ))}
+            </ul>
+          )
+        }
+      </div>
+    </section>
+
+    <footer class="nz-statuspage-foot">
+      <p data-status-checked>{view.checked}</p>
+      <a class="nz-statuspage-powered" href="https://nearzero.dev" rel="noopener">{STATUS_PAGE_TEXT.poweredBy}</a>
+    </footer>
+    <div class="nz-statuspage-tip" role="tooltip" id="nz-statuspage-tip" hidden data-status-tip></div>
+    <script type="application/json" data-status-data set:html={data} />
+  </main>
+  <script>
+    import "../../client/status-page.ts";
+  </script>
+</StatusDocument>

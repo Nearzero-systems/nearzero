@@ -19,6 +19,7 @@ import {
 } from "../../git-providers/area.ts";
 import { refreshAccess } from "../../projects/scope.ts";
 import { HOST_TARGET } from "../../runners/hub.ts";
+import { securityView, startSecurityUpdates } from "../../server-setup/security-updates.ts";
 import {
   createServer,
   getServer,
@@ -430,6 +431,56 @@ export const securityAuditCapability = defineCapability({
   },
 });
 
+/** A server's security updates (spec 46), the host's too (instance administrators). */
+export const readSecurityUpdatesCapability = defineCapability({
+  name: "read_security_updates",
+  area: "servers",
+  description:
+    "Read a server's automatic security updates: whether they install by themselves every day, the security updates waiting and their packages, other updates, whether a restart is needed to finish them, and when the server was last checked. Works for the Nearzero host too.",
+  input: z.object({ server: nameRef("server") }),
+  policies: [],
+  changes: false,
+  label: { running: "Reading security updates", done: "Read security updates" },
+  startTarget: (input) => input.server,
+  async run(ctx, input) {
+    const server = await resolveServer(ctx, input.server);
+    const updates = await securityView(ctx.services, ctx.actor, server.id);
+    return {
+      target: server.name,
+      refs: server.isHost ? [] : [{ kind: "server", id: server.id }],
+      result: {
+        updates,
+        note: "The server never restarts by itself and Docker is never updated. When a restart is needed, tell the person; restarting is theirs to do.",
+      },
+    };
+  },
+});
+
+/** Update now (spec 46.5): installs what waits, in the background. */
+export const installSecurityUpdatesCapability = defineCapability({
+  name: "install_security_updates",
+  area: "servers",
+  description:
+    "Install the security updates waiting on a server now, as Update now on its Security tab does: Docker isn't updated and the server doesn't restart. It runs in the background; read_security_updates afterwards shows what it did.",
+  input: z.object({ server: nameRef("server") }),
+  policies: ["servers.setup"],
+  changes: true,
+  label: { running: "Installing security updates", done: "Started security updates" },
+  startTarget: (input) => input.server,
+  async run(ctx, input) {
+    const server = await resolveServer(ctx, input.server);
+    const updates = await startSecurityUpdates(ctx.services, ctx.actor, server.id);
+    return {
+      target: server.name,
+      refs: server.isHost ? [] : [{ kind: "server", id: server.id }],
+      result: {
+        message: `Installing the security updates on ${server.name} in the background. It usually takes a minute or two; apps keep running.`,
+        updates,
+      },
+    };
+  },
+});
+
 export const removeServerCapability = defineCapability({
   name: "remove_server",
   area: "servers",
@@ -797,6 +848,8 @@ export const serverCapabilities = [
   validateServerCapability,
   setupLogCapability,
   securityAuditCapability,
+  readSecurityUpdatesCapability,
+  installSecurityUpdatesCapability,
   removeServerCapability,
   requestSshKeyCapability,
   listSshKeysCapability,

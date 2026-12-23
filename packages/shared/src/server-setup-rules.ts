@@ -26,6 +26,7 @@ export const SETUP_STEPS = [
   "Add the SSH user to the Docker group",
   "Harden SSH",
   "Configure monitoring",
+  "Turn on automatic security updates",
 ] as const;
 export type SetupStepTitle = (typeof SETUP_STEPS)[number];
 export const SETUP_STEP_COUNT = SETUP_STEPS.length;

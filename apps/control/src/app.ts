@@ -31,6 +31,7 @@ import { UPLOAD_PATH } from "./service-runtime/routes.ts";
 import { type ControlServices, createServices, type ServiceOptions } from "./services.ts";
 import { settingsRoutes } from "./settings/routes.ts";
 import { sshKeyRoutes } from "./ssh-keys/routes.ts";
+import { statusPageRoutes } from "./status-page/routes.ts";
 import { taskRoutes } from "./tasks/routes.ts";
 import { WEBHOOK_MAX_BODY_BYTES } from "./webhooks/routes.ts";
 import { workspaceRoutes } from "./workspaces/routes.ts";
@@ -126,6 +127,8 @@ export function createApp({ db, log, services, options }: AppDependencies): Hono
   api.route("/", analyticsRoutes(shared));
   api.route("/", monitoringRoutes(shared));
   api.route("/", notificationRoutes(shared));
+  // The public status page and its settings (spec 47).
+  api.route("/", statusPageRoutes(shared));
   // What a move from 0.1.x keeps working (spec 29.5): a runner's download of a volume archive
   // it restores, the old webhook addresses (answered like 1.0's own) and old console addresses.
   api.route("/", runnerMigrationRoutes(shared));

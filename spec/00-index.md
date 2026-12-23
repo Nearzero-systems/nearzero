@@ -60,6 +60,9 @@ Status: draft for the owner's review, written 2026-11-25 against the behavior of
 | 42 | [42-service-pages-redesign.md](42-service-pages-redesign.md) | After 1.4.5 (2026-12-19): service pages, previews and the services list redesigned: Visit beside a ⋯ menu with icons, previews as a list with screenshots, a preview's and an app's summary beside the site's screenshot, services as cards, and a Source code link |
 | 43 | [43-site-screenshots.md](43-site-screenshots.md) | After 1.4.5 (2026-12-19): a screenshot of every deployed app and preview, taken by its runner after each deploy goes live in a locked down browser container that reaches only the app and the public web, kept as the service's newest and served to whoever sees it |
 | 44 | [44-firewall-redesign.md](44-firewall-redesign.md) | After 1.4.5 (2026-12-19): the Firewall's tabs redesigned: one unpublished changes bar, the checks in order on Overview, Traffic as a tab of its own, rules as plain sentences with a ⋯ menu and Delete rule, real fields on Addresses, Settings as two column cards |
+| 45 | [45-sign-in-onboarding-domain-redesign.md](45-sign-in-onboarding-domain-redesign.md) | After 1.4.7 (2026-12-22): sign in and onboarding split with the console's Agent at work on the right, the console's address as onboarding's third step, Settings → Domain as one table |
+| 46 | [46-security-updates.md](46-security-updates.md) | After 1.4.7 (2026-12-23): every server installs its system's security updates by itself each day, never restarting or updating Docker; the Security tab shows where it stands, with Update now |
+| 47 | [47-status-page.md](47-status-page.md) | After 1.4.7 (2026-12-23): one public status page per workspace, at Nearzero's address or the workspace's own domain, with every chosen service checked each minute, 90 days of uptime and downtime notifications |
 
 ## Changes from today's product at a glance
 

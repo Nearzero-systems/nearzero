@@ -30,6 +30,12 @@ import {
   setupView,
   startSetup,
 } from "./runs.ts";
+import {
+  checkSecurityNow,
+  securityView,
+  setSecurityAutomatic,
+  startSecurityUpdates,
+} from "./security-updates.ts";
 
 /**
  * Setting servers up over SSH, and what setup leaves to look at (spec 09 9.3–9.6):
@@ -42,6 +48,9 @@ const startSchema = z.object({
 });
 
 const cleanupSchema = z.object({ enabled: z.boolean({ error: "Send enabled: true or false." }) });
+const securitySchema = z.object({
+  automatic: z.boolean({ error: "Send automatic: true or false." }),
+});
 /** Clean up now's body (spec 36): the stopped containers the person confirmed, if any. */
 const cleanupRunSchema = z.object({
   containers: z
@@ -373,6 +382,33 @@ export function serverSetupRoutes(services: ControlServices): Hono<AppEnv> {
   app.get("/servers/:id/docker-cleanup/containers", async (c) => {
     const actor = await workspaceActorFor(c, services);
     return c.json(await cleanupContainers(services, actor, c.req.param("id")));
+  });
+
+  // ---- Automatic security updates (spec 46); "host" works too (instance administrators)
+
+  app.get("/servers/:id/security-updates", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    return c.json({ updates: await securityView(services, actor, c.req.param("id")) });
+  });
+
+  app.put("/servers/:id/security-updates", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    const { automatic } = await readBody(c, securitySchema);
+    return c.json({
+      updates: await setSecurityAutomatic(services, actor, c.req.param("id"), automatic),
+    });
+  });
+
+  // Check now; answers while it runs.
+  app.post("/servers/:id/security-updates/check", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    return c.json({ updates: await checkSecurityNow(services, actor, c.req.param("id")) }, 202);
+  });
+
+  // Update now (46.5); answers while it runs.
+  app.post("/servers/:id/security-updates/run", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    return c.json({ updates: await startSecurityUpdates(services, actor, c.req.param("id")) }, 202);
   });
 
   // ---- Deleting a server with its services (spec 9.6)

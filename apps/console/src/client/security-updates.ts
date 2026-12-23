@@ -1,0 +1,409 @@
+import {
+  SECURITY_UPDATES_TEXT,
+  type SecurityUpdatesView,
+  serverIsSetUp,
+} from "@nearzero/shared/browser";
+import { pastTime } from "../lib/time.ts";
+import { asApiError, callApi } from "./api.ts";
+import { showToast } from "./toasts.ts";
+
+/**
+ * A server's security updates on the server dialog's Security tab (spec 46.3): the switch, where
+ * the server stands (up to date, updates waiting, a restart needed), Check now, and Update now,
+ * which asks first. A check or an install going is followed until it ends; an install says what
+ * it did in a toast. Opening the tab on a check older than an hour checks again (46.4).
+ */
+
+const POLL_MS = 3_000;
+const STALE_AFTER_MS = 3_600_000;
+const PACKAGES_SHOWN = 6;
+
+/** What the dialog knows of the server shown. */
+export interface UpdatesContext {
+  serverId: string;
+  name: string;
+  readiness: string;
+  canManage: boolean;
+}
+
+interface Follow {
+  serverId: string;
+  view: SecurityUpdatesView | null;
+  timer: number | undefined;
+  /** Check now was clicked, so a failed check says so. */
+  asked: boolean;
+  /** The tab already asked for a fresh check. */
+  refreshed: boolean;
+}
+
+let current: Follow | null = null;
+
+function q<T extends Element = HTMLElement>(root: ParentNode, selector: string): T | null {
+  return root.querySelector<T>(selector);
+}
+
+function line(words: string, tone: "plain" | "dim" | "warn" | "danger" = "plain"): HTMLElement {
+  const p = document.createElement("p");
+  p.className = "nz-small";
+  if (tone === "dim") p.classList.add("nz-dim");
+  if (tone === "danger") p.classList.add("nz-danger-text");
+  if (tone === "warn") p.classList.add("nz-sd-updates-warn");
+  p.textContent = words;
+  return p;
+}
+
+function ago(iso: string): string {
+  return pastTime(new Date(iso));
+}
+
+function packagesLine(names: string[], total: number): string {
+  const shown = names.slice(0, PACKAGES_SHOWN);
+  const more = total - shown.length;
+  return more > 0 ? `${shown.join(", ")} ${SECURITY_UPDATES_TEXT.andMore(more)}` : shown.join(", ");
+}
+
+/** Paints the group from the server's view; null while it loads or when it can't be read. */
+export function renderUpdates(
+  root: HTMLElement,
+  view: SecurityUpdatesView | null,
+  context: UpdatesContext | null,
+): void {
+  const group = q(root, "[data-sd-updates]");
+  if (!group) return;
+  const setUp = context ? serverIsSetUp(context.readiness) : false;
+  const check = view?.check ?? null;
+  const unsupported = check?.unsupported ?? null;
+
+  const controls = q(group, "[data-updates-controls]");
+  if (controls) controls.hidden = Boolean(unsupported);
+  const toggle = q<HTMLInputElement>(group, "[data-updates-switch]");
+  if (toggle) {
+    toggle.checked = view?.automatic ?? true;
+    toggle.disabled = !view || !context?.canManage;
+  }
+  const description = q(group, "[data-updates-controls] .nz-switch-desc");
+  if (description)
+    description.textContent = SECURITY_UPDATES_TEXT.description(check?.system ?? null);
+
+  const lines: HTMLElement[] = [];
+  if (view && !check && !setUp) lines.push(line(SECURITY_UPDATES_TEXT.notSetUpLine, "dim"));
+  if (unsupported) lines.push(line(unsupported, "dim"));
+  else if (check) {
+    if (check.waiting === 0) lines.push(line(SECURITY_UPDATES_TEXT.upToDate));
+    else {
+      lines.push(line(SECURITY_UPDATES_TEXT.waiting(check.waiting), "warn"));
+      if (check.waitingPackages.length > 0)
+        lines.push(line(packagesLine(check.waitingPackages, check.waiting), "dim"));
+    }
+    if (check.other > 0) lines.push(line(SECURITY_UPDATES_TEXT.others(check.other), "dim"));
+    if (check.restart) {
+      lines.push(line(SECURITY_UPDATES_TEXT.restartNeeded, "warn"));
+      lines.push(line(SECURITY_UPDATES_TEXT.restartHint, "dim"));
+    }
+    if (check.lastInstalledAt)
+      lines.push(line(SECURITY_UPDATES_TEXT.lastInstalled(ago(check.lastInstalledAt)), "dim"));
+  }
+  const name = context?.name ?? "the server";
+  if (view?.checkError && !view.checking)
+    lines.push(line(SECURITY_UPDATES_TEXT.checkFailed(name, view.checkError.message), "danger"));
+  const run = view?.lastRun;
+  if (run?.error && run.finishedAt && !view?.installing)
+    lines.push(line(SECURITY_UPDATES_TEXT.runFailed(name, run.error), "danger"));
+  q(group, "[data-updates-lines]")?.replaceChildren(...lines);
+
+  const checked = q(group, "[data-updates-checked]");
+  if (checked) {
+    checked.textContent = !view
+      ? ""
+      : view.checking
+        ? SECURITY_UPDATES_TEXT.checking
+        : check
+          ? SECURITY_UPDATES_TEXT.checked(ago(check.at))
+          : setUp
+            ? SECURITY_UPDATES_TEXT.notChecked
+            : "";
+  }
+  const checkButton = q<HTMLButtonElement>(group, "[data-updates-check]");
+  if (checkButton) {
+    checkButton.hidden = !view || !setUp;
+    checkButton.disabled = Boolean(view?.checking);
+    checkButton.textContent = view?.checking
+      ? SECURITY_UPDATES_TEXT.checking
+      : SECURITY_UPDATES_TEXT.checkNow;
+    if (view?.checking) checkButton.setAttribute("aria-busy", "true");
+    else checkButton.removeAttribute("aria-busy");
+  }
+
+  const installing = Boolean(view?.installing);
+  const offer =
+    Boolean(context?.canManage) &&
+    setUp &&
+    !unsupported &&
+    (installing || (check?.waiting ?? 0) > 0);
+  const updateButton = q<HTMLButtonElement>(group, "[data-updates-open]");
+  if (updateButton) {
+    updateButton.hidden = !offer;
+    updateButton.disabled = installing;
+    updateButton.textContent = installing
+      ? SECURITY_UPDATES_TEXT.installing
+      : SECURITY_UPDATES_TEXT.updateNow;
+    if (installing) updateButton.setAttribute("aria-busy", "true");
+    else updateButton.removeAttribute("aria-busy");
+  }
+  const confirm = q(group, "[data-updates-confirm]");
+  if (confirm && (!offer || installing)) confirm.hidden = true;
+  const heading = q(group, "[data-updates-confirm-heading]");
+  if (heading) heading.textContent = SECURITY_UPDATES_TEXT.confirm(check?.waiting ?? 0, name);
+
+  const output = q<HTMLDetailsElement>(group, "[data-updates-output]");
+  if (output) {
+    const words = run?.output ?? "";
+    output.hidden = !words;
+    const log = q(output, "[data-updates-log]");
+    if (log && log.textContent !== words) log.textContent = words;
+  }
+}
+
+/** Asks the server for its view again, and keeps asking while a check or an install goes. */
+function poll(root: HTMLElement, context: () => UpdatesContext | null): void {
+  const follow = current;
+  if (!follow) return;
+  window.clearTimeout(follow.timer);
+  follow.timer = window.setTimeout(async () => {
+    if (current !== follow) return;
+    const now = context();
+    if (!now || now.serverId !== follow.serverId) return;
+    try {
+      const { updates } = await callApi<{ updates: SecurityUpdatesView }>(
+        "GET",
+        `/servers/${encodeURIComponent(follow.serverId)}/security-updates`,
+      );
+      if (current !== follow) return;
+      show(root, updates, context);
+    } catch {
+      // A blip: ask again.
+      poll(root, context);
+    }
+  }, POLL_MS);
+}
+
+/** Paints a new view and says what ended since the last one. */
+function show(
+  root: HTMLElement,
+  view: SecurityUpdatesView,
+  context: () => UpdatesContext | null,
+): void {
+  const follow = current;
+  if (!follow) return;
+  const before = follow.view;
+  follow.view = view;
+  const now = context();
+  renderUpdates(root, view, now);
+  const name = now?.name ?? "the server";
+  if (before?.installing && !view.installing) {
+    const run = view.lastRun;
+    if (run?.error) {
+      showToast(SECURITY_UPDATES_TEXT.runFailed(name, run.error), {
+        tone: "error",
+        persist: true,
+      });
+    } else if (run?.installed !== null && run?.installed !== undefined) {
+      showToast(SECURITY_UPDATES_TEXT.installed(run.installed, name), { tone: "success" });
+    }
+  }
+  if (before?.checking && !view.checking && follow.asked) {
+    follow.asked = false;
+    if (view.checkError) {
+      showToast(SECURITY_UPDATES_TEXT.checkFailed(name, view.checkError.message), {
+        tone: "error",
+      });
+    }
+  }
+  if (view.checking || view.installing) poll(root, context);
+}
+
+/** Loads the view as the dialog opens on a server, and checks again when the last is old. */
+export async function loadUpdates(
+  root: HTMLElement,
+  serverId: string,
+  context: () => UpdatesContext | null,
+): Promise<void> {
+  stopUpdates();
+  current = { serverId, view: null, timer: undefined, asked: false, refreshed: false };
+  const follow = current;
+  renderUpdates(root, null, context());
+  try {
+    const { updates } = await callApi<{ updates: SecurityUpdatesView }>(
+      "GET",
+      `/servers/${encodeURIComponent(serverId)}/security-updates`,
+    );
+    if (current !== follow) return;
+    show(root, updates, context);
+    void refreshIfOld(root, context);
+  } catch (error) {
+    if (current !== follow) return;
+    renderUpdates(root, null, context());
+    const checked = q(root, "[data-updates-checked]");
+    if (checked) checked.textContent = asApiError(error).message;
+  }
+}
+
+/** The tab shown on a check older than an hour (or none) checks again, once (46.4). */
+async function refreshIfOld(
+  root: HTMLElement,
+  context: () => UpdatesContext | null,
+): Promise<void> {
+  const follow = current;
+  const now = context();
+  const view = follow?.view;
+  if (!follow || !now || !view || follow.refreshed || view.checking || view.installing) return;
+  if (!serverIsSetUp(now.readiness)) return;
+  const panel = q<HTMLElement>(root, "[data-sd-panel='security']");
+  if (!panel || panel.hidden || !(root as HTMLDialogElement).open) return;
+  const last = view.check ? Date.parse(view.check.at) : 0;
+  const failed = view.checkError ? Date.parse(view.checkError.at) : 0;
+  if (Date.now() - Math.max(last, failed) < STALE_AFTER_MS) return;
+  follow.refreshed = true;
+  try {
+    const { updates } = await callApi<{ updates: SecurityUpdatesView }>(
+      "POST",
+      `/servers/${encodeURIComponent(follow.serverId)}/security-updates/check`,
+    );
+    if (current === follow) show(root, updates, context);
+  } catch {
+    // The daily check still comes.
+  }
+}
+
+/** The Security tab came into view. */
+export function updatesTabShown(root: HTMLElement, context: () => UpdatesContext | null): void {
+  void refreshIfOld(root, context);
+}
+
+/** The server's readiness or the person's rights changed: paint again. */
+export function repaintUpdates(root: HTMLElement, context: UpdatesContext | null): void {
+  if (current && context && current.serverId === context.serverId)
+    renderUpdates(root, current.view, context);
+}
+
+export function stopUpdates(): void {
+  if (current) window.clearTimeout(current.timer);
+  current = null;
+}
+
+/** Runs a button's request with the button busy, then paints the group as it now stands. */
+async function busy(
+  root: HTMLElement,
+  button: HTMLButtonElement,
+  context: () => UpdatesContext | null,
+  work: () => Promise<void>,
+): Promise<void> {
+  if (button.disabled) return;
+  button.disabled = true;
+  button.setAttribute("aria-busy", "true");
+  try {
+    await work();
+  } finally {
+    button.removeAttribute("aria-busy");
+    button.disabled = false;
+    if (current?.view) renderUpdates(root, current.view, context());
+  }
+}
+
+/**
+ * The group's clicks: Check now, Update now (which asks first), Cancel and Install updates.
+ * Answers whether it handled the click.
+ */
+export function onUpdatesClick(
+  root: HTMLElement,
+  target: Element,
+  context: () => UpdatesContext | null,
+): boolean {
+  const group = target.closest<HTMLElement>("[data-sd-updates]");
+  const follow = current;
+  const now = context();
+  if (!group || !follow || !now || now.serverId !== follow.serverId) return false;
+  const id = encodeURIComponent(follow.serverId);
+  const confirm = q(group, "[data-updates-confirm]");
+
+  const checkButton = target.closest<HTMLButtonElement>("[data-updates-check]");
+  if (checkButton) {
+    void busy(root, checkButton, context, async () => {
+      try {
+        const { updates } = await callApi<{ updates: SecurityUpdatesView }>(
+          "POST",
+          `/servers/${id}/security-updates/check`,
+        );
+        if (current !== follow) return;
+        follow.asked = true;
+        show(root, updates, context);
+      } catch (error) {
+        showToast(asApiError(error).message, { tone: "error" });
+      }
+    });
+    return true;
+  }
+  if (target.closest("[data-updates-open]") && confirm) {
+    confirm.hidden = false;
+    confirm.scrollIntoView({ block: "nearest" });
+    q<HTMLButtonElement>(confirm, "[data-updates-go]")?.focus();
+    return true;
+  }
+  if (target.closest("[data-updates-cancel]") && confirm) {
+    confirm.hidden = true;
+    q<HTMLButtonElement>(group, "[data-updates-open]")?.focus();
+    return true;
+  }
+  const go = target.closest<HTMLButtonElement>("[data-updates-go]");
+  if (go && confirm) {
+    void busy(root, go, context, async () => {
+      try {
+        const { updates } = await callApi<{ updates: SecurityUpdatesView }>(
+          "POST",
+          `/servers/${id}/security-updates/run`,
+        );
+        confirm.hidden = true;
+        if (current !== follow) return;
+        show(root, updates, context);
+      } catch (error) {
+        showToast(asApiError(error).message, { tone: "error", persist: true });
+      }
+    });
+    return true;
+  }
+  return false;
+}
+
+/** The switch: turns automatic installs on or off for the server. Answers whether it was it. */
+export function onUpdatesChange(
+  root: HTMLElement,
+  toggle: HTMLInputElement,
+  context: () => UpdatesContext | null,
+): boolean {
+  if (!toggle.matches("[data-updates-switch]")) return false;
+  const follow = current;
+  const now = context();
+  if (!follow || !now || now.serverId !== follow.serverId) return true;
+  const automatic = toggle.checked;
+  toggle.disabled = true;
+  void callApi<{ updates: SecurityUpdatesView }>(
+    "PUT",
+    `/servers/${encodeURIComponent(follow.serverId)}/security-updates`,
+    { automatic },
+  )
+    .then(({ updates }) => {
+      if (current === follow) show(root, updates, context);
+      showToast(
+        automatic
+          ? SECURITY_UPDATES_TEXT.turnedOn(now.name)
+          : SECURITY_UPDATES_TEXT.turnedOff(now.name),
+        { tone: "success" },
+      );
+    })
+    .catch((error) => {
+      toggle.checked = !automatic;
+      toggle.disabled = false;
+      showToast(asApiError(error).message, { tone: "error" });
+    });
+  return true;
+}

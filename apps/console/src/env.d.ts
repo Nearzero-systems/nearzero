@@ -6,5 +6,7 @@ declare namespace App {
     flash: { message: string; tone: "info" | "success" | "error" }[];
     /** This request's data access (lib/data), made once and shared by the page and the shell. */
     consoleData?: import("./lib/data/types.ts").ConsoleData;
+    /** A status page's own domain this request came in on (spec 47.2), set by the middleware. */
+    statusHost?: string;
   }
 }

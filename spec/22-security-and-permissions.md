@@ -56,6 +56,7 @@ Capabilities and access policies ([04](04-identity-and-access.md) 4.7) only wide
 | Deployments list and logs | ✓ | own services | |
 | Members, invitations, policies | ✓ (admins only for members) | — | — |
 | Agent policies, API keys, workspace email | ✓ | — | — |
+| Status page: its settings, services and domain ([47](47-status-page.md)) | ✓ | — | — |
 | Use the Agent | ✓ | ✓ (within all of the above) | |
 
 The Agent applies the same matrix for the person who asked, plus Agent policies ([19](19-agent.md) 19.9).

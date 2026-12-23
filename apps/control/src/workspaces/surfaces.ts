@@ -30,6 +30,8 @@ export interface WorkspaceSurfaces {
   backups: boolean;
   /** Settings → Channels: "Manage notification channels" (they add channels there). */
   channels: boolean;
+  /** Status page: owners and admins (spec 47.3). */
+  statusPage: boolean;
 }
 
 export async function workspaceSurfaces(
@@ -47,6 +49,7 @@ export async function workspaceSurfaces(
       domains: true,
       backups: true,
       channels: true,
+      statusPage: true,
     };
   }
   const access = actor.access;
@@ -102,5 +105,6 @@ export async function workspaceSurfaces(
           access.can("destination.see", { kind: "backup_destination", id: row.id }),
         )),
     channels: access.can("notifications.manage"),
+    statusPage: access.can("status-page.manage"),
   };
 }

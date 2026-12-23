@@ -770,6 +770,11 @@ html[data-navigating] [data-shell] {
   }
 
   /* Servers: the stacked circles bounce, top first (600ms). */
+  /* Status page: the pulse line draws itself (560ms). */
+  .nz-nav-icon--status path {
+    animation: var(--nz-icon-draw, none) 560ms ease-out;
+  }
+
   .nz-nav-icon--servers circle {
     animation: var(--nz-icon-bounce, none) 380ms ease-out;
   }

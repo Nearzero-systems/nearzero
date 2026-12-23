@@ -437,6 +437,8 @@ describe("the capability catalog (spec 20)", () => {
       "validate_server",
       "read_setup_log",
       "security_audit",
+      "read_security_updates",
+      "install_security_updates",
       "remove_server",
       "request_ssh_key",
       "list_ssh_keys",

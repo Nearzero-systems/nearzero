@@ -179,6 +179,8 @@ const MATRIX: Row[] = [
   { action: "invitations.manage", target: null, member: "admins" },
   { action: "policies.manage", target: null, member: "admins" },
   { action: "agent-policies.manage", target: null, member: "admins" },
+  // The status page's settings (spec 47.3).
+  { action: "status-page.manage", target: null, member: "admins" },
   { action: "api-keys.manage", target: null, member: "admins" },
   { action: "workspace-email.manage", target: null, member: "admins" },
   { action: "agent.use", target: null, member: "everyone" },

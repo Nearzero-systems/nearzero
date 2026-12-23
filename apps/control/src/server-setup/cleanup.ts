@@ -182,7 +182,8 @@ export const cleanupTickJob = defineJob({
   },
 });
 
-async function eventWorkspace(
+/** The workspace a server's event goes to, and the server's name; the host's goes to the first. */
+export async function eventWorkspace(
   db: Db,
   target: string,
 ): Promise<{ id: string; name: string } | null> {

@@ -10,6 +10,7 @@ import {
 import { legacyObjectTarget, legacyPublicTarget } from "./lib/legacy-paths.ts";
 import { signInPath } from "./lib/next-step.ts";
 import { consoleHttpsAddress, httpsTarget, mayMoveToHttps } from "./lib/plain-http.ts";
+import { isStatusDomain, requestHost } from "./lib/public-status.ts";
 
 type Context = Parameters<Parameters<typeof defineMiddleware>[0]>[0];
 type Next = Parameters<Parameters<typeof defineMiddleware>[0]>[1];
@@ -58,8 +59,47 @@ async function page(context: Context, next: Next): Promise<Response> {
   return response;
 }
 
+/** The files a status page loads from its own domain: its scripts, styles, fonts and icons. */
+const STATUS_FILES = new Set(["/favicon.svg", "/favicon.ico", "/apple-touch-icon.png"]);
+
+function plainNotFound(): Response {
+  return new Response("Not found\n", {
+    status: 404,
+    headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+  });
+}
+
+/**
+ * A request on a status page's own domain (spec 47.2): the page at /, its data at /status.json
+ * and its files; everything else, the API and the console included, is a 404.
+ */
+function statusDomainRequest(
+  context: Context,
+  next: Next,
+  host: string,
+): Promise<Response> | Response {
+  const { pathname } = context.url;
+  const method = context.request.method;
+  if (method !== "GET" && method !== "HEAD") return plainNotFound();
+  // The page's own rendering, after the rewrite below.
+  if (
+    context.locals.statusHost === host &&
+    (pathname === "/status/_own" || pathname === "/status/_own.json")
+  ) {
+    return next();
+  }
+  if (pathname === "/" || pathname === "/status.json") {
+    context.locals.statusHost = host;
+    return context.rewrite(pathname === "/" ? "/status/_own" : "/status/_own.json");
+  }
+  if (pathname.startsWith("/_astro/") || STATUS_FILES.has(pathname)) return next();
+  return plainNotFound();
+}
+
 export const onRequest = defineMiddleware(async (context, next) => {
   const { pathname } = context.url;
+  const host = requestHost(context.request);
+  if (host && (await isStatusDomain(host))) return statusDomainRequest(context, next, host);
   if (pathname.startsWith(`${API_PREFIX}/`)) return next();
   const method = context.request.method;
 

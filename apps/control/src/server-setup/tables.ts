@@ -69,6 +69,24 @@ export interface DockerCleanupTable {
   last_containers_note: ColumnType<string | null, string | null | undefined, string | null>;
 }
 
+/** One server's automatic security updates (1002, spec 46); target is a server id or "host". */
+export interface SecurityUpdatesTable {
+  target: string;
+  automatic: ColumnType<boolean | null, boolean | null | undefined, boolean | null>;
+  /** What the newest good check found: a SecurityUpdatesCheckView without its time. */
+  check_result: ColumnType<unknown, string | null | undefined, string | null>;
+  checked_at: ColumnType<Date | null, Date | null | undefined, Date | null>;
+  check_error: ColumnType<string | null, string | null | undefined, string | null>;
+  check_error_at: ColumnType<Date | null, Date | null | undefined, Date | null>;
+  waiting_since: ColumnType<Date | null, Date | null | undefined, Date | null>;
+  run_at: ColumnType<Date | null, Date | null | undefined, Date | null>;
+  run_finished_at: ColumnType<Date | null, Date | null | undefined, Date | null>;
+  run_installed: ColumnType<number | null, number | null | undefined, number | null>;
+  run_error: ColumnType<string | null, string | null | undefined, string | null>;
+  run_output: ColumnType<string | null, string | null | undefined, string | null>;
+  restart_notified: ColumnType<boolean, boolean | undefined, boolean>;
+}
+
 export interface ServerRemovalTable {
   id: Generated<string>;
   workspace_id: string;
@@ -128,6 +146,7 @@ declare module "../db/schema.ts" {
     server_setup_log: ServerSetupLogTable;
     server_inspection: ServerInspectionTable;
     docker_cleanup: DockerCleanupTable;
+    security_updates: SecurityUpdatesTable;
     server_removal: ServerRemovalTable;
     server_uninstall: ServerUninstallTable;
     runner_update: RunnerUpdateTable;

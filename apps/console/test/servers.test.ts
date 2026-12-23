@@ -121,8 +121,25 @@ describe("the server's card (spec 9.1, 32.2)", () => {
       offerSetup: false,
       runnerUpdate: null,
       offerRunnerUpdate: false,
+      security: null,
     });
     expect(serverCardModel(server({ services: 1 })).meta).toBe("198.51.100.7 · 1 service");
+  });
+
+  test("security updates (spec 46.3): a restart first, then updates left waiting", () => {
+    expect(
+      serverCardModel(server({ securityUpdates: { restart: false, waiting: 0 } })).security,
+    ).toBe(null);
+    expect(
+      serverCardModel(server({ securityUpdates: { restart: false, waiting: 3 } })).security,
+    ).toBe("3 security updates waiting");
+    expect(
+      serverCardModel(server({ securityUpdates: { restart: false, waiting: 1 } })).security,
+    ).toBe("1 security update waiting");
+    expect(
+      serverCardModel(server({ securityUpdates: { restart: true, waiting: 3 } })).security,
+    ).toBe("Restart needed");
+    expect(serverCardModel(server({ securityUpdates: null })).security).toBe(null);
   });
 
   test("a failed setup shows its error; one running again doesn't show the old one", () => {

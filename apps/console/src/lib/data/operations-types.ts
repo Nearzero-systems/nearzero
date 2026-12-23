@@ -1,5 +1,9 @@
 import type { FirewallView } from "@nearzero/shared";
-import type { ControlAddressView, RunnerUpdateView } from "@nearzero/shared/browser";
+import type {
+  ControlAddressView,
+  RunnerUpdateView,
+  SecurityUpdatesSummary,
+} from "@nearzero/shared/browser";
 import type { ServiceKind } from "./types.ts";
 
 /**
@@ -478,6 +482,8 @@ export interface ServerRecord {
   };
   readiness: Readiness;
   dockerCleanup: boolean;
+  /** What its card says of its security updates (spec 46.3), or null when nothing. */
+  securityUpdates?: SecurityUpdatesSummary | null;
   runner: RunnerView;
   services: number;
   createdAt: string;
@@ -639,6 +645,57 @@ export interface OperationsData {
   firewall(targetId: string): Promise<FirewallView>;
   about(): Promise<AboutAddress>;
   health(): Promise<{ version: string } | null>;
+  /** The status page's settings (spec 47.3). Throws the API's refusal. */
+  statusPage(): Promise<StatusPageView>;
+}
+
+/** GET /status-page (spec 47.3). */
+export interface StatusPageView {
+  page: {
+    title: string;
+    slug: string;
+    published: boolean;
+    url: string | null;
+    base: string | null;
+    openUrl: string | null;
+  };
+  domain: {
+    hostname: string;
+    state: "ready" | "dns" | "https_pending";
+    label: string;
+    message: string | null;
+    record: { type: string; name: string; value: string | null };
+    certificateExpires: string | null;
+    checkedAt: string | null;
+    note: string;
+  } | null;
+  services: StatusPageServiceView[];
+  available: {
+    serviceId: string;
+    name: string;
+    kind: string;
+    kindLabel: string;
+    projectName: string;
+    environmentName: string;
+  }[];
+  portsNote: string;
+}
+
+export interface StatusPageServiceView {
+  serviceId: string;
+  name: string;
+  label: string | null;
+  kind: string;
+  kindLabel: string;
+  projectName: string;
+  environmentName: string;
+  checks: string;
+  state: "up" | "down" | "nodata";
+  stateText: string;
+  cause: string | null;
+  uptime: number | null;
+  uptimeText: string;
+  lastCheckedAt: string | null;
 }
 
 /** A volume of another app this one may mount too (31b G2-08). */

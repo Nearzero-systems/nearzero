@@ -2,6 +2,7 @@ import {
   SERVER_STATUS_FILTERS,
   SETUP_STOPPED_REPORTING_MS,
   type StatusTone,
+  securitySummaryText,
   serverIsSetUp,
   serverSignIn,
   serverStatus,
@@ -33,6 +34,7 @@ export type ServerLike = Pick<
   | "readiness"
   | "runner"
   | "services"
+  | "securityUpdates"
 >;
 
 /**
@@ -78,6 +80,8 @@ export interface ServerCardModel {
   offerSetup: boolean;
   /** The runner update's line, while one runs or after one failed (spec 32.25). */
   runnerUpdate: RunnerUpdateLine | null;
+  /** "Restart needed", or the security updates left waiting (spec 46.3); null when nothing. */
+  security: string | null;
   /**
    * Update runner is offered while the runner is older and no update runs (to people who may set
    * the server up, spec 32.25).
@@ -103,6 +107,7 @@ export function serverCardModel(server: ServerLike): ServerCardModel {
     error: server.readiness === "setup_failed" ? (server.setup.error ?? null) : null,
     offerSetup: server.readiness !== "ready",
     runnerUpdate: runnerUpdateLine(server.runner, "card"),
+    security: securitySummaryText(server.securityUpdates ?? null),
     offerRunnerUpdate: server.runner.canUpdate === true,
   };
 }

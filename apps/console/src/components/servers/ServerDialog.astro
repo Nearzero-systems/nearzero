@@ -4,6 +4,7 @@ import {
   LEGACY_REMOVAL,
   MONITORING_MESSAGES,
   RUNNER_UPDATE_MESSAGES,
+  SECURITY_UPDATES_TEXT,
   SERVER_DIALOG_TABS,
   SETUP_MESSAGES,
 } from "@nearzero/shared/browser";
@@ -23,7 +24,8 @@ import ControlAddress from "./ControlAddress.astro";
  *   with the runner's update after an upgrade and Update runner (32.25), the app address card
  *   (32.3), the daily Docker cleanup with Clean up now (36) and the server's monitoring;
  * - Checks: the setup validation and Check again;
- * - Security: the security audit and Run audit;
+ * - Security: the server's security updates (spec 46.3: the switch, where it stands, Check now
+ *   and Update now, which asks first), then the security audit and Run audit;
  * - DNS: the server's hostname record in plain words, with the provider's steps folded, or,
  *   when it can't be read, why, with Try again (32.23c);
  * - Setup: where servers reach Nearzero (32.14), the last setup run's steps and live log, its
@@ -144,6 +146,38 @@ const { domainsHref } = Astro.props;
       </section>
 
       <section role="tabpanel" id="nz-sd-panel-security" aria-labelledby="nz-sd-tab-security" tabindex="0" class="nz-sd-panel" data-sd-panel="security" hidden>
+        <section class="nz-sd-group" aria-labelledby="nz-sd-updates-title" data-sd-updates>
+          <div class="nz-sd-group-head">
+            <h3 class="nz-sd-group-title" id="nz-sd-updates-title">{SECURITY_UPDATES_TEXT.group}</h3>
+            <Button variant="outline" data-updates-open hidden>{SECURITY_UPDATES_TEXT.updateNow}</Button>
+          </div>
+          <div
+            class="nz-sd-cleanup-confirm nz-stack-sm"
+            role="group"
+            aria-labelledby="nz-sd-updates-confirm-heading"
+            data-updates-confirm
+            hidden
+          >
+            <p class="nz-sd-cleanup-confirm-heading" id="nz-sd-updates-confirm-heading" data-updates-confirm-heading></p>
+            <p class="nz-small nz-dim">{SECURITY_UPDATES_TEXT.confirmBody}</p>
+            <div class="nz-setup-fixes">
+              <Button variant="primary" data-updates-go>{SECURITY_UPDATES_TEXT.confirmButton}</Button>
+              <Button variant="outline" data-updates-cancel>Cancel</Button>
+            </div>
+          </div>
+          <div data-updates-controls>
+            <Switch id="nz-details-updates" label={SECURITY_UPDATES_TEXT.switchLabel} description={SECURITY_UPDATES_TEXT.description(null)} data-updates-switch disabled />
+          </div>
+          <div class="nz-sd-updates-lines" data-updates-lines></div>
+          <div class="nz-sd-group-head">
+            <p class="nz-small nz-dim" data-updates-checked></p>
+            <Button variant="outline" data-updates-check>{SECURITY_UPDATES_TEXT.checkNow}</Button>
+          </div>
+          <details class="nz-address-steps" data-updates-output hidden>
+            <summary class="nz-small">{SECURITY_UPDATES_TEXT.showOutput}</summary>
+            <div class="nz-log" role="log" aria-label="Update now output" tabindex="0" data-updates-log></div>
+          </details>
+        </section>
         <div class="nz-sd-panel-head">
           <div class="min-w-0">
             <h3 class="nz-sd-group-title">Security audit</h3>

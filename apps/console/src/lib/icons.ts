@@ -21,6 +21,8 @@ const ICONS = {
     '<circle cx="12" cy="7" r="4.25"/><circle cx="7" cy="16" r="4.25"/><circle cx="17" cy="16" r="4.25"/>',
   domains:
     '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path d="M12 3.5c2.3 2.4 3.5 5.3 3.5 8.5s-1.2 6.1-3.5 8.5c-2.3-2.4-3.5-5.3-3.5-8.5s1.2-6.1 3.5-8.5z"/>',
+  // Status page: a pulse line, drawn from its start on hover (spec 32.4).
+  status: '<path d="M2.5 12.5h4l2.5-6.5 5 12 2.5-5.5h5" pathLength="1"/>',
   // Firewall: a shield.
   shield:
     '<path d="M12 3.5 19.5 6.5v5.25c0 4.4-3.1 7.6-7.5 8.75-4.4-1.15-7.5-4.35-7.5-8.75V6.5z"/>',

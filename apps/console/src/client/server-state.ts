@@ -93,6 +93,11 @@ export function paintServerCard(card: HTMLElement, server: ServerView): void {
     runnerLine.classList.toggle("nz-danger-text", model.runnerUpdate?.tone === "fail");
     runnerLine.classList.toggle("nz-dim", model.runnerUpdate?.tone !== "fail");
   }
+  const security = card.querySelector<HTMLElement>("[data-server-security]");
+  if (security) {
+    security.textContent = model.security ?? "";
+    security.hidden = !model.security;
+  }
   // The menu: View always; Run setup again while it isn't ready, for who may set it up.
   for (const item of document.querySelectorAll<HTMLElement>(
     `[data-server-setup="${CSS.escape(server.id)}"]`,

@@ -1,3 +1,5 @@
+import { isStatusCheckAgent } from "./status-page-rules.ts";
+
 /**
  * Analytics (spec 13): the router's request log read as entries, and what the page shows of
  * them: the stats (requests, errors with the 4xx/5xx split, median and 95th percentile
@@ -242,6 +244,8 @@ export function parseAccessLine(line: string, id: string): RequestEntry | null {
   const status = number(fields.DownstreamStatus ?? fields.OriginStatus);
   const method = text(fields.RequestMethod);
   if (status === null || method === "") return null;
+  // The status page's own checks are never a visit (spec 47.4).
+  if (isStatusCheckAgent(text(fields["request_User-Agent"]).trim())) return null;
   const atText = text(fields.StartUTC ?? fields.time ?? fields.StartLocal);
   const at = Date.parse(atText);
   if (!Number.isFinite(at)) return null;

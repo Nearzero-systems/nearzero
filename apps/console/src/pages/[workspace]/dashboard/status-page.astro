@@ -1,0 +1,375 @@
+---
+import { STATUS_LABEL_MAX, STATUS_PAGE_TEXT, STATUS_TITLE_MAX } from "@nearzero/shared";
+import LoadFailed from "../../../components/settings/LoadFailed.astro";
+import NoAccessShell from "../../../components/settings/NoAccessShell.astro";
+import Button from "../../../components/ui/Button.astro";
+import CopyButton from "../../../components/ui/CopyButton.astro";
+import Dialog from "../../../components/ui/Dialog.astro";
+import EmptyState from "../../../components/ui/EmptyState.astro";
+import Field from "../../../components/ui/Field.astro";
+import FormError from "../../../components/ui/FormError.astro";
+import Icon from "../../../components/ui/Icon.astro";
+import PageHead from "../../../components/ui/PageHead.astro";
+import StatusPill from "../../../components/ui/StatusPill.astro";
+import Switch from "../../../components/ui/Switch.astro";
+import AppShell from "../../../layouts/AppShell.astro";
+import { isApiError } from "../../../lib/api-error.ts";
+import { certificateDate } from "../../../lib/console-domain.ts";
+import type { StatusPageView } from "../../../lib/data/operations-types.ts";
+import { dashboardContext } from "../../../lib/page.ts";
+import { fullDate, relativeTime } from "../../../lib/time.ts";
+
+// Status page (spec 47.3): one public page per workspace, for its owners and admins. The page
+// group (publish, title, address), the page's own domain with its record and HTTPS, and the
+// services on it with what each check asks, its status now and its uptime. Changes to the
+// services save at once (client/status-page-settings.ts); everyone else gets the no-access page.
+const ctx = await dashboardContext(Astro);
+if (ctx instanceof Response) return ctx;
+const title = STATUS_PAGE_TEXT.heading;
+const allowed = ctx.access.can.statusPage;
+if (!allowed) Astro.response.status = 403;
+let view: StatusPageView | null = null;
+let failure: string | null = null;
+if (allowed) {
+  try {
+    view = await ctx.data.statusPage();
+  } catch (error) {
+    if (!isApiError(error)) throw error;
+    if (error.code === "control_unreachable") return Astro.rewrite("/unavailable");
+    failure = error.message;
+  }
+}
+const base = view?.page.base ?? `${Astro.url.origin}/status/`;
+const address = view ? `${base}${view.page.slug}` : "";
+const domain = view?.domain ?? null;
+const watch = domain !== null && domain.state !== "ready";
+const pill = (state: "up" | "down" | "nodata") =>
+  state === "up" ? "ok" : state === "down" ? "fail" : "idle";
+const domainPill = domain?.state === "ready" ? "ok" : "warn";
+// Add services: the rest of the workspace's services, by project and environment.
+const groups = new Map<
+  string,
+  { project: string; environment: string; items: StatusPageView["available"] }
+>();
+for (const item of view?.available ?? []) {
+  const key = `${item.projectName}\u0000${item.environmentName}`;
+  const group = groups.get(key) ?? {
+    project: item.projectName,
+    environment: item.environmentName,
+    items: [],
+  };
+  group.items.push(item);
+  groups.set(key, group);
+}
+const now = new Date();
+---
+
+{!allowed ? (
+  <NoAccessShell ctx={ctx} title={title} reason="Only the workspace's owners and admins can set up its status page." />
+) : (
+<AppShell ctx={ctx} title={title} active="status-page">
+  <PageHead title={title}>
+    {
+      view?.page.published && view.page.openUrl && (
+        <Button variant="outline" href={view.page.openUrl} target="_blank" rel="noopener" data-sp-open>
+          {STATUS_PAGE_TEXT.open}
+        </Button>
+      )
+    }
+  </PageHead>
+  <div class="nz-body nz-sp" data-status-settings>
+    {
+      !view ? (
+        <LoadFailed detail={failure} />
+      ) : (
+        <>
+          <section class="nz-card nz-sp-card" aria-labelledby="nz-sp-page-title">
+            <header class="nz-sp-card-head">
+              <h2 class="nz-sp-card-title" id="nz-sp-page-title">The page</h2>
+              <p class="nz-dim">What visitors see, and where.</p>
+            </header>
+            <form class="nz-form nz-sp-form" data-api="PUT /status-page" data-validate novalidate>
+              <FormError />
+              <Switch
+                id="nz-sp-published"
+                name="published"
+                label={STATUS_PAGE_TEXT.publish}
+                description={STATUS_PAGE_TEXT.publishHint}
+                checked={view.page.published}
+                data-json="bool"
+              />
+              <Field
+                id="nz-sp-title"
+                name="title"
+                label="Title"
+                value={view.page.title}
+                maxlength={STATUS_TITLE_MAX}
+                autocomplete="off"
+                data-required={STATUS_PAGE_TEXT.titleRequired}
+              />
+              <div data-field>
+                <label class="nz-label" for="nz-sp-slug">Address</label>
+                <div class="nz-sp-address">
+                  <span class="nz-sp-address-base nz-code" title={base}>{base}</span>
+                  <input
+                    id="nz-sp-slug"
+                    class="nz-input nz-sp-address-input"
+                    name="slug"
+                    value={view.page.slug}
+                    maxlength={40}
+                    autocomplete="off"
+                    spellcheck="false"
+                    aria-describedby="nz-sp-slug-hint nz-sp-slug-error"
+                    data-required={STATUS_PAGE_TEXT.slugInvalid}
+                    data-sp-slug
+                  />
+                  <CopyButton text={address} what="status page address" />
+                </div>
+                <p class="nz-hint" id="nz-sp-slug-hint">Lowercase letters, digits and hyphens.</p>
+                <p class="nz-field-error" id="nz-sp-slug-error" data-field-error hidden></p>
+              </div>
+              <div class="nz-form-actions">
+                <Button variant="primary" type="submit">Save</Button>
+              </div>
+            </form>
+          </section>
+
+          <section class="nz-card nz-sp-card" aria-labelledby="nz-sp-domain-title" data-sp-domain-watch={watch ? domain?.state : undefined}>
+            <header class="nz-sp-card-head">
+              <h2 class="nz-sp-card-title" id="nz-sp-domain-title">Your own domain</h2>
+              <p class="nz-dim">Show the page at a hostname of yours, like status.example.com, with HTTPS.</p>
+            </header>
+            {
+              domain ? (
+                <div class="nz-sp-domain">
+                  <div class="nz-sp-domain-row">
+                    <span class="nz-code nz-sp-domain-host">{domain.hostname}</span>
+                    <StatusPill status={domainPill} label={domain.label} />
+                    <span class="nz-sp-domain-actions">
+                      {domain.state !== "ready" && (
+                        <Button variant="outline" data-sp-domain-check>Check again</Button>
+                      )}
+                      <Button variant="ghost" data-dialog-open="nz-sp-domain-remove">Remove</Button>
+                    </span>
+                  </div>
+                  {domain.message && <p class="nz-inline-note nz-warn-note" data-sp-domain-message>{domain.message}</p>}
+                  <p class="nz-hint">
+                    {domain.state === "ready"
+                      ? "The record this address uses. Keep it as it is."
+                      : "Add this record where the domain's DNS is managed, with the proxy off (DNS only). HTTPS starts once it points here, usually within minutes."}
+                  </p>
+                  <dl class="nz-record-fields">
+                    <div class="nz-record-field">
+                      <dt class="nz-eyebrow">Type</dt>
+                      <dd><span class="nz-code">{domain.record.type}</span></dd>
+                    </div>
+                    <div class="nz-record-field">
+                      <dt class="nz-eyebrow">Name</dt>
+                      <dd>
+                        <span class="nz-code nz-record-value" title={domain.record.name}>{domain.record.name}</span>
+                        <CopyButton text={domain.record.name} what="record name" />
+                      </dd>
+                    </div>
+                    <div class="nz-record-field">
+                      <dt class="nz-eyebrow">Value</dt>
+                      <dd>
+                        {domain.record.value ? (
+                          <>
+                            <span class="nz-code nz-record-value">{domain.record.value}</span>
+                            <CopyButton text={domain.record.value} what="record value" />
+                          </>
+                        ) : (
+                          <span class="nz-dim">Unknown</span>
+                        )}
+                      </dd>
+                    </div>
+                  </dl>
+                  <dl class="nz-sp-facts">
+                    <div>
+                      <dt>Certificate</dt>
+                      <dd>
+                        {domain.certificateExpires ? (
+                          <span title={fullDate(new Date(domain.certificateExpires))}>
+                            Valid until {certificateDate(domain.certificateExpires)}, renewed on its own
+                          </span>
+                        ) : (
+                          "None yet"
+                        )}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Checked</dt>
+                      <dd>
+                        {domain.checkedAt ? relativeTime(new Date(domain.checkedAt), now) : "Not yet"}
+                        {watch && (
+                          <span class="nz-addr-live">
+                            <span class="nz-addr-live-dot" aria-hidden="true" />
+                            Checking every 15 seconds
+                          </span>
+                        )}
+                      </dd>
+                    </div>
+                  </dl>
+                  <p class="nz-hint">{domain.note}</p>
+                </div>
+              ) : (
+                <form class="nz-form nz-sp-form" data-api="PUT /status-page/domain" data-validate novalidate>
+                  <FormError />
+                  <Field
+                    id="nz-sp-hostname"
+                    name="hostname"
+                    label="Hostname"
+                    placeholder="status.example.com"
+                    autocomplete="off"
+                    spellcheck="false"
+                    hint={view.portsNote}
+                    data-required="Enter a hostname, like status.example.com."
+                  />
+                  <div class="nz-form-actions">
+                    <Button variant="primary" type="submit">Save and request HTTPS</Button>
+                  </div>
+                </form>
+              )
+            }
+          </section>
+
+          <section class="nz-card nz-sp-card" aria-labelledby="nz-sp-services-title">
+            <header class="nz-sp-card-head nz-sp-card-head--row">
+              <div class="min-w-0">
+                <h2 class="nz-sp-card-title" id="nz-sp-services-title">Services</h2>
+                <p class="nz-dim">Each one is checked every minute, published or not, so the page has history when it goes live.</p>
+              </div>
+              {view.available.length > 0 && view.services.length > 0 && (
+                <Button variant="outline" data-dialog-open="nz-sp-add">Add services</Button>
+              )}
+            </header>
+            {
+              view.services.length === 0 ? (
+                <EmptyState icon="status" title={STATUS_PAGE_TEXT.noServicesTitle} text={STATUS_PAGE_TEXT.noServicesBody}>
+                  {view.available.length > 0 ? (
+                    <Button variant="primary" data-dialog-open="nz-sp-add">Add services</Button>
+                  ) : (
+                    <p class="nz-dim">This workspace has no apps, databases or Compose services yet.</p>
+                  )}
+                </EmptyState>
+              ) : (
+                <ol class="nz-sp-list" data-sp-list>
+                  {view.services.map((service, index) => (
+                    <li class="nz-sp-row" data-sp-service={service.serviceId} data-sp-label={service.label ?? ""}>
+                      <div class="nz-sp-row-main">
+                        <p class="nz-sp-row-name">
+                          <span class="nz-sp-row-title">{service.name}</span>
+                          <span class="nz-sp-row-where nz-dim">
+                            {service.kindLabel} · {service.projectName} / {service.environmentName}
+                          </span>
+                        </p>
+                        <p class="nz-sp-row-checks nz-dim">{service.checks}</p>
+                      </div>
+                      <div class="nz-sp-row-state">
+                        <StatusPill status={pill(service.state)} label={service.stateText} />
+                        {service.cause && <span class="nz-sp-row-cause">{service.cause}</span>}
+                        <span class="nz-sp-row-uptime nz-dim">{service.uptimeText}</span>
+                      </div>
+                      <div class="nz-sp-row-label">
+                        <label class="nz-visually-hidden" for={`nz-sp-label-${service.serviceId}`}>
+                          Label for {service.name} on the status page
+                        </label>
+                        <input
+                          id={`nz-sp-label-${service.serviceId}`}
+                          class="nz-input"
+                          value={service.label ?? ""}
+                          placeholder={`Label: ${service.name}`}
+                          maxlength={STATUS_LABEL_MAX}
+                          autocomplete="off"
+                          data-sp-label-input
+                        />
+                      </div>
+                      <div class="nz-sp-row-actions">
+                        <Button
+                          variant="icon"
+                          icon="arrow-up"
+                          label={`Move ${service.name} up`}
+                          disabled={index === 0}
+                          data-sp-move="up"
+                        />
+                        <Button
+                          variant="icon"
+                          icon="arrow-down"
+                          label={`Move ${service.name} down`}
+                          disabled={index === view.services.length - 1}
+                          data-sp-move="down"
+                        />
+                        <Button variant="ghost" data-sp-remove>Remove</Button>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              )
+            }
+          </section>
+
+          {
+            domain && (
+              <Dialog id="nz-sp-domain-remove" title="Remove this domain?">
+                <form class="nz-form" data-api="DELETE /status-page/domain" novalidate>
+                  <p class="nz-dim">
+                    The status page stops answering at <span class="nz-code">{domain.hostname}</span> and stays at
+                    Nearzero's address. If you added a DNS record for it, you can delete it.
+                  </p>
+                  <FormError />
+                  <div class="nz-dialog-foot">
+                    <Button variant="outline" data-dialog-close>Cancel</Button>
+                    <Button variant="danger" type="submit">Remove domain</Button>
+                  </div>
+                </form>
+              </Dialog>
+            )
+          }
+
+          {
+            view.available.length > 0 && (
+              <Dialog id="nz-sp-add" title="Add services" description="Pull request previews aren't offered." wide>
+                <form class="nz-form" data-scripted data-sp-add-form novalidate>
+                  <div class="nz-sp-search">
+                    <Icon name="search" />
+                    <input
+                      class="nz-input"
+                      type="search"
+                      placeholder="Search services"
+                      aria-label="Search services"
+                      autocomplete="off"
+                      data-sp-search
+                    />
+                  </div>
+                  <div class="nz-sp-groups" data-sp-groups>
+                    {[...groups.values()].map((group) => (
+                      <fieldset class="nz-sp-group" data-sp-group>
+                        <legend class="nz-eyebrow">
+                          {group.project} / {group.environment}
+                        </legend>
+                        {group.items.map((item) => (
+                          <label class="nz-sp-option" data-sp-option={`${item.name} ${group.project} ${group.environment}`.toLowerCase()}>
+                            <input type="checkbox" value={item.serviceId} data-sp-pick />
+                            <span class="nz-sp-option-name">{item.name}</span>
+                            <span class="nz-dim">{item.kindLabel}</span>
+                          </label>
+                        ))}
+                      </fieldset>
+                    ))}
+                    <p class="nz-dim nz-sp-none" data-sp-none hidden>No services match.</p>
+                  </div>
+                  <FormError />
+                  <div class="nz-dialog-foot">
+                    <Button variant="outline" data-dialog-close>Cancel</Button>
+                    <Button variant="primary" type="submit" data-sp-add-submit disabled>Add</Button>
+                  </div>
+                </form>
+              </Dialog>
+            )
+          }
+        </>
+      )
+    }
+  </div>
+</AppShell>
+)}

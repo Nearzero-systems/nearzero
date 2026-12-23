@@ -15,6 +15,7 @@ import {
   type RouteSpecInput,
   reservedHostnameMessage,
   type ServiceKind,
+  STATUS_PAGE_TEXT,
 } from "@nearzero/shared";
 import { sql } from "kysely";
 import type { AccessTarget } from "../access/objects.ts";
@@ -550,6 +551,13 @@ export async function reservedReason(
 ): Promise<string | null> {
   const consoleHost = await consoleHostname(services);
   if (consoleHost && host === consoleHost) return reservedHostnameMessage(host);
+  // A status page's own domain serves only that page (spec 47.2).
+  const statusPage = await services.db
+    .selectFrom("status_page")
+    .select("workspace_id")
+    .where("hostname", "=", host)
+    .executeTakeFirst();
+  if (statusPage) return STATUS_PAGE_TEXT.usedByStatusPage(host);
   // The platform domain is the whole install's: only Nearzero assigns names under it (spec 10.5
   // "the platform domain's assignment names", R3-14). Generated hostnames don't come here.
   const domain = services.domains.platformDomain;

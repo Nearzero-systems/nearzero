@@ -1,0 +1,38 @@
+---
+import "@fontsource-variable/space-grotesk/wght.css";
+import "@fontsource/ibm-plex-mono/400.css";
+import "@fontsource/ibm-plex-mono/500.css";
+import "../styles/global.css";
+
+/**
+ * The public status page's document (spec 47.1): Nearzero's look in Light or Dark as the
+ * visitor's device prefers, with no cookies, no theme choice, no console scripts and nothing
+ * loaded from other sites. Its fonts and files come from the address it was opened at.
+ */
+interface Props {
+  title: string;
+  description: string;
+}
+
+const { title, description } = Astro.props;
+// Dark when the device prefers it, before the first paint, and when that changes.
+const tone = `(function(){var m=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)");function s(){var d=!!(m&&m.matches),r=document.documentElement;r.dataset.theme=d?"dark":"light";r.dataset.tone=d?"dark":"light";var c=document.querySelector('meta[name="theme-color"]');if(c)c.setAttribute("content",d?"#000000":"#f3f4f6");}s();if(m&&m.addEventListener)m.addEventListener("change",s);})();`;
+---
+
+<!doctype html>
+<html lang="en" data-theme="light" data-tone="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#f3f4f6" />
+    <script is:inline set:html={tone} />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  </head>
+  <body class="nz-statuspage-body">
+    <slot />
+  </body>
+</html>

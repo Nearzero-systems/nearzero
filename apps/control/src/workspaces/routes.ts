@@ -13,6 +13,7 @@ import type { AppEnv } from "../http/context.ts";
 import { readBody } from "../http/validate.ts";
 import { requireSession } from "../identity/sessions.ts";
 import type { ControlServices } from "../services.ts";
+import { removeStatusRoute } from "../status-page/page.ts";
 import { workspaceSurfaces } from "./surfaces.ts";
 import {
   createWorkspace,
@@ -181,6 +182,8 @@ export function workspaceRoutes(services: ControlServices): Hono<AppEnv> {
     const domainsCleanup = await workspaceDomainsCleanup(services, workspaceId);
     await db.deleteFrom("workspace").where("id", "=", workspaceId).execute();
     await domainsCleanup();
+    // Its status page's own domain leaves the host's router (spec 47.2).
+    await removeStatusRoute(services, workspaceId);
     await recordAudit(db, log, auditActor(actor), {
       action: "workspace.deleted",
       workspaceId,

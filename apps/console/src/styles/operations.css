@@ -2218,6 +2218,16 @@
     margin-left: auto;
   }
 
+  /* Security updates (spec 46.3): a restart, or updates left waiting. */
+  .nz-server-security {
+    margin: 0;
+    color: var(--nz-warn);
+  }
+
+  .nz-server-security[hidden] {
+    display: none;
+  }
+
   .nz-server-name {
     min-width: 0;
     font-size: 14px;

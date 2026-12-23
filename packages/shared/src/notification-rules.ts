@@ -337,6 +337,8 @@ export const NOTIFICATION_EVENTS = [
   "backup.volume",
   "server.docker-cleanup",
   "server.alert",
+  "server.restart-needed",
+  "service.downtime",
   "nearzero.restart",
 ] as const;
 export type NotificationEvent = (typeof NOTIFICATION_EVENTS)[number];
@@ -374,6 +376,16 @@ export const NOTIFICATION_EVENT_INFO: Record<
     label: "Server alert",
     short: "Server alerts",
     hint: "CPU or memory stayed above its threshold.",
+  },
+  "server.restart-needed": {
+    label: "Server needs a restart",
+    short: "Server restarts",
+    hint: "A server installed updates that finish with a restart (spec 46).",
+  },
+  "service.downtime": {
+    label: "Service down or back up",
+    short: "Downtime",
+    hint: "A service on the status page went down, or came back up (spec 47).",
   },
   "nearzero.restart": {
     label: "Nearzero restart",

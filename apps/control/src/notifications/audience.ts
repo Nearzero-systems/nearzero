@@ -141,9 +141,19 @@ export async function eventSubject(
       };
     }
     case "server.docker-cleanup":
-    case "server.alert": {
+    case "server.alert":
+    case "server.restart-needed": {
       const id = idOf(payload.server);
       return id ? { kind: "server", id } : { kind: "other" };
+    }
+    case "service.downtime": {
+      const found = await serviceById(db, workspaceId, idOf(payload.service));
+      return {
+        kind: "service",
+        service: found ? serviceTarget(found) : null,
+        sharers: [],
+        destinationId: null,
+      };
     }
     case "nearzero.restart":
       return { kind: "instance" };

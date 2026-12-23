@@ -4,6 +4,7 @@ import {
   duplicateHostnameMessage,
   isPublicIPv4,
   isWithin,
+  STATUS_PAGE_TEXT,
 } from "@nearzero/shared";
 import { recordAudit } from "../audit/audit.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
@@ -210,6 +211,16 @@ export async function configurePublicDomain(
     .executeTakeFirst();
   if (used) {
     const message = duplicateHostnameMessage(host);
+    throw new AppError("conflict", message, { fields: { hostname: message } });
+  }
+  // A status page's own domain serves only that page (spec 47.2).
+  const statusPage = await services.db
+    .selectFrom("status_page")
+    .select("workspace_id")
+    .where("hostname", "=", host)
+    .executeTakeFirst();
+  if (statusPage) {
+    const message = STATUS_PAGE_TEXT.usedByStatusPage(host);
     throw new AppError("conflict", message, { fields: { hostname: message } });
   }
   // The installer's own console route serves a hostname chosen at install, so the routes made

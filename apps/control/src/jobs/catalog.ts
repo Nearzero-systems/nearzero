@@ -16,10 +16,16 @@ import { cleanupRunJob, cleanupTickJob } from "../server-setup/cleanup.ts";
 import { runSetupJob } from "../server-setup/job.ts";
 import { removeServerJob, uninstallRunnerJob } from "../server-setup/removal.ts";
 import { runnerUpdateJob, runnerUpdateSweepJob } from "../server-setup/runner-update.ts";
+import {
+  securityCheckJob,
+  securityRunJob,
+  securityTickJob,
+} from "../server-setup/security-updates.ts";
 import { staleSweepJob } from "../server-setup/stale-sweep.ts";
 import { uninstallServersJob } from "../server-setup/uninstall-servers.ts";
 import { runnerTeardown } from "../service-runtime/teardown.ts";
 import type { ControlServices } from "../services.ts";
+import { statusChecksJob } from "../status-page/checks.ts";
 import { runTaskJob } from "../tasks/runs.ts";
 import { taskTickJob } from "../tasks/scheduler.ts";
 import type { AnyJobDefinition } from "./definition.ts";
@@ -43,6 +49,8 @@ export function createJobCatalog(services: ControlServices): AnyJobDefinition[] 
     pruneDeploymentsJob,
     // Apps whose health check fails after their deploy get a fresh container (31b G2-06).
     healthWatchJob(services),
+    // The status page's checks, every minute (spec 47.4).
+    statusChecksJob(services),
     // Backups: the one scheduler (backups.tick) and every run (spec 17.2, 24 P5).
     backupTickJob(services),
     runBackupJob(services),
@@ -52,6 +60,9 @@ export function createJobCatalog(services: ControlServices): AnyJobDefinition[] 
     staleSweepJob,
     cleanupTickJob,
     cleanupRunJob(services),
+    securityTickJob,
+    securityCheckJob(services),
+    securityRunJob(services),
     removeServerJob(services, runnerTeardown(services)),
     uninstallRunnerJob(services),
     // Servers' runners update themselves after an upgrade, and failed updates daily (spec 32.25).

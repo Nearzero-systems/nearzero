@@ -1105,7 +1105,24 @@ nzu_keep_backups() {
 # is Nearzero's (or empty); a folder of someone else's there is kept and named.
 NZU_KEPT_DIR=""
 
+# Automatic security updates (spec 46.2): the daily timer on the Red Hat family, and the files
+# Nearzero wrote for apt and needrestart. The server goes back to its own update settings; the
+# packages it installed (unattended-upgrades) stay.
+nzu_remove_security_updates() {
+  local unit=nearzero-security-updates
+  if nzu_has systemctl && [ -d /run/systemd/system ] && [ -f "/etc/systemd/system/$unit.timer" ]; then
+    systemctl disable --now "$unit.timer" >/dev/null 2>&1 || true
+    systemctl stop "$unit.service" >/dev/null 2>&1 || true
+  fi
+  rm -f "/etc/systemd/system/$unit.timer" "/etc/systemd/system/$unit.service" \
+    /etc/apt/apt.conf.d/52nearzero-security-updates /etc/needrestart/conf.d/52nearzero.conf
+  if nzu_has systemctl && [ -d /run/systemd/system ]; then
+    systemctl daemon-reload >/dev/null 2>&1 || true
+  fi
+}
+
 nzu_remove_files() {
+  nzu_remove_security_updates
   if nzu_own_folder || [ -z "$(ls -A "$NZU_DIR" 2>/dev/null)" ]; then
     rm -rf "$NZU_DIR"
   else

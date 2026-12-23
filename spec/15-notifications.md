@@ -49,6 +49,8 @@ Validation: name required; URLs start with http:// or https://; each field has a
 | Volume backup | Same for volume backups | Service, volume, result |
 | Docker cleanup | The daily cleanup ran on a server | Server, space freed |
 | Server alert | CPU or memory above its threshold ([14](14-monitoring.md) 14.3) | Server, metric, value, threshold |
+| Server needs a restart | A check first finds that a server needs a restart to finish its security updates ([46](46-security-updates.md) 46.4); once, until it has restarted | Server, the packages that asked for it |
+| Service down or back up | A service on the status page starts or ends downtime ([47](47-status-page.md) 47.4) | Service, project, environment, the cause or how long it was down, the status page's address when published |
 | Nearzero restart | The control plane started after a stop or crash | Version; shown only to the workspace of the instance administrators |
 
 Dropped event: "Nearzero backup" (whole-instance backups have no screen; see [27-dropped.md](27-dropped.md)).

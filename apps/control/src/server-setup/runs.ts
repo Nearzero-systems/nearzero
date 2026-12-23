@@ -92,14 +92,19 @@ export function initialSteps(): StoredStep[] {
   return SETUP_STEPS.map(() => ({ state: "waiting", note: null }));
 }
 
-function stepViews(row: Pick<RunRow, "steps">): SetupStepView[] {
+/** Said of a step added after a run that finished, which never had it (spec 46.2). */
+export const STEP_ADDED_LATER = "This step came after this run.";
+
+function stepViews(row: Pick<RunRow, "steps" | "state">): SetupStepView[] {
   const stored = Array.isArray(row.steps) ? row.steps : [];
-  return SETUP_STEPS.map((title, index) => ({
-    number: index + 1,
-    title,
-    state: stored[index]?.state ?? "waiting",
-    note: stored[index]?.note ?? null,
-  }));
+  const finished = row.state === "succeeded";
+  return SETUP_STEPS.map((title, index) => {
+    const step = stored[index];
+    if (!step && finished && stored.length > 0) {
+      return { number: index + 1, title, state: "skipped", note: STEP_ADDED_LATER };
+    }
+    return { number: index + 1, title, state: step?.state ?? "waiting", note: step?.note ?? null };
+  });
 }
 
 export function failureOf(value: unknown): SetupFailureView | null {

@@ -10,7 +10,9 @@ import type { Logger } from "../log.ts";
 import { scheduleMetricsPruning } from "../runners/metrics.ts";
 import { scheduleCleanupTick } from "../server-setup/cleanup.ts";
 import { scheduleRunnerUpdateSweep } from "../server-setup/runner-update.ts";
+import { scheduleSecurityTick } from "../server-setup/security-updates.ts";
 import { STALE_SWEEP_JOB, scheduleStaleSweep } from "../server-setup/stale-sweep.ts";
+import { STATUS_CHECKS_JOB, scheduleStatusChecks } from "../status-page/checks.ts";
 import { TASK_TICK_KIND, wakeTaskScheduler } from "../tasks/scheduler.ts";
 import { pruneFinishedJobs } from "./prune-finished-jobs.ts";
 import { JobQueue } from "./queue.ts";
@@ -62,6 +64,8 @@ export function controlSchedules(options: { metricsRetentionDays?: number } = {}
       },
     },
     { name: "Docker cleanup", ensure: (db) => scheduleCleanupTick(db) },
+    // Each server's security updates are checked once a day (spec 46.4): an hourly tick.
+    { name: "security updates", ensure: (db) => scheduleSecurityTick(db) },
     // Setup runs that stopped reporting end on their own (spec 32.28d): one-minute checks.
     {
       name: "stalled setup runs",
@@ -110,6 +114,13 @@ export function controlSchedules(options: { metricsRetentionDays?: number } = {}
       name: "health watch",
       async ensure(db) {
         if (!(await chainAlive(db, HEALTH_WATCH_JOB))) await scheduleHealthWatch(db);
+      },
+    },
+    // The status page's checks (spec 47.4): a chain of one-minute checks.
+    {
+      name: "status checks",
+      async ensure(db) {
+        if (!(await chainAlive(db, STATUS_CHECKS_JOB))) await scheduleStatusChecks(db);
       },
     },
     {

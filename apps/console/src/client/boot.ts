@@ -48,6 +48,7 @@ import { initServicesList } from "./services-list.ts";
 import { initSettingsPages } from "./settings-pages.ts";
 import { initShots } from "./shots.ts";
 import { initSidebarToggle } from "./sidebar.ts";
+import { initStatusPageSettings } from "./status-page-settings.ts";
 import { initTabGlider } from "./tab-glider.ts";
 import { initTasks } from "./tasks.ts";
 import { initTeardown } from "./teardown.ts";
@@ -155,6 +156,8 @@ function boot(): void {
   initChannels();
   // Infrastructure → Firewall: the rule editor and the address lists, on the page only.
   initFirewall();
+  // Infrastructure → Status page: its services save at once (spec 47.3).
+  initStatusPageSettings();
 
   const routed = document.querySelector('meta[name="astro-view-transitions-enabled"]') !== null;
   if (routed) {

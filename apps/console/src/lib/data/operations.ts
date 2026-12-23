@@ -24,6 +24,7 @@ import type {
   ServiceHostnames,
   ShareableVolume,
   SshKeyRecord,
+  StatusPageView,
   UploadedCertificate,
   WebhookView,
   ZoneList,
@@ -198,6 +199,9 @@ export function operationsData(ctx: DataContext): OperationsData {
     },
     about() {
       return api.get<AboutAddress>("/about/address");
+    },
+    statusPage() {
+      return api.get<StatusPageView>("/status-page");
     },
     async health() {
       try {

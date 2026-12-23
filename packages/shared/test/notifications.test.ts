@@ -211,13 +211,13 @@ describe("secrets on edit (spec 15.2)", () => {
 
 describe("events and words", () => {
   test("short labels, or No events", () => {
-    expect(NOTIFICATION_EVENTS).toHaveLength(7);
+    expect(NOTIFICATION_EVENTS).toHaveLength(9);
     expect(eventsText([])).toBe("No events");
     expect(eventsText(["deploy.failed", "deploy.succeeded", "server.alert"])).toBe(
       "Deploys, Failed deploys, Server alerts",
     );
     expect(eventsText([...NOTIFICATION_EVENTS])).toBe(
-      "Deploys, Failed deploys, Database backups, Volume backups, Docker cleanup, Server alerts, Nearzero restarts",
+      "Deploys, Failed deploys, Database backups, Volume backups, Docker cleanup, Server alerts, Server restarts, Downtime, Nearzero restarts",
     );
   });
   test("the spec's messages", () => {

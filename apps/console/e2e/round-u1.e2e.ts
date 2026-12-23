@@ -228,7 +228,7 @@ async function setupRunning(serverId: string): Promise<string> {
   const lines = [
     `Initializing server setup (Nearzero ${VERSION})`,
     "Connecting to ubuntu@198.51.100.21:22",
-    "[5/15] Install Docker",
+    "[5/16] Install Docker",
   ];
   for (const [index, text] of lines.entries()) {
     await db`insert into server_setup_log (run_id, seq, text) values (${runId}, ${index + 1}, ${text})`;
@@ -339,7 +339,7 @@ describe("spec 32.1: the server dialog", () => {
     await dialog().waitFor({ state: "visible" });
     expect(await selectedTab()).toBe("Setup");
     await dialog()
-      .locator("[data-setup-state]", { hasText: "Step 5 of 15: Install Docker" })
+      .locator("[data-setup-state]", { hasText: "Step 5 of 16: Install Docker" })
       .waitFor({ timeout: 15_000 });
     expect(await dialog().locator("[data-sd-name]").textContent()).toBe("Nolimit");
     expect(await dialog().locator("[data-sd-target]").textContent()).toBe("ubuntu@198.51.100.21");
@@ -400,7 +400,7 @@ describe("spec 32.1: the server dialog", () => {
     expect(await dialog().locator('.nz-setup-step[data-state="running"]').textContent()).toContain(
       "5. Install Docker",
     );
-    await dialog().locator(".nz-log-line", { hasText: "[5/15] Install Docker" }).waitFor();
+    await dialog().locator(".nz-log-line", { hasText: "[5/16] Install Docker" }).waitFor();
     // Not set up yet: its app addresses say so, in the DNS tab.
     await dialog().getByRole("tab", { name: "DNS" }).click();
     const dnsLine = dialog().locator("#nz-sd-panel-dns [data-address]");

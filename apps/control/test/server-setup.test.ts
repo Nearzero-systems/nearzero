@@ -514,8 +514,8 @@ describe("signing in (spec 9.3 Failure messages)", () => {
     // The live log has numbered, titled steps.
     const log = (await owner.get(`/servers/${id}/setup/log`)).body.text as string;
     expect(log).toContain("Connecting to ubuntu@203.0.113.10:22");
-    expect(log).toContain("[1/15] Clean up leftovers from an earlier run");
-    expect(log).toContain("[2/15] Install basic tools");
+    expect(log).toContain("[1/16] Clean up leftovers from an earlier run");
+    expect(log).toContain("[2/16] Install basic tools");
   });
 
   test("no passwordless sudo gives the exact fix", async () => {

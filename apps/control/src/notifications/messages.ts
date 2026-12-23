@@ -2,6 +2,7 @@ import {
   ALERT_METRIC_LABELS,
   type AlertMetric,
   alertSentence,
+  downtimeWords,
   formatBytes,
   HOST_SERVER_ID,
   type NotificationEvent,
@@ -112,6 +113,8 @@ export function buildMessage(
     "backup.database": ["finishedAt"],
     "backup.volume": ["finishedAt"],
     "server.docker-cleanup": ["ranAt"],
+    "server.restart-needed": ["foundAt"],
+    "service.downtime": ["endedAt", "startedAt"],
     "nearzero.restart": ["startedAt"],
   };
   return timed(message, eventTime(payload, keys[event] ?? [], context));
@@ -229,6 +232,55 @@ function untimedMessage(
         ],
         link: null,
         tone: "info",
+      };
+    }
+    case "server.restart-needed": {
+      const server = text((payload.server as { name?: unknown } | null)?.name, "a server");
+      const packages = Array.isArray(payload.packages)
+        ? payload.packages.filter((item): item is string => typeof item === "string")
+        : [];
+      return {
+        event,
+        title: `Server needs a restart: ${server}`,
+        summary: `${server} installed updates that finish with a restart. Restart it when it suits you: its apps stop for a minute or two.`,
+        facts: [
+          { label: "Server", value: server },
+          ...(packages.length > 0 ? [{ label: "Updated", value: packages.join(", ") }] : []),
+        ],
+        link: null,
+        tone: "warning",
+      };
+    }
+    case "service.downtime": {
+      const service = name(payload.service);
+      const back = payload.state === "up";
+      const cause = text(payload.cause);
+      const page = text(payload.statusPageUrl);
+      const settingsLink = consoleLink(context, "status-page");
+      const minutes =
+        typeof payload.durationMs === "number" ? downtimeWords(payload.durationMs) : null;
+      return {
+        event,
+        title: back
+          ? `${service} is back up${minutes ? ` after ${minutes}` : ""}`
+          : `${service} is down${cause ? `: ${cause}` : ""}`,
+        summary: back
+          ? `${service} answers again. The status page shows it as up.`
+          : `${service} failed two checks in a row. The status page shows it as down until it answers again.`,
+        facts: [
+          { label: "Service", value: service },
+          { label: "Project", value: text(payload.project, "—") },
+          { label: "Environment", value: text(payload.environment, "—") },
+          ...(!back && cause ? [{ label: "Cause", value: cause }] : []),
+          ...(back && minutes ? [{ label: "Down for", value: minutes }] : []),
+          ...(page ? [{ label: "Status page", value: page }] : []),
+        ],
+        link: page
+          ? { label: "Open the status page", url: page }
+          : settingsLink
+            ? { label: "Open status page settings", url: settingsLink }
+            : null,
+        tone: back ? "success" : "failure",
       };
     }
     case "server.alert": {
@@ -411,6 +463,28 @@ export function legacyWebhookFields(message: NotificationMessage): Record<string
         threshold: typeof data.threshold === "number" ? data.threshold : null,
       };
     }
+    case "server.restart-needed":
+      // Not in 0.1.x: its own type, with the server's name as the others have it.
+      return {
+        title: message.title,
+        message: message.summary,
+        ...time,
+        status: "alert",
+        type: "server-restart-needed",
+        serverName: text((data.server as { name?: unknown } | null)?.name),
+      };
+    case "service.downtime":
+      // Not in 0.1.x: its own type, with the service's name.
+      return {
+        title: message.title,
+        message: message.summary,
+        ...time,
+        status: data.state === "up" ? "success" : "error",
+        type: "service-downtime",
+        serviceName: name(data.service),
+        projectName: text(data.project),
+        environmentName: text(data.environment),
+      };
     case "nearzero.restart":
       return { ...fixed(LEGACY_WEBHOOK_TEXT.restart), status: "success", type: "nearzero-restart" };
     default:

@@ -520,7 +520,12 @@ describe("lanes (R2-15, R4-03, B1-12)", () => {
       "servers.uninstall-nearzero",
       "servers.uninstall-runner",
     ]);
-    expect(w.kindsOf("cleanup")).toEqual(["servers.docker-cleanup"]);
+    // Security updates' checks and Update now run beside the Docker cleanup (spec 46).
+    expect(w.kindsOf("cleanup")).toEqual([
+      "servers.docker-cleanup",
+      "servers.security-updates-check",
+      "servers.security-updates-run",
+    ]);
     expect(w.kindsOf("deploy")).toEqual(["deploys.run"]);
     expect(w.kindsOf("work")).toEqual(["migration.move", "migration.finalize"]);
     // Screenshots of deployed sites, on fewer lanes of their own (spec 43).

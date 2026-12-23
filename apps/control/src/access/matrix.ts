@@ -288,6 +288,8 @@ export const ACTIONS = {
         "Only Nearzero administrators can turn request logging on or off, change its cleanup or delete request logs.",
     },
   },
+  // The workspace's public status page (spec 47.3).
+  "status-page.manage": { phrase: "manage the status page", member: never },
   "console-domain.configure": {
     phrase: "configure the console's public domain",
     member: never,

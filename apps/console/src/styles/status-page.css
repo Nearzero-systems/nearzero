@@ -1,0 +1,659 @@
+/* ---------- The public status page (spec 47.1) and its settings (47.3) ---------- */
+@layer components {
+  /* The public page: one column, Light or Dark as the visitor's device prefers. */
+  .nz-statuspage-body {
+    background: var(--nz-page);
+  }
+
+  .nz-statuspage {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: 100%;
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 56px 20px 32px;
+  }
+
+  .nz-statuspage-head {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-bottom: 12px;
+  }
+
+  .nz-statuspage-sub {
+    margin: 0;
+  }
+
+  .nz-statuspage-title {
+    margin: 0;
+    font-family: var(--nz-font-grotesk);
+    font-size: 28px;
+    line-height: 36px;
+    font-weight: 600;
+    letter-spacing: -0.56px;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-statuspage-card {
+    border: 1px solid var(--nz-card-line);
+    border-radius: 6px;
+    background: var(--nz-card);
+  }
+
+  .nz-statuspage-dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--nz-idle-dot);
+  }
+
+  /* The overall line: green when all is up, red when anything is down. */
+  .nz-statuspage-overall {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 16px;
+  }
+
+  .nz-statuspage-overall-text {
+    margin: 0;
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 500;
+  }
+
+  .nz-statuspage-overall[data-tone="up"] .nz-statuspage-dot {
+    background: var(--nz-ok-dot);
+  }
+
+  .nz-statuspage-overall[data-tone="down"] .nz-statuspage-dot {
+    background: var(--nz-fail-dot);
+  }
+
+  .nz-statuspage-services {
+    padding: 0;
+  }
+
+  .nz-statuspage-service {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 16px;
+  }
+
+  .nz-statuspage-service + .nz-statuspage-service {
+    border-top: 1px solid var(--nz-line);
+  }
+
+  .nz-statuspage-service-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .nz-statuspage-name {
+    min-width: 0;
+    margin: 0;
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-statuspage-state {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+    color: var(--nz-text-dim);
+  }
+
+  .nz-statuspage-state[data-state="up"] {
+    color: var(--nz-ok);
+  }
+
+  .nz-statuspage-state[data-state="up"] .nz-statuspage-dot {
+    background: var(--nz-ok-dot);
+  }
+
+  .nz-statuspage-state[data-state="down"] {
+    color: var(--nz-fail);
+  }
+
+  .nz-statuspage-state[data-state="down"] .nz-statuspage-dot {
+    background: var(--nz-fail-dot);
+  }
+
+  .nz-statuspage-cause {
+    margin: -4px 0 0;
+    color: var(--nz-fail);
+  }
+
+  /* 90 days of bars (30 on phones), oldest at the left. */
+  .nz-statuspage-bars {
+    display: flex;
+    gap: 2px;
+    height: 32px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .nz-statuspage-bar {
+    flex: 1 1 0;
+    min-width: 0;
+    border-radius: 2px;
+    background: var(--nz-line-strong);
+    transition: opacity 160ms ease;
+  }
+
+  .nz-statuspage-bar[data-tone="up"] {
+    background: var(--nz-ok-dot);
+  }
+
+  .nz-statuspage-bar[data-tone="minor"] {
+    background: var(--nz-warn-dot);
+  }
+
+  .nz-statuspage-bar[data-tone="major"] {
+    background: var(--nz-fail-dot);
+  }
+
+  .nz-statuspage-bars:hover .nz-statuspage-bar:not(:hover),
+  .nz-statuspage-bars:focus-within .nz-statuspage-bar:not(:focus) {
+    opacity: 0.55;
+  }
+
+  .nz-statuspage-scale {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px 12px;
+    color: var(--nz-text-dim);
+  }
+
+  .nz-statuspage-scale-short {
+    display: none;
+  }
+
+  .nz-statuspage-uptime {
+    text-align: center;
+  }
+
+  .nz-statuspage-recent {
+    padding: 16px;
+  }
+
+  .nz-statuspage-section-title {
+    margin: 0 0 10px;
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 500;
+  }
+
+  .nz-statuspage-empty {
+    margin: 0;
+    color: var(--nz-text-dim);
+  }
+
+  .nz-statuspage-services > .nz-statuspage-empty {
+    padding: 16px;
+  }
+
+  .nz-statuspage-incidents {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .nz-statuspage-incident {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 0 8px 12px;
+    border-left: 2px solid var(--nz-line-strong);
+  }
+
+  .nz-statuspage-incident + .nz-statuspage-incident {
+    margin-top: 6px;
+  }
+
+  .nz-statuspage-incident[data-ongoing] {
+    border-left-color: var(--nz-fail-dot);
+  }
+
+  .nz-statuspage-incident-title {
+    margin: 0;
+    color: var(--nz-text);
+    overflow-wrap: anywhere;
+  }
+
+  .nz-statuspage-incident-meta {
+    margin: 0;
+    color: var(--nz-text-dim);
+    overflow-wrap: anywhere;
+  }
+
+  .nz-statuspage-foot {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px 16px;
+    margin-top: 4px;
+    color: var(--nz-text-dim);
+  }
+
+  .nz-statuspage-foot p {
+    margin: 0;
+  }
+
+  .nz-statuspage-powered {
+    color: var(--nz-text-dim);
+    text-decoration: none;
+    transition: color 160ms ease;
+  }
+
+  .nz-statuspage-powered:hover {
+    color: var(--nz-text);
+  }
+
+  /* A day's label over its bar. */
+  .nz-statuspage-tip {
+    position: absolute;
+    z-index: 2;
+    max-width: 260px;
+    padding: 4px 8px;
+    border: 1px solid var(--nz-card-line);
+    border-radius: 6px;
+    background: var(--nz-raised);
+    color: var(--nz-text);
+    white-space: nowrap;
+    pointer-events: none;
+  }
+
+  @media (max-width: 639.98px) {
+    .nz-statuspage {
+      padding: 32px 16px 24px;
+    }
+
+    .nz-statuspage-title {
+      font-size: 24px;
+      line-height: 32px;
+      letter-spacing: -0.48px;
+    }
+
+    /* The last 30 days on phones. */
+    .nz-statuspage-bar:nth-child(-n + 60) {
+      display: none;
+    }
+
+    .nz-statuspage-scale-long {
+      display: none;
+    }
+
+    .nz-statuspage-scale-short {
+      display: inline;
+    }
+
+    .nz-statuspage-uptime {
+      order: 3;
+      flex-basis: 100%;
+      text-align: left;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nz-statuspage-bar,
+    .nz-statuspage-powered {
+      transition: none;
+    }
+  }
+
+  /* ---------- Settings (spec 47.3): a card per part, its title at the left on wide screens */
+  .nz-sp {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .nz-sp-card {
+    display: grid;
+    grid-template-columns: minmax(0, 17rem) minmax(0, 1fr);
+    gap: 12px 32px;
+    min-width: 0;
+    padding: 16px;
+  }
+
+  .nz-sp-card-head {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .nz-sp-card-head p {
+    margin: 0;
+  }
+
+  .nz-sp-card-head--row {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .nz-sp-card-head--row .nz-sp-card-title + p {
+    margin-top: 4px;
+  }
+
+  .nz-sp-card-title {
+    margin: 0;
+    font-size: 12px;
+    line-height: 18px;
+    font-weight: 500;
+  }
+
+  .nz-sp-card > .nz-empty,
+  .nz-sp-card > .nz-sp-list {
+    grid-column: 1 / -1;
+  }
+
+  .nz-sp-form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  .nz-sp-form .nz-form-actions {
+    justify-content: flex-start;
+  }
+
+  .nz-sp-address {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .nz-sp-address-base {
+    min-width: 0;
+    color: var(--nz-text-dim);
+    overflow-wrap: anywhere;
+  }
+
+  .nz-sp-address-input {
+    flex: 1 1 10rem;
+    width: auto;
+    min-width: 8rem;
+  }
+
+  .nz-sp-domain {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .nz-sp-domain .nz-hint {
+    margin: 0;
+  }
+
+  .nz-sp-domain-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+  }
+
+  .nz-sp-domain-host {
+    min-width: 0;
+    color: var(--nz-text);
+    overflow-wrap: anywhere;
+  }
+
+  .nz-sp-domain-actions {
+    display: flex;
+    gap: 4px;
+    margin-left: auto;
+  }
+
+  .nz-sp-facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 40px;
+    margin: 0;
+  }
+
+  .nz-sp-facts dt {
+    color: var(--nz-text-dim);
+  }
+
+  .nz-sp-facts dd {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    margin: 2px 0 0;
+    color: var(--nz-text);
+  }
+
+  /* The services: name and what's checked, status and uptime, label, and the row's buttons. */
+  .nz-sp-list {
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--nz-line);
+    border-radius: 6px;
+    list-style: none;
+  }
+
+  /* The publish switch opens the form: no line above it. */
+  .nz-sp-form > .nz-switch-row {
+    border-top: 0;
+    padding-top: 0;
+  }
+
+  .nz-sp-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 14rem) minmax(0, 13rem) auto;
+    align-items: center;
+    gap: 8px 16px;
+    padding: 10px 12px;
+  }
+
+  .nz-sp-row + .nz-sp-row {
+    border-top: 1px solid var(--nz-line);
+  }
+
+  .nz-sp-row-main {
+    min-width: 0;
+  }
+
+  .nz-sp-row-name {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 8px;
+    margin: 0;
+  }
+
+  .nz-sp-row-title {
+    min-width: 0;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-sp-row-where,
+  .nz-sp-row-checks {
+    overflow-wrap: anywhere;
+  }
+
+  .nz-sp-row-checks {
+    margin: 2px 0 0;
+  }
+
+  .nz-sp-row-state {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .nz-sp-row-cause {
+    color: var(--nz-fail);
+    overflow-wrap: anywhere;
+  }
+
+  .nz-sp-row-uptime {
+    overflow-wrap: anywhere;
+  }
+
+  .nz-sp-row-label .nz-input {
+    width: 100%;
+  }
+
+  .nz-sp-row-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 2px;
+  }
+
+  /* Add services: search, then the services by project and environment. */
+  .nz-sp-search {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+
+  .nz-sp-search > svg {
+    position: absolute;
+    left: 8px;
+    width: 14px;
+    height: 14px;
+    color: var(--nz-text-faint);
+    pointer-events: none;
+  }
+
+  .nz-sp-search .nz-input {
+    width: 100%;
+    padding-left: 28px;
+  }
+
+  .nz-sp-groups {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-height: min(52vh, 420px);
+    overflow-y: auto;
+  }
+
+  .nz-sp-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .nz-sp-group legend {
+    margin-bottom: 4px;
+    padding: 0;
+  }
+
+  .nz-sp-option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 6px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background-color 160ms ease;
+  }
+
+  .nz-sp-option:hover {
+    background: var(--nz-hover);
+  }
+
+  .nz-sp-option-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-sp-option .nz-dim {
+    margin-left: auto;
+  }
+
+  .nz-sp-none {
+    margin: 0;
+  }
+
+  @media (max-width: 1023.98px) {
+    .nz-sp-row {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .nz-sp-row-state {
+      grid-column: 1;
+      flex-direction: row;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px 10px;
+    }
+
+    .nz-sp-row-label {
+      grid-column: 1;
+    }
+
+    .nz-sp-row-actions {
+      grid-column: 2;
+      grid-row: 1 / span 3;
+      align-self: start;
+    }
+  }
+
+  @media (max-width: 767.98px) {
+    .nz-sp-card {
+      grid-template-columns: minmax(0, 1fr);
+      padding: 12px;
+    }
+
+    .nz-sp-card-head--row {
+      flex-direction: column;
+    }
+
+    .nz-sp-domain-actions {
+      margin-left: 0;
+    }
+
+    /* One column on phones: the name, state and label use the full width, the buttons last. */
+    .nz-sp-row {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .nz-sp-row-actions {
+      grid-column: 1;
+      grid-row: auto;
+      justify-content: flex-start;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nz-sp-option {
+      transition: none;
+    }
+  }
+}
