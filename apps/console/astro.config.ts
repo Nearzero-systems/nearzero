@@ -105,15 +105,26 @@ function selfContainedServer(): AstroIntegration {
               {
                 name: "nearzero:bun-ready-server",
                 applyToEnvironment: (environment) => environment.config.consumer === "server",
-                renderChunk(code) {
-                  // The bundler escapes non-ASCII in strings; what it leaves (template literal
-                  // text, comments) is escaped here. Templates are read cooked (Astro reads the
-                  // parts, never `.raw`), so \u escapes there keep the same text.
-                  const ascii = code.replace(
-                    /[\u0080-￿]/g,
-                    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
-                  );
-                  return { code: `${BUN_READY}\n${ascii}`, map: null };
+                // Marked as the bundle is written, not as each chunk renders: the bundler's last
+                // dead-code pass reprints some chunks after rendering, and drops every comment,
+                // the marker with them.
+                generateBundle: {
+                  order: "post",
+                  handler(_options, bundle) {
+                    for (const item of Object.values(bundle)) {
+                      if (item.type !== "chunk" || item.code.startsWith(`${BUN_READY}\n`)) continue;
+                      // The bundler escapes non-ASCII in strings; what it leaves (template
+                      // literal text, comments) is escaped here. Templates are read cooked
+                      // (Astro reads the parts, never `.raw`), so \u escapes there keep the
+                      // same text.
+                      const ascii = item.code.replace(
+                        /[\u0080-￿]/g,
+                        (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
+                      );
+                      item.code = `${BUN_READY}\n${ascii}`;
+                      item.map = null;
+                    }
+                  },
                 },
               },
             ],
