@@ -4,6 +4,7 @@ import { initAgentHome } from "./agent.ts";
 import { initAnalytics } from "./analytics.ts";
 import { initApiForms } from "./api.ts";
 import { initAppAddress } from "./app-address.ts";
+import { initAuthShowcase } from "./auth-showcase.ts";
 import { initBackups } from "./backups.ts";
 import { initBell } from "./bell.ts";
 import { initCanvas } from "./canvas.ts";
@@ -110,6 +111,7 @@ function boot(): void {
   initTabGlider();
   initSidebarToggle();
   initPixelGlow();
+  initAuthShowcase();
   initBell();
   initLocalTimes();
   initProjectsList();

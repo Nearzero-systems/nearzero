@@ -1,6 +1,6 @@
 import { AGENT_MESSAGES } from "@nearzero/shared/browser";
 import { type ReactNode, useState } from "react";
-import type { IconName } from "../../lib/icons.ts";
+import { STARTER_ICONS, STARTER_NOTES } from "../../lib/agent/starters.ts";
 import { NAME_MAX_LENGTH } from "../../lib/names.ts";
 import { Icon, useAgent, useStore } from "./context.tsx";
 
@@ -12,14 +12,6 @@ import { Icon, useAgent, useStore } from "./context.tsx";
  * A starter is a card: a blue icon tile, the label, one line on what happens, and an arrow on
  * hover (spec 19.2, 21.12).
  */
-
-const STARTER_ICONS: IconName[] = ["git", "check", "alert", "server"];
-const STARTER_NOTES = [
-  "Import a repository, build it and put it online",
-  "Checks the setup of every server",
-  "Reads the deploy's logs and finds the cause",
-  "Connect a new server over SSH",
-];
 
 function NamePrompt() {
   const store = useStore();

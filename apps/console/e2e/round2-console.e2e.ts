@@ -328,6 +328,124 @@ describe("sign-in", () => {
     expect(sky.moonBottom).toBeLessThan(sky.pictureTop);
     await context.close();
   }, 60_000);
+
+  test("45.1: the picture is the console's Agent, fitted to the half and playing real requests", async () => {
+    const context = await newContext({ session: null });
+    const page = await context.newPage();
+    await page.goto(`${base}/sign-in`, { waitUntil: "load" });
+    const home = await page.evaluate(() => {
+      const frame = document.querySelector<HTMLElement>(".nz-show-window");
+      const screen = document.querySelector<HTMLElement>(".nz-show-screen");
+      return {
+        placeholder:
+          document.querySelector(".nz-show-home .nz-show-placeholder")?.textContent ?? "",
+        starters: [...document.querySelectorAll(".nz-show-starter-text")].map(
+          (label) => label.textContent,
+        ),
+        frameWidth: frame?.clientWidth ?? 0,
+        drawnWidth: screen?.getBoundingClientRect().width ?? 0,
+        transform: screen?.style.transform ?? "",
+        sessionsShown: screen
+          ? getComputedStyle(screen.querySelector(".nz-show-sessions") as Element).display
+          : "",
+      };
+    });
+    expect(home.placeholder).toBe("Ask Agent to deploy, check logs, or set up a server…");
+    expect(home.starters).toEqual([
+      "Deploy a Git repository",
+      "Which of my servers are ready for deployments?",
+      "Why did my last deployment fail?",
+      "Set up a server",
+    ]);
+    // Scaled down to the half's width exactly, with the sessions list beside the chat at 1440px.
+    expect(home.transform).toMatch(/^scale\(0\.\d+\)$/);
+    expect(Math.abs(home.drawnWidth - home.frameWidth)).toBeLessThan(1);
+    expect(home.sessionsShown).toBe("flex");
+
+    // The first request is typed, sent, worked through and answered, and its session is listed.
+    await page.waitForFunction(
+      () =>
+        document.querySelector(
+          ".nz-show-turn[data-scene='0'] .nz-show-step[data-state='running']",
+        ) !== null,
+      undefined,
+      { timeout: 15_000 },
+    );
+    expect(await page.locator(".nz-show-screen").getAttribute("data-view")).toBe("chat");
+    await page.waitForFunction(
+      () =>
+        document.querySelector(".nz-show-turn[data-scene='0'] .nz-show-suggested[data-on]") !==
+        null,
+      undefined,
+      { timeout: 20_000 },
+    );
+    const done = await page.evaluate(() => {
+      const turn = document.querySelector(".nz-show-turn[data-scene='0']");
+      return {
+        footer: turn?.querySelector(".nz-show-status-label")?.textContent ?? "",
+        steps: turn?.querySelectorAll(".nz-show-step[data-state='done']").length ?? 0,
+        session: document
+          .querySelector(".nz-show-session[data-scene='0']")
+          ?.getAttribute("data-state"),
+      };
+    });
+    expect(done.footer).toBe("Worked for 1m 12s · 7 steps");
+    expect(done.steps).toBe(7);
+    expect(done.session).toBe("current");
+    await page.screenshot({
+      path: resolve(import.meta.dir, "..", "test-artifacts", "45", "sign-in-picture-1440.png"),
+    });
+
+    // A narrow half shows the chat without the sessions list, still filling the window.
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.waitForFunction(() =>
+      document.querySelector(".nz-show-screen")?.hasAttribute("data-narrow"),
+    );
+    const narrow = await page.evaluate(() => {
+      const frame = document.querySelector<HTMLElement>(".nz-show-window");
+      const screen = document.querySelector<HTMLElement>(".nz-show-screen");
+      return {
+        frameWidth: frame?.clientWidth ?? 0,
+        drawnWidth: screen?.getBoundingClientRect().width ?? 0,
+        sessionsShown: getComputedStyle(document.querySelector(".nz-show-sessions") as Element)
+          .display,
+      };
+    });
+    expect(Math.abs(narrow.drawnWidth - narrow.frameWidth)).toBeLessThan(1);
+    expect(narrow.sessionsShown).toBe("none");
+    await context.close();
+  }, 90_000);
+
+  test("45.1: with reduced motion the picture shows the first request done and stays still", async () => {
+    const context = await newContext({ session: null });
+    const page = await context.newPage();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`${base}/sign-in`, { waitUntil: "load" });
+    const read = () =>
+      page.evaluate(() => {
+        const turn = document.querySelector(".nz-show-turn[data-active]");
+        return {
+          view: document.querySelector(".nz-show-screen")?.getAttribute("data-view"),
+          scene: turn?.getAttribute("data-scene"),
+          footer: turn?.querySelector(".nz-show-status-label")?.textContent ?? "",
+          waiting: turn?.querySelectorAll(".nz-show-step:not([data-state='done'])").length ?? -1,
+          words: turn?.querySelectorAll(".nz-show-w:not([data-on])").length ?? -1,
+          typed: document.querySelector(".nz-show-typed")?.textContent ?? "",
+        };
+      });
+    const first = await read();
+    expect(first).toEqual({
+      view: "chat",
+      scene: "0",
+      footer: "Worked for 1m 12s · 7 steps",
+      waiting: 0,
+      words: 0,
+      typed: "",
+    });
+    await page.waitForTimeout(3000);
+    expect(await read()).toEqual(first);
+    await context.close();
+  }, 60_000);
 });
 
 describe("the shell", () => {

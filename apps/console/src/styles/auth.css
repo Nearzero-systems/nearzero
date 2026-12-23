@@ -398,7 +398,8 @@
     background: var(--nz-primary);
   }
 
-  /* The picture: a blue field and a dark console, the same in every theme; decoration only. */
+  /* The picture: Nearzero's night sky and the console's Agent at work, the same in every theme;
+     decoration only. */
   .nz-show {
     display: none;
   }
@@ -487,227 +488,748 @@
     }
   }
 
-  /* The console, from a quarter of the way down, running off the right and bottom edges. */
+  /* The console, from a fifth of the way down, running off the right and bottom edges. Its
+     screen is laid out at the console's own sizes, in the Dark theme's colours, and scaled to
+     the half by client/auth-showcase.ts (these sizes hold until it runs). */
   .nz-show-window {
     position: absolute;
     top: max(96px, 22%);
-    left: max(40px, 10%);
-    width: 920px;
-    min-height: 100dvh;
+    right: 0;
+    bottom: 0;
+    left: 5%;
     overflow: hidden;
     border: 1px solid rgb(255 255 255 / 0.14);
+    border-right: 0;
+    border-bottom: 0;
     border-radius: 10px 0 0;
-    background: #0a0b10;
-    font-size: 13px;
-    line-height: 18px;
+    background: #000000;
   }
 
-  .nz-show-bar {
+  .nz-show-screen {
+    display: grid;
+    grid-template-columns: 53px 225px minmax(0, 1fr);
+    grid-template-rows: 43px minmax(0, 1fr);
+    width: 918px;
+    height: 1200px;
+    transform: scale(0.745);
+    transform-origin: 0 0;
+    background: #000000;
+    color: #fafafa;
+    font-family: var(--nz-font-system);
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  /* A narrow half: the chat without the sessions list. */
+  .nz-show-screen[data-narrow] {
+    grid-template-columns: 53px minmax(0, 1fr);
+  }
+
+  .nz-show-screen[data-narrow] .nz-show-sessions {
+    display: none;
+  }
+
+  .nz-show-head {
+    grid-column: 1 / -1;
     display: flex;
     align-items: center;
     gap: 8px;
-    height: 40px;
-    padding: 0 14px;
-    border-bottom: 1px solid rgb(255 255 255 / 0.08);
-    color: #e7e9f2;
-    font-weight: 500;
+    padding: 0 16px;
+    border-bottom: 1px solid #1f1f23;
   }
 
-  .nz-show-slash {
-    color: rgb(255 255 255 / 0.25);
+  .nz-show-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--nz-font-grotesk);
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 600;
+    letter-spacing: -0.35px;
+  }
+
+  .nz-show-sep {
+    color: #71717a;
+  }
+
+  .nz-show-crumb {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 8px;
+  }
+
+  .nz-show-crumb svg {
+    color: #71717a;
+  }
+
+  .nz-show-bell {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    margin-left: auto;
+    color: #71717a;
+  }
+
+  .nz-show-badge {
+    position: absolute;
+    top: -3px;
+    left: 14px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 9999px;
+    background: #3b82f6;
+    color: #ffffff;
+    font-size: 10px;
+    line-height: 16px;
+    font-weight: 500;
+    text-align: center;
+  }
+
+  /* The menu folded to icons, its two groups apart by a hairline, the person's initials last. */
+  .nz-show-rail {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 10px;
+    border-right: 1px solid #2a2a2e;
+  }
+
+  .nz-show-rail-item {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 24px;
+    border-radius: 6px;
+    color: #a1a1aa;
+  }
+
+  .nz-show-rail-item.is-current {
+    background: rgb(250 250 249 / 0.08);
+    color: #a9beff;
+  }
+
+  .nz-show-rail-line {
+    width: 36px;
+    height: 1px;
+    margin-left: -2px;
+    background: #2a2a2e;
   }
 
   .nz-show-avatar {
     display: grid;
     place-items: center;
-    width: 18px;
-    height: 18px;
-    border: 1px solid rgb(255 255 255 / 0.16);
-    border-radius: 4px;
+    width: 28px;
+    height: 28px;
+    margin: auto 0 0 2px;
+    border-radius: 6px;
+    background: rgb(250 250 249 / 0.08);
     font-size: 10px;
-    color: #c8cce0;
+    line-height: 10px;
   }
 
-  .nz-show-bell {
-    display: inline-flex;
-    margin-left: auto;
-    color: #8a8fa6;
-  }
-
-  .nz-show-body {
+  .nz-show-collapse {
+    position: absolute;
+    top: calc(50% - 10px);
+    right: -10px;
     display: grid;
-    grid-template-columns: 180px minmax(0, 1fr);
-    min-height: 100dvh;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    color: #71717a;
   }
 
-  /* A narrow half: the page without its menu. */
-  @container (max-width: 600px) {
-    .nz-show .nz-show-body {
-      grid-template-columns: minmax(0, 1fr);
-    }
-
-    .nz-show .nz-show-nav {
-      display: none;
-    }
+  .nz-show-sessions {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+    border-right: 1px solid #2a2a2e;
   }
 
-  .nz-show-nav {
+  .nz-show-new {
+    padding: 8px;
+    border-bottom: 1px solid #1f1f23;
+  }
+
+  .nz-show-new span {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 28px;
+    border: 1px solid #1f1f23;
+    border-radius: 6px;
+    line-height: 18px;
+    font-weight: 500;
+  }
+
+  .nz-show-session-list {
     display: flex;
     flex-direction: column;
     gap: 2px;
-    padding: 12px 8px;
-    border-right: 1px solid rgb(255 255 255 / 0.08);
+    padding: 8px 8px 12px;
   }
 
-  .nz-show-nav-item {
+  .nz-show-session {
     display: flex;
-    align-items: center;
+    align-items: baseline;
     gap: 8px;
-    padding: 6px 8px;
+    min-height: 28px;
+    padding: 6px 4px 6px 20px;
     border-radius: 6px;
-    color: #a3a8bd;
+    color: #a1a1aa;
   }
 
-  .nz-show-nav-item.is-current {
-    background: rgb(255 255 255 / 0.07);
-    color: #fff;
+  .nz-show-session[data-state="later"] {
+    display: none;
   }
 
-  .nz-show-nav-group {
-    margin: 14px 8px 4px;
-    font-size: 10px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: #6b7088;
+  .nz-show-session[data-state="current"],
+  .nz-show-session[data-state="working"] {
+    background: rgb(250 250 249 / 0.08);
+    color: #a9beff;
+    animation: nz-show-in 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
   }
 
+  .nz-show-session-dot {
+    display: none;
+    align-self: flex-start;
+    width: 6px;
+    height: 6px;
+    flex: none;
+    margin-top: 5px;
+    border-radius: 9999px;
+    background: #3b82f6;
+    animation: nz-pulse 1.4s ease-in-out infinite;
+  }
+
+  .nz-show-session[data-state="working"] .nz-show-session-dot {
+    display: block;
+  }
+
+  .nz-show-session-title {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .nz-show-session-time {
+    flex: none;
+    font-size: 11px;
+    line-height: 14px;
+    color: #71717a;
+  }
+
+  /* The Agent: its home and the chat, one fading into the other. */
   .nz-show-main {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .nz-show-home,
+  .nz-show-chat {
+    position: absolute;
+    inset: 0;
+    transition:
+      opacity 280ms ease,
+      visibility 0s;
+  }
+
+  .nz-show-screen[data-view="home"] .nz-show-chat,
+  .nz-show-screen[data-view="chat"] .nz-show-home {
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity 280ms ease,
+      visibility 0s 280ms;
+  }
+
+  .nz-show-home {
     display: flex;
     flex-direction: column;
-    gap: 12px;
-    padding: 16px 20px;
+    justify-content: center;
+    max-width: 792px;
+    margin: 0 auto;
+    padding: 24px 16px 126px;
   }
 
-  .nz-show-crumb {
+  .nz-show-greeting {
+    margin-bottom: 30px;
+    font-family: var(--nz-font-grotesk);
+    font-size: 34px;
+    line-height: 40px;
+    font-weight: 500;
+    letter-spacing: -0.88px;
+  }
+
+  .nz-show-greeting span {
+    display: block;
+  }
+
+  .nz-show-greeting span + span {
+    color: #a1a1aa;
+  }
+
+  .nz-show-composer {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 12px 10px;
+    border: 1px solid #323238;
+    border-radius: 18px;
+    background: #000000;
+    transition: border-color 160ms ease;
+  }
+
+  .nz-show-composer[data-focus] {
+    border-color: #5a80f8;
+  }
+
+  .nz-show-input {
+    min-height: 32px;
+    padding: 4px 8px;
+    font-size: 15px;
+    line-height: 24px;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-show-placeholder {
+    color: #71717a;
+  }
+
+  .nz-show-composer[data-filled] .nz-show-placeholder {
+    display: none;
+  }
+
+  .nz-show-caret {
+    display: none;
+    width: 1.5px;
+    height: 19px;
+    margin-left: 1px;
+    vertical-align: -4px;
+    background: #fafafa;
+    animation: nz-show-caret 1s steps(1) infinite;
+  }
+
+  .nz-show-composer[data-focus] .nz-show-caret {
+    display: inline-block;
+  }
+
+  .nz-show-composer[data-focus][data-filled] .nz-show-caret {
+    animation: none;
+  }
+
+  @keyframes nz-show-caret {
+    50% {
+      opacity: 0;
+    }
+  }
+
+  .nz-show-composer-row {
     display: flex;
     align-items: center;
-    gap: 4px;
-    margin: 0;
-    color: #8a8fa6;
+    justify-content: space-between;
   }
 
-  .nz-show-crumb span {
-    color: #e7e9f2;
+  .nz-show-plus {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 28px;
+    color: #a1a1aa;
   }
 
-  .nz-show-title {
+  .nz-show-send {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border: 1px solid #2c46a6;
+    border-radius: 9999px;
+    background: rgb(250 250 249 / 0.08);
+    color: #71717a;
+    transition:
+      background-color 160ms ease,
+      border-color 160ms ease,
+      color 160ms ease;
+  }
+
+  .nz-show-composer[data-filled] .nz-show-send {
+    border-color: #3e64e6;
+    background: #3e64e6;
+    color: #ffffff;
+  }
+
+  .nz-show-starters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 12px;
+  }
+
+  .nz-show-starter {
     display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 64px;
+    padding: 12px 14px;
+    border: 1px solid #1f1f23;
+    border-radius: 12px;
+  }
+
+  .nz-show-starter-icon {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    flex: none;
+    border-radius: 9px;
+    background: rgb(250 250 249 / 0.08);
+    color: #7b9bff;
+  }
+
+  .nz-show-starter-body {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .nz-show-starter-text {
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 500;
+  }
+
+  .nz-show-starter-note {
+    color: #a1a1aa;
+  }
+
+  .nz-show-disclaimer {
+    margin-top: 10px;
+    color: #a1a1aa;
+    font-size: 11.5px;
+    text-align: center;
+  }
+
+  .nz-show-chat {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .nz-show-thread {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    max-width: 792px;
+    margin: 0 auto;
+    padding: 28px 16px 36px;
+    overflow: hidden;
+  }
+
+  .nz-show-dock {
+    width: 100%;
+    max-width: 792px;
+    margin: 0 auto;
+    padding: 0 16px 10px;
+  }
+
+  .nz-show-dock .nz-show-disclaimer {
+    margin-top: 8px;
+  }
+
+  /* One request and its answer, as the chat draws them (agent.css). */
+  .nz-show-turn {
+    display: none;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .nz-show-turn[data-active] {
+    display: flex;
+  }
+
+  .nz-show-q {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+  }
+
+  .nz-show-turn[data-active] .nz-show-q {
+    animation: nz-show-in 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .nz-show-bubble {
+    max-width: min(36rem, 85%);
+    padding: 9px 14px;
+    border: 1px solid rgb(250 250 250 / 0.07);
+    border-radius: 14px;
+    background: rgb(250 250 250 / 0.06);
+    font-size: 14px;
+    line-height: 22px;
+  }
+
+  .nz-show-q-time {
+    display: flex;
+    align-items: center;
+    min-height: 24px;
+    padding: 0 8px 0 4px;
+    color: #a1a1aa;
+    font-size: 11.5px;
+  }
+
+  .nz-show-status {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 22px;
+    color: #a1a1aa;
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .nz-show-status[data-state="idle"] {
+    visibility: hidden;
+  }
+
+  .nz-show-mark {
+    display: inline-grid;
+    flex: none;
+    grid-template-columns: repeat(3, 3px);
+    gap: 2px;
+    width: 13px;
+  }
+
+  .nz-show-mark i {
+    width: 3px;
+    height: 3px;
+    border-radius: 50%;
+    background: #fafafa;
+  }
+
+  .nz-show-status[data-state="working"] .nz-show-mark i {
+    animation: nz-mark-pulse 1.4s ease-in-out infinite;
+  }
+
+  .nz-show-mark i:nth-child(3n + 2) {
+    animation-delay: 0.2s;
+  }
+
+  .nz-show-mark i:nth-child(3n) {
+    animation-delay: 0.4s;
+  }
+
+  .nz-show-status[data-state="working"] .nz-show-status-label {
+    background:
+      linear-gradient(90deg, #a1a1aa 0%, #a1a1aa 35%, #fafafa 50%, #a1a1aa 65%, #a1a1aa 100%) 0 0 /
+      250% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    animation: nz-status-shine 2.2s linear infinite;
+  }
+
+  .nz-show-status-dots {
+    display: inline-flex;
+    gap: 2px;
+    margin-left: -5px;
+    color: #71717a;
+  }
+
+  .nz-show-status-dots i {
+    width: 3px;
+    height: 3px;
+    border-radius: 50%;
+    background: currentColor;
+    animation: nz-mark-pulse 1s ease-in-out infinite;
+  }
+
+  .nz-show-status-dots i:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+
+  .nz-show-status-dots i:nth-child(3) {
+    animation-delay: 0.3s;
+  }
+
+  .nz-show-status-time {
+    font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11.5px;
+  }
+
+  .nz-show-status-esc {
+    margin-left: auto;
+    font-size: 11px;
+  }
+
+  .nz-show-status[data-state="done"]
+    :is(.nz-show-status-dots, .nz-show-status-time, .nz-show-status-esc) {
+    display: none;
+  }
+
+  .nz-show-steps {
+    display: none;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0 0 0 6px;
+    padding: 2px 0 2px 14px;
+    border-left: 1px solid rgb(250 250 250 / 0.12);
+    list-style: none;
+  }
+
+  .nz-show-steps[data-on] {
+    display: flex;
+  }
+
+  .nz-show-step {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: fit-content;
+    max-width: 100%;
+    margin-left: -6px;
+    padding: 2px 6px;
+    color: #a1a1aa;
+    font-size: 13px;
+    line-height: 20px;
+    animation: nz-show-in 260ms ease-out both;
+  }
+
+  .nz-show-step[data-state="later"] {
+    display: none;
+  }
+
+  .nz-show-step[data-state="running"] {
+    color: #fafafa;
+  }
+
+  .nz-show-step-icon {
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    flex: none;
+  }
+
+  .nz-show-spinner {
+    display: block;
+    width: 12px;
+    height: 12px;
+    border: 1.5px solid #323238;
+    border-top-color: #3b82f6;
+    border-radius: 9999px;
+    animation: nz-spin 800ms linear infinite;
+  }
+
+  .nz-show-check {
+    color: #4ade80;
+  }
+
+  .nz-show-step[data-state="running"] :is(.nz-show-check, .nz-show-step-done),
+  .nz-show-step[data-state="done"] :is(.nz-show-spinner, .nz-show-step-running) {
+    display: none;
+  }
+
+  .nz-show-step-target {
+    color: #a1a1aa;
+  }
+
+  .nz-show-answer {
+    display: none;
+    font-size: 14px;
+    line-height: 23px;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-show-answer[data-on] {
+    display: block;
+  }
+
+  .nz-show-w {
+    opacity: 0;
+    transition: opacity 160ms ease;
+  }
+
+  .nz-show-w[data-on] {
+    opacity: 1;
+  }
+
+  .nz-show-answer code {
+    padding: 1px 5px;
+    border: 1px solid #1f1f23;
+    border-radius: 6px;
+    background: #141414;
+    font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12.5px;
+  }
+
+  .nz-show-foot {
+    display: none;
     align-items: center;
     gap: 10px;
-    font-family: var(--nz-font-grotesk);
-    font-size: 20px;
-    line-height: 26px;
-    font-weight: 600;
-    color: #fff;
+    min-height: 28px;
+    color: #a1a1aa;
   }
 
-  .nz-show .nz-pill[data-status="ok"] {
-    border-color: rgb(74 222 128 / 0.35);
-    background: rgb(74 222 128 / 0.08);
-    color: #4ade80;
-    font-family: var(--nz-font-ui);
+  .nz-show-foot-actions {
+    display: inline-flex;
+    gap: 2px;
   }
 
-  .nz-show-tabs {
-    display: flex;
-    gap: 18px;
-    border-bottom: 1px solid rgb(255 255 255 / 0.08);
-    color: #8a8fa6;
-  }
-
-  .nz-show-tabs span {
-    padding-bottom: 8px;
-  }
-
-  .nz-show-tabs .is-current {
-    border-bottom: 1px solid #7b9bff;
-    color: #fff;
-  }
-
-  .nz-show-card {
-    padding: 12px 14px;
-    border: 1px solid rgb(255 255 255 / 0.09);
-    border-radius: 6px;
-    background: rgb(255 255 255 / 0.02);
-  }
-
-  .nz-show-card-title {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin: 0 0 10px;
-    color: #fff;
-    font-weight: 500;
-  }
-
-  .nz-show-facts {
+  .nz-show-foot-actions span {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 12px 16px;
-    margin: 0;
+    place-items: center;
+    width: 28px;
+    height: 24px;
   }
 
-  .nz-show-facts dt {
-    color: #6b7088;
-  }
-
-  .nz-show-facts dd {
-    margin: 2px 0 0;
-    color: #e7e9f2;
-  }
-
-  .nz-show-code {
-    font-family: var(--nz-font-code);
-  }
-
-  .nz-show-ask {
-    display: flex;
-    gap: 8px;
-    margin: 0 0 10px;
-    padding: 6px 10px;
-    border-radius: 6px;
-    background: rgb(255 255 255 / 0.06);
-    color: #e7e9f2;
-  }
-
-  .nz-show-ask span {
-    color: #8a8fa6;
-  }
-
-  .nz-show-note {
-    margin: 0;
-    max-width: 380px;
-    color: #c4c8da;
-  }
-
-  .nz-show-actions {
-    display: flex;
+  .nz-show-suggested {
+    display: none;
+    flex-direction: column;
     gap: 6px;
-    margin: 12px 0 0;
   }
 
-  .nz-show-btn {
+  .nz-show-foot[data-on],
+  .nz-show-suggested[data-on] {
+    display: flex;
+    animation: nz-show-in 320ms ease-out both;
+  }
+
+  .nz-show-suggested-label {
+    color: #a1a1aa;
+  }
+
+  .nz-show-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .nz-show-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
     padding: 4px 8px;
-    border-radius: 6px;
-    background: #3e64e6;
-    color: #fff;
-    font-weight: 500;
+    border: 1px solid #1f1f23;
+    border-radius: 9999px;
   }
 
-  .nz-show-btn--quiet {
-    border: 1px solid rgb(255 255 255 / 0.14);
-    background: transparent;
-    color: #c4c8da;
+  .nz-show-chip svg {
+    color: #a1a1aa;
+  }
+
+  @keyframes nz-show-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {
