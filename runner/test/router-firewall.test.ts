@@ -85,6 +85,8 @@ describe("the Firewall's file (spec 37.3)", () => {
     );
     expect(http).toContain(`priority: ${BLOCKED_PRIORITY}`);
     expect(http).toContain('service: "noop@internal"');
+    // A refusal names Nearzero too (spec 10.11).
+    expect(http).toContain('middlewares: ["nearzero-server-header", "nearzero-fw-refuse"]');
     expect(block(file, "nearzero-fw-blocked-https")).toContain("tls: {}");
     expect(file).not.toContain("console.example.com");
     // No app router needs a copy: the blocked routers answer before them.
@@ -114,11 +116,11 @@ describe("the Firewall's file (spec 37.3)", () => {
     // Just above the app's own router, which Traefik ranks by its rule's length.
     const webRouter = routeRule(["a.example.com", "b.example.com"], "/").length;
     expect(https).toContain(`priority: ${webRouter + 1}`);
-    expect(https).toContain('middlewares: ["nearzero-fw-rate-1"]');
+    expect(https).toContain('middlewares: ["nearzero-server-header", "nearzero-fw-rate-1"]');
     expect(https).toContain('service: "nz-web"');
     expect(https).toContain('certResolver: "letsencrypt"');
     expect(block(file, "nearzero-fw-web-1-direct-http")).toContain(
-      'middlewares: ["nearzero-fw-rate-1", "nearzero-redirect-https"]',
+      'middlewares: ["nearzero-server-header", "nearzero-fw-rate-1", "nearzero-redirect-https"]',
     );
     // The apps' routers keep the order Traefik gives them.
     const apiRouter = routeRule(["a.example.com"], "/api/").length;
@@ -158,9 +160,9 @@ describe("the Firewall's file (spec 37.3)", () => {
     );
     const allowedA = block(file, "nearzero-fw-web-1-allowed-https");
     expect(allowedA).toContain("Host(`a.example.com`) && ClientIP(`198.51.100.4/32`)");
-    expect(allowedA).not.toContain("middlewares");
+    expect(allowedA).toContain('middlewares: ["nearzero-server-header"]');
     const allowedB = block(file, "nearzero-fw-web-2-allowed-https");
-    expect(allowedB).toContain('middlewares: ["nearzero-fw-allow-1"]');
+    expect(allowedB).toContain('middlewares: ["nearzero-server-header", "nearzero-fw-allow-1"]');
     expect(block(file, "nearzero-fw-allow-1")).toContain("rejectStatusCode: 404");
   });
 
@@ -179,7 +181,7 @@ describe("the Firewall's file (spec 37.3)", () => {
     const viaProxy = block(file, "nearzero-fw-web-1-proxy-https");
     expect(viaProxy).toContain("ClientIP(`173.245.48.0/20`)");
     expect(viaProxy).toContain(
-      'middlewares: ["nearzero-fw-blocked-proxy", "nearzero-fw-rate-1-proxy"]',
+      'middlewares: ["nearzero-server-header", "nearzero-fw-blocked-proxy", "nearzero-fw-rate-1-proxy"]',
     );
     const blocked = block(file, "nearzero-fw-blocked-proxy");
     // Everyone but the blocked range, plus the allowed ones, read from the header.
@@ -422,8 +424,9 @@ describe("the router keeps the Firewall's file in step (spec 37.3)", () => {
     await router.sync([route({ key: "web", hostnames: ["a.example.com"], certificate: "none" })]);
     const written = await file();
     expect(written).toContain("Host(`a.example.com`) && ClientIP(`172.18.0.1/32`)");
-    expect(block(written ?? "", "nearzero-fw-web-1-allowed-http")).not.toContain(
-      "      middlewares",
+    // Its own router names Nearzero in the Server header and has no limit.
+    expect(block(written ?? "", "nearzero-fw-web-1-allowed-http")).toContain(
+      'middlewares: ["nearzero-server-header"]',
     );
   }, 20_000);
 });

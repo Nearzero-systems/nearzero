@@ -22,6 +22,7 @@ Scope in 1.0: the Nearzero host's router. Since 37.1, every server's router: Ana
 - **Chart**: "Requests per hour" (or per N hours, or per day; at most 200 buckets), lines for Requests and Errors, zero-filled where there was no traffic. A crosshair tooltip shows the values under the pointer or under the arrow keys.
 - **Busiest hosts**: top 5; clicking one filters by it.
 - **Table**: Time (sortable), Method, Request (host and path), Status, Duration, Client; 25 per page ("1–25 of N"). A row opens a drawer: Request, Response, Client, Routing, "All fields (JSON)", "Copy JSON", "Download JSON".
+  - Under Request, **Body** is what the request carried after its headers, "None" when it carried nothing, as a GET does (owner's report, 2026-12-24: it read "Size 0 B", which looked like a lost number). The router logs the size of the body only, never of the headers. Under Response, Size is what was sent back.
 - One page scroll: the table is not trapped in an inner scroll area.
 
 **Acceptance**

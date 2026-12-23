@@ -139,3 +139,18 @@ About Nearzero ([18-settings.md](18-settings.md)) shows the console's public add
 - With a platform domain and no server record, a deploy on a remote server assigns a hostname, the log names the missing record, no Let's Encrypt request is made, and within 5 minutes of the record appearing the hostname serves a valid certificate.
 - A hostname with wrong DNS never causes more than zero Let's Encrypt requests per check cycle.
 - Removing a hostname stops it serving within 10 seconds and removes its managed DNS record.
+
+## 10.11 The Server header
+
+Every answer on a service's hostname says `server: nearzero`, as Cloudflare and Vercel put their own names there (owner's request, 2026-12-24).
+
+- **What carries it:** the service's own answers, redirects to HTTPS, the router's 502 when the app is down, and what the Firewall refuses (37.3): blocked addresses, scanner paths, limits.
+- **It replaces the app's.** An app or a web server that says `Server: nginx/1.27.0` no longer shows its name and version. Every other header stays as the app sent it.
+- **What doesn't carry it:** Nearzero's own routes (the console, the API and the status page), requests to the server's IP address (35.1) and names no service has.
+- **Behind a proxy** that sets its own, visitors see the proxy's: a hostname proxied by Cloudflare says `server: cloudflare`.
+- **How:** a headers middleware in a file of its own in the router's folder, `nearzero-server-header.yml`, named first by each of the service's routers and by the Firewall's. The router picks it up without a restart. A runner from before this leaves the file where it is, so going back to one breaks no route. Settings → Router files shows it read only.
+
+**Acceptance** (Traefik v3.7.18, the router's pinned image)
+- Over HTTP/1.1 and HTTP/2, a 200, a 304, a HEAD, a redirect, a 502, a scanner path's 404 and a rate limit's 429 each have exactly one `server` header, `nearzero`, with an app that sends `Server: nginx/1.27.0` and with one that sends none.
+- A stream still arrives piece by piece, and a WebSocket still connects.
+- Changing a route from the old file to the new one and back while requests keep coming fails none of them.

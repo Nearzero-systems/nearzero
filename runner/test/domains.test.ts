@@ -330,7 +330,7 @@ describe("the router asks the certificates area first", () => {
     expect(file).not.toContain("certResolver");
     expect(file).toContain('"nz-web-custom-https"');
     expect(file).toContain("tls: {}");
-    expect(file).toContain('middlewares: ["nearzero-redirect-https"]');
+    expect(file).toContain('middlewares: ["nearzero-server-header", "nearzero-redirect-https"]');
   });
 });
 

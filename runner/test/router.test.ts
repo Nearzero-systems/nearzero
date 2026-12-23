@@ -6,6 +6,7 @@ import { type RouteSpec, routeSpecSchema } from "@nearzero/shared";
 import type { DockerClient } from "../src/docker/client.ts";
 import { silentLog } from "../src/log.ts";
 import {
+  type EffectiveCertificate,
   IP_BLOCK_FILE,
   IP_HOST_PATTERN,
   ipBlockFileContents,
@@ -15,6 +16,9 @@ import {
   RouteFiles,
   routeFileContents,
   routeRule,
+  SERVER_HEADER_FILE,
+  SERVER_HEADER_MIDDLEWARE,
+  serverHeaderFileContents,
 } from "../src/router/files.ts";
 import { holdReason, neverPublic, publicLookup, publicResolvers } from "../src/router/holds.ts";
 import {
@@ -67,7 +71,9 @@ describe("route rules and files", () => {
       new Map([["app.example.com", { mode: "letsencrypt" }]]),
     );
     expect(file).toContain('certResolver: "letsencrypt"');
-    expect(file).toContain(`middlewares: ["${REDIRECT_MIDDLEWARE}"]`);
+    expect(file).toContain(
+      `middlewares: ["${SERVER_HEADER_MIDDLEWARE}", "${REDIRECT_MIDDLEWARE}"]`,
+    );
     expect(file).toContain('- url: "http://web-abc123:3000"');
     expect(file).not.toContain("tls: {}");
   });
@@ -97,6 +103,54 @@ describe("route rules and files", () => {
     expect(file).not.toContain(REDIRECT_MIDDLEWARE);
   });
 
+  test("every router of a service names Nearzero in the Server header; Nearzero's own don't (spec 10.11)", () => {
+    const hosts = ["issued", "custom", "held", "plain"].map((name) => `${name}.example.com`);
+    const modes = new Map<string, EffectiveCertificate>([
+      ["issued.example.com", { mode: "letsencrypt" }],
+      ["custom.example.com", { mode: "custom" }],
+      ["held.example.com", { mode: "hold", reason: "points_elsewhere" }],
+      ["plain.example.com", { mode: "none" }],
+    ]);
+    const chains = (file: string) =>
+      [...file.matchAll(/^ {6}middlewares: (\[.*\])$/gm)].map((match) =>
+        JSON.parse(match[1] ?? ""),
+      );
+    const file = routeFileContents(route({ hostnames: hosts }), modes);
+    expect(file.match(/^ {6}rule: /gm)).toHaveLength(7);
+    // First in the chain, so the redirect to HTTPS carries it too.
+    expect(chains(file)).toEqual([
+      [SERVER_HEADER_MIDDLEWARE],
+      [SERVER_HEADER_MIDDLEWARE, REDIRECT_MIDDLEWARE],
+      [SERVER_HEADER_MIDDLEWARE],
+      [SERVER_HEADER_MIDDLEWARE, REDIRECT_MIDDLEWARE],
+      [SERVER_HEADER_MIDDLEWARE],
+      [SERVER_HEADER_MIDDLEWARE],
+      [SERVER_HEADER_MIDDLEWARE],
+    ]);
+    const own = routeFileContents(route({ hostnames: hosts, accessLog: false }), modes);
+    expect(chains(own)).toEqual([[REDIRECT_MIDDLEWARE], [REDIRECT_MIDDLEWARE]]);
+    // Nor do requests to the server's address, which no service answers.
+    expect(ipBlockFileContents()).not.toContain(SERVER_HEADER_MIDDLEWARE);
+  });
+
+  test("the Server header has a file of its own, put back when it is changed or gone", async () => {
+    const files = new RouteFiles(dir);
+    await files.prepare();
+    const path = join(dir, SERVER_HEADER_FILE);
+    expect(await readFile(path, "utf8")).toBe(serverHeaderFileContents());
+    expect(serverHeaderFileContents()).toContain('Server: "nearzero"');
+    // An older runner rewrites the shared middlewares; the routes must not depend on them for it.
+    expect(await readFile(join(dir, MIDDLEWARES_FILE), "utf8")).not.toContain(
+      SERVER_HEADER_MIDDLEWARE,
+    );
+    await rm(path);
+    await files.prepare();
+    expect(await readFile(path, "utf8")).toBe(serverHeaderFileContents());
+    await expect(files.writeOwn(SERVER_HEADER_FILE, "x: 1\n")).rejects.toThrow(
+      "Managed by Nearzero",
+    );
+  });
+
   test("files are written atomically, only when they change, and sync leaves others alone", async () => {
     const files = new RouteFiles(dir);
     await files.prepare();
@@ -110,7 +164,13 @@ describe("route rules and files", () => {
     expect((await files.keys()).sort()).toEqual(["api", "web"]);
     expect(await files.remove("api")).toBe(true);
     const names = (await readdir(dir)).sort();
-    expect(names).toEqual(["console.yml", IP_BLOCK_FILE, MIDDLEWARES_FILE, "route-web.yml"]);
+    expect(names).toEqual([
+      "console.yml",
+      IP_BLOCK_FILE,
+      MIDDLEWARES_FILE,
+      SERVER_HEADER_FILE,
+      "route-web.yml",
+    ]);
     expect(names.some((name) => name.endsWith(".tmp"))).toBe(false);
     expect(await readFile(join(dir, "console.yml"), "utf8")).toBe("# the installer's\n");
   });

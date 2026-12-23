@@ -15,14 +15,23 @@ import {
  * temporary file in the same folder, flushed, then renamed over the old one), so the router never
  * reads half a file.
  *
- * Only files named route-*.yml, the shared middlewares file, the IP block and the Firewall's file
- * (router/firewall.ts) are the runner's.
+ * Only files named route-*.yml, the shared middlewares file, the Server header, the IP block and
+ * the Firewall's file (router/firewall.ts) are the runner's.
  * Anything else in the folder (the installer's console route, a person's own file) is left alone.
  */
 
 export const ROUTE_FILE_PREFIX = "route-";
 export const MIDDLEWARES_FILE = "nearzero-middlewares.yml";
 export const REDIRECT_MIDDLEWARE = "nearzero-redirect-https";
+/**
+ * The file with the middleware that names Nearzero in the Server header of every answer on an
+ * app's domain (spec 10.11). A file of its own: a runner from before it leaves it where it is, so
+ * going back to one never leaves a route naming a middleware the router doesn't have.
+ */
+export const SERVER_HEADER_FILE = "nearzero-server-header.yml";
+export const SERVER_HEADER_MIDDLEWARE = "nearzero-server-header";
+/** What the header says. */
+export const SERVER_HEADER = "nearzero";
 /** The file that refuses requests made to the server's IP address (spec 35.1). */
 export const IP_BLOCK_FILE = "nearzero-ip-block.yml";
 /** The middleware that refuses every request it sees: an allow list no client is ever on. */
@@ -72,6 +81,10 @@ export function routeRule(hostnames: readonly string[], path: string): string {
  * - held: HTTPS with the router's own placeholder certificate, and plain HTTP served as is, so
  *   the app is reachable while DNS isn't ready; nothing asks Let's Encrypt.
  * - none: plain HTTP only.
+ *
+ * Every one of a service's routers names Nearzero in the Server header (spec 10.11), first in its
+ * chain so redirects carry it too. Nearzero's own routes (those kept out of the request log)
+ * don't.
  */
 export function routeFileContents(
   route: RouteSpec,
@@ -87,34 +100,44 @@ export function routeFileContents(
   // Routes that keep out of the request log (the console's own, spec 13.1).
   const quiet =
     route.accessLog === false ? ["      observability:", "        accessLogs: false"] : [];
-  const router = (name: string, hosts: string[], entryPoint: string, extra: string[]) => {
+  const always = route.accessLog === false ? [] : [SERVER_HEADER_MIDDLEWARE];
+  const router = (
+    name: string,
+    hosts: string[],
+    entryPoint: string,
+    middlewares: string[],
+    extra: string[],
+  ) => {
+    const chain = [...always, ...middlewares];
     lines.push(
       `    ${q(name)}:`,
       `      rule: ${q(routeRule(hosts, route.path))}`,
       `      entryPoints: [${q(entryPoint)}]`,
       `      service: ${q(service)}`,
+      ...(chain.length > 0 ? [`      middlewares: [${chain.map(q).join(", ")}]`] : []),
       ...extra,
       ...quiet,
     );
   };
   if (issued.length > 0) {
-    router(`${service}-https`, issued, "websecure", [
-      "      tls:",
-      `        certResolver: ${q("letsencrypt")}`,
-    ]);
-    router(`${service}-http`, issued, "web", [`      middlewares: [${q(REDIRECT_MIDDLEWARE)}]`]);
+    router(
+      `${service}-https`,
+      issued,
+      "websecure",
+      [],
+      ["      tls:", `        certResolver: ${q("letsencrypt")}`],
+    );
+    router(`${service}-http`, issued, "web", [REDIRECT_MIDDLEWARE], []);
   }
   if (custom.length > 0) {
-    router(`${service}-custom-https`, custom, "websecure", ["      tls: {}"]);
-    router(`${service}-custom-http`, custom, "web", [
-      `      middlewares: [${q(REDIRECT_MIDDLEWARE)}]`,
-    ]);
+    router(`${service}-custom-https`, custom, "websecure", [], ["      tls: {}"]);
+    router(`${service}-custom-http`, custom, "web", [REDIRECT_MIDDLEWARE], []);
   }
   if (held.length > 0) {
-    router(`${service}-held-https`, held, "websecure", ["      tls: {}"]);
-    router(`${service}-held-http`, held, "web", []);
+    router(`${service}-held-https`, held, "websecure", [], ["      tls: {}"]);
+    router(`${service}-held-http`, held, "web", [], []);
   }
-  if (plain.length > 0) router(`${service}-plain-http`, plain, "web", []);
+  if (plain.length > 0) router(`${service}-plain-http`, plain, "web", [], []);
   lines.push(
     "  services:",
     `    ${q(service)}:`,
@@ -174,6 +197,17 @@ export function middlewaresFileContents(): string {
 `;
 }
 
+/** The Server header of every answer on an app's domain, over whatever the app put in it. */
+export function serverHeaderFileContents(): string {
+  return `${HEADER}http:
+  middlewares:
+    ${q(SERVER_HEADER_MIDDLEWARE)}:
+      headers:
+        customResponseHeaders:
+          Server: ${q(SERVER_HEADER)}
+`;
+}
+
 /** Writes a file so readers see the old version or the new one, never a mix. */
 export async function writeFileAtomically(path: string, contents: string, mode = 0o644) {
   const directory = path.slice(0, path.lastIndexOf("/")) || ".";
@@ -218,6 +252,7 @@ export class RouteFiles {
     await mkdir(this.directory, { recursive: true });
     for (const [name, wanted] of [
       [MIDDLEWARES_FILE, middlewaresFileContents()],
+      [SERVER_HEADER_FILE, serverHeaderFileContents()],
       [IP_BLOCK_FILE, ipBlockFileContents()],
       ...(this.firewall === null ? [] : [[ROUTER_FIREWALL_FILE, this.firewall] as const]),
     ] as const) {

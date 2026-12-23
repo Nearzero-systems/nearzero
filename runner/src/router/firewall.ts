@@ -7,7 +7,12 @@ import {
   type RouterFirewallSpec,
   type RouteSpec,
 } from "@nearzero/shared";
-import { type EffectiveCertificate, REDIRECT_MIDDLEWARE, routeRule } from "./files.ts";
+import {
+  type EffectiveCertificate,
+  REDIRECT_MIDDLEWARE,
+  routeRule,
+  SERVER_HEADER_MIDDLEWARE,
+} from "./files.ts";
 
 /**
  * The Firewall's rules as the router's configuration (spec 37.3): `nearzero-firewall.yml`, one
@@ -31,6 +36,9 @@ import { type EffectiveCertificate, REDIRECT_MIDDLEWARE, routeRule } from "./fil
  *   whose middlewares read the visitor from X-Forwarded-For (the router believes the header only
  *   from those ranges, router.ts). Blocked addresses behind the proxy are an allow list of every
  *   other address. Everyone else is judged by the connection, as without a proxy.
+ *
+ * Every router here names Nearzero in the Server header, as the apps' own do (spec 10.11): first
+ * in the chain, so a refusal carries it too.
  *
  * The console's own routes (those kept out of the request log) are never filtered, so a mistake
  * can't lock anyone out of Nearzero.
@@ -163,7 +171,7 @@ export function firewallFileContents(
         `      rule: ${q(rule)}`,
         `      entryPoints: [${q(entryPoint)}]`,
         `      priority: ${priority}`,
-        `      middlewares: [${q(middlewareName)}]`,
+        `      middlewares: ${list([SERVER_HEADER_MIDDLEWARE, middlewareName])}`,
         `      service: ${q("noop@internal")}`,
         ...tls,
       ]);
@@ -333,12 +341,12 @@ export function firewallFileContents(
           extraMiddlewares: string[],
           tls: string[],
         ) => {
-          const all = [...chain, ...extraMiddlewares];
+          const all = [SERVER_HEADER_MIDDLEWARE, ...chain, ...extraMiddlewares];
           router(`${name}-${suffix}`, [
             `      rule: ${q(rule)}`,
             `      entryPoints: [${q(entryPoint)}]`,
             `      priority: ${priority}`,
-            ...(all.length > 0 ? [`      middlewares: ${list(all)}`] : []),
+            `      middlewares: ${list(all)}`,
             `      service: ${q(`nz-${route.key}`)}`,
             ...tls,
           ]);

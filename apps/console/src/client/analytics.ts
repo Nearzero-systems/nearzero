@@ -71,6 +71,14 @@ function bytes(value: unknown): string {
   return `${(size / 1024 / 1024).toFixed(1)} MB`;
 }
 
+/**
+ * What a request carried after its headers. The router counts only that, so a GET, which has
+ * none, would read "0 B" as if its size were lost.
+ */
+function requestBody(value: unknown): string {
+  return value !== undefined && Number(value) === 0 ? "None" : bytes(value);
+}
+
 function facts(slot: HTMLElement | null, rows: [string, string][]): void {
   if (!slot) return;
   slot.replaceChildren(
@@ -156,7 +164,7 @@ function openDrawer(row: HTMLElement): void {
     ["Path", entry.path],
     ["Protocol", text(f.RequestProtocol)],
     ["Scheme", text(f.RequestScheme)],
-    ["Size", bytes(f.RequestContentSize)],
+    ["Body", requestBody(f.RequestContentSize)],
   ]);
   facts(slot("response"), [
     ["Status", String(entry.status)],

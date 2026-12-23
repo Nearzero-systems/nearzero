@@ -68,6 +68,7 @@ function seedLog(): void {
       ClientPort: String(40000 + index),
       DownstreamStatus: 200,
       DownstreamContentSize: 4096,
+      RequestContentSize: 0,
       Duration: (12 + index) * 1_000_000,
       OriginStatus: 200,
       RequestHost: "shop.example.com",
@@ -85,7 +86,12 @@ function seedLog(): void {
       ...fields,
     });
   const lines = [
-    line(0, { RequestPath: "/api/items/12", RequestMethod: "POST", DownstreamStatus: 201 }),
+    line(0, {
+      RequestPath: "/api/items/12",
+      RequestMethod: "POST",
+      DownstreamStatus: 201,
+      RequestContentSize: 1234,
+    }),
     line(1, { RequestHost: LONG_HOST, DownstreamStatus: 404, OriginStatus: 404 }),
     line(2, { ClientHost: IPV6, RequestPath: "/api/items/7" }),
     line(3, { RequestPath: QUERY_PATH, DownstreamStatus: 502, OriginStatus: 502 }),
@@ -536,6 +542,29 @@ describe("the request log (spec 32.19)", () => {
       }
     }
   }, 300_000);
+
+  test("a request without a body says None, never 0 B; one with a body says how big it was (spec 13.2)", async () => {
+    const { context, page } = await newPage(1440, "dark");
+    await openAnalytics(page);
+    const drawer = page.locator("#nz-request-drawer");
+    const facts = async (path: string) => {
+      await page.locator(`tr[data-request*='"${path}"']`).first().click();
+      await drawer.waitFor({ state: "visible" });
+      const rows = await drawer
+        .locator('[data-request-facts="request"] :is(dt, dd)')
+        .allTextContents();
+      await page.keyboard.press("Escape");
+      await drawer.waitFor({ state: "hidden" });
+      return rows;
+    };
+    const get = await facts("/api/items/7");
+    expect(get[get.indexOf("Body") + 1]).toBe("None");
+    expect(get).not.toContain("Size");
+    expect(get).not.toContain("0 B");
+    const post = await facts("/api/items/12");
+    expect(post[post.indexOf("Body") + 1]).toBe("1.2 KB");
+    await context.close();
+  }, 120_000);
 
   test("Busiest hosts: the long hostname shows whole on hover and on keyboard focus, at every width", async () => {
     for (const width of [375, 768, 1024, 1280, 1440]) {
