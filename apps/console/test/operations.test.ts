@@ -101,8 +101,19 @@ describe("the service header's actions (spec 6.2, 7.2, 8.2)", () => {
       busy: false,
     });
     expect(
-      headerActions(app("running", { deploy: { inProgress: { id: "d", status: "queued" } } }))
-        .primary,
+      headerActions(
+        app("running", {
+          deploy: {
+            inProgress: {
+              id: "d",
+              status: "queued",
+              title: "Fix",
+              branch: null,
+              since: "2026-01-01T00:00:00.000Z",
+            },
+          },
+        }),
+      ).primary,
     ).toBeNull();
     expect(headerActions(app("running", { can: { deploy: false } }))).toEqual({
       primary: null,

@@ -26,6 +26,9 @@ export interface AgentContext {
   signal: AbortSignal;
   provider: ModelProvider;
   modelKey: string;
+  /** The chat model and the small one, as the provider of the key that runs them names them. */
+  model: string;
+  smallModel: string;
   modelInputs: ModelInputs;
   researchKey: string | null;
   events: TurnEvents;

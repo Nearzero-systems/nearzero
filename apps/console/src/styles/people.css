@@ -915,6 +915,58 @@
     }
   }
 
+  /* The Agent's model (spec 19.10): the saved key with Check and Remove beside it, then the
+     provider and its key side by side, then the model from that provider's list. Stacked on
+     phones, like Resend's row. */
+  .nz-model-saved {
+    margin-top: 10px;
+    gap: 6px;
+  }
+
+  .nz-model-saved-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 12px;
+    min-width: 0;
+  }
+
+  .nz-model-saved-row .nz-key-saved {
+    margin-top: 0;
+    min-width: 0;
+  }
+
+  .nz-model-saved-actions {
+    display: flex;
+    gap: 6px;
+  }
+
+  .nz-key-card .nz-key-row--model {
+    grid-template-columns: minmax(0, 13rem) minmax(0, 1fr) auto;
+  }
+
+  .nz-key-card .nz-key-row--choice {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .nz-model-choice {
+    margin-top: 6px;
+    padding-top: 14px;
+    border-top: 1px solid var(--nz-line);
+  }
+
+  .nz-model-choice .nz-key-saved {
+    margin-top: 0;
+  }
+
+  @media (max-width: 639.98px) {
+    .nz-key-card .nz-key-row--model,
+    .nz-key-card .nz-key-row--choice {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
   .nz-key-sender {
     min-width: 0;
     overflow-wrap: anywhere;

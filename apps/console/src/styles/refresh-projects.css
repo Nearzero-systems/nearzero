@@ -165,8 +165,23 @@
   }
 
   .nz-projects-row-link:hover {
-    text-decoration: underline;
-    text-underline-offset: 2px;
+    text-decoration: none;
+  }
+
+  /* The row takes a soft fill on hover instead of an underline. */
+  .nz-projects-row:has(.nz-projects-row-link) {
+    border-radius: 6px;
+    transition: background-color 120ms ease;
+  }
+
+  .nz-projects-row:has(.nz-projects-row-link):hover {
+    background: var(--nz-hover);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nz-projects-row:has(.nz-projects-row-link) {
+      transition: none;
+    }
   }
 
   .nz-projects-row > .nz-pill {

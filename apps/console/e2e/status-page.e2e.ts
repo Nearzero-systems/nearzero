@@ -9,7 +9,8 @@ import { addFakeServer, type FakeServer } from "../test-support/fake-runner-link
 import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
 
 /**
- * The status page in the browser (spec 47), end to end. An owner sets it up from the sidebar:
+ * The status page in the browser (spec 47), end to end. An owner sets it up in Settings (its old
+ * address, from when it was in the main menu, leads there):
  * adds services through the dialog (with its search), labels one, moves one, removes one, and
  * publishes it with a title and an address. The services run on a pretend server whose runner
  * reports their containers, so the checks find them up; 20 days of history with one downtime
@@ -83,10 +84,13 @@ async function consolePage(
 }
 
 async function settings(page: Page): Promise<void> {
-  const response = await page.goto(`${stack.consoleUrl}/${workspace}/dashboard/status-page`, {
-    waitUntil: "load",
-    timeout: 120_000,
-  });
+  const response = await page.goto(
+    `${stack.consoleUrl}/${workspace}/dashboard/settings/status-page`,
+    {
+      waitUntil: "load",
+      timeout: 120_000,
+    },
+  );
   expect(response?.status()).toBe(200);
 }
 
@@ -220,11 +224,24 @@ describe("the status page (spec 47)", () => {
   test("an owner adds, labels, moves and removes services, then publishes", async () => {
     const { context, page } = await consolePage("light", 1440);
     try {
+      // The old address, from the main menu, leads to Settings → Status page.
+      await page.goto(`${stack.consoleUrl}/${workspace}/dashboard/status-page`, {
+        waitUntil: "load",
+      });
+      expect(new URL(page.url()).pathname).toBe(`/${workspace}/dashboard/settings/status-page`);
       await settings(page);
-      // The sidebar item, current.
-      const item = page.locator('.nz-nav-item[aria-current="page"]:visible').first();
+      // The Settings entry, current; the main menu has no item for it any more.
+      const item = page.locator('.nz-settings-links .nz-nav-item[aria-current="page"]:visible');
       expect((await item.textContent())?.trim()).toBe(STATUS_PAGE_TEXT.heading);
+      expect(await page.locator('nav[aria-label="Main"] a[href$="/status-page"]').count()).toBe(0);
       expect((await page.locator("h1.nz-title").textContent())?.trim()).toBe("Status page");
+      // At a glance: the preview's title follows the Title field as it's typed.
+      const preview = page.locator("[data-sp-preview-title]");
+      const saved = ((await preview.textContent()) ?? "").trim();
+      await page.locator("#nz-sp-title").fill("Typed title");
+      expect((await preview.textContent())?.trim()).toBe("Typed title");
+      await page.locator("#nz-sp-title").fill(saved);
+      await page.locator(".nz-sp-glance", { hasText: "Not published" }).waitFor();
       await page.locator(".nz-empty", { hasText: STATUS_PAGE_TEXT.noServicesTitle }).waitFor();
       await page.screenshot({ path: `${SHOTS}/empty-light-1440.png`, fullPage: true });
 

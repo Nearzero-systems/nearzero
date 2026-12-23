@@ -23,7 +23,7 @@ import { check } from "../http/validate.ts";
 import { isRealName } from "../identity/names.ts";
 import type { ControlServices } from "../services.ts";
 import { agentPoliciesFor } from "../settings/agent-policies.ts";
-import { keyViews, readWorkspaceKey } from "../settings/keys.ts";
+import { keyViews } from "../settings/keys.ts";
 import { pendingOf } from "./capability.ts";
 import { capabilityCatalog } from "./catalog/index.ts";
 import { followTurn, readEvents, type StoredEvent } from "./events.ts";
@@ -32,6 +32,7 @@ import { fileBytes, uploadFile, visibleFile } from "./files.ts";
 import { resumeAfterConnect } from "./flows/connect-return.ts";
 import { allowPolicy, answerForm, carriesSecret, sendMessage } from "./messages.ts";
 import { TEXT_ONLY } from "./provider/provider.ts";
+import { activeModelKey, resolveModelRoute } from "./provider/route.ts";
 import {
   createSession,
   deleteSession,
@@ -106,13 +107,15 @@ async function readUpload(c: Context<AppEnv>, max: number): Promise<Uint8Array> 
 }
 
 async function modelInputsFor(services: ControlServices, actor: WorkspaceActor) {
-  const key = await readWorkspaceKey(services, actor.workspace.id, "model");
-  if (key.status !== "ok") return TEXT_ONLY;
-  const settings = agentSettings(services);
+  const routed = await resolveModelRoute(services, actor.workspace.id, providerFor(services));
+  if (routed.status !== "ok") return TEXT_ONLY;
+  const { route } = routed;
   return (
-    (await providerFor(services)
-      .modelInputs(key.value, settings.model, AbortSignal.timeout(8_000))
-      .catch(() => null)) ?? TEXT_ONLY
+    route.inputs ??
+    (await route.provider
+      .modelInputs(route.key, route.model, AbortSignal.timeout(8_000))
+      .catch(() => null)) ??
+    TEXT_ONLY
   );
 }
 
@@ -134,8 +137,9 @@ export function agentRoutes(services: ControlServices): Hono<AppEnv> {
     const real = isRealName(person?.first_name);
     const name = real ? (person?.first_name?.trim() as string) : "there";
     const keys = await keyViews(services, actor.workspace.id);
-    const model = keys.find((key) => key.kind === "model");
     const research = keys.find((key) => key.kind === "research");
+    const modelKey = await activeModelKey(services, actor.workspace.id);
+    const routed = await resolveModelRoute(services, actor.workspace.id, providerFor(services));
     const admin = actor.role === "owner" || actor.role === "admin";
     return c.json({
       enabled: !settings.disabled,
@@ -151,7 +155,7 @@ export function agentRoutes(services: ControlServices): Hono<AppEnv> {
         canAddKey: admin,
         whoCanAdd: AGENT_MESSAGES.researchNoKey,
       },
-      model: { keySaved: model?.status !== "not_added", keyUsable: model?.status === "added" },
+      model: { keySaved: modelKey !== null, keyUsable: routed.status === "ok" },
       limits: {
         filesPerMessage: AGENT_LIMITS.filesPerMessage,
         totalBytes: settings.attachmentsMaxBytes,

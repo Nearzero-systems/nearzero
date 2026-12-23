@@ -63,6 +63,7 @@ Status: draft for the owner's review, written 2026-11-25 against the behavior of
 | 45 | [45-sign-in-onboarding-domain-redesign.md](45-sign-in-onboarding-domain-redesign.md) | After 1.4.7 (2026-12-22): sign in and onboarding split with the console's Agent at work on the right, the console's address as onboarding's third step, Settings → Domain as one table |
 | 46 | [46-security-updates.md](46-security-updates.md) | After 1.4.7 (2026-12-23): every server installs its system's security updates by itself each day, never restarting or updating Docker; the Security tab shows where it stands, with Update now |
 | 47 | [47-status-page.md](47-status-page.md) | After 1.4.7 (2026-12-23): one public status page per workspace, at Nearzero's address or the workspace's own domain, with every chosen service checked each minute, 90 days of uptime and downtime notifications |
+| 48 | [48-model-providers-and-console-polish.md](48-model-providers-and-console-polish.md) | After the status page (2026-12-24): the Agent on any one of six model providers with its models fetched from the provider, the status page moved into Settings, the Services page cards (Visit, one line per deploy), hover fills instead of underlines, smoother folds and a larger sign-in picture |
 
 ## Changes from today's product at a glance
 

@@ -110,7 +110,8 @@ export function legacyPublicTarget(pathname: string, search: string): string | n
 /**
  * 0.1.79's own addresses for pages that live elsewhere in 1.0 (31a G1-03), relative to
  * `/<workspace>/dashboard/`: About Nearzero is Settings, Traefik is Settings → Traefik, the old
- * Monitoring page is About Nearzero, and Home and Get started are the Agent.
+ * Monitoring page is About Nearzero, and Home and Get started are the Agent. 1.4's Status page
+ * moved from the main menu into Settings (spec 47.3).
  */
 const PAGE_MOVES: Record<string, string> = {
   "about-nearzero": "settings",
@@ -118,6 +119,7 @@ const PAGE_MOVES: Record<string, string> = {
   traefik: "settings/router-files",
   home: "agent",
   "get-started": "agent",
+  "status-page": "settings/status-page",
 };
 
 /** The 1.0 address of one of those pages, with the query kept, or null. */

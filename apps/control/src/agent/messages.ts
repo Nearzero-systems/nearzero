@@ -13,9 +13,9 @@ import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { displayName } from "../identity/names.ts";
 import type { ControlServices } from "../services.ts";
 import { saveAgentPolicies } from "../settings/agent-policies.ts";
-import { readWorkspaceKey } from "../settings/keys.ts";
 import { agentBus, eventId, TurnEvents } from "./events.ts";
 import { type FileRow, filesForMessage, fileView } from "./files.ts";
+import { resolveModelRoute } from "./provider/route.ts";
 import {
   createSession,
   lastTurnOf,
@@ -25,7 +25,7 @@ import {
   visibleSession,
 } from "./sessions.ts";
 import { agentSettings } from "./settings.ts";
-import { closeTurn, driveTurn, finishTurn, type WaitState } from "./turns.ts";
+import { closeTurn, driveTurn, finishTurn, providerFor, type WaitState } from "./turns.ts";
 import "./tables.ts";
 
 /**
@@ -329,8 +329,9 @@ export async function answerForm(
     throw new AppError("conflict", STALE_FORM);
   const settings = agentSettings(services);
   if (wait.kind === "model_key") {
-    const key = await readWorkspaceKey(services, actor.workspace.id, "model");
-    if (key.status !== "ok")
+    // A key whose provider offers no model the Agent can use still answers: the turn says so.
+    const routed = await resolveModelRoute(services, actor.workspace.id, providerFor(services));
+    if (routed.status !== "ok" && routed.status !== "no_model")
       throw new AppError("conflict", "The key isn't saved yet. Save it, then continue.");
     const next = await rerunAfterKey(services, turnId);
     if (!next) throw new AppError("conflict", STALE_FORM);

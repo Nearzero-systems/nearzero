@@ -15,6 +15,8 @@ export async function generateTitle(
   services: ControlServices,
   provider: ModelProvider,
   key: string,
+  /** The small model, as the key's provider names it. */
+  model: string,
   sessionId: string,
   question: string,
 ): Promise<string | null> {
@@ -25,7 +27,7 @@ export async function generateTitle(
     raw = await provider.complete(
       key,
       {
-        model: settings.smallModel,
+        model,
         messages: [
           {
             role: "system",
@@ -54,18 +56,17 @@ export async function generateTitle(
 }
 
 export async function suggestFollowUps(
-  services: ControlServices,
   provider: ModelProvider,
   key: string,
+  model: string,
   input: { question: string; answer: string; steps: string[] },
 ): Promise<string[]> {
-  const settings = agentSettings(services);
   let raw: string;
   try {
     raw = await provider.complete(
       key,
       {
-        model: settings.smallModel,
+        model,
         messages: [
           {
             role: "system",

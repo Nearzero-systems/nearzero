@@ -6,6 +6,12 @@ import {
   type AgentFormAnswer,
   type AgentPolicy,
   type FormRequest,
+  keyRejectedBy,
+  MODEL_PROVIDER_IDS,
+  type ModelProviderId,
+  modelProvider,
+  noModelFrom,
+  outOfCreditsAt,
   turnFooter,
 } from "@nearzero/shared";
 import { sql } from "kysely";
@@ -48,6 +54,7 @@ import {
   TEXT_ONLY,
   type ToolDefinition,
 } from "./provider/provider.ts";
+import { type ModelRouteResult, resolveModelRoute } from "./provider/route.ts";
 import { agentSettings } from "./settings.ts";
 import { IdSafeText } from "./text-stream.ts";
 import { generateTitle, suggestFollowUps } from "./titles.ts";
@@ -356,20 +363,38 @@ async function runLoop(
   events.redactWith(redactServers);
   const policies = (await agentPoliciesFor(db, turn.workspace_id)).switches;
 
-  const key = await readWorkspaceKey(services, turn.workspace_id, "model");
-  const modelKey = key.status === "ok" ? key.value : null;
+  // Which saved key runs the workspace's model (spec 19.10).
+  const routed = await resolveModelRoute(services, turn.workspace_id, providerFor(services));
+  const route = routed.status === "ok" ? routed.route : null;
+  const modelKey = route?.key ?? null;
+  /** No usable key: wait for one, or say the provider offers no model the Agent can use. */
+  const withoutModel = (result: Exclude<ModelRouteResult, { status: "ok" }>) => {
+    if (result.status === "no_model") {
+      return fail("no_model_key", noModelFrom(modelProvider(result.provider).name));
+    }
+    const refused = result.status === "refused" ? result.provider : null;
+    return waitForKey(
+      services,
+      turnId,
+      events,
+      local,
+      actor,
+      policies["keys.ask-model-key"],
+      refused ? keyRejectedBy(modelProvider(refused).name) : null,
+      refused,
+    );
+  };
   // Guided flows (spec 19.7) run before the model, and also without a model key.
   const guided = start.kind === "fresh" || start.wait.capability === GUIDED_CAPABILITY;
-  if (modelKey === null && !guided) {
-    return waitForKey(services, turnId, events, local, actor, policies["keys.ask-model-key"], null);
-  }
-  const provider = providerFor(services);
+  if (routed.status !== "ok" && !guided) return withoutModel(routed);
+  const provider = route?.provider ?? providerFor(services);
   const research = await readWorkspaceKey(services, turn.workspace_id, "research");
   const signal = local.controller.signal;
   const modelInputs =
-    modelKey === null
+    route === null
       ? TEXT_ONLY
-      : ((await provider.modelInputs(modelKey, settings.model, signal).catch(() => null)) ??
+      : (route.inputs ??
+        (await provider.modelInputs(route.key, route.model, signal).catch(() => null)) ??
         settings.modelInputsFallback ??
         TEXT_ONLY);
   const fileCount = await db
@@ -409,6 +434,8 @@ async function runLoop(
     signal,
     provider,
     modelKey: modelKey ?? "",
+    model: route?.model ?? settings.model,
+    smallModel: route?.smallModel ?? settings.smallModel,
     modelInputs,
     researchKey: research.status === "ok" ? research.value : null,
     events,
@@ -458,7 +485,14 @@ async function runLoop(
   if (modelKey !== null && start.kind === "fresh" && session.title_source === "provisional") {
     const previous = items.some((entry) => entry.item.role === "user");
     if (!previous) {
-      titling = generateTitle(services, provider, modelKey, session.id, message.text || "(files)")
+      titling = generateTitle(
+        services,
+        provider,
+        modelKey,
+        ctx.smallModel,
+        session.id,
+        message.text || "(files)",
+      )
         .then(async (title) => {
           if (title) await events.emit("session.titled", { title });
         })
@@ -519,9 +553,7 @@ async function runLoop(
     }
     // "none": no flow took it; "handover": the model goes on in this turn with the flow's note.
   }
-  if (modelKey === null) {
-    return waitForKey(services, turnId, events, local, actor, policies["keys.ask-model-key"], null);
-  }
+  if (routed.status !== "ok") return withoutModel(routed);
 
   if (start.kind === "fresh") {
     await saveQuestion();
@@ -655,6 +687,7 @@ async function runLoop(
       if (reply.text) await remember({ role: "assistant", text: reply.text, toolCalls: [] });
       if (reply.error.kind === "rejected_key") {
         await persist();
+        const name = reply.error.providerName ?? routed.route.viaName;
         return waitForKey(
           services,
           turnId,
@@ -662,7 +695,8 @@ async function runLoop(
           local,
           actor,
           policies["keys.ask-model-key"],
-          AGENT_MESSAGES.keyRejectedPrefix,
+          keyRejectedBy(name),
+          providerNamed(name),
         );
       }
       if (atLimit) {
@@ -864,7 +898,7 @@ async function askModel(
       for await (const chunk of ctx.provider.stream(
         ctx.modelKey,
         {
-          model: settings.model,
+          model: ctx.model,
           messages,
           ...(tools.length > 0
             ? { tools, toolChoice: "auto" as const }
@@ -917,10 +951,15 @@ async function askModel(
   }
 }
 
+/** "Anthropic" → "anthropic", for the key form. */
+function providerNamed(name: string): ModelProviderId | null {
+  return MODEL_PROVIDER_IDS.find((id) => modelProvider(id).name === name) ?? null;
+}
+
 function errorWords(error: ProviderError): [AgentErrorCode, string] {
   switch (error.kind) {
     case "out_of_credits":
-      return ["out_of_credits", AGENT_MESSAGES.outOfCredits];
+      return ["out_of_credits", outOfCreditsAt(error.providerName ?? "OpenRouter")];
     case "rate_limited":
       return ["rate_limited", AGENT_MESSAGES.rateLimited];
     case "silent":
@@ -1032,6 +1071,8 @@ async function waitForKey(
   actor: WorkspaceActor,
   askInChat: boolean,
   prefix: string | null,
+  /** The provider that refused its key, so the form asks for that one first. */
+  provider: ModelProviderId | null = null,
 ): Promise<void> {
   const admin = actor.role === "owner" || actor.role === "admin";
   const words = admin
@@ -1064,9 +1105,10 @@ async function waitForKey(
     formId
       ? {
           kind: "model_key",
-          placeholder: "sk-or-…",
+          placeholder: modelProvider(provider ?? "openrouter").placeholder,
           canSave: true,
           settingsPath: "/dashboard/settings/api-keys",
+          ...(provider ? { provider } : {}),
         }
       : null,
   );
@@ -1149,8 +1191,9 @@ export async function finishTurn(
   });
   if (options.suggest && options.state === "finished" && row.answer_text.trim() !== "") {
     try {
-      const key = await readWorkspaceKey(services, row.workspace_id, "model");
-      if (key.status === "ok") {
+      const routed = await resolveModelRoute(services, row.workspace_id, providerFor(services));
+      if (routed.status === "ok") {
+        const { route } = routed;
         const question = await db
           .selectFrom("agent_message")
           .select("text")
@@ -1159,7 +1202,7 @@ export async function finishTurn(
         const steps = (await readEvents(db, turnId))
           .filter((event) => event.type === "step.finished")
           .map((event) => `${String(event.data.label)} ${String(event.data.target)}`.trim());
-        const items = await suggestFollowUps(services, providerFor(services), key.value, {
+        const items = await suggestFollowUps(route.provider, route.key, route.smallModel, {
           question: question?.text ?? "",
           answer: row.answer_text,
           steps,

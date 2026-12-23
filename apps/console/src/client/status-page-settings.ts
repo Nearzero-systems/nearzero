@@ -6,7 +6,8 @@ import { showToast } from "./toasts.ts";
  * The status page's settings (spec 47.3): the services on it save at once. Up and down move a
  * service, Remove takes it off, a label saves when its field is left, and Add services sends the
  * ticked ones, with a search over the list. Each change sends the whole ordered list
- * (PUT /status-page/services) and reloads the page's data in place. While the page's own domain
+ * (PUT /status-page/services) and reloads the page's data in place. The preview's title follows
+ * the Title field as it's typed. While the page's own domain
  * waits for DNS or its certificate, the page asks again every 15 seconds.
  */
 
@@ -201,6 +202,13 @@ async function checkDomain(button: HTMLElement): Promise<void> {
 }
 
 export function initStatusPageSettings(): void {
+  // The preview's title follows the Title field as it's typed, before Save.
+  document.addEventListener("input", (event) => {
+    const input = event.target;
+    if (!(input instanceof HTMLInputElement) || input.id !== "nz-sp-title") return;
+    const title = root()?.querySelector<HTMLElement>("[data-sp-preview-title]");
+    if (title) title.textContent = input.value.trim() || (title.dataset.saved ?? "");
+  });
   document.addEventListener("click", (event) => {
     const target = event.target;
     if (!(target instanceof Element) || !target.closest("[data-status-settings]")) return;

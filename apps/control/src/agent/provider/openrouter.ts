@@ -15,7 +15,7 @@ import {
  * key is passed in for every call; nothing here reads the environment.
  */
 
-function retryAfter(response: Response): number | null {
+export function retryAfter(response: Response): number | null {
   const header = response.headers.get("retry-after");
   if (!header) return null;
   const seconds = Number(header);
@@ -83,6 +83,71 @@ interface StreamDelta {
   error?: { code?: number | string; message?: string };
 }
 
+/**
+ * Chat Completions' server-sent events as the Agent's stream pieces: text, action calls in parts,
+ * and the finish. An error inside the stream ends it with `errorOf`'s kind of error. Shared by
+ * OpenRouter and the makers' compatible APIs.
+ */
+export async function* readChatStream(
+  body: ReadableStream<Uint8Array>,
+  watch: { touch(): void; silent: boolean },
+  signal: AbortSignal,
+  errorOf: (status: number, words: string) => ProviderError,
+): AsyncIterable<StreamChunk> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    let chunk: Awaited<ReturnType<typeof reader.read>>;
+    try {
+      chunk = await reader.read();
+    } catch (error) {
+      throw failure(error, watch, signal);
+    }
+    if (chunk.done) break;
+    watch.touch();
+    buffer += decoder.decode(chunk.value, { stream: true });
+    let newline = buffer.indexOf("\n");
+    while (newline !== -1) {
+      const line = buffer.slice(0, newline).replace(/\r$/, "");
+      buffer = buffer.slice(newline + 1);
+      newline = buffer.indexOf("\n");
+      if (!line.startsWith("data:")) continue; // comments and blank lines keep it alive
+      const payload = line.slice(5).trim();
+      if (payload === "[DONE]") return;
+      let parsed: StreamDelta;
+      try {
+        parsed = JSON.parse(payload) as StreamDelta;
+      } catch {
+        continue;
+      }
+      if (parsed.error) {
+        const status = Number(parsed.error.code);
+        throw errorOf(Number.isFinite(status) ? status : 502, parsed.error.message ?? "");
+      }
+      for (const choice of parsed.choices ?? []) {
+        const delta = choice.delta;
+        if (delta?.content) yield { type: "text", delta: delta.content };
+        for (const call of delta?.tool_calls ?? []) {
+          yield {
+            type: "tool_call",
+            index: call.index ?? 0,
+            ...(call.id ? { id: call.id } : {}),
+            ...(call.function?.name ? { name: call.function.name } : {}),
+            ...(call.function?.arguments ? { argumentsDelta: call.function.arguments } : {}),
+          };
+        }
+        if (choice.finish_reason) {
+          if (choice.finish_reason === "error") {
+            throw new ProviderError("unavailable", "The model stopped with an error.");
+          }
+          yield { type: "finish", reason: choice.finish_reason };
+        }
+      }
+    }
+  }
+}
+
 /** Whether any message carries a PDF for the provider to read. */
 function carriesPdf(request: ChatRequest): boolean {
   return request.messages.some(
@@ -111,7 +176,7 @@ function body(request: ChatRequest, stream: boolean): string {
 }
 
 /** A signal that fires on the caller's abort or after `silenceMs` without data, re-armed by touch(). */
-function silenceWatch(options: StreamOptions) {
+export function silenceWatch(options: StreamOptions) {
   const controller = new AbortController();
   let silent = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -137,7 +202,11 @@ function silenceWatch(options: StreamOptions) {
   };
 }
 
-function failure(error: unknown, watch: { silent: boolean }, signal: AbortSignal): ProviderError {
+export function failure(
+  error: unknown,
+  watch: { silent: boolean },
+  signal: AbortSignal,
+): ProviderError {
   if (error instanceof ProviderError) return error;
   if (watch.silent) return new ProviderError("silent", "No data from the provider for too long.");
   if (signal.aborted) return new ProviderError("aborted", "Stopped.");
@@ -190,58 +259,7 @@ export class OpenRouterProvider implements ModelProvider {
       watch.touch();
       if (!response.ok) throw await readError(response);
       if (!response.body) throw new ProviderError("unavailable", "The provider sent no answer.");
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-      for (;;) {
-        let chunk: Awaited<ReturnType<typeof reader.read>>;
-        try {
-          chunk = await reader.read();
-        } catch (error) {
-          throw failure(error, watch, options.signal);
-        }
-        if (chunk.done) break;
-        watch.touch();
-        buffer += decoder.decode(chunk.value, { stream: true });
-        let newline = buffer.indexOf("\n");
-        while (newline !== -1) {
-          const line = buffer.slice(0, newline).replace(/\r$/, "");
-          buffer = buffer.slice(newline + 1);
-          newline = buffer.indexOf("\n");
-          if (!line.startsWith("data:")) continue; // comments and blank lines keep it alive
-          const payload = line.slice(5).trim();
-          if (payload === "[DONE]") return;
-          let parsed: StreamDelta;
-          try {
-            parsed = JSON.parse(payload) as StreamDelta;
-          } catch {
-            continue;
-          }
-          if (parsed.error) {
-            const status = Number(parsed.error.code);
-            throw errorFor(Number.isFinite(status) ? status : 502, parsed.error.message ?? "");
-          }
-          for (const choice of parsed.choices ?? []) {
-            const delta = choice.delta;
-            if (delta?.content) yield { type: "text", delta: delta.content };
-            for (const call of delta?.tool_calls ?? []) {
-              yield {
-                type: "tool_call",
-                index: call.index ?? 0,
-                ...(call.id ? { id: call.id } : {}),
-                ...(call.function?.name ? { name: call.function.name } : {}),
-                ...(call.function?.arguments ? { argumentsDelta: call.function.arguments } : {}),
-              };
-            }
-            if (choice.finish_reason) {
-              if (choice.finish_reason === "error") {
-                throw new ProviderError("unavailable", "The model stopped with an error.");
-              }
-              yield { type: "finish", reason: choice.finish_reason };
-            }
-          }
-        }
-      }
+      yield* readChatStream(response.body, watch, options.signal, errorFor);
     } finally {
       watch.done();
     }

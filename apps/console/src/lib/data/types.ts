@@ -4,6 +4,7 @@ import type {
   AvatarKind,
   Capability,
   InvitableRole,
+  ModelSetupResponse,
   PendingChanges,
   PreviewsResponse,
   Role,
@@ -604,6 +605,8 @@ export interface IdentityData {
   policies(): Promise<AccessPolicy[]>;
   emailSettings(): Promise<EmailSettings>;
   keys(): Promise<KeyView[]>;
+  /** Model providers' keys and the Agent's model (spec 19.10). */
+  modelSetup(): Promise<ModelSetupResponse>;
   agentPolicies(): Promise<AgentPolicySettings>;
   /** Every project with its environments and services, for the access trees. */
   scopeProjects(): Promise<ProjectTree[]>;

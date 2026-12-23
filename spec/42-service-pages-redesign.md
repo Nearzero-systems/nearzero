@@ -44,6 +44,8 @@ The summary card becomes the same screenshot card: the screenshot (it opens the 
 
 ## 42.5 The Services page
 
+(The cards' address, commit and running deploy changed on 2026-12-24: [48](48-model-providers-and-console-polish.md) 48.4 wins over the list below.)
+
 The services are **cards in a grid** (about 300px each, one column on phones) instead of rows, like a hosting dashboard's projects:
 
 - On top, an application's screenshot (2:1, the top of the page); other kinds show their type with its icon (phones leave this out for them).

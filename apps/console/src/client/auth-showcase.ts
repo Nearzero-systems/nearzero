@@ -16,6 +16,9 @@ const WIDE = 53 + 225 + 640;
 /** A narrow half shows the chat without the sessions list. */
 const NARROW = 53 + 640;
 const NARROW_BELOW = 560;
+/** How much larger than a plain fit the picture is drawn: its chat column gives up the room, so
+ *  the console reads at a size closer to its own and nothing is cut at the edge. */
+const ZOOM = 1.2;
 
 const HOME_PAUSE = 1400;
 const FOCUS_PAUSE = 350;
@@ -53,7 +56,7 @@ function start(): void {
   else void player.play();
 }
 
-/** Scales the screen to fill the window, never above the console's own size. */
+/** Scales the screen to fill the window, zoomed in a little, never above the console's own size. */
 function fitScreen(frame: HTMLElement, screen: HTMLElement): void {
   const width = frame.clientWidth;
   const height = frame.clientHeight;
@@ -61,7 +64,7 @@ function fitScreen(frame: HTMLElement, screen: HTMLElement): void {
   if (width === 0 || height === 0) return;
   const narrow = width < NARROW_BELOW;
   screen.toggleAttribute("data-narrow", narrow);
-  const scale = Math.min(1, width / (narrow ? NARROW : WIDE));
+  const scale = Math.min(1, (width * ZOOM) / (narrow ? NARROW : WIDE));
   screen.style.width = `${width / scale}px`;
   screen.style.height = `${height / scale}px`;
   screen.style.transform = `scale(${scale})`;

@@ -1,9 +1,16 @@
-import { AppError, type KeyKind, maskKey } from "@nearzero/shared";
+import {
+  AppError,
+  type KeyKind,
+  type ModelProviderId,
+  maskKey,
+  type ProviderModel,
+} from "@nearzero/shared";
 import { sql } from "kysely";
+import { MODEL_KEY_KIND, MODEL_KEY_KINDS, providerOfKind } from "../agent/provider/route.ts";
 import { agentSettings } from "../agent/settings.ts";
 import { recordAudit } from "../audit/audit.ts";
 import type { Db } from "../db/database.ts";
-import type { WorkspaceSecretKind } from "../db/schema.ts";
+import type { ModelKeyState, WorkspaceSecretKind } from "../db/schema.ts";
 import { secretContext } from "../email/transport.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { displayName } from "../identity/names.ts";
@@ -94,6 +101,13 @@ export async function readWorkspaceKey(
   return opened.ok ? { status: "ok", value: opened.value } : { status: "unreadable" };
 }
 
+/** A model key's check when it was saved (spec 19.10): what the provider said, and its models. */
+export interface SavedKeyCheck {
+  state: ModelKeyState | null;
+  problem: string | null;
+  models: ProviderModel[] | null;
+}
+
 export async function storeWorkspaceSecret(
   db: Db,
   services: ControlServices,
@@ -101,11 +115,20 @@ export async function storeWorkspaceSecret(
   kind: WorkspaceSecretKind,
   value: string,
   personId: string,
+  check: SavedKeyCheck | null = null,
 ): Promise<void> {
   const sealed = services.secrets.seal(value, secretContext(workspaceId, kind));
   // A password is never shown in part, however short (B1-50, spec 23.4.3); keys keep their
   // first and last characters so two keys can be told apart.
   const masked = kind === "email-smtp-password" ? "Saved" : maskKey(value);
+  // A new key starts over: an earlier key's check or last use says nothing about it.
+  const checked = {
+    check_state: check?.state ?? null,
+    check_problem: check?.problem ?? null,
+    checked_at: check?.state ? new Date() : null,
+    models: check?.models ? JSON.stringify(check.models) : null,
+    last_used_at: null,
+  };
   await db
     .insertInto("workspace_secret")
     .values({
@@ -114,6 +137,7 @@ export async function storeWorkspaceSecret(
       sealed,
       masked,
       added_by: personId,
+      ...checked,
     })
     .onConflict((conflict) =>
       conflict.columns(["workspace_id", "kind"]).doUpdateSet({
@@ -121,9 +145,36 @@ export async function storeWorkspaceSecret(
         masked,
         added_by: personId,
         added_at: sql<Date>`now()`,
+        ...checked,
       }),
     )
     .execute();
+}
+
+/**
+ * Saves the workspace's model key (spec 19.10). One provider at a time: any other provider's key
+ * goes in the same transaction. Returns the provider whose key it replaced.
+ */
+export async function storeModelKey(
+  services: ControlServices,
+  workspaceId: string,
+  provider: ModelProviderId,
+  value: string,
+  personId: string,
+  check: SavedKeyCheck | null,
+): Promise<ModelProviderId | null> {
+  const kind = MODEL_KEY_KIND[provider];
+  return services.db.transaction().execute(async (trx) => {
+    const others = await trx
+      .deleteFrom("workspace_secret")
+      .where("workspace_id", "=", workspaceId)
+      .where("kind", "in", MODEL_KEY_KINDS)
+      .where("kind", "!=", kind)
+      .returning("kind")
+      .execute();
+    await storeWorkspaceSecret(trx, services, workspaceId, kind, value, personId, check);
+    return others.map((row) => providerOfKind(row.kind)).find((id) => id !== null) ?? null;
+  });
 }
 
 export type ResearchKeyCheck = "accepted" | "rejected" | "unreachable";
@@ -179,18 +230,27 @@ export async function saveKey(
         ? "Saved. Firecrawl accepted the key."
         : "Saved. Firecrawl couldn't be reached to check it; it is checked again on first use.";
   }
-  await storeWorkspaceSecret(
-    services.db,
-    services,
-    workspaceId,
-    SECRET_KIND[kind],
-    key,
-    actor.personId,
-  );
+  // The model key here is OpenRouter's; it replaces any other provider's (spec 19.10).
+  let replaced: ModelProviderId | null = null;
+  if (kind === "model") {
+    replaced = await storeModelKey(services, workspaceId, "openrouter", key, actor.personId, null);
+  } else {
+    await storeWorkspaceSecret(
+      services.db,
+      services,
+      workspaceId,
+      SECRET_KIND[kind],
+      key,
+      actor.personId,
+    );
+  }
   await recordAudit(services.db, services.log, auditActor(actor), {
     action: kind === "model" ? "keys.model-saved" : "keys.research-saved",
     workspaceId,
-    details: { masked: maskKey(key) },
+    details:
+      kind === "model"
+        ? { provider: "openrouter", masked: maskKey(key), ...(replaced ? { replaced } : {}) }
+        : { masked: maskKey(key) },
   });
   const view = (await keyViews(services, workspaceId)).find((item) => item.kind === kind);
   if (!view) throw new Error("The saved key could not be read back.");

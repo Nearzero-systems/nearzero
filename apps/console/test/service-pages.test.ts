@@ -112,16 +112,31 @@ describe("the Services page (spec 42.5)", () => {
     expect(line).not.toContain("nz-service-dot");
   });
 
-  test("a card's commit and time sit under its message, not beside it", () => {
-    const title = between(
-      list,
-      '<span class="nz-service-deploy-message">{last.title}</span>',
-      "</span>",
-    );
-    expect(title).not.toContain("shortCommit");
-    const when = between(list, ": last &&", "</div>");
-    expect(when).toContain("nz-service-deploy-commit");
+  test("a card shows no commit: its failure and time sit under its message (spec 48.4)", () => {
+    expect(list).not.toContain("shortCommit");
+    expect(list).not.toContain("nz-service-deploy-commit");
+    const when = between(list, "{(failed || last.finishedAt) && (", "</span>\n");
+    expect(when).toContain('<span class="nz-service-failed">{last.statusLabel}</span>');
     expect(when).toContain("<Time date={last.finishedAt}");
+  });
+
+  test("a running deploy is named once: its message, then where it is and since when (spec 48.4)", () => {
+    expect(list).not.toContain("Deploying now");
+    expect(list).toContain('<span class="nz-service-deploy-message">{running.title}</span>');
+    // The source's own template literals, so the placeholders are text here.
+    const since = "$" + "{pastTime(new Date(running.since), now)}";
+    expect(list).toContain(`\`Building, started ${since}\``);
+    expect(list).toContain(`\`Waiting to start, queued ${since}\``);
+    expect(read("../../control/src/deploys/records.ts")).toContain(
+      "since: (row.started_at ?? row.created_at).toISOString(),",
+    );
+  });
+
+  test("a card with an address has Visit on its source line, not the address under its name (spec 48.4)", () => {
+    const line = between(list, "{(source || branch || visit) && (", "</div>");
+    expect(line).toContain('class="nz-btn nz-btn--outline nz-service-visit"');
+    expect(line).toContain("href={visit}");
+    expect(line).toContain('target="_blank"');
   });
 });
 
@@ -156,10 +171,14 @@ describe("nothing pushes a page sideways or hides what it says (review fixes, sp
     expect(facts).toContain("overflow-wrap: anywhere;");
   });
 
-  test("a card wraps its last deploy's message rather than cutting it", () => {
-    expect(pages).toMatch(
+  test("a card keeps its last deploy's message to one line, cut with …, whole on hover (spec 48.4)", () => {
+    expect(pages).not.toMatch(
       /\.nz-service-card \.nz-service-deploy-message \{[^}]*white-space: normal;/,
     );
+    const message = between(pages, ".nz-service-deploy-message {", "}");
+    expect(message).toContain("text-overflow: ellipsis;");
+    expect(message).toContain("white-space: nowrap;");
+    expect(list).toContain('<span class="nz-service-deploy-title" title={last.title}>');
   });
 
   test("a card's Visit opens the address the service page's Visit opens, path and all", () => {
@@ -173,8 +192,8 @@ describe("nothing pushes a page sideways or hides what it says (review fixes, sp
 
   test("a card names the branch its last deploy came from, and a failure even without a time", () => {
     expect(list).toContain("const branch = last ? (last.branch ?? null) : branchOf(service);");
-    expect(list).toContain("(failed || last.shortCommit || last.finishedAt) && (");
-    expect(list).toContain("{(source || branch) && (");
+    expect(list).toContain("(failed || last.finishedAt) && (");
+    expect(list).toContain("{(source || branch || visit) && (");
     expect(read("../../control/src/deploys/records.ts")).toContain(
       "branch: branchOfSource(row.source),",
     );

@@ -457,6 +457,17 @@ export const saveKeyRequestSchema = z.object({
     .max(KEY_MAX, "Paste the whole key."),
 });
 
+/** The Agent's model for a workspace (spec 19.10): one its provider lists, or null for Automatic. */
+export const agentModelRequestSchema = z.object({
+  model: z
+    .string({ error: "Choose a model from the list." })
+    .trim()
+    .max(200, "Choose a model from the list.")
+    .nullish()
+    .transform((value) => (value ? value : null)),
+});
+export type AgentModelRequest = z.infer<typeof agentModelRequestSchema>;
+
 /**
  * How a saved key is shown: its prefix up to an early dash (the first dash, when it is within
  * the first 8 characters) or else its first 3 characters, then "…", then its last 4

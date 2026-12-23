@@ -48,6 +48,7 @@ export const SETTINGS_ENTRIES = [
   { key: "git-providers", label: "Git providers", path: "git-providers" },
   { key: "router-files", label: "Traefik", path: "router-files" },
   { key: "backups", label: "Backups", path: "backups" },
+  { key: "status-page", label: "Status page", path: "status-page" },
   { key: "channels", label: "Channels", path: "channels" },
 ] as const;
 export type SettingsKey = (typeof SETTINGS_ENTRIES)[number]["key"];
@@ -178,6 +179,8 @@ export interface SettingsAudience {
     /** Settings → Backups and Channels with something in them for the person (spec 32.13). */
     backups?: boolean;
     channels?: boolean;
+    /** Settings → Status page: owners and admins (spec 47.3). */
+    statusPage?: boolean;
   };
   /** The person may use at least one Git account (shared, granted, or their own). */
   usesGitAccounts?: boolean;
@@ -207,6 +210,8 @@ export function settingsVisibility(audience: SettingsAudience): Record<SettingsK
     backups:
       audience.can.backups ??
       (holds("backups.manage-destinations") || holds("backups.use-destinations")),
+    // The workspace's public status page: owners and admins (spec 47.3).
+    "status-page": audience.can.statusPage ?? manager,
     channels: audience.can.channels ?? holds("notifications.manage"),
   };
 }

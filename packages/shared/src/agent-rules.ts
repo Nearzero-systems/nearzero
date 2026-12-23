@@ -6,6 +6,7 @@
  */
 
 import { formatBytes } from "./bytes.ts";
+import type { ModelProviderId } from "./model-providers.ts";
 
 // ---- Limits (spec 19.3–19.6, 19.10, 20.13)
 
@@ -106,17 +107,39 @@ export const AGENT_MESSAGES = {
   keyRejectedPrefix: "OpenRouter rejected the saved API key.",
   outOfCredits:
     "Your organization's OpenRouter account is out of credits. Add credits at openrouter.ai, then send your message again.",
-  waitingForAdminKey: "Waiting for admin to configure OpenRouter",
-  waitingForKey: "Waiting for the OpenRouter key",
+  waitingForAdminKey: "Waiting for an admin to add a model key",
+  waitingForKey: "Waiting for a model key",
   noKeyAdmin:
-    "Hi, I'm Nearzero Agent. To answer, I need your organization's OpenRouter API key. Add your organization's OpenRouter API key below; it is stored encrypted and used only for this workspace.",
+    "Hi, I'm Nearzero Agent. To answer, I need your organization's API key from a model provider: OpenRouter, OpenAI, Anthropic, Google, xAI or Mistral. Add it below; it is stored encrypted and used only for this workspace.",
   noKeyAdminSettings:
-    "Hi, I'm Nearzero Agent. To answer, I need your organization's OpenRouter API key. Add it in Settings → API keys, and I'll answer this message as soon as it's saved.",
+    "Hi, I'm Nearzero Agent. To answer, I need your organization's API key from a model provider: OpenRouter, OpenAI, Anthropic, Google, xAI or Mistral. Add it in Settings → API keys, and I'll answer this message as soon as it's saved.",
   noKeyMember:
-    "Hi, I'm Nearzero Agent. This workspace doesn't have an OpenRouter API key yet, so I can't answer. Ask an owner or admin to add one in Settings → API keys; I'll answer this message as soon as they do.",
+    "Hi, I'm Nearzero Agent. This workspace doesn't have a model provider's API key yet, so I can't answer. Ask an owner or admin to add one in Settings → API keys; I'll answer this message as soon as they do.",
   researchNoKey:
     "Ask an owner or admin to add a Firecrawl key in Settings → API keys to turn on Deep research.",
 } as const;
+
+/** "Anthropic rejected the saved API key." (OpenRouter's words are {@link AGENT_MESSAGES}'s). */
+export function keyRejectedBy(provider: string): string {
+  return `${provider} rejected the saved API key.`;
+}
+
+/** What to do when the account behind the key that ran the call is out of credit. */
+export function outOfCreditsAt(provider: string): string {
+  return provider === "OpenRouter"
+    ? AGENT_MESSAGES.outOfCredits
+    : `Your organization's ${provider} account is out of credits or past its spending limit. Add credits or raise the limit in your ${provider} account, then send your message again.`;
+}
+
+/** "an Anthropic", "a Google": the article goes by how the name is said. */
+export function withArticle(name: string): string {
+  return `${/^(Anthropic|OpenAI|OpenRouter|xAI)$/.test(name) ? "an" : "a"} ${name}`;
+}
+
+/** The provider lists no model the Agent can use for the workspace's key (spec 19.10). */
+export function noModelFrom(provider: string): string {
+  return `${provider} doesn't offer a model the Agent can use with this workspace's key. An owner or admin can check the key, or choose another provider, in Settings → API keys.`;
+}
 
 export const GREETING_SECOND_LINES = [
   "What should we deploy today?",
@@ -216,7 +239,14 @@ export type FormRequest =
         serverId: string | null;
       } | null;
     }
-  | { kind: "model_key"; placeholder: string; canSave: boolean; settingsPath: string }
+  | {
+      kind: "model_key";
+      placeholder: string;
+      canSave: boolean;
+      settingsPath: string;
+      /** The provider whose key to ask for first: the one that refused its key, else OpenRouter. */
+      provider?: ModelProviderId;
+    }
   | { kind: "research_key"; canSave: boolean; whoCanAdd: string }
   | { kind: "project_name"; label: string; suggestion: string | null }
   | {

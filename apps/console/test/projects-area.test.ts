@@ -339,7 +339,16 @@ describe("services on the Overview (spec 05 5.2)", () => {
     expect(
       onCanvas({
         status: "deploying",
-        deploy: { last: null, inProgress: { id: "d", status: "building" } },
+        deploy: {
+          last: null,
+          inProgress: {
+            id: "d",
+            status: "building",
+            title: "Fix",
+            branch: null,
+            since: "2026-01-01T00:00:00.000Z",
+          },
+        },
       }),
     ).toBe(false);
     // Without the API's summary, a service counts once it has run.

@@ -519,9 +519,30 @@ html[data-navigating] [data-shell] {
     transition: height 180ms ease-out;
   }
 
-  /* The fold's chevron turns with it. */
+  /* The fold's chevron turns with it, easing out softly. */
   .nz-fold-chevron {
-    transition: transform 180ms ease-out;
+    transition:
+      transform 240ms var(--nz-ease-settle),
+      color 120ms ease;
+  }
+
+  /* A fold's content fades in and settles as it opens, and fades as it closes. */
+  .nz-fold > .nz-fold-body {
+    transition:
+      opacity 220ms ease,
+      translate 260ms var(--nz-ease-settle);
+  }
+
+  .nz-fold:not([open]) > .nz-fold-body {
+    opacity: 0;
+    translate: 0 -4px;
+  }
+
+  @starting-style {
+    .nz-fold[open] > .nz-fold-body {
+      opacity: 0;
+      translate: 0 -4px;
+    }
   }
 
   /* ---------- Tabs: the highlight or underline slides over 180ms ---------- */
@@ -854,8 +875,8 @@ html[data-navigating] [data-shell] {
       overflow: clip;
       overflow-clip-margin: 4px;
       transition:
-        height 180ms ease-out,
-        content-visibility 180ms allow-discrete;
+        height 260ms var(--nz-ease-settle),
+        content-visibility 260ms allow-discrete;
     }
 
     details[open]::details-content {

@@ -15,9 +15,10 @@ import { asApiError, callApi, clearErrors, refreshPage, showErrors, showFormErro
 import { showToast } from "./toasts.ts";
 
 /**
- * API keys (spec 04 4.8, 32.7): "Remove" asks again as "Confirm remove" for 6 seconds, for the
- * model and research keys and for Resend (the workspace's email setting, removed through
- * Members' route, `data-key-remove-path`).
+ * API keys (spec 04 4.8, 19.10, 32.7): "Remove" asks again as "Confirm remove" for 6 seconds, for
+ * the Agent's model key, the research key and Resend (the workspace's email setting, removed
+ * through Members' route, `data-key-remove-path`). "Check" asks the model provider about the
+ * saved key again, fetches its models again and shows what it said.
  * Agent policies (spec 19.9): switch dependencies, the typed production phrase, one Save.
  */
 
@@ -60,6 +61,60 @@ async function removeKey(button: HTMLElement): Promise<void> {
   } catch (error) {
     if (form) showFormError(form, asApiError(error).message);
   }
+}
+
+async function checkKey(button: HTMLElement): Promise<void> {
+  const provider = button.dataset.keyCheck ?? "";
+  const form = button.closest<HTMLFormElement>("form");
+  if (button.getAttribute("aria-disabled") === "true") return;
+  button.setAttribute("aria-disabled", "true");
+  const label = button.querySelector<HTMLElement>("[data-label]") ?? button;
+  label.textContent = "Checking";
+  try {
+    const answer = await callApi<{ message: string; ok: boolean }>(
+      "POST",
+      `/workspace/model-providers/${encodeURIComponent(provider)}/check`,
+      {},
+    );
+    showToast(answer.message, { tone: answer.ok ? "success" : "error" });
+    await refreshPage();
+  } catch (error) {
+    if (form) showFormError(form, asApiError(error).message);
+  } finally {
+    label.textContent = "Check";
+    button.removeAttribute("aria-disabled");
+  }
+}
+
+/**
+ * The Agent model's provider menu (spec 19.10): the provider's own help line and key shape, and,
+ * when another provider's key is saved, that saving switches the Agent over and replaces it.
+ */
+function showProvider(select: HTMLSelectElement): void {
+  const form = select.closest<HTMLFormElement>("[data-model-key-form]");
+  if (!form) return;
+  const chosen = select.value;
+  let name = chosen;
+  for (const help of form.querySelectorAll<HTMLElement>("[data-provider-help]")) {
+    const shown = help.dataset.providerHelp === chosen;
+    help.hidden = !shown;
+    if (!shown) continue;
+    name = help.dataset.name ?? chosen;
+    const input = form.querySelector<HTMLInputElement>('input[name="key"]');
+    if (input) input.placeholder = help.dataset.placeholder ?? "";
+  }
+  const active = form.dataset.active ?? "";
+  const label =
+    form.querySelector<HTMLElement>("[data-model-key-submit] [data-label]") ??
+    form.querySelector<HTMLElement>("[data-model-key-submit]");
+  if (label) label.textContent = !active ? "Add key" : active === chosen ? "Replace" : "Switch";
+  const note = form.querySelector<HTMLElement>("[data-model-replace]");
+  if (note) {
+    note.hidden = !active || active === chosen;
+    const target = note.querySelector<HTMLElement>("[data-model-replace-name]");
+    if (target) target.textContent = name;
+  }
+  clearErrors(form);
 }
 
 function readSwitches(form: HTMLFormElement): AgentPolicySwitches {
@@ -133,7 +188,14 @@ async function saveAgentPolicies(form: HTMLFormElement): Promise<void> {
 
 export function initSettingsPages(): void {
   document.addEventListener("click", (event) => {
-    const button = (event.target as Element | null)?.closest<HTMLElement>("[data-key-remove]");
+    const target = event.target as Element | null;
+    const check = target?.closest<HTMLElement>("[data-key-check]");
+    if (check) {
+      event.preventDefault();
+      void checkKey(check);
+      return;
+    }
+    const button = target?.closest<HTMLElement>("[data-key-remove]");
     if (!button) return;
     event.preventDefault();
     void removeKey(button);
@@ -141,6 +203,10 @@ export function initSettingsPages(): void {
 
   document.addEventListener("change", (event) => {
     const input = event.target;
+    if (input instanceof HTMLSelectElement && input.dataset.modelProvider !== undefined) {
+      showProvider(input);
+      return;
+    }
     if (!(input instanceof HTMLInputElement) || input.dataset.agentPolicy === undefined) return;
     const form = input.closest<HTMLFormElement>("form");
     if (!form) return;

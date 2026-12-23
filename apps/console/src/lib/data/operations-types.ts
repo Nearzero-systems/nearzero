@@ -129,7 +129,14 @@ export interface ServiceDeploySummary {
     branch?: string | null;
     finishedAt: string | null;
   } | null;
-  inProgress: { id: string; status: "queued" | "building" } | null;
+  /** The deployment queued or building now: what it deploys and since when. */
+  inProgress: {
+    id: string;
+    status: "queued" | "building";
+    title: string;
+    branch: string | null;
+    since: string;
+  } | null;
 }
 
 export interface RecentDeployments {

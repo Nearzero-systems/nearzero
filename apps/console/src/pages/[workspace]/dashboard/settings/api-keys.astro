@@ -1,5 +1,11 @@
 ---
-import { SENDER_MAX } from "@nearzero/shared";
+import {
+  MODEL_PROVIDERS,
+  type ModelKeyStatus,
+  type ModelSetupResponse,
+  modelProvider,
+  SENDER_MAX,
+} from "@nearzero/shared";
 import LoadFailed from "../../../../components/settings/LoadFailed.astro";
 import NoAccess from "../../../../components/settings/NoAccess.astro";
 import Button from "../../../../components/ui/Button.astro";
@@ -14,23 +20,26 @@ import { RESEND_CARD, resendCardView } from "../../../../lib/resend-card.ts";
 import { settingsPath } from "../../../../lib/routes.ts";
 import { fullDate } from "../../../../lib/time.ts";
 
-// Settings → API keys (spec 04 4.8, 32.7): the Agent's model key (OpenRouter), the research key
-// (Firecrawl), and Resend, which is the workspace's own email setting from Members & access
-// (the same setting through the same routes). Saved keys are only ever shown masked (spec 23.4);
-// Resend shows only its last 4 characters.
+// Settings → API keys (spec 04 4.8, 19.10, 32.7): the Agent's model (one model provider at a time:
+// its key, and a model from that provider's list), the research key (Firecrawl), and Resend, which is
+// the workspace's own email setting from Members & access (the same setting through the same
+// routes). Saved keys are only ever shown masked (spec 23.4); Resend shows only its last 4
+// characters.
 const ctx = await dashboardContext(Astro);
 if (ctx instanceof Response) return ctx;
 const allowed = ctx.access.can.manageApiKeys;
 if (!allowed) Astro.response.status = 403;
 
 let keys: KeyView[] | null = null;
+let models: ModelSetupResponse | null = null;
 let email: EmailSettings | null = null;
 let emailFailure: string | null = null;
 let failure: string | null = null;
 if (allowed) {
   try {
-    const [loadedKeys, loadedEmail] = await Promise.all([
+    const [loadedKeys, loadedModels, loadedEmail] = await Promise.all([
       ctx.data.keys(),
+      ctx.data.modelSetup(),
       ctx.data.emailSettings().catch((error: unknown) => {
         // The other keys still show when only the email setting can't be read.
         if (!isApiError(error) || error.code === "control_unreachable") throw error;
@@ -39,6 +48,7 @@ if (allowed) {
       }),
     ]);
     keys = loadedKeys;
+    models = loadedModels;
     email = loadedEmail;
   } catch (error) {
     if (!isApiError(error)) throw error;
@@ -57,14 +67,6 @@ const addedOn = (iso: string) =>
   });
 
 const cards = {
-  model: {
-    title: "OpenRouter",
-    need: "Required",
-    text: "Runs the Agent's model. Without it the Agent can't answer; an owner or admin is asked for it in the chat. Get a key at",
-    placeholder: "sk-or-v1-…",
-    link: { href: "https://openrouter.ai/keys", label: "openrouter.ai" },
-    warning: "Removing it stops the Agent from answering until a key is added again.",
-  },
   research: {
     title: "Firecrawl",
     need: "Optional",
@@ -79,13 +81,60 @@ const badge = {
   added: { status: "ok", label: "Added" },
   unreadable: { status: "warn", label: "Add it again" },
 } as const;
+const researchKeys = (keys ?? []).filter((key) => key.kind === "research");
+
+// The Agent's model (spec 19.10): one provider's key, and a model from the list that provider
+// offers for it.
+const modelKey = models?.key ?? null;
+const keyBadge: Record<ModelKeyStatus, { status: "ok" | "warn" | "fail"; label: string }> = {
+  added: { status: "ok", label: "Ready" },
+  working: { status: "ok", label: "Ready" },
+  refused: { status: "fail", label: "Key refused" },
+  limit: { status: "warn", label: "Out of credit" },
+  unreadable: { status: "warn", label: "Add it again" },
+};
+const modelState = !modelKey
+  ? { status: "idle" as const, label: "Not set up" }
+  : keyBadge[modelKey.status].status === "ok" && !models?.model?.current
+    ? { status: "warn" as const, label: "No model" }
+    : keyBadge[modelKey.status];
+const selectedProvider = modelKey?.provider ?? "openrouter";
+const providerOptions = MODEL_PROVIDERS.map((provider) => ({
+  value: provider.id,
+  label: provider.name,
+  selected: provider.id === selectedProvider,
+}));
+const keyButton = (provider: string) =>
+  !modelKey ? "Add key" : modelKey.provider === provider ? "Replace" : "Switch";
+const listedModels = models?.models ?? [];
+const sharedNames = new Set(
+  listedModels
+    .map((model) => model.name)
+    .filter((name, index, names) => names.indexOf(name) !== index),
+);
+const modelChoice = models?.model;
+const modelOptions = modelChoice
+  ? [
+      {
+        value: "",
+        label: modelChoice.automatic ? `Automatic (${modelChoice.automatic.name})` : "Automatic",
+        selected: modelChoice.choice === null,
+      },
+      ...listedModels.map((model) => ({
+        value: model.id,
+        label: sharedNames.has(model.name) ? `${model.name} (${model.id})` : model.name,
+        selected: model.id === modelChoice.choice?.id,
+      })),
+    ]
+  : [];
+const fetchedOn = models?.modelsFetchedAt ? addedOn(models.modelsFetchedAt) : null;
 ---
 
 <SettingsLayout ctx={ctx} current="api-keys">
   {
     !allowed ? (
       <NoAccess workspace={ctx.workspace.slug} reason="Only owners and admins can see the workspace's API keys." />
-    ) : !keys ? (
+    ) : !keys || !models ? (
       <LoadFailed detail={failure} />
     ) : (
       <div class="nz-keys">
@@ -94,8 +143,171 @@ const badge = {
           reads one from the server's environment. Keys are stored encrypted, and only owners and admins can see or change them; the full
           key is never shown again after you save it.
         </p>
-        {keys.map((key) => {
-          const card = cards[key.kind];
+        <section class="nz-card nz-key-card" aria-labelledby="nz-key-model" data-key-card="model">
+          <div class="nz-key-head">
+            <h2 id="nz-key-model" class="nz-key-title">Agent model</h2>
+            <span class="nz-pill">Required</span>
+            <StatusPill status={modelState.status} label={modelState.label} />
+          </div>
+          <p class="nz-dim">
+            The Agent runs on your organization's own API key, from one model provider at a time. Without a key it can't
+            answer, and an owner or admin is asked for one in the chat. Only API keys work: a chat subscription such as
+            ChatGPT Plus or Claude Pro can't be used.
+          </p>
+          {modelKey && (
+            <form class="nz-form nz-model-saved" data-model-saved={modelKey.provider} data-scripted>
+              <FormError />
+              <div class="nz-model-saved-row">
+                <p class="nz-key-saved">
+                  <span class="font-medium">{modelKey.providerName}</span>
+                  <code class="nz-code">{modelKey.masked}</code>
+                  <span class="nz-dim" title={fullDate(new Date(modelKey.addedAt))}>
+                    Added {addedOn(modelKey.addedAt)}
+                    {modelKey.addedBy && ` by ${modelKey.addedBy.name}`}
+                  </span>
+                  {modelKey.lastUsedAt && (
+                    <span class="nz-dim" title={fullDate(new Date(modelKey.lastUsedAt))}>
+                      Last used {addedOn(modelKey.lastUsedAt)}
+                    </span>
+                  )}
+                </p>
+                <div class="nz-model-saved-actions">
+                  {modelKey.status !== "unreadable" && (
+                    <Button variant="ghost" data-key-check={modelKey.provider}>Check</Button>
+                  )}
+                  <Button
+                    variant="ghost"
+                    data-key-remove={modelKey.provider}
+                    data-key-remove-path={`/workspace/model-providers/${modelKey.provider}`}
+                    data-key-warning="Removing it stops the Agent from answering until a key is added again."
+                  >
+                    Remove
+                  </Button>
+                </div>
+              </div>
+              {modelKey.problem && <p class="nz-inline-error" role="alert">{modelKey.problem}</p>}
+              {modelKey.status === "unreadable" && (
+                <p class="nz-inline-error" role="alert">
+                  The saved key can't be read on this server anymore (its secret changed). Paste it again.
+                </p>
+              )}
+              <p class="nz-hint" data-key-warning-text hidden></p>
+            </form>
+          )}
+          <form
+            method="post"
+            class="nz-form nz-key-form"
+            data-api="PUT /workspace/model-providers/{provider}"
+            data-model-key-form
+            data-active={modelKey?.provider ?? ""}
+            data-active-name={modelKey?.providerName ?? ""}
+            data-validate
+            novalidate
+          >
+            <FormError />
+            <div class="nz-key-row nz-key-row--resend nz-key-row--model">
+              <Field
+                as="select"
+                id="nz-model-provider"
+                name="provider"
+                label="Provider"
+                options={providerOptions}
+                wrapClass="min-w-0"
+                data-model-provider
+              />
+              <Field
+                id="nz-key-input-model"
+                name="key"
+                type="password"
+                label={modelKey ? "New key" : "API key"}
+                placeholder={modelProvider(selectedProvider).placeholder}
+                autocomplete="off"
+                maxlength={512}
+                class="nz-input--filled nz-code-input"
+                wrapClass="min-w-0"
+                data-required="Paste the whole key."
+                data-minlength="8"
+                data-minlength-message="Paste the whole key."
+              />
+              <div class="nz-key-actions">
+                <Button variant={modelKey ? "outline" : "primary"} type="submit" data-model-key-submit>
+                  {keyButton(selectedProvider)}
+                </Button>
+              </div>
+            </div>
+            {MODEL_PROVIDERS.map((provider) => (
+              <p
+                class="nz-hint"
+                data-provider-help={provider.id}
+                data-placeholder={provider.placeholder}
+                data-name={provider.name}
+                hidden={provider.id !== selectedProvider}
+              >
+                {provider.keyHelp} Get a key at{" "}
+                <a class="nz-text-link" href={provider.keysUrl} target="_blank" rel="noopener noreferrer">
+                  {provider.keysLabel}
+                </a>
+                .
+              </p>
+            ))}
+            <p class="nz-inline-note nz-warn-note" data-model-replace hidden>
+              Saving replaces your {modelKey?.providerName} key. The Agent then runs on{" "}
+              <span data-model-replace-name></span>, and its models are fetched from there.
+            </p>
+          </form>
+          {modelKey && modelChoice && (
+            <form
+              method="post"
+              class="nz-form nz-key-form nz-model-choice"
+              data-api="PUT /workspace/agent-model"
+              data-model-choice
+              novalidate
+            >
+              <FormError />
+              <div class="nz-key-row nz-key-row--resend nz-key-row--choice">
+                <Field
+                  as="select"
+                  id="nz-agent-model"
+                  name="model"
+                  label="Model"
+                  options={modelOptions}
+                  wrapClass="min-w-0"
+                />
+                <div class="nz-key-actions">
+                  <Button variant="outline" type="submit">Save</Button>
+                </div>
+              </div>
+              <p class="nz-hint" data-model-list>
+                {models?.models
+                  ? `${listedModels.length} ${listedModels.length === 1 ? "model" : "models"} from ${modelKey.providerName} that can take actions, fetched ${fetchedOn}. Check fetches the list again.`
+                  : `${modelKey.providerName}'s model list couldn't be fetched yet. Check fetches it again.`}
+              </p>
+              {modelChoice.choiceGone && (
+                <p class="nz-inline-note nz-warn-note" role="status">
+                  {modelKey.providerName} no longer offers the model you chose, so the Agent uses Automatic's. Choose
+                  another model.
+                </p>
+              )}
+              <p class="nz-key-saved" data-agent-model-current>
+                {modelChoice.current ? (
+                  <span>
+                    The Agent uses <strong>{modelChoice.current.name}</strong>
+                    {modelChoice.choice && modelChoice.savedAt
+                      ? `, chosen ${addedOn(modelChoice.savedAt)}${modelChoice.savedBy ? ` by ${modelChoice.savedBy}` : ""}.`
+                      : ", picked automatically."}
+                  </span>
+                ) : (
+                  <span class="nz-dim">
+                    {modelKey.providerName} offers no model the Agent can use with this key. Check the key, or choose
+                    another provider.
+                  </span>
+                )}
+              </p>
+            </form>
+          )}
+        </section>
+        {researchKeys.map((key) => {
+          const card = cards.research;
           const state = badge[key.status];
           const has = key.status !== "not_added";
           return (

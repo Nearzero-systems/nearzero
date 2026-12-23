@@ -256,7 +256,7 @@ function untimedMessage(
       const back = payload.state === "up";
       const cause = text(payload.cause);
       const page = text(payload.statusPageUrl);
-      const settingsLink = consoleLink(context, "status-page");
+      const settingsLink = consoleLink(context, "settings/status-page");
       const minutes =
         typeof payload.durationMs === "number" ? downtimeWords(payload.durationMs) : null;
       return {

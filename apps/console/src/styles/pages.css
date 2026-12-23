@@ -428,13 +428,6 @@
     white-space: nowrap;
   }
 
-  .nz-service-deploy-commit {
-    flex: none;
-    font-family: var(--nz-font-code);
-    font-size: 11px;
-    color: var(--nz-text-faint);
-  }
-
   .nz-service-status {
     justify-self: end;
     white-space: nowrap;
@@ -687,16 +680,14 @@
     margin-top: auto;
   }
 
-  /* A card has room to wrap the last deploy's message, so nothing is cut off (spec 42.2). */
+  /* The deploy's message on one line, ending in "…" when it's longer; the whole message is its
+     title on hover and on the service's page (spec 42.2). */
   .nz-service-card .nz-service-deploy-title {
-    align-items: baseline;
+    align-items: center;
   }
 
   .nz-service-card .nz-service-deploy-message {
     min-width: 0;
-    overflow: visible;
-    overflow-wrap: anywhere;
-    white-space: normal;
   }
 
   .nz-service-card .nz-service-deploy-when {
@@ -708,7 +699,7 @@
     white-space: normal;
   }
 
-  /* Under the message: its commit and when, with a dot between them. */
+  /* Under the message: how it went and when, with a dot between them. */
   .nz-service-card .nz-service-deploy-when > * + *::before {
     content: "·";
     margin-right: 4px;
@@ -720,10 +711,24 @@
     color: var(--nz-fail);
   }
 
+  /* The deploying spinner turns on its own centre, beside the line's middle, never its baseline. */
   .nz-service-spin {
-    width: 10px;
-    height: 10px;
+    flex: none;
+    align-self: center;
+    width: 12px;
+    height: 12px;
     border-width: 1.5px;
+  }
+
+  .nz-service-deploy-title--running {
+    align-items: center;
+  }
+
+  /* Visit opens the app; it sits above the card's own link, at the end of the source line. */
+  .nz-service-visit {
+    position: relative;
+    z-index: 1;
+    margin-left: auto;
   }
 
   /* Picked cards: a blue edge and tick, no fill. */

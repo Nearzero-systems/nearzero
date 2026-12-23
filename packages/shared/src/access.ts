@@ -380,7 +380,7 @@ export const AGENT_POLICIES = {
   },
   "keys.ask-model-key": {
     group: "Servers and access",
-    label: "Ask for the OpenRouter key in chat",
+    label: "Ask for a model key in chat",
     default: true,
   },
   production: { group: "Production", label: "Change production environments", default: false },

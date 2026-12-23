@@ -646,19 +646,23 @@
   }
 
   .nz-fw-link {
-    padding: 0;
+    margin: 0 -4px;
+    padding: 0 4px;
     border: 0;
+    border-radius: 4px;
     background: none;
     color: inherit;
     font: inherit;
     font-weight: 500;
     text-align: left;
     cursor: pointer;
+    transition: background-color 120ms ease;
   }
 
   .nz-fw-link:hover {
-    text-decoration: underline;
-    text-underline-offset: 2px;
+    border-radius: 4px;
+    background: var(--nz-hover);
+    text-decoration: none;
   }
 
   .nz-fw-rule-text {
@@ -721,17 +725,42 @@
   }
 
   .nz-fw-how .nz-fold-body {
-    padding: 0 12px 12px 34px;
+    padding: 14px 16px 16px 12px;
   }
 
+  /* The steps number themselves in the same small circles as the rules above. */
   .nz-fw-how-steps {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 12px;
     margin: 0;
-    padding-left: 18px;
+    padding: 0;
     color: var(--nz-text-dim);
-    list-style: decimal;
+    line-height: 18px;
+    list-style: none;
+    counter-reset: nz-fw-how;
+  }
+
+  .nz-fw-how-steps > li {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr);
+    column-gap: 10px;
+    counter-increment: nz-fw-how;
+  }
+
+  .nz-fw-how-steps > li::before {
+    content: counter(nz-fw-how);
+    display: inline-grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    margin-top: -1px;
+    border: 1px solid var(--nz-line-strong);
+    border-radius: 9999px;
+    color: var(--nz-text-dim);
+    font-size: 11px;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
   }
 
   .nz-fw-how-steps strong {

@@ -123,9 +123,26 @@
     text-decoration: none;
   }
 
+  /* A link that opens its row never underlines: the whole row takes a soft fill on hover. */
   .nz-row-link:hover {
-    text-decoration: underline;
-    text-underline-offset: 2px;
+    text-decoration: none;
+  }
+
+  .nz-table tbody tr:has(.nz-row-link) > td {
+    transition: background-color 120ms ease;
+  }
+
+  .nz-table tbody tr:has(.nz-row-link):hover > td {
+    background: var(--nz-hover);
+  }
+
+  .nz-var-row:has(.nz-row-link) {
+    border-radius: 6px;
+    transition: background-color 120ms ease;
+  }
+
+  .nz-var-row:has(.nz-row-link):hover {
+    background: var(--nz-hover);
   }
 
   .nz-node-link {
@@ -134,8 +151,14 @@
   }
 
   .nz-node-link:hover {
-    text-decoration: underline;
-    text-underline-offset: 2px;
+    text-decoration: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nz-table tbody tr:has(.nz-row-link) > td,
+    .nz-var-row:has(.nz-row-link) {
+      transition: none;
+    }
   }
 
   /* ---------- Teardown and delete dialogs ---------- */
@@ -1059,15 +1082,35 @@
     border-top: 1px solid var(--nz-line);
   }
 
+  /* A fold's header is a 40px row that takes a soft fill on hover; its arrow turns as it opens
+     and its content fades in as it slides open (motion.css). */
   .nz-fold-head {
     display: flex;
     align-items: center;
-    gap: 4px;
-    min-height: 27px;
-    padding: 0 12px 0 9px;
+    gap: 6px;
+    min-height: 40px;
+    padding: 0 12px 0 12px;
     cursor: pointer;
     list-style: none;
     user-select: none;
+    transition: background-color 120ms ease;
+  }
+
+  .nz-fold-head:hover {
+    background: var(--nz-hover);
+  }
+
+  /* The fill keeps the box's rounded corners at its top and, while closed, its bottom. */
+  .nz-folds > .nz-fold:first-child > .nz-fold-head {
+    border-radius: 5px 5px 0 0;
+  }
+
+  .nz-folds > .nz-fold:last-child:not([open]) > .nz-fold-head {
+    border-radius: 0 0 5px 5px;
+  }
+
+  .nz-folds > .nz-fold:only-child:not([open]) > .nz-fold-head {
+    border-radius: 5px;
   }
 
   .nz-fold-head::-webkit-details-marker {
@@ -1080,8 +1123,15 @@
 
   .nz-fold-chevron {
     flex: none;
+    color: var(--nz-text-dim);
+    transition:
+      transform 240ms var(--nz-ease-settle),
+      color 120ms ease;
+  }
+
+  .nz-fold-head:hover .nz-fold-chevron,
+  .nz-fold[open] > .nz-fold-head .nz-fold-chevron {
     color: var(--nz-text);
-    transition: transform 120ms ease;
   }
 
   .nz-fold[open] > .nz-fold-head .nz-fold-chevron {

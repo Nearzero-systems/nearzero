@@ -85,25 +85,31 @@ const json = data ? JSON.stringify(data).replaceAll("<", "\\u003c") : "";
             <Fold title="How publishing works">
               <ol class="nz-fw-how-steps">
                 <li>
-                  <strong>Blocked addresses</strong> become the router's first check, so those
-                  requests are answered 403 Forbidden before any other rule or app sees them.
+                  <span>
+                    <strong>Blocked addresses</strong> become the router's first check, so those
+                    requests are answered 403 Forbidden before any other rule or app sees them.
+                  </span>
                 </li>
                 <li>
-                  <strong>Domains, paths and limits</strong> go to the router as{" "}
-                  <code>nearzero-firewall.yml</code>. The router reloads the file by itself in about a
-                  second: nothing restarts and no request is lost. Only a change to where addresses
-                  come from (Settings) restarts the router, for a few seconds.
+                  <span>
+                    <strong>Domains, paths and limits</strong> go to the router as{" "}
+                    <code>nearzero-firewall.yml</code>. The router reloads the file by itself in about
+                    a second: nothing restarts and no request is lost. Only a change to where
+                    addresses come from (Settings) restarts the router, for a few seconds.
+                  </span>
                 </li>
                 <li>
-                  <strong>If the server's runner is away</strong>, the change waits and applies when it
-                  comes back.{" "}
-                  {routerFiles ? (
-                    <>
-                      <a class="nz-text-link" href={routerFiles}>Settings → Router files</a> shows the file, read only.
-                    </>
-                  ) : (
-                    "Settings → Router files shows the file, read only."
-                  )}
+                  <span>
+                    <strong>If the server's runner is away</strong>, the change waits and applies when
+                    it comes back.{" "}
+                    {routerFiles ? (
+                      <>
+                        <a class="nz-text-link" href={routerFiles}>Settings → Router files</a> shows the file, read only.
+                      </>
+                    ) : (
+                      "Settings → Router files shows the file, read only."
+                    )}
+                  </span>
                 </li>
               </ol>
             </Fold>

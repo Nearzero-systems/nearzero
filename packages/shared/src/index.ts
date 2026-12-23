@@ -14,6 +14,7 @@ export * from "./errors.ts";
 export * from "./git-providers.ts";
 export * from "./http.ts";
 export * from "./identity.ts";
+export * from "./model-providers.ts";
 export * from "./monitoring-rules.ts";
 export * from "./notification-rules.ts";
 export * from "./notifications.ts";

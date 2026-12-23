@@ -181,7 +181,7 @@ The full matrix is in [22-security-and-permissions.md](22-security-and-permissio
 Settings → "API keys", owners and admins only (others: "Only owners and admins can see the workspace's API keys."). Text: "Nearzero ships no keys of its own and never reads one from the server's environment."
 
 Two cards:
-- **OpenRouter** ("Required"): runs the Agent's model. Placeholder `sk-or-v1-…`, link to get a key.
+- **OpenRouter** ("Required"): runs the Agent's model. Placeholder `sk-or-v1-…`, link to get a key. Since 2026-12-24 this card is **Agent model**, for any one of six providers: [48](48-model-providers-and-console-polish.md) 48.2.
 - **Firecrawl** ("Optional"): web research. Placeholder `fc-…`. Saving checks the key: "Saved. Firecrawl accepted the key.", "Saved. Firecrawl couldn't be reached to check it; it is checked again on first use.", "That doesn't look like a Firecrawl API key. Keys start with fc-.", "Firecrawl rejected this key…".
 
 Each card: badge (Not added, Added, or "Add it again" when the saved key can't be decrypted because the instance secret changed), the masked key (its prefix up to the first dash when that falls within the first 8 characters, else the first 3 characters; then "…" and the last 4), "Added <date> by <person>", a password field with "Add key" / "Replace", and "Remove" (a second click on "Confirm remove" within 6 seconds; the warning says the Agent stops answering, or research turns off). Input: at least 8 and at most 512 characters ("Paste the whole key.").

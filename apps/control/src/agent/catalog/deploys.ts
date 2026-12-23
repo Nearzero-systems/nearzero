@@ -550,7 +550,7 @@ export const analyzeLogsCapability = defineCapability({
     const answer = await ctx.provider.complete(
       ctx.modelKey,
       {
-        model: ctx.settings.model,
+        model: ctx.model,
         messages: [
           {
             role: "system",

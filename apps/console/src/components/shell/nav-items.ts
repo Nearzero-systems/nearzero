@@ -10,7 +10,6 @@ export type NavKey =
   | "servers"
   | "domains"
   | "firewall"
-  | "status-page"
   | "settings"
   | "profile";
 
@@ -32,8 +31,6 @@ export interface NavShown {
   deployments?: boolean;
   servers?: boolean;
   domains?: boolean;
-  /** Status page: owners and admins (spec 47.3). */
-  statusPage?: boolean;
 }
 
 /**
@@ -102,14 +99,6 @@ export function navGroups(workspace: string, options: NavShown) {
       label: "Firewall",
       icon: "shield",
       href: dashboardPath(workspace, "firewall"),
-    });
-  }
-  if (options.statusPage) {
-    infrastructure.push({
-      key: "status-page",
-      label: "Status page",
-      icon: "status",
-      href: dashboardPath(workspace, "status-page"),
     });
   }
   return { main, infrastructure };

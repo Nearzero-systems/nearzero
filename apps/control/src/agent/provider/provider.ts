@@ -99,6 +99,9 @@ export class ProviderError extends Error {
     this.name = "ProviderError";
   }
 
+  /** The provider whose key or account it is about ("Anthropic"), when a workspace has several. */
+  providerName: string | null = null;
+
   /** Network errors, timeouts, rate limits and server errors are worth trying again (spec 19.6). */
   get retryable(): boolean {
     return this.kind === "rate_limited" || this.kind === "unavailable";
@@ -110,6 +113,11 @@ export interface ModelInputs {
   images: boolean;
   pdfs: boolean;
   video: boolean;
+  /**
+   * The provider takes no PDF at all, so a PDF sent with the current message goes as its text
+   * (a model maker's own API without PDF reading, spec 19.10). OpenRouter reads every PDF.
+   */
+  pdfsAsText?: boolean;
 }
 
 export const TEXT_ONLY: ModelInputs = { images: false, pdfs: false, video: false };

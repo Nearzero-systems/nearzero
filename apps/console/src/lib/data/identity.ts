@@ -1,4 +1,4 @@
-import { SESSION_COOKIE } from "@nearzero/shared";
+import { type ModelSetupResponse, SESSION_COOKIE } from "@nearzero/shared";
 import { ApiError } from "../api-error.ts";
 import { ControlClient } from "../control-client.ts";
 import type {
@@ -241,6 +241,9 @@ export function identityData(ctx: DataContext): IdentityData {
     },
     async keys() {
       return (await api.get<{ keys: KeyView[] }>("/workspace/keys")).keys;
+    },
+    modelSetup() {
+      return api.get<ModelSetupResponse>("/workspace/model-providers");
     },
     agentPolicies() {
       return api.get<AgentPolicySettings>("/workspace/agent-policies");

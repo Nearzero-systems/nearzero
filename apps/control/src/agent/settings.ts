@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { hostname } from "node:os";
-import { AGENT_LIMITS } from "@nearzero/shared";
+import { AGENT_LIMITS, type ModelMakerId } from "@nearzero/shared";
 import type { ControlServices, HttpFetch } from "../services.ts";
 import { defaultPublicReader, type PublicRepositoryReader } from "./flows/public-repo.ts";
 import type { ModelInputs, ModelProvider } from "./provider/provider.ts";
@@ -50,6 +50,8 @@ export interface AgentSettings {
   fetch: HttpFetch;
   /** Replaces the OpenRouter provider (tests). */
   provider: ModelProvider | null;
+  /** Replaces a model maker's own API address (tests); the makers' real ones otherwise. */
+  makerUrls: Partial<Record<ModelMakerId, string>>;
   /** No data from the provider for this long aborts the request (spec 19.6). */
   providerSilenceMs: number;
   /** Waits between provider retries: 1 s then 3 s, retry-after up to 10 s. */
@@ -202,8 +204,8 @@ export function agentSettingsFromEnv(env: NodeJS.ProcessEnv = process.env): Part
 function defaults(services: ControlServices): AgentSettings {
   return {
     disabled: false,
-    model: "anthropic/claude-sonnet-4.5",
-    smallModel: "anthropic/claude-haiku-4.5",
+    model: "anthropic/claude-sonnet-5.6",
+    smallModel: "anthropic/claude-haiku-5.5",
     providerUrl: "https://openrouter.ai/api/v1",
     researchUrl: "https://api.firecrawl.dev",
     promptAppend: null,
@@ -215,6 +217,7 @@ function defaults(services: ControlServices): AgentSettings {
     providerTitle: "Nearzero",
     fetch: services.http,
     provider: null,
+    makerUrls: {},
     providerSilenceMs: AGENT_LIMITS.providerSilenceMs,
     retryDelaysMs: [1_000, 3_000],
     retryAfterMaxMs: 10_000,

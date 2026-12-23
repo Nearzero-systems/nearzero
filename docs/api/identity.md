@@ -316,6 +316,41 @@ interface KeyView {
 
 Messages: "Paste the whole key." (8 to 512 characters), "That doesn't look like a Firecrawl API key. Keys start with fc-.", "Firecrawl rejected this key. …" (400, not saved), "Saved. Firecrawl accepted the key.", "Saved. Firecrawl couldn't be reached to check it; it is checked again on first use.". Members: 403 "Only owners and admins can see the workspace's API keys. …".
 
+## Model providers and the Agent's model (spec 48.1, 48.2)
+
+One provider's key at a time: `openrouter`, `openai`, `anthropic`, `google`, `xai` or `mistral`. Saving a key for another provider removes the saved one in the same step. `PUT /workspace/keys/model` still saves an OpenRouter key.
+
+| Endpoint | Request | Response |
+| --- | --- | --- |
+| `GET /workspace/model-providers` | | `ModelSetupResponse` |
+| `PUT /workspace/model-providers/:provider` | `{ key }` | `{ setup: ModelSetupResponse, message }` after checking the key and fetching its models |
+| `POST /workspace/model-providers/:provider/check` | | `{ setup, message, ok }`: checks the saved key again and fetches the list again |
+| `DELETE /workspace/model-providers/:provider` | | `{ removed: true, message: "Key removed" }` |
+| `PUT /workspace/agent-model` | `{ model: string \| null }` | `{ setup, message }`; `null` is Automatic |
+
+```ts
+interface ModelSetupResponse {
+  key: {
+    provider: ModelProviderId; providerName: string;
+    status: "added" | "working" | "refused" | "limit" | "unreadable";
+    masked: string; problem: string | null;
+    checkedAt: string | null; lastUsedAt: string | null;
+    addedAt: string; addedBy: { id; name } | null;
+  } | null;
+  models: { id: string; name: string }[] | null;  // the models that take tools; null when not fetched
+  modelsFetchedAt: string | null;
+  model: {
+    choice: { id; name } | null;     // null: Automatic
+    choiceGone: boolean;             // the chosen model is no longer listed, so Automatic answers
+    automatic: { id; name } | null;
+    current: { id; name } | null;    // what the Agent uses now
+    savedAt: string | null; savedBy: string | null;
+  } | null;
+}
+```
+
+Errors: 400 "<Provider> refused this key. Check that you copied all of it and that it is still active." (not saved), "This looks like an Anthropic key. Choose Anthropic above.", "<Provider> took this key, but offers no model with it that the Agent can use.", "<Provider> doesn't offer that model. Choose one from the list."; 404 "No <Provider> key is saved."; 409 "Add a model provider's API key first." and "The saved <Provider> key can't be read since the install's secret changed. Add it again.". A key whose account is out of credit is saved with status `limit`. OpenRouter keys are saved when OpenRouter can't be reached; the other providers must answer. Audit: `keys.model-saved`, `keys.model-removed`, `agent.model-chosen`. Owners and admins only.
+
 ## Invitation email (spec 4.7, 32.7, decision D4)
 
 Members & access' invitation emails strip and API keys' Resend card are the same setting through these routes: saving in either place shows in both, and both follow `canManage` (owners and admins).

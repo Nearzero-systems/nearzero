@@ -236,7 +236,7 @@ Policies are per workspace, set in Settings → Agent policies by owners and adm
 
 ## 19.10 Model provider, attachments and research
 
-**Provider**
+**Provider** (one of six providers since 2026-12-24: [48](48-model-providers-and-console-polish.md) 48.1 wins over this list)
 - Each workspace brings its own OpenRouter key. Keys in the server environment are not used for the Agent. The key is stored encrypted.
 - The model is chosen by the instance operator (one default for the instance: a current Claude Sonnet model; titles and follow-ups use a current Claude Haiku model). There is no per-workspace or per-chat choice in 1.0. The docs must say this, not "a model you choose".
 - No key: admins get "Hi, I'm Nearzero Agent… add your organization's OpenRouter API key" with the inline key field (or, if in-chat entry is off, a pointer to Settings → API keys). Members get "…ask an owner or admin… Settings → API keys", and the waiting label "Waiting for admin to configure OpenRouter". When an admin later adds a key, a member's waiting question is answered automatically (new in 1.0).

@@ -322,8 +322,15 @@ export interface ServiceDeploySummary {
     branch: string | null;
     finishedAt: string | null;
   } | null;
-  /** The deployment queued or building now, if any. */
-  inProgress: { id: string; status: "queued" | "building" } | null;
+  /** The deployment queued or building now, if any: what it deploys and since when. */
+  inProgress: {
+    id: string;
+    status: "queued" | "building";
+    title: string;
+    branch: string | null;
+    /** When it started building, or when it was queued. */
+    since: string;
+  } | null;
 }
 
 /** The branch in a deployment's `source` ({ type, provider, repository, branch, path }). */
@@ -365,7 +372,7 @@ export async function deploySummaries(
   }
   const open = await db
     .selectFrom("deployment")
-    .select(["id", "service_id", "status"])
+    .select(["id", "service_id", "status", "title", "source", "created_at", "started_at"])
     .where("service_id", "in", [...serviceIds])
     .where("status", "in", ["queued", "building"])
     .orderBy("created_at")
@@ -375,7 +382,13 @@ export async function deploySummaries(
     if (!summary) continue;
     // The building one wins over the one waiting behind it.
     if (!summary.inProgress || row.status === "building") {
-      summary.inProgress = { id: row.id, status: row.status as "queued" | "building" };
+      summary.inProgress = {
+        id: row.id,
+        status: row.status as "queued" | "building",
+        title: row.title,
+        branch: branchOfSource(row.source),
+        since: (row.started_at ?? row.created_at).toISOString(),
+      };
     }
   }
   return out;

@@ -3,7 +3,7 @@ import type { EmailSettings } from "./data/index.ts";
 /**
  * API keys' Resend card (spec 32.7): the workspace's own email setting, the same one as Members
  * & access' invitation emails and the one email channels send with unless they have their own
- * (spec 32.23a), shown like the OpenRouter and Firecrawl cards. Only "Added" and
+ * (spec 32.23a), shown like the Agent model and Firecrawl cards. Only "Added" and
  * the key's last 4 characters are ever shown. Saving and Remove use Members' routes
  * (PUT and DELETE /workspace/email), so the same rules and the same rule for who may change it
  * apply in both places.

@@ -3,8 +3,9 @@ import type { ControlServices } from "../services.ts";
 import { TurnEvents } from "./events.ts";
 import { pruneUnsentFiles } from "./files.ts";
 import { rerunAfterKey } from "./messages.ts";
+import { MODEL_KEY_KINDS, resolveModelRoute } from "./provider/route.ts";
 import { agentSettings, THIS_HOST } from "./settings.ts";
-import { finishTurn, runningHere, type WaitState } from "./turns.ts";
+import { finishTurn, providerFor, runningHere, type WaitState } from "./turns.ts";
 import "./tables.ts";
 
 /**
@@ -53,21 +54,33 @@ export async function sweepTurns(
     stopped++;
   }
 
-  // Questions waiting for a model key: answered as soon as one is saved.
+  // Questions waiting for a model key: answered as soon as one is saved, or a saved one that
+  // was refused works again when checked (spec 19.10).
   const waiting = await db
     .selectFrom("agent_turn as t")
     .innerJoin("workspace_secret as k", (join) =>
-      join.onRef("k.workspace_id", "=", "t.workspace_id").on("k.kind", "=", "model-key"),
+      join.onRef("k.workspace_id", "=", "t.workspace_id").on("k.kind", "in", MODEL_KEY_KINDS),
     )
-    .select(["t.id", "t.wait", "k.added_at"])
+    .select(["t.id", "t.workspace_id", "t.wait", "k.added_at", "k.check_state", "k.checked_at"])
     .where("t.state", "=", "waiting")
     .where(sql<boolean>`t.wait->>'kind' = 'model_key'`)
     .execute();
   let resumed = 0;
+  const rerun = new Set<string>();
   for (const turn of waiting) {
     const wait = turn.wait as WaitState | null;
-    if (wait?.kind !== "model_key") continue;
-    if (turn.added_at.getTime() <= Date.parse(wait.since)) continue;
+    if (wait?.kind !== "model_key" || rerun.has(turn.id)) continue;
+    const since = Date.parse(wait.since);
+    const added = turn.added_at.getTime() > since;
+    const workingAgain =
+      turn.check_state === "working" && (turn.checked_at?.getTime() ?? 0) > since;
+    if (!added && !workingAgain) continue;
+    // A key that worked for something else since says nothing unless a key now runs the model.
+    if (!added) {
+      const routed = await resolveModelRoute(services, turn.workspace_id, providerFor(services));
+      if (routed.status !== "ok") continue;
+    }
+    rerun.add(turn.id);
     if (await rerunAfterKey(services, turn.id)) resumed++;
   }
   return { stopped, resumed };

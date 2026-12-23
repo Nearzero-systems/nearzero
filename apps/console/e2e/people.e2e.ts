@@ -97,6 +97,9 @@ beforeAll(async () => {
   stack = await startStack({
     console: process.env.E2E_CONSOLE === "dev" ? "dev" : "built",
     label: "e2e",
+    // Saving a model key asks the provider about it: here nothing answers, so no test key ever
+    // leaves the machine (the key is then saved unchecked).
+    env: { NEARZERO_AGENT_PROVIDER_URL: "http://127.0.0.1:9/api/v1" },
   });
   await stack.createOwner(OWNER.email, OWNER.password);
   browser = await chromium.launch();
@@ -264,20 +267,32 @@ describe("people and access, end to end", () => {
     expect(await email.locator("#nz-email-api-key-error").textContent()).toContain("re_");
     await page.keyboard.press("Escape");
 
-    // API keys: added, shown masked, then removed with a second click.
+    // API keys: the Agent's model provider, chosen from the menu, its key added, shown masked,
+    // then removed with a second click (spec 19.10).
     await page.goto(`${stack.consoleUrl}/acme/dashboard/settings/api-keys`);
-    await page.locator("#nz-key-input-model").fill("sk-or-v1-0123456789abcdef");
-    await page.locator('[data-key-card="model"]').getByRole("button", { name: "Add key" }).click();
-    await toast(page, "Saved.");
     const card = page.locator('[data-key-card="model"]');
-    await card.getByText("Added", { exact: true }).waitFor();
+    await card.getByText("Not set up").waitFor();
+    await page.locator("#nz-model-provider").selectOption("anthropic");
+    expect(await page.locator("#nz-key-input-model").getAttribute("placeholder")).toBe("sk-ant-…");
+    await card.getByText("platform.claude.com").waitFor();
+    await page.locator("#nz-model-provider").selectOption("openrouter");
+    await page.locator("#nz-key-input-model").fill("sk-or-v1-0123456789abcdef");
+    await card.getByRole("button", { name: "Add key" }).click();
+    await toast(page, "Saved. OpenRouter couldn't be reached");
+    await card.getByText("Ready", { exact: true }).waitFor();
     expect(await card.locator(".nz-code").textContent()).toBe("sk-…cdef");
     expect(await page.content()).not.toContain("0123456789abcdef");
+    // Another provider's key would replace it: the form says so before saving.
+    await page.locator("#nz-model-provider").selectOption("openai");
+    await card.getByRole("button", { name: "Switch" }).waitFor();
+    expect(await card.locator("[data-model-replace]").textContent()).toContain(
+      "Saving replaces your OpenRouter key. The Agent then runs on OpenAI",
+    );
     const remove = card.getByRole("button", { name: "Remove" });
     await remove.click();
     await card.getByRole("button", { name: "Confirm remove" }).click();
     await toast(page, "Key removed");
-    await card.getByText("Not added").waitFor();
+    await card.getByText("Not set up").waitFor();
 
     // Agent policies: the dependency, and production needs the typed phrase.
     await page.goto(`${stack.consoleUrl}/acme/dashboard/settings/agent-policies`);

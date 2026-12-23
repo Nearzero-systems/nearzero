@@ -558,7 +558,7 @@ describe("the hidden settings entries (spec 18.1)", () => {
     expect(shown(visible)).toEqual(["about"]);
   });
 
-  test("an owner who administers the install sees all nine, Domain second (spec 32.5)", () => {
+  test("an owner who administers the install sees all ten, Domain second (spec 32.5, 48.3)", () => {
     const visible = settingsVisibility({
       role: "owner",
       isInstanceAdmin: true,
@@ -566,13 +566,40 @@ describe("the hidden settings entries (spec 18.1)", () => {
       can: all,
     });
     expect(Object.values(visible).every(Boolean)).toBe(true);
-    expect(Object.keys(visible)).toHaveLength(9);
+    expect(Object.keys(visible)).toHaveLength(10);
     expect(SETTINGS_ENTRIES.map((entry) => entry.label).slice(0, 3)).toEqual([
       "About Nearzero",
       "Domain",
       "Members & access",
     ]);
     expect(settingsPath("acme", "domain")).toBe("/acme/dashboard/settings/domain");
+  });
+
+  test("the status page sits in Settings for owners, admins and those allowed it (spec 48.3)", () => {
+    const labels = SETTINGS_ENTRIES.map((entry) => entry.label);
+    expect(labels.indexOf("Status page")).toBe(labels.indexOf("Backups") + 1);
+    expect(settingsPath("acme", "status-page")).toBe("/acme/dashboard/settings/status-page");
+    const admin = settingsVisibility({
+      role: "admin",
+      isInstanceAdmin: false,
+      capabilities: [],
+      can,
+    });
+    expect(admin["status-page"]).toBe(true);
+    const member = settingsVisibility({
+      role: "member",
+      isInstanceAdmin: false,
+      capabilities: [],
+      can,
+    });
+    expect(member["status-page"]).toBe(false);
+    const allowed = settingsVisibility({
+      role: "member",
+      isInstanceAdmin: false,
+      capabilities: [],
+      can: { ...can, statusPage: true },
+    });
+    expect(allowed["status-page"]).toBe(true);
   });
 
   test("Domain is for instance administrators only, whatever their role here (spec 32.5)", () => {

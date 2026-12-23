@@ -741,18 +741,22 @@
   }
 
   .nz-request-service-link {
+    margin: 0 -4px;
+    padding: 0 4px;
+    border-radius: 4px;
     color: inherit;
     text-decoration: none;
+    transition: background-color 120ms ease;
   }
 
   .nz-no-service-short {
     display: none;
   }
 
-  .nz-request-service-link:hover,
-  .nz-request-service-link:focus-visible {
-    text-decoration: underline;
-    text-underline-offset: 2px;
+  .nz-request-service-link:hover {
+    border-radius: 4px;
+    background: var(--nz-hover);
+    text-decoration: none;
   }
 
   /* Tablets and narrow desktops (640 to 1279px): cells are padded 8px at the sides and the other

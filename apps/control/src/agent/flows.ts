@@ -99,7 +99,7 @@ async function handRest(
 ): Promise<GuidedOutcome> {
   if (!host.hasModel) {
     run.say(
-      `The rest of your message (${quoted(rest)}) needs Nearzero Agent's model, and this workspace has no OpenRouter API key yet. An owner or admin can add one in Settings → API keys; then ask again.`,
+      `The rest of your message (${quoted(rest)}) needs Nearzero Agent's model, which isn't set up for this workspace yet. An owner or admin can add a model provider's API key in Settings → API keys; then ask again.`,
     );
     await flush();
     return { kind: "answered" };

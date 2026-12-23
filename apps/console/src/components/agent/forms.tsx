@@ -1,4 +1,9 @@
-import type { FormRequest } from "@nearzero/shared/browser";
+import {
+  type FormRequest,
+  MODEL_PROVIDERS,
+  type ModelProviderId,
+  modelProvider,
+} from "@nearzero/shared/browser";
 import {
   type ClipboardEvent,
   type KeyboardEvent,
@@ -608,6 +613,9 @@ function TaskScriptForm({ turn, part, form }: FormProps<"task_script">) {
 function ModelKeyForm({ turn, part, form }: FormProps<"model_key">) {
   const answer = useAnswer(turn, part);
   const workspace = useAgent((state) => state.workspace);
+  // The provider that refused its key first; else OpenRouter, which runs every model.
+  const [provider, setProvider] = useState<ModelProviderId>(form.provider ?? "openrouter");
+  const info = modelProvider(provider);
   const [key, setKey] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -621,12 +629,12 @@ function ModelKeyForm({ turn, part, form }: FormProps<"model_key">) {
   const save = async () => {
     setError(null);
     if (!key.trim()) {
-      setError("Paste your organization's OpenRouter API key.");
+      setError(`Paste your organization's ${info.name} API key.`);
       return;
     }
     setBusy(true);
     try {
-      await agentApi("PUT", "/workspace/keys/model", { key: key.trim() });
+      await agentApi("PUT", `/workspace/model-providers/${provider}`, { key: key.trim() });
     } catch (failure) {
       setBusy(false);
       setError(errorWords(failure, "key"));
@@ -640,19 +648,46 @@ function ModelKeyForm({ turn, part, form }: FormProps<"model_key">) {
   return (
     <form
       className="nz-chatform-card nz-chatkey-form"
-      aria-label="OpenRouter API key"
+      aria-label="Model provider API key"
       onSubmit={(event) => {
         event.preventDefault();
         void save();
       }}
     >
       <label className="nz-chatform-field">
-        <span className="nz-label">OpenRouter API key</span>
+        <span className="nz-label">Provider</span>
+        <span className="nz-select-wrap">
+          <select
+            className="nz-select"
+            value={provider}
+            onChange={(event) => {
+              setProvider(event.target.value as ModelProviderId);
+              setError(null);
+            }}
+          >
+            {MODEL_PROVIDERS.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+          <Icon name="chevron-down" />
+        </span>
+      </label>
+      <p className="nz-chatform-text">
+        {info.keyHelp} Get a key at{" "}
+        <a href={info.keysUrl} target="_blank" rel="noopener noreferrer">
+          {info.keysLabel}
+        </a>
+        .
+      </p>
+      <label className="nz-chatform-field">
+        <span className="nz-label">{info.name} API key</span>
         <input
           className="nz-input"
           type="password"
           autoComplete="off"
-          placeholder={form.placeholder}
+          placeholder={info.placeholder}
           value={key}
           onChange={(event) => setKey(event.target.value)}
         />

@@ -14,6 +14,8 @@
   --nz-raised: #ffffff;
   --nz-muted: #f7f7f8;
   --nz-hover: #ececef;
+  /* Derived: the soft ease-out that folds and their arrows settle with (spec 48.6). */
+  --nz-ease-settle: cubic-bezier(0.22, 1, 0.36, 1);
   --nz-line: #eceef3;
   --nz-line-strong: #e5e7eb;
   --nz-card-line: #eceef3;

@@ -1,3 +1,4 @@
+import type { ModelProviderId } from "@nearzero/shared";
 import type { ColumnType, Generated } from "kysely";
 
 /**
@@ -293,14 +294,34 @@ export interface InvitationPolicyTable {
 export interface WorkspaceSettingsTable {
   workspace_id: string;
   /** JSON object of switches; null means the defaults. */
-  agent_policies: ColumnType<unknown, string | null, string | null>;
-  agent_policies_saved_by: string | null;
-  agent_policies_saved_at: Date | null;
+  agent_policies: ColumnType<unknown, string | null | undefined, string | null>;
+  agent_policies_saved_by: ColumnType<string | null, string | null | undefined, string | null>;
+  agent_policies_saved_at: ColumnType<Date | null, Date | null | undefined, Date | null>;
+  /** The Agent's model as its provider names it, and that provider; null is Automatic (spec 19.10). */
+  agent_model: ColumnType<string | null, string | null | undefined, string | null>;
+  agent_model_provider: ColumnType<
+    ModelProviderId | null,
+    ModelProviderId | null | undefined,
+    ModelProviderId | null
+  >;
+  agent_model_saved_by: ColumnType<string | null, string | null | undefined, string | null>;
+  agent_model_saved_at: ColumnType<Date | null, Date | null | undefined, Date | null>;
   updated_at: DbTime;
 }
 
-export type WorkspaceSecretKind =
+export type ModelKeyState = "working" | "refused" | "limit";
+
+/** "model-key" is the OpenRouter key; the others are the model makers' (spec 19.10). */
+export type ModelKeyKind =
   | "model-key"
+  | "model-key-openai"
+  | "model-key-anthropic"
+  | "model-key-google"
+  | "model-key-xai"
+  | "model-key-mistral";
+
+export type WorkspaceSecretKind =
+  | ModelKeyKind
   | "research-key"
   | "email-resend-key"
   | "email-smtp-password";
@@ -312,6 +333,13 @@ export interface WorkspaceSecretTable {
   masked: string;
   added_by: string | null;
   added_at: DbTime;
+  /** A model key's last check or use (1004): taken, the key refused, or out of credit. */
+  check_state: ColumnType<ModelKeyState | null, ModelKeyState | null | undefined>;
+  check_problem: ColumnType<string | null, string | null | undefined>;
+  checked_at: ColumnType<Date | null, Date | null | undefined>;
+  /** The model ids the maker listed for the key. */
+  models: ColumnType<unknown, string | null | undefined, string | null>;
+  last_used_at: ColumnType<Date | null, Date | null | undefined>;
 }
 
 export interface WorkspaceEmailTable {

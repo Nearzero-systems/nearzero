@@ -87,7 +87,7 @@ Install (one control plane)
 
 **Agent**: the chat that operates Nearzero for a person, under their permissions and the workspace's **Agent policies**. A **session** is one chat; a **turn** is one question and the work that answers it; **steps** are the actions it took; **secure forms** collect secrets without the model seeing them.
 
-**Model key / research key**: the workspace's own OpenRouter and Firecrawl keys.
+**Model key / research key**: the workspace's own model provider key (one of OpenRouter, OpenAI, Anthropic, Google, xAI or Mistral; spec 48) and its Firecrawl key.
 
 **Request log (analytics)**: the host router's record of every request, summarized for instance administrators.
 

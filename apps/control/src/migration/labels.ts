@@ -27,8 +27,10 @@ function bare(label: string): string {
 
 function byLabel<K extends string>(
   catalog: Record<K, { label: string }>,
+  /** Names a policy had before, still read from older bundles. */
+  former: Record<string, K> = {},
 ): (name: string) => K | null {
-  const entries: Record<string, K> = {};
+  const entries: Record<string, K> = { ...former };
   for (const key of Object.keys(catalog) as K[]) {
     entries[key] = key;
     entries[catalog[key].label] = key;
@@ -38,8 +40,13 @@ function byLabel<K extends string>(
   return (name) => find(name);
 }
 
-/** 29a.6.1: Agent policies by the policy names of spec 19.9 (1.0's own keys work too). */
-export const agentPolicyNamed: (name: string) => AgentPolicy | null = byLabel(AGENT_POLICIES);
+/**
+ * 29a.6.1: Agent policies by the policy names of spec 19.9 (1.0's own keys work too), and by the
+ * name "Ask for a model key in chat" had while OpenRouter was the only provider.
+ */
+export const agentPolicyNamed: (name: string) => AgentPolicy | null = byLabel(AGENT_POLICIES, {
+  "Ask for the OpenRouter key in chat": "keys.ask-model-key",
+});
 
 /** 29a.6.2: capabilities by the catalog labels of spec 4.7 (1.0's own keys work too). */
 export const capabilityNamed: (name: string) => Capability | null = byLabel(CAPABILITIES);

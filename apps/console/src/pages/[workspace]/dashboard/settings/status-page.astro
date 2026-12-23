@@ -1,32 +1,35 @@
 ---
 import { STATUS_LABEL_MAX, STATUS_PAGE_TEXT, STATUS_TITLE_MAX } from "@nearzero/shared";
-import LoadFailed from "../../../components/settings/LoadFailed.astro";
-import NoAccessShell from "../../../components/settings/NoAccessShell.astro";
-import Button from "../../../components/ui/Button.astro";
-import CopyButton from "../../../components/ui/CopyButton.astro";
-import Dialog from "../../../components/ui/Dialog.astro";
-import EmptyState from "../../../components/ui/EmptyState.astro";
-import Field from "../../../components/ui/Field.astro";
-import FormError from "../../../components/ui/FormError.astro";
-import Icon from "../../../components/ui/Icon.astro";
-import PageHead from "../../../components/ui/PageHead.astro";
-import StatusPill from "../../../components/ui/StatusPill.astro";
-import Switch from "../../../components/ui/Switch.astro";
-import AppShell from "../../../layouts/AppShell.astro";
-import { isApiError } from "../../../lib/api-error.ts";
-import { certificateDate } from "../../../lib/console-domain.ts";
-import type { StatusPageView } from "../../../lib/data/operations-types.ts";
-import { dashboardContext } from "../../../lib/page.ts";
-import { fullDate, relativeTime } from "../../../lib/time.ts";
+import { overallText, overallTone } from "@nearzero/shared/browser";
+import LoadFailed from "../../../../components/settings/LoadFailed.astro";
+import NoAccess from "../../../../components/settings/NoAccess.astro";
+import Button from "../../../../components/ui/Button.astro";
+import CopyButton from "../../../../components/ui/CopyButton.astro";
+import Dialog from "../../../../components/ui/Dialog.astro";
+import EmptyState from "../../../../components/ui/EmptyState.astro";
+import Field from "../../../../components/ui/Field.astro";
+import FormError from "../../../../components/ui/FormError.astro";
+import Icon from "../../../../components/ui/Icon.astro";
+import StatusPill from "../../../../components/ui/StatusPill.astro";
+import Switch from "../../../../components/ui/Switch.astro";
+import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
+import { isApiError } from "../../../../lib/api-error.ts";
+import { certificateDate } from "../../../../lib/console-domain.ts";
+import type { StatusPageView } from "../../../../lib/data/operations-types.ts";
+import { dashboardContext } from "../../../../lib/page.ts";
+import { settingsVisibility } from "../../../../lib/routes.ts";
+import { fullDate, relativeTime } from "../../../../lib/time.ts";
 
-// Status page (spec 47.3): one public page per workspace, for its owners and admins. The page
-// group (publish, title, address), the page's own domain with its record and HTTPS, and the
-// services on it with what each check asks, its status now and its uptime. Changes to the
-// services save at once (client/status-page-settings.ts); everyone else gets the no-access page.
+// Settings → Status page (spec 47.3): one public page per workspace, for its owners and admins.
+// First what visitors see (a small preview of the page with its title, overall state and
+// services) beside where it stands: published or not, its address, its own domain and its
+// services. Then the page (publish, title, address), its own domain with its record and HTTPS,
+// and the services on it with what each check asks, its status now and its uptime. Changes to
+// the services save at once (client/status-page-settings.ts); everyone else gets no access.
 const ctx = await dashboardContext(Astro);
 if (ctx instanceof Response) return ctx;
 const title = STATUS_PAGE_TEXT.heading;
-const allowed = ctx.access.can.statusPage;
+const allowed = settingsVisibility(ctx.access)["status-page"];
 if (!allowed) Astro.response.status = 403;
 let view: StatusPageView | null = null;
 let failure: string | null = null;
@@ -62,13 +65,18 @@ for (const item of view?.available ?? []) {
   groups.set(key, group);
 }
 const now = new Date();
+// The preview: the services as the public page names them, and its overall line.
+const services = view?.services ?? [];
+const overall = overallText(services);
+const tone = overallTone(services);
+const PREVIEW_ROWS = 5;
+const shownInPreview = services.slice(0, PREVIEW_ROWS);
+const moreInPreview = services.length - shownInPreview.length;
+const publicAddress = domain?.state === "ready" ? `https://${domain.hostname}` : address;
 ---
 
-{!allowed ? (
-  <NoAccessShell ctx={ctx} title={title} reason="Only the workspace's owners and admins can set up its status page." />
-) : (
-<AppShell ctx={ctx} title={title} active="status-page">
-  <PageHead title={title}>
+<SettingsLayout ctx={ctx} current="status-page" title={title}>
+  <Fragment slot="actions">
     {
       view?.page.published && view.page.openUrl && (
         <Button variant="outline" href={view.page.openUrl} target="_blank" rel="noopener" data-sp-open>
@@ -76,13 +84,107 @@ const now = new Date();
         </Button>
       )
     }
-  </PageHead>
-  <div class="nz-body nz-sp" data-status-settings>
+  </Fragment>
+  {!allowed ? (
+    <NoAccess workspace={ctx.workspace.slug} />
+  ) : (
+  <div class="nz-sp" data-status-settings>
     {
       !view ? (
         <LoadFailed detail={failure} />
       ) : (
         <>
+          <section class="nz-card nz-sp-overview" aria-label="Status page at a glance">
+            <figure class="nz-sp-preview" aria-label="What visitors see">
+              <div class="nz-sp-preview-bar">
+                <span class="nz-sp-preview-lights" aria-hidden="true"><i /><i /><i /></span>
+                <span class="nz-sp-preview-url nz-code">{publicAddress.replace(/^https?:\/\//, "")}</span>
+              </div>
+              <div class="nz-sp-preview-page">
+                <p class="nz-sp-preview-title" data-sp-preview-title data-saved={view.page.title}>
+                  {view.page.title}
+                </p>
+                <p class={`nz-sp-preview-overall nz-sp-tone nz-sp-tone--${tone}`}>
+                  <span class="nz-sp-dot" aria-hidden="true" />
+                  {overall}
+                </p>
+                {shownInPreview.length > 0 ? (
+                  <ul class="nz-sp-preview-list">
+                    {shownInPreview.map((service) => (
+                      <li class={`nz-sp-tone nz-sp-tone--${service.state}`}>
+                        <span class="nz-sp-dot" aria-hidden="true" />
+                        <span class="nz-sp-preview-name">{service.label ?? service.name}</span>
+                        <span class="nz-sp-preview-uptime">
+                          {service.uptime === null ? service.stateText : `${service.uptime.toFixed(2)}%`}
+                        </span>
+                      </li>
+                    ))}
+                    {moreInPreview > 0 && (
+                      <li class="nz-sp-preview-more">
+                        {moreInPreview === 1 ? "1 more service" : `${moreInPreview} more services`}
+                      </li>
+                    )}
+                  </ul>
+                ) : (
+                  <p class="nz-sp-preview-empty">Services you add show here.</p>
+                )}
+              </div>
+              <figcaption class="nz-visually-hidden">
+                A preview of the public status page: {view.page.title}, {overall}.
+              </figcaption>
+            </figure>
+            <dl class="nz-sp-glance">
+              <div>
+                <dt>Visibility</dt>
+                <dd>
+                  <StatusPill
+                    status={view.page.published ? "ok" : "idle"}
+                    label={view.page.published ? "Published" : "Not published"}
+                  />
+                  <span class="nz-dim">
+                    {view.page.published
+                      ? "Anyone with the address can see it."
+                      : "Its address shows nothing until you publish it."}
+                  </span>
+                </dd>
+              </div>
+              <div>
+                <dt>Address</dt>
+                <dd>
+                  {view.page.published && view.page.openUrl ? (
+                    <a class="nz-text-link nz-sp-glance-url" href={view.page.openUrl} target="_blank" rel="noopener">
+                      {publicAddress}
+                    </a>
+                  ) : (
+                    <span class="nz-code nz-sp-glance-url">{publicAddress}</span>
+                  )}
+                  <CopyButton text={publicAddress} what="status page address" />
+                </dd>
+              </div>
+              <div>
+                <dt>Your own domain</dt>
+                <dd>
+                  {domain ? (
+                    <>
+                      <span class="nz-code nz-sp-glance-url">{domain.hostname}</span>
+                      <StatusPill status={domainPill} label={domain.label} />
+                    </>
+                  ) : (
+                    <span class="nz-dim">None. Nearzero's address works on its own.</span>
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>Services</dt>
+                <dd>
+                  {services.length === 0
+                    ? <span class="nz-dim">None yet</span>
+                    : `${services.length === 1 ? "1 service" : `${services.length} services`}, each checked every minute`}
+                </dd>
+              </div>
+            </dl>
+          </section>
+
           <section class="nz-card nz-sp-card" aria-labelledby="nz-sp-page-title">
             <header class="nz-sp-card-head">
               <h2 class="nz-sp-card-title" id="nz-sp-page-title">The page</h2>
@@ -371,5 +473,5 @@ const now = new Date();
       )
     }
   </div>
-</AppShell>
-)}
+  )}
+</SettingsLayout>

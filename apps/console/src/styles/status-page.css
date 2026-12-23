@@ -316,7 +316,8 @@
     }
   }
 
-  /* ---------- Settings (spec 47.3): a card per part, its title at the left on wide screens */
+  /* ---------- Settings → Status page (spec 47.3): what visitors see and where it stands, then a
+     card per part, each with its title above it like the other Settings cards. */
   .nz-sp {
     display: flex;
     flex-direction: column;
@@ -324,11 +325,167 @@
   }
 
   .nz-sp-card {
-    display: grid;
-    grid-template-columns: minmax(0, 17rem) minmax(0, 1fr);
-    gap: 12px 32px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
     min-width: 0;
     padding: 16px;
+  }
+
+  /* At a glance: a small picture of the public page beside the facts about it. */
+  .nz-sp-overview {
+    display: grid;
+    grid-template-columns: minmax(0, 20rem) minmax(0, 1fr);
+    align-items: start;
+    gap: 16px 28px;
+    min-width: 0;
+    padding: 16px;
+  }
+
+  .nz-sp-preview {
+    min-width: 0;
+    margin: 0;
+    border: 1px solid var(--nz-line);
+    border-radius: 6px;
+    background: var(--nz-bg);
+    overflow: hidden;
+  }
+
+  .nz-sp-preview-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--nz-line);
+  }
+
+  .nz-sp-preview-lights {
+    display: inline-flex;
+    flex: none;
+    gap: 4px;
+  }
+
+  .nz-sp-preview-lights i {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--nz-line-strong, var(--nz-line));
+  }
+
+  .nz-sp-preview-url {
+    min-width: 0;
+    color: var(--nz-text-dim);
+    font-size: 11px;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-sp-preview-page {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 14px 14px 12px;
+  }
+
+  .nz-sp-preview-title {
+    margin: 0;
+    font-weight: 500;
+    color: var(--nz-text);
+    overflow-wrap: anywhere;
+  }
+
+  .nz-sp-preview-overall {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    padding: 7px 10px;
+    border: 1px solid var(--nz-line);
+    border-radius: 6px;
+    background: var(--nz-panel);
+    color: var(--nz-text);
+  }
+
+  .nz-sp-preview-list {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .nz-sp-preview-list li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 5px 2px;
+  }
+
+  .nz-sp-preview-list li + li {
+    border-top: 1px solid var(--nz-line);
+  }
+
+  .nz-sp-preview-name {
+    min-width: 0;
+    color: var(--nz-text);
+    overflow-wrap: anywhere;
+  }
+
+  .nz-sp-preview-uptime {
+    margin-left: auto;
+    color: var(--nz-text-dim);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .nz-sp-preview-more,
+  .nz-sp-preview-empty {
+    margin: 0;
+    color: var(--nz-text-dim);
+  }
+
+  .nz-sp-dot {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--nz-idle-dot);
+  }
+
+  .nz-sp-tone--up .nz-sp-dot {
+    background: var(--nz-ok-dot);
+  }
+
+  .nz-sp-tone--down .nz-sp-dot {
+    background: var(--nz-fail-dot);
+  }
+
+  .nz-sp-glance {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+    margin: 0;
+  }
+
+  .nz-sp-glance dt {
+    color: var(--nz-text-dim);
+  }
+
+  .nz-sp-glance dd {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    min-width: 0;
+    margin: 3px 0 0;
+    color: var(--nz-text);
+  }
+
+  .nz-sp-glance-url {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .nz-sp-card-head {
@@ -343,7 +500,6 @@
   }
 
   .nz-sp-card-head--row {
-    grid-column: 1 / -1;
     flex-direction: row;
     align-items: flex-start;
     justify-content: space-between;
@@ -359,11 +515,6 @@
     font-size: 12px;
     line-height: 18px;
     font-weight: 500;
-  }
-
-  .nz-sp-card > .nz-empty,
-  .nz-sp-card > .nz-sp-list {
-    grid-column: 1 / -1;
   }
 
   .nz-sp-form {
@@ -626,9 +777,13 @@
   }
 
   @media (max-width: 767.98px) {
-    .nz-sp-card {
-      grid-template-columns: minmax(0, 1fr);
+    .nz-sp-card,
+    .nz-sp-overview {
       padding: 12px;
+    }
+
+    .nz-sp-overview {
+      grid-template-columns: minmax(0, 1fr);
     }
 
     .nz-sp-card-head--row {

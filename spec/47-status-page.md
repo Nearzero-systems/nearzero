@@ -35,7 +35,7 @@ A page of its own, in Nearzero's look, light or dark as the visitor's device pre
 
 ## 47.3 Setting it up
 
-**Sidebar → Status page**, for the workspace's owners and admins.
+**Settings → Status page** (moved from the main menu on 2026-12-24, with an overview card on top: [48](48-model-providers-and-console-polish.md) 48.3), for the workspace's owners and admins.
 - **Heading** "Status page" with **Open status page** (a new tab) once it is published.
 - **The page group:**
   - Switch **Publish the status page**, with "Anyone with its address can see it. It shows only the services below, their status and their downtime."

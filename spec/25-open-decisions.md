@@ -145,7 +145,7 @@ Chosen so the product keeps its look and behavior while every structural layer i
 | Router | Traefik v3 with its file provider, written by the runner | The certificate behavior in [10](10-domains-and-certificates.md) is defined in its terms |
 | Builders | Railpack, Nixpacks, Cloud Native Buildpacks (`pack`), Dockerfile with BuildKit, a static file server image | The builder list in [06](06-applications.md) 6.4 |
 | Backups | rclone for S3-compatible storage, called by the runner | Works with every listed provider |
-| Model provider | OpenRouter's OpenAI-compatible HTTP API, called directly | [19](19-agent.md) 19.10 |
+| Model provider | OpenRouter's OpenAI-compatible HTTP API, called directly; each direct provider's own API (Anthropic's Messages API, the OpenAI-compatible APIs of the others) | [19](19-agent.md) 19.10, [48](48-model-providers-and-console-polish.md) 48.1 |
 | Lint and format | Biome | One tool, fast |
 | End-to-end tests | Bun test runner driving real installs in Docker-in-Docker hosts and real VMs, browser checks with Playwright | [26](26-build-plan.md) 26.3 |
 
@@ -170,7 +170,7 @@ spec             this specification
 | A `nearzero` command for app deploys from a laptop | Build one, or not in 1.0 | Not in 1.0; the server command stays server-only |
 | Rollbacks | Build "redeploy this previous version" on the Deployments list, or keep dropped | Keep dropped for 1.0 (a failed build already never replaces the running version). Have builds produce versioned images so "Redeploy this version" is cheap in 1.1 |
 | Templates catalog | Build, or keep dropped | Keep dropped for 1.0 |
-| Model providers for the Agent | OpenRouter only, or also direct provider keys | OpenRouter only in 1.0, behind a provider interface so direct keys can follow |
+| Model providers for the Agent | OpenRouter only, or also direct provider keys | OpenRouter only in 1.0, behind a provider interface so direct keys can follow. Decided 2026-12-24: OpenRouter, OpenAI, Anthropic, Google, xAI and Mistral, one at a time ([48](48-model-providers-and-console-polish.md) 48.1) |
 | Email delivery for invitations | Resend only, or also SMTP | Add SMTP alongside Resend; many self-hosters already have SMTP |
 | Invitation sign-up email check | Trust the invited address, or verify it | Verify: the invitee must open the link sent to that address (closes a known gap, see 24) |
 | Compose and containers on the control-plane host by any workspace | Allow, or restrict | Restrict to instance administrators unless they allow a workspace explicitly (closes a known gap, see 24) |
