@@ -37,26 +37,26 @@ const pill = {
         {canManage && zones.canApplyAll && (
           <div class="nz-toolbar"><Button variant="outline" data-zone-apply-all>Apply all zones</Button></div>
         )}
-        <TableWrap label="DNS zones" class="nz-settings-table nz-domain-tab-table">
-          <thead>
-            <tr>
-              <th>Zone</th>
-              <th>Status</th>
-              <th>Records</th>
-              <th>Health</th>
-              <th class="nz-col-actions">Actions</th>
+        <TableWrap label="DNS zones" class="nz-settings-table nz-domain-tab-table" cards>
+          <thead role="rowgroup">
+            <tr role="row">
+              <th role="columnheader">Zone</th>
+              <th role="columnheader">Status</th>
+              <th role="columnheader">Records</th>
+              <th role="columnheader">Health</th>
+              <th role="columnheader" class="nz-col-actions">Actions</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup">
             {zones.zones.map((zone) => (
-              <tr>
-                <td>
+              <tr role="row">
+                <td role="cell" class="nz-cards-title">
                   <span class="font-medium">{zone.name}</span>
                   <span class="nz-small nz-dim nz-block">{zone.nameservers.join(", ")}</span>
                 </td>
-                <td><StatusPill status={pill[zone.status] ?? "idle"} label={zone.statusLabel} /></td>
-                <td>{zone.records}</td>
-                <td class="nz-dim">
+                <td role="cell" class="nz-cards-state"><StatusPill status={pill[zone.status] ?? "idle"} label={zone.statusLabel} /></td>
+                <td role="cell" data-label="Records">{zone.records}</td>
+                <td role="cell" data-label="Health" class="nz-dim">
                   {zone.health}
                   {zone.error && <span class="nz-danger-text nz-block">{zone.error}</span>}
                   {zone.status === "delegation_pending" && (
@@ -66,7 +66,7 @@ const pill = {
                     </>
                   )}
                 </td>
-                <td class="nz-col-actions">
+                <td role="cell" class="nz-col-actions">
                   <span class="nz-backup-actions">
                     <Button variant="ghost" data-zone-records={zone.id} data-zone-name={zone.name}>Records</Button>
                     {canManage && <Button variant="ghost" data-zone-apply={zone.id}>Apply</Button>}

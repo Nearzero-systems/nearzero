@@ -20,24 +20,24 @@ const { defaults, canManage } = Astro.props;
   defaults.defaults.length === 0 ? (
     <EmptyState title="No environments yet" text="Each project's environments show here with where their apps' automatic hostnames come from." />
   ) : (
-    <TableWrap label="Environment defaults" class="nz-settings-table nz-domain-tab-table">
-      <thead>
-        <tr>
-          <th>Project</th>
-          <th>Environment</th>
-          <th>App hostnames from</th>
-          <th>Name prefix</th>
-          <th class="nz-col-actions">Actions</th>
+    <TableWrap label="Environment defaults" class="nz-settings-table nz-domain-tab-table" cards>
+      <thead role="rowgroup">
+        <tr role="row">
+          <th role="columnheader">Project</th>
+          <th role="columnheader">Environment</th>
+          <th role="columnheader">App hostnames from</th>
+          <th role="columnheader">Name prefix</th>
+          <th role="columnheader" class="nz-col-actions">Actions</th>
         </tr>
       </thead>
-      <tbody>
+      <tbody role="rowgroup">
         {defaults.defaults.map((row) => (
-          <tr>
-            <td>{row.projectName}</td>
-            <td>{row.environmentName}</td>
-            <td>{row.sourceLabel}{!row.saved && <span class="nz-small nz-dim"> (default)</span>}</td>
-            <td>{row.prefix ? <span class="nz-code">{row.prefix}</span> : <span class="nz-dim">—</span>}</td>
-            <td class="nz-col-actions">
+          <tr role="row">
+            <td role="cell" class="nz-cards-title">{row.projectName}</td>
+            <td role="cell" data-label="Environment">{row.environmentName}</td>
+            <td role="cell" data-label="Hostnames">{row.sourceLabel}{!row.saved && <span class="nz-small nz-dim"> (default)</span>}</td>
+            <td role="cell" data-label="Prefix">{row.prefix ? <span class="nz-code">{row.prefix}</span> : <span class="nz-dim">—</span>}</td>
+            <td role="cell" class="nz-col-actions">
               {canManage && (
                 <Button
                   variant="ghost"

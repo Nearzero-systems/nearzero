@@ -39,7 +39,7 @@ An application is one container built from a Git repository, an uploaded archive
 - **Reload** (restart without rebuilding) when running.
 - **Start** when stopped; **Stop** unless stopped or deploying.
 - **Terminal** when running (see 6.7).
-- **Visit**, or **Create URL** when there is no domain, a generated hostname is available, and the person can add domains.
+- **Visit**, or **Create URL** when there is no domain, a generated hostname is available, and the person can add domains. On a Compose app whose file doesn't say which service answers the web, it opens Add domain to pick one (10.6).
 - Each action confirms first ("Confirm action"). Success toasts name the action; errors stay until dismissed.
 - A **"Live at"** banner (address, Copy, Visit, Dismiss) shows once after Create URL or after the creation page.
 - While a deploy runs the page follows it and refreshes when it ends.

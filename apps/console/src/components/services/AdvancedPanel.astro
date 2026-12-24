@@ -124,7 +124,7 @@ const deployed = hasRunningVersion(service) ? "true" : "false";
               {mount.type === "bind" ? (
                 <label class="nz-check"><input type="checkbox" name="readOnly" checked={mount.readOnly} disabled={!edit} /><span>Read-only</span></label>
               ) : mount.type === "file" && edit ? (
-                <textarea class="nz-textarea nz-code-input" name="content" rows="2" placeholder="Leave empty to keep the stored content" aria-label="New file content"></textarea>
+                <textarea class="nz-textarea nz-code-input" name="content" rows="5" placeholder="Leave empty to keep the stored content" aria-label="New file content"></textarea>
               ) : (
                 <span></span>
               )}
@@ -160,7 +160,7 @@ const deployed = hasRunningVersion(service) ? "true" : "false";
           <input class="nz-input" name="hostPath" placeholder="/srv/files" aria-label="Host path" data-mount-for="bind" hidden />
           <input class="nz-input" name="containerPath" placeholder="/data" aria-label="Container path" />
           <label class="nz-check" data-mount-for="bind" hidden><input type="checkbox" name="readOnly" /><span>Read-only</span></label>
-          <textarea class="nz-textarea nz-code-input" name="content" rows="2" placeholder="File content" aria-label="File content" data-mount-for="file" hidden></textarea>
+          <textarea class="nz-textarea nz-code-input" name="content" rows="5" placeholder="File content" aria-label="File content" data-mount-for="file" hidden></textarea>
           <Button variant="icon" icon="trash" label="Remove mount" data-row-remove />
         </div>
       </template>

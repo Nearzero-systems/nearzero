@@ -1,0 +1,47 @@
+---
+import { VERSION } from "@nearzero/shared";
+import { GITHUB_URL, SUPPORT_EMAIL } from "../../lib/routes.ts";
+import Button from "../ui/Button.astro";
+import Dialog from "../ui/Dialog.astro";
+import Field from "../ui/Field.astro";
+
+/**
+ * Feedback (spec 50.18). Nearzero sends nothing home, so this never sends anything itself: it
+ * opens the person's email app, or a new issue on GitHub, with their words filled in, and they
+ * send it from there (client/feedback.ts).
+ */
+---
+
+<Dialog
+  id="nz-feedback"
+  title="Send feedback"
+  info="Your email app or GitHub opens with your message filled in, along with your Nearzero version, and you send it from there. This console sends nothing by itself. Issues on GitHub are public."
+>
+  <form
+    class="nz-form"
+    data-feedback-form
+    data-email={SUPPORT_EMAIL}
+    data-issues={`${GITHUB_URL}/issues/new`}
+    data-version={VERSION}
+    data-scripted
+    data-validate
+    novalidate
+  >
+    <Field
+      id="nz-feedback-message"
+      name="message"
+      as="textarea"
+      rows={6}
+      label="Your message"
+      placeholder="What went wrong, or what would make Nearzero better?"
+      maxlength={2000}
+      data-required="Write your message first."
+      autofocus
+    />
+    <div class="nz-dialog-foot">
+      <Button variant="outline" data-dialog-close>Cancel</Button>
+      <Button variant="outline" type="submit" value="github">Post on GitHub</Button>
+      <Button variant="primary" type="submit" value="email">Send by email</Button>
+    </div>
+  </form>
+</Dialog>

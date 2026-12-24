@@ -226,7 +226,7 @@ export function phoneProblems(): string[] {
 
 /**
  * Opens each on-screen menu through its button and checks it fits the window: the page's, then
- * (below 1024px) the phone navigation sheet's own (the workspace switcher and the user menu).
+ * (below 1024px) the phone navigation sheet's own, if it has any.
  */
 export async function menuProblems(page: Page): Promise<string[]> {
   const problems = await menusIn(page, null);

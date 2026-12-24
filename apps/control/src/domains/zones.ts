@@ -24,6 +24,7 @@ import type { Db } from "../db/database.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { serviceTarget } from "../projects/objects.ts";
 import { grantToCreator, refreshAccess } from "../projects/scope.ts";
+import { readAnswer } from "../runners/answer.ts";
 import { HOST_TARGET } from "../runners/hub.ts";
 import type { ControlServices } from "../services.ts";
 import { firstWorkspaceId } from "../workspaces/workspaces.ts";
@@ -681,7 +682,8 @@ async function checkZoneHealthOnce(
   if (zones.length === 0) return false;
   let health: Map<string, Health>;
   try {
-    const data = dnsStatusSchema.parse(
+    const data = readAnswer(
+      dnsStatusSchema,
       await services.runners.command(
         HOST_TARGET,
         "dns.status",

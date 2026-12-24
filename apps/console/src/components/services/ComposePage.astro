@@ -90,10 +90,9 @@ const selectedTab =
     : repoSource?.type === "git"
       ? "git"
       : "raw";
-// The original's tab names: Github, Gitlab, Bitbucket, Gitea, Git, Raw.
 const tabLabels: Record<string, string> = {
-  github: "Github",
-  gitlab: "Gitlab",
+  github: "GitHub",
+  gitlab: "GitLab",
   bitbucket: "Bitbucket",
   gitea: "Gitea",
 };
@@ -248,7 +247,7 @@ const innerServices = overview?.services ?? [];
     <div class="nz-cs-section-head">
       <div class="min-w-0">
         <h2 class="nz-cs-title" id="nz-compose-source-title">Provider</h2>
-        <p class="nz-cs-desc">Select the source of your code</p>
+        <p class="nz-cs-desc">Where the Compose file comes from</p>
       </div>
       <Button
         variant="outline"
@@ -275,7 +274,7 @@ const innerServices = overview?.services ?? [];
               name="settings.composeFile"
               label="Compose file (YAML)"
               as="textarea"
-              rows={2}
+              rows={16}
               class="nz-code-input nz-cs-yaml"
               value={file}
               spellcheck="false"

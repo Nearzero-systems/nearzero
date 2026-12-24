@@ -108,6 +108,16 @@ describe("Router files' main settings (R3-23)", () => {
     expect(listed.status).toBe(200);
     expect(listed.body.mainSettings).toBeNull();
   });
+
+  test("a runner that answers in another shape is named in plain words, not a failure", async () => {
+    const { server, runner } = await serverWithRunner();
+    runner.extraHandlers.set("router.files", async () => ({ list: [] }));
+    const listed = await owner.get(`/servers/${server.id}/router-files`);
+    expect(listed.status).toBe(503);
+    expect(listed.body.error.message).toBe(
+      "The server's runner answered in a way Nearzero doesn't know. It updates itself after an upgrade: try again in a few minutes.",
+    );
+  });
 });
 
 describe("HTTP/3 on a server's details (R3-22)", () => {

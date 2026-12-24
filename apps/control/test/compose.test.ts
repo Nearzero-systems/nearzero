@@ -313,6 +313,22 @@ describe("a failed redeploy keeps the previous stack (spec 07, 23.1)", () => {
     expect((await owner.get(`/services/${service.id}`)).body.service.status).toBe("running");
   });
 
+  test("a mistake in Nearzero itself reads as one; its own words stay in the log", async () => {
+    const service = await stack();
+    await setPassword(service.id);
+    const before = compose.deploys.length;
+    const prepare = runner.extraHandlers.get("compose.prepare");
+    runner.extraHandlers.set("compose.prepare", async () => ({}));
+    const failed = await deploy(service.id);
+    if (prepare) runner.extraHandlers.set("compose.prepare", prepare);
+    expect(failed.status).toBe("failed");
+    expect(failed.error).toBe(
+      "Something went wrong in Nearzero itself. Deploy again; if it happens again, send us this log with Feedback.",
+    );
+    expect(await logOf(failed.id)).toContain("undefined");
+    expect(compose.deploys).toHaveLength(before);
+  });
+
   test("a file Docker Compose refuses, or an image that won't pull, changes nothing", async () => {
     const { service, ids } = await running();
     compose.refuse = "services.web.ports must be a list";

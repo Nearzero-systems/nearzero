@@ -44,7 +44,7 @@ const domainPage = settingsVisibility(ctx.access).domain
   <section class="nz-card nz-about-card nz-about-facts" id="nz-about-address" aria-label="This install">
     <div class="nz-about-fact">
       <p class="nz-eyebrow">Version</p>
-      <p>{health?.version ?? VERSION}</p>
+      <p class="nz-about-fact-value">{health?.version ?? VERSION}</p>
     </div>
     <div class="nz-about-fact">
       <p class="nz-eyebrow">Server IP</p>
@@ -86,16 +86,15 @@ const domainPage = settingsVisibility(ctx.access).domain
       about?.platformDomain && (
         <div class="nz-about-fact">
           <p class="nz-eyebrow">Platform domain</p>
-          <p class="nz-code">{about.platformDomain}</p>
+          <p class="nz-about-fact-value"><span class="nz-code">{about.platformDomain}</span></p>
         </div>
       )
     }
     <div class="nz-about-fact">
       <p class="nz-eyebrow">License</p>
-      <p>
-        AGPL 3.0 ·{" "}
+      <p class="nz-about-fact-value">
         <a class="nz-text-link" href={sourceUrl(health?.version ?? VERSION)} target="_blank" rel="noopener noreferrer">
-          Source code
+          AGPL 3.0
         </a>
       </p>
     </div>

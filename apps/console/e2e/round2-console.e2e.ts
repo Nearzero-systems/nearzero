@@ -459,13 +459,161 @@ describe("the shell", () => {
     await context.close();
   }, 60_000);
 
-  test("B3-15: Support in the user menu writes to support@nearzero.dev", async () => {
+  test("B3-15: Support in the account menu writes to support@nearzero.dev", async () => {
     const context = await newContext();
     const page = await openPage(context, `/${ws}/dashboard/projects`);
     const support = page.locator(".nz-user-menu a", { hasText: "Support" }).first();
     expect(await support.getAttribute("href")).toBe("mailto:support@nearzero.dev");
     await context.close();
   }, 60_000);
+
+  test("the menu folds from its edge on every page and stays as it was left (spec 50.19)", async () => {
+    const context = await newContext({ width: 1440 });
+    const page = await openPage(context, `/${ws}/dashboard/projects`);
+    const nav = page.locator("[data-primary-nav]");
+    const width = async () => Math.round((await nav.boundingBox())?.width ?? 0);
+    const state = async (expected: string) =>
+      page.waitForFunction(
+        (value) => {
+          const menu = document.querySelector<HTMLElement>("[data-primary-nav]");
+          return menu?.dataset.state === value && !menu.hasAttribute("data-motion");
+        },
+        expected,
+        { timeout: 5000 },
+      );
+    const edge = async () => ((await nav.boundingBox())?.x ?? 0) + (await width()) - 1;
+
+    // Open at first, with a handle that is drawn: an edge line, a fill and an icon.
+    expect(await nav.getAttribute("data-state")).toBe("open");
+    const handle = page.locator(".nz-nav-handle");
+    const drawn = await handle.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { edge: style.borderTopWidth, fill: style.backgroundColor, size: element.clientWidth };
+    });
+    expect(drawn.edge).toBe("1px");
+    expect(drawn.fill).not.toBe("rgba(0, 0, 0, 0)");
+    expect(drawn.size).toBeGreaterThanOrEqual(20);
+
+    // The tip is by the handle, and says what a click does.
+    await handle.hover();
+    const tip = page.locator(".nz-hover-tip", { hasText: "Collapse sidebar" });
+    await tip.waitFor();
+    const [tipBox, handleBox] = [await tip.boundingBox(), await handle.boundingBox()];
+    expect(Math.abs((tipBox?.y ?? 0) - (handleBox?.y ?? 0))).toBeLessThan(60);
+
+    // A click anywhere on the edge folds it, near the top and near the bottom alike.
+    await page.mouse.click(await edge(), 160);
+    await state("closed");
+    expect(await width()).toBeLessThan(60);
+    await page.mouse.click(await edge(), 700);
+    await state("open");
+
+    // The keyboard does too, and the button's name follows.
+    const toggle = page.getByRole("button", { name: "Collapse sidebar" });
+    await toggle.focus();
+    await page.keyboard.press("Enter");
+    await state("closed");
+    expect(await page.getByRole("button", { name: "Expand sidebar" }).count()).toBe(1);
+
+    // Folded on every page from the first paint, and open again on every page once opened.
+    for (const path of ["servers", "settings/members", "agent", "analytics"]) {
+      await page.goto(`${base}/${ws}/dashboard/${path}`, { waitUntil: "load" });
+      expect(await nav.getAttribute("data-state"), path).toBe("closed");
+      expect(await page.locator("[data-nav-toggle]").count(), path).toBe(1);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+        path,
+      ).toBe(true);
+    }
+    await handle.click();
+    await state("open");
+    await page.goto(`${base}/${ws}/dashboard/projects`, { waitUntil: "load" });
+    expect(await nav.getAttribute("data-state")).toBe("open");
+    await context.close();
+  }, 60_000);
+
+  test("the account is by the bell; feedback, documentation and social links end the menu (spec 50.18)", async () => {
+    for (const width of [1440, 375]) {
+      const context = await newContext({ width });
+      // Nothing here may reach GitHub: the new issue's page is answered by the test.
+      await context.route("https://github.com/**", (route) =>
+        route.fulfill({ contentType: "text/html", body: "<title>New issue</title>" }),
+      );
+      const page = await openPage(context, `/${ws}/dashboard/projects`);
+      const phone = width < 1024;
+
+      // One account button, in the header, right of the bell; its menu fits the window.
+      expect(await page.locator(".nz-user-trigger").count()).toBe(1);
+      const trigger = page.locator(".nz-header .nz-user-trigger");
+      const bell = await page.locator("[data-bell-button]").boundingBox();
+      const avatar = await trigger.boundingBox();
+      expect(avatar?.x ?? 0).toBeGreaterThan((bell?.x ?? 0) + (bell?.width ?? 0));
+      await trigger.click();
+      const menu = page.locator("#nz-user-menu");
+      await menu.getByRole("menuitem", { name: "Log out" }).waitFor();
+      await page.waitForTimeout(400);
+      const box = await menu.boundingBox();
+      expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
+      expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(width);
+      expect(
+        (await menu.getByRole("menuitem").allTextContents()).map((text) => text.trim()).slice(1),
+      ).toEqual(["Settings", "Support", "Log out"]);
+      await page.keyboard.press("Escape");
+
+      // The menu's bottom.
+      if (phone) await page.getByRole("button", { name: "Open menu" }).click();
+      const foot = page.locator(phone ? "#nz-nav-sheet .nz-nav-foot" : ".nz-nav .nz-nav-foot");
+      const links = await foot.locator("a").evaluateAll((items) =>
+        items.map((item) => {
+          const link = item as HTMLAnchorElement;
+          return [
+            link.getAttribute("aria-label") ?? link.textContent?.trim(),
+            link.href,
+            link.target,
+            link.rel,
+          ].join(" ");
+        }),
+      );
+      const outside = "_blank noopener noreferrer";
+      expect(links).toContain(`Documentation https://nearzero.dev/docs ${outside}`);
+      expect(links).toContain(`Get support on Discord https://discord.gg/CmnygJepAn ${outside}`);
+      expect(links).toContain(
+        `Nearzero on GitHub https://github.com/Nearzero-systems/nearzero ${outside}`,
+      );
+
+      // Feedback: an empty message is refused; a written one goes to a new GitHub issue.
+      await foot.getByRole("button", { name: "Feedback" }).click();
+      const dialog = page.locator("#nz-feedback");
+      await dialog.waitFor();
+      if (phone) expect(await page.locator("#nz-nav-sheet[open]").count()).toBe(0);
+      const post = dialog.getByRole("button", { name: "Post on GitHub" });
+      await post.click();
+      await dialog.getByText("Write your message first.").waitFor();
+      const message = dialog.getByLabel("Your message", { exact: true });
+      await message.fill("The map is great");
+      const [issue] = await Promise.all([context.waitForEvent("page"), post.click()]);
+      const address = new URL(issue.url());
+      expect(address.pathname).toBe("/Nearzero-systems/nearzero/issues/new");
+      expect(address.searchParams.get("title")).toBe("The map is great");
+      expect(address.searchParams.get("body")).toMatch(/^The map is great\n\nNearzero \d/);
+      await issue.close();
+      await dialog.waitFor({ state: "hidden" });
+
+      // By email: the dialog closes, the words stay, and both buttons still work.
+      if (phone) {
+        expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe(
+          "Open menu",
+        );
+        await page.getByRole("button", { name: "Open menu" }).click();
+      }
+      await foot.getByRole("button", { name: "Feedback" }).click();
+      expect(await message.inputValue()).toBe("The map is great");
+      await dialog.getByRole("button", { name: "Send by email" }).click();
+      await page.locator(".nz-toast", { hasText: "support@nearzero.dev" }).waitFor();
+      expect(new URL(page.url()).pathname).toBe(`/${ws}/dashboard/projects`);
+      await context.close();
+    }
+  }, 90_000);
 
   test("B3-16: phone crumbs at 375px are not cut", async () => {
     const project = await agent.owner.call<{ project: { id: string }; environmentId: string }>(
@@ -740,7 +888,7 @@ describe("the Agent", () => {
     ).toBe(true);
   }, 60_000);
 
-  test("B3-10: a name saved on the Agent home reaches the user button at once", async () => {
+  test("B3-10: a name saved on the Agent home reaches the account button and its menu at once", async () => {
     await agent.owner.call("POST", "/workspace/members", {
       email: "admin728@example.com",
       role: "member",
@@ -750,8 +898,10 @@ describe("the Agent", () => {
     await person.call("POST", "/onboarding/name", { name: "admin" });
     const own = await newContext({ session: person.sessionToken() });
     const home = await openPage(own, `/${ws}/dashboard/agent`);
-    const trigger = home.locator(".nz-primary-nav .nz-user-trigger, .nz-user-trigger").first();
-    expect((await trigger.locator(".nz-user-name").textContent())?.trim()).toBe(
+    const trigger = home.locator(".nz-header .nz-user-trigger");
+    const head = home.locator(".nz-user-menu-head");
+    expect(await trigger.getAttribute("title")).toBe("admin728@example.com");
+    expect((await head.locator(".nz-user-name").textContent())?.trim()).toBe(
       "admin728@example.com",
     );
     const prompt = home.locator(".nz-name-prompt");
@@ -759,14 +909,17 @@ describe("the Agent", () => {
     await prompt.getByRole("button").click();
     await home.locator(".nz-greeting", { hasText: "Pat" }).waitFor({ timeout: 15_000 });
     await home.waitForFunction(
-      () => document.querySelector(".nz-user-trigger .nz-user-name")?.textContent?.trim() === "Pat",
+      () =>
+        document.querySelector(".nz-user-menu-head .nz-user-name")?.textContent?.trim() === "Pat",
       null,
       { timeout: 10_000 },
     );
-    expect((await trigger.locator(".nz-user-email").textContent())?.trim()).toBe(
+    expect((await head.locator(".nz-user-email").textContent())?.trim()).toBe(
       "admin728@example.com",
     );
+    expect(await trigger.getAttribute("title")).toBe("Pat");
     expect((await trigger.locator(".nz-avatar").textContent())?.trim()).toBe("P");
+    expect((await head.locator(".nz-avatar").textContent())?.trim()).toBe("P");
     await own.close();
   }, 120_000);
 

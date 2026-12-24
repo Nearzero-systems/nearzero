@@ -1,8 +1,8 @@
 /**
- * The shell's user button follows a name saved from inside the page (spec 19.2, B3-10): the
+ * The header's account button follows a name saved from inside the page (spec 19.2, B3-10): the
  * Agent home's "What should I call you?" form saves the first name without leaving the page, so
- * the sidebar and phone-sheet copies of the button take the new name and initials at once
- * instead of keeping the server-rendered email until a reload.
+ * the header's account button and its menu take the new name and initials at once instead of
+ * keeping the server-rendered email until a reload.
  */
 
 export interface ProfileSaved {
@@ -14,7 +14,7 @@ export interface ProfileSaved {
 
 export const PROFILE_SAVED_EVENT = "nz:profile-saved";
 
-/** What the user button shows: the real name over the email, or the email alone. */
+/** What the account menu shows: the real name over the email, or the email alone. */
 export function userButtonText(person: Pick<ProfileSaved, "email" | "name" | "hasRealName">): {
   name: string;
   email: string | null;
@@ -26,11 +26,14 @@ export function userButtonText(person: Pick<ProfileSaved, "email" | "name" | "ha
 
 function repaint(person: ProfileSaved): void {
   const text = userButtonText(person);
-  for (const trigger of document.querySelectorAll<HTMLElement>(".nz-user-trigger")) {
-    trigger.title = text.name;
-    const name = trigger.querySelector<HTMLElement>(".nz-user-name");
+  const trigger = document.querySelector<HTMLElement>(".nz-user-trigger");
+  if (trigger) trigger.title = text.name;
+  for (const place of document.querySelectorAll<HTMLElement>(
+    ".nz-user-trigger, .nz-user-menu-head",
+  )) {
+    const name = place.querySelector<HTMLElement>(".nz-user-name");
     if (name) name.textContent = text.name;
-    let email = trigger.querySelector<HTMLElement>(".nz-user-email");
+    let email = place.querySelector<HTMLElement>(".nz-user-email");
     if (text.email) {
       if (!email && name) {
         email = document.createElement("span");
@@ -42,7 +45,7 @@ function repaint(person: ProfileSaved): void {
       email?.remove();
     }
     // Initials drawn on a color follow the name; an image avatar stays as it is.
-    const avatar = trigger.querySelector<HTMLElement>("span.nz-avatar");
+    const avatar = place.querySelector<HTMLElement>("span.nz-avatar");
     if (avatar && !person.avatar.imageUrl) avatar.textContent = person.avatar.initials;
   }
 }

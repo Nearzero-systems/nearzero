@@ -26,8 +26,10 @@
  * files' addresses and content types, the link preview's absolute address, and theme-color
  * following the picker and in-app navigation.
  *
- * Usage: bun run sweep (from apps/console). SWEEP_ONLY=pages or SWEEP_ONLY=behaviors runs one
- * half. Screenshots go to test-artifacts/ (the Agent home and projects), test-artifacts/m2b/
+ * Last it presses every button of every page and every item of the menus they open (clicks.ts).
+ *
+ * Usage: bun run sweep (from apps/console). SWEEP_ONLY=pages, behaviors or clicks runs one
+ * part. Screenshots go to test-artifacts/ (the Agent home and projects), test-artifacts/m2b/
  * (sign-in, onboarding, profile with two-factor setup, Members & access and the policy dialog)
  * and test-artifacts/m2c/ (a project's Overview, the new-application page, a database page and
  * its Connection card, and the variables editor), and test-artifacts/brand/ (sign-in, the 404
@@ -40,6 +42,7 @@
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { type Browser, chromium, type Page } from "playwright";
+import { installFakeCompose } from "../../control/test/support/fake-compose.ts";
 import { brandUrlProblems, headTags } from "../test-support/brand.ts";
 import {
   connectFakeHost,
@@ -50,6 +53,7 @@ import {
 } from "../test-support/fake-runner-link.ts";
 import { shadowsMidway } from "../test-support/motion-probe.ts";
 import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
+import { clickProblems } from "./clicks.ts";
 import { controlProblems, hoverProblems, metadataProblems } from "./controls.ts";
 import { FitLog } from "./fit.ts";
 import { operationsRoutes, ownerInAcme, seedOperations } from "./operations.ts";
@@ -85,6 +89,9 @@ const fits = new FitLog(resolve(ARTIFACTS, "sweep-fit.txt"));
 // (phone.ts) for each page, leaving out contrast, controls, metadata and the server's HTML: a
 // quicker pass while working on phone layouts, with SWEEP_WIDTHS=375,768.
 const PHONE_ONLY = process.env.SWEEP_PHONE === "1";
+// The button check alone runs on the built console when there is one copied for it
+// (NEARZERO_TEST_CONSOLE_ENTRY, stack.ts): its pages load many times faster.
+const BUILT = process.env.SWEEP_ONLY === "clicks" && !!process.env.NEARZERO_TEST_CONSOLE_ENTRY;
 
 /** Who a route is loaded as: a role's session cookie, or nobody. */
 type As = "owner" | "ownerSide" | "member" | "lee" | "anon";
@@ -622,6 +629,50 @@ async function sweepAll(browser: Browser, routes: Route[]): Promise<void> {
   );
 }
 
+/** Every button of every page, pressed at desktop width in Light (spec 50.20). */
+async function clickAll(browser: Browser, routes: Route[]): Promise<void> {
+  // The component page shows errors on purpose, and the built console leaves it out.
+  const queue = routes.filter(
+    (route) => route.status === undefined && !route.path.startsWith("/dev/"),
+  );
+  const first = queue[0];
+  let pressed = 0;
+  await Promise.all(
+    Array.from({ length: Number(process.env.SWEEP_WORKERS) || 6 }, async () => {
+      for (let route = queue.shift(); route; route = queue.shift()) {
+        const { path, as, live } = route;
+        const context = await newContext(
+          browser,
+          "light",
+          { width: 1440, height: 900 },
+          cookiesFor(route),
+        );
+        // Nothing here may leave the machine: outside addresses get an empty page.
+        await context.route(
+          (url) => url.origin !== new URL(BASE).origin,
+          (request) => request.fulfill({ contentType: "text/html", body: "" }),
+        );
+        const page = await context.newPage();
+        const load = async () => {
+          await page.goto(`${BASE}${path}`, {
+            waitUntil: live || BUILT ? "load" : "networkidle",
+          });
+          await page.waitForTimeout(live ? 300 : 100);
+        };
+        try {
+          const result = await clickProblems(page, load, route === first);
+          pressed += result.pressed;
+          for (const problem of new Set(result.problems)) fail(`${path} as ${as}`, problem);
+        } catch (error) {
+          fail(`${path} as ${as}`, error instanceof Error ? error.message : String(error));
+        }
+        await context.close();
+      }
+    }),
+  );
+  notes.push(`ok   pressed ${pressed} buttons and menu items`);
+}
+
 async function warm(browser: Browser, routes: Route[]): Promise<void> {
   // Warm the dev server (server compiles and the browser's first module requests) so they
   // don't count against page loads.
@@ -929,7 +980,7 @@ async function behaviors(browser: Browser, people: People): Promise<void> {
     "the theme picker applies at once, survives navigation and reload, and reaches the public pages",
     async () => {
       const { context, page } = await open("dusk", 1440, `${W}/agent`);
-      await page.locator(".nz-nav .nz-user-trigger").click();
+      await page.locator(".nz-user-trigger").click();
       await page.locator("#nz-user-menu input[value='light']").check();
       expect((await page.getAttribute("html", "data-theme")) === "light", "not applied at once");
       await page.keyboard.press("Escape");
@@ -977,7 +1028,7 @@ async function behaviors(browser: Browser, people: People): Promise<void> {
           return `${tags.length}:${tags[0]?.content ?? ""}`;
         });
       expect((await color()) === "1:#000000", `Dark started with ${await color()}`);
-      await page.locator(".nz-nav .nz-user-trigger").click();
+      await page.locator(".nz-user-trigger").click();
       await page.locator("#nz-user-menu input[value='dusk']").check();
       expect((await color()) === "1:#000000", `picking Dusk left ${await color()}`);
       await page.keyboard.press("Escape");
@@ -987,7 +1038,7 @@ async function behaviors(browser: Browser, people: People): Promise<void> {
       expect((await color()) === "1:#000000", `after in-app navigation: ${await color()}`);
       const title = await page.title();
       expect(title === "Projects · Nearzero", `the swapped-in page's title was "${title}"`);
-      await page.locator(".nz-nav .nz-user-trigger").click();
+      await page.locator(".nz-user-trigger").click();
       await page.locator("#nz-user-menu input[value='light']").check();
       expect((await color()) === "1:#f3f4f6", `picking Light left ${await color()}`);
       await page.keyboard.press("Escape");
@@ -1647,7 +1698,7 @@ async function main(): Promise<void> {
   let host: FakeHost | null = null;
   let server: FakeServer | null = null;
   const stack: Stack = await startStack({
-    console: "dev",
+    console: BUILT ? "built" : "dev",
     label: "sweep",
     controlPort,
     consolePort,
@@ -1670,7 +1721,7 @@ async function main(): Promise<void> {
     const stepOne: Route[] = [
       { path: "/onboarding/workspace", as: "owner", shot: "m2b/onboarding" },
     ];
-    if (only !== "behaviors") {
+    if (!only || only === "pages") {
       await warm(browser, stepOne);
       await sweepAll(browser, stepOne);
     }
@@ -1687,7 +1738,7 @@ async function main(): Promise<void> {
       { path: "/onboarding/ready", as: "owner", shot: "setup/ready" },
       { path: "/onboarding/welcome", as: "member" },
     ];
-    if (only !== "behaviors") {
+    if (!only || only === "pages") {
       await warm(browser, stepTwo);
       await sweepAll(browser, stepTwo);
     }
@@ -1708,6 +1759,8 @@ async function main(): Promise<void> {
     server = noOps
       ? null
       : await joinFakeServer(stack.controlUrl, await ownerInAcme(BASE), people.projects.server);
+    // Its Docker Compose: the pages' buttons can deploy a stack for real.
+    if (server) installFakeCompose(server.runner);
     const operations = server ? await seedOperations(BASE, people.projects, server) : null;
     // SWEEP_OPS_ONLY=1 sweeps only the operations pages (deploys, domains, servers, About).
     const opsRoutes = operations
@@ -1725,9 +1778,10 @@ async function main(): Promise<void> {
     const routes = all.filter(
       (route) => words.length === 0 || words.some((word) => route.path.includes(word)),
     );
-    await warm(browser, routes);
-    if (only !== "behaviors") await sweepAll(browser, routes);
-    if (only !== "pages") await behaviors(browser, people);
+    if (!BUILT) await warm(browser, routes);
+    if (!only || only === "pages") await sweepAll(browser, routes);
+    if (!only || only === "behaviors") await behaviors(browser, people);
+    if (!only || only === "clicks") await clickAll(browser, routes);
   } finally {
     await browser.close();
     server?.runner.releaseBuilds();

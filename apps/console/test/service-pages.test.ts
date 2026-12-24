@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { sourceUrl } from "../src/lib/routes.ts";
 import { SAMPLE_SCREENSHOT, screenshotOf, screenshotUrl } from "../src/lib/screenshots.ts";
 
 /** Service pages, previews and the services list, redesigned (spec 42). */
@@ -145,15 +146,13 @@ describe("the Services page (spec 42.5)", () => {
   });
 });
 
-describe("Source code (spec 42.6)", () => {
+describe("The license (spec 42.6, 50.6)", () => {
   test("Settings links the release's source; the account menu doesn't (spec 50.6)", () => {
-    expect(read("lib/routes.ts")).toContain(
-      "https://github.com/Nearzero-systems/nearzero/tree/v${encodeURIComponent(version)}",
-    );
+    expect(sourceUrl("1.4.7")).toBe("https://github.com/Nearzero-systems/nearzero/tree/v1.4.7");
     expect(read("components/shell/UserMenu.astro")).not.toContain("sourceUrl");
     const about = read("pages/[workspace]/dashboard/settings/index.astro");
-    expect(about).toContain("AGPL 3.0");
-    expect(about).toContain("sourceUrl(");
+    expect(about).toMatch(/href=\{sourceUrl\([^>]*>\s*AGPL 3\.0\s*<\/a>/);
+    expect(about).not.toContain("Source code");
   });
 });
 

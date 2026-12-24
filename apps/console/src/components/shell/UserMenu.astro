@@ -1,26 +1,24 @@
 ---
 import type { Viewer, WorkspaceSummary } from "../../lib/data/index.ts";
-import { DOCS_URL, dashboardPath, SUPPORT_URL, settingsPath } from "../../lib/routes.ts";
+import { dashboardPath, SUPPORT_URL, settingsPath } from "../../lib/routes.ts";
 import Avatar from "../ui/Avatar.astro";
-import Icon from "../ui/Icon.astro";
 import Menu from "../ui/Menu.astro";
 import MenuItem from "../ui/MenuItem.astro";
 import ThemePicker from "./ThemePicker.astro";
 
 /**
- * The user button at the bottom of the sidebar and its menu, opening upward (spec 21.6, 21.10):
- * "My Account" with the email (it opens Profile), the theme picker, Settings, Documentation,
- * Support and Log out in red. The menu is as wide as the sidebar's items. The release's source
- * (AGPL 3.0 section 13, spec 41) is linked from Settings → About (spec 50.6).
+ * The account button at the header's right end, beside the bell, and its menu (spec 50.18): the
+ * person's avatar; then their avatar, name and email (it opens Profile), the theme picker,
+ * Settings, Support and Log out in red. The button is the avatar alone at every width; its tip
+ * says who is signed in. Documentation is at the bottom of the menu (NavFoot.astro). The
+ * release's source (AGPL 3.0 section 13, spec 41) is linked from Settings → About (spec 50.6).
  */
 interface Props {
   viewer: Viewer;
   workspace: WorkspaceSummary;
-  /** The menu's id; the phone sheet renders its own copy inside its dialog. */
-  id: string;
 }
 
-const { viewer, workspace, id } = Astro.props;
+const { viewer, workspace } = Astro.props;
 const realName = viewer.hasRealName;
 const displayName = realName ? viewer.name : viewer.email;
 ---
@@ -28,30 +26,28 @@ const displayName = realName ? viewer.name : viewer.email;
 <button
   type="button"
   class="nz-user-trigger"
-  popovertarget={id}
+  popovertarget="nz-user-menu"
   aria-haspopup="menu"
   aria-expanded="false"
+  aria-label="Account"
   title={displayName}
 >
   <Avatar avatar={viewer.avatar} />
-  <span class="nz-user-text">
-    <span class="nz-user-name">{displayName}</span>
-    {realName && <span class="nz-user-email">{viewer.email}</span>}
-  </span>
-  <Icon name="chevron-down" class="nz-user-chevron" />
 </button>
-<Menu id={id} label="Account" placement="top-start" class="nz-user-menu" moonlit data-gap="8">
+<Menu id="nz-user-menu" label="Account" placement="bottom-end" class="nz-user-menu" moonlit data-gap="8">
   <a href={dashboardPath(workspace.slug, "profile")} class="nz-user-menu-head" role="menuitem">
-    <p class="nz-user-menu-title">My Account</p>
-    <p class="nz-user-menu-email nz-truncate">{viewer.email}</p>
+    <Avatar avatar={viewer.avatar} />
+    <span class="nz-user-text">
+      <span class="nz-user-name">{displayName}</span>
+      {realName && <span class="nz-user-email">{viewer.email}</span>}
+    </span>
   </a>
   <div class="nz-user-menu-theme">
-    <ThemePicker name={`${id}-theme`} />
+    <ThemePicker name="nz-user-menu-theme" />
   </div>
   <hr class="nz-menu-sep" />
   <div class="nz-user-menu-items">
     <MenuItem href={settingsPath(workspace.slug)}>Settings</MenuItem>
-    <MenuItem href={DOCS_URL} target="_blank">Documentation</MenuItem>
     <MenuItem href={SUPPORT_URL}>Support</MenuItem>
   </div>
   <hr class="nz-menu-sep" />

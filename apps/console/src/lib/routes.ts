@@ -4,16 +4,30 @@ import type { Capability } from "@nearzero/shared/browser";
  * Console addresses. Every dashboard page lives under /<workspace-slug>/dashboard/... (spec 4.4).
  */
 
-/** Documentation and Support open outside the console (spec 21.6). */
+/** Documentation, Support and the places Nearzero is on open outside the console (spec 50.18). */
 export const DOCS_URL = "https://nearzero.dev/docs";
-export const SUPPORT_URL = "mailto:support@nearzero.dev";
+export const SUPPORT_EMAIL = "support@nearzero.dev";
+export const SUPPORT_URL = `mailto:${SUPPORT_EMAIL}`;
+export const DISCORD_URL = "https://discord.gg/CmnygJepAn";
+export const GITHUB_URL = "https://github.com/Nearzero-systems/nearzero";
+/** Nearzero's profile on X. Its icon shows in the menu once there is an address. */
+export const X_URL: string | null = null;
+
+/** The icons at the menu's bottom, in order; one without an address is left out. */
+export function socialLinks(): { icon: "discord" | "x" | "github"; label: string; href: string }[] {
+  return [
+    { icon: "discord" as const, label: "Get support on Discord", href: DISCORD_URL },
+    { icon: "x" as const, label: "Nearzero on X", href: X_URL },
+    { icon: "github" as const, label: "Nearzero on GitHub", href: GITHUB_URL },
+  ].flatMap(({ icon, label, href }) => (href ? [{ icon, label, href }] : []));
+}
 
 /**
  * Nearzero's source at a release (spec 41): AGPL 3.0 section 13 offers it to everyone who uses
- * the console, so the account menu and Settings → About link to it.
+ * the console, so Settings → About links to it.
  */
 export function sourceUrl(version: string): string {
-  return `https://github.com/Nearzero-systems/nearzero/tree/v${encodeURIComponent(version)}`;
+  return `${GITHUB_URL}/tree/v${encodeURIComponent(version)}`;
 }
 
 export const PROJECT_SECTIONS = ["overview", "services", "logs", "variables"] as const;

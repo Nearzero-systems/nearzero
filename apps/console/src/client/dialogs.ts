@@ -185,8 +185,12 @@ export function initDialogs(): void {
         event.preventDefault();
         // A menu item that opens a dialog closes its menu first.
         trigger.closest<HTMLElement>("[popover]")?.hidePopover();
+        // So does the phone menu; focus then returns to the button that opened the menu.
+        const menu = trigger.closest<HTMLDialogElement>("dialog[data-sheet][open]");
+        const opener = (menu && openers.get(menu)) ?? trigger;
+        menu?.close();
         fill(dialog, trigger.dataset.dialogFill);
-        openDialog(dialog, trigger);
+        openDialog(dialog, opener);
       }
       return;
     }

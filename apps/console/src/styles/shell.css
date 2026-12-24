@@ -58,11 +58,12 @@
     height: 40px;
   }
 
+  /* The gap keeps the bell's count off the avatar. */
   .nz-header-right {
     display: flex;
     align-items: center;
     align-self: flex-start;
-    gap: 4px;
+    gap: 10px;
     flex: none;
     height: 40px;
   }
@@ -413,23 +414,69 @@
     font-weight: 500;
   }
 
-  .nz-nav-foot {
-    padding: 8px;
+  /* Feedback opens a dialog, so it is a button; it looks like the links beside it. */
+  button.nz-nav-item {
+    width: 100%;
+    border: 0;
+    background: transparent;
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
   }
 
-  /* The user button: a 28px rounded-square avatar, name, email, a chevron; 4px by 8px. */
-  .nz-user-trigger {
+  button.nz-nav-item:hover {
+    background: var(--nz-hover);
+  }
+
+  /* The menu's bottom (spec 50.18): Feedback, Documentation, then the social bar, as wide as the
+     rows above it. */
+  .nz-nav-foot {
+    flex: none;
+    padding: 8px;
+    border-top: 1px solid var(--nz-line);
+  }
+
+  .nz-nav-social {
     display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    padding: 4px 8px;
+    overflow: hidden;
+    margin-top: 8px;
+    border: 1px solid var(--nz-line);
+    border-radius: 6px;
+  }
+
+  .nz-social-link {
+    display: grid;
+    flex: 1;
+    place-items: center;
+    height: 28px;
+    border: 0 solid var(--nz-line);
+    color: var(--nz-text-dim);
+  }
+
+  .nz-social-link + .nz-social-link {
+    border-left-width: 1px;
+  }
+
+  .nz-social-link:hover {
+    background: var(--nz-hover);
+    color: var(--nz-text);
+  }
+
+  .nz-social-link:focus-visible {
+    outline-offset: -2px;
+  }
+
+  /* The account button at the header's right end: a 24px avatar in the bell's 28px box. */
+  .nz-user-trigger {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    flex: none;
+    padding: 0;
     border: 0;
     border-radius: 6px;
     background: transparent;
-    color: var(--nz-text);
-    font: inherit;
-    text-align: left;
     cursor: pointer;
   }
 
@@ -439,8 +486,8 @@
   }
 
   .nz-user-trigger .nz-avatar {
-    width: 28px;
-    height: 28px;
+    width: 24px;
+    height: 24px;
   }
 
   .nz-user-text {
@@ -459,54 +506,82 @@
   .nz-user-name {
     font-size: 12px;
     line-height: 16px;
+    font-weight: 500;
   }
 
   .nz-user-email {
     color: var(--nz-text-faint);
-    font-size: 10px;
-    line-height: 14px;
+    font-size: 11px;
+    line-height: 16px;
   }
 
-  .nz-user-chevron {
-    width: 14px;
-    height: 14px;
-    flex: none;
-    color: var(--nz-text-faint);
-    transition: transform 120ms ease;
-  }
-
-  .nz-user-trigger[aria-expanded="true"] .nz-user-chevron {
-    transform: rotate(180deg);
-  }
-
-  /* The collapse control on rail pages: a 20px icon button on the sidebar's right edge, with no
-     border or fill (spec 21.9a, 21.13). */
+  /* Folding the sidebar (spec 50.19): its whole right edge is the button, 13px wide over the
+     hairline, which turns blue under the pointer. The handle halfway down is what shows it. */
   .nz-nav-collapse {
     position: absolute;
-    top: 50%;
-    right: -11px;
+    top: 0;
+    right: -7px;
+    bottom: 0;
     z-index: 6;
-    display: grid;
-    place-items: center;
-    width: 20px;
-    height: 20px;
+    width: 13px;
     padding: 0;
     border: 0;
-    border-radius: 6px;
     background: transparent;
-    color: var(--nz-text-faint);
-    transform: translateY(-50%);
     cursor: pointer;
   }
 
-  .nz-nav-collapse:hover {
+  .nz-nav-collapse::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 6px;
+    width: 1px;
+    background: var(--nz-accent);
+    opacity: 0;
+    transition: opacity 120ms ease-out;
+  }
+
+  .nz-nav-handle {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border: 1px solid var(--nz-line-strong);
+    border-radius: 6px;
+    background: var(--nz-raised);
+    color: var(--nz-text-dim);
+    transform: translate(-50%, -50%);
+    transition:
+      color 120ms ease-out,
+      border-color 120ms ease-out;
+  }
+
+  .nz-nav-handle svg {
+    width: 14px;
+    height: 14px;
+    stroke-width: 2;
+  }
+
+  .nz-nav-collapse:hover::before {
+    opacity: 1;
+  }
+
+  .nz-nav-collapse:hover .nz-nav-handle {
+    border-color: var(--nz-accent);
     color: var(--nz-text);
   }
 
-  .nz-nav-collapse svg {
-    width: 10px;
-    height: 14px;
-    stroke-width: 2;
+  .nz-nav-collapse:focus-visible {
+    outline: none;
+  }
+
+  .nz-nav-collapse:focus-visible:not([data-quiet-focus]) .nz-nav-handle {
+    outline: 2px solid var(--nz-focus-ring);
+    outline-offset: 1px;
   }
 
   .nz-nav[data-state="closed"] .nz-nav-collapse svg {
@@ -529,9 +604,7 @@
     padding: 4px 8px;
   }
 
-  .nz-nav[data-state="closed"] .nz-nav-label,
-  .nz-nav[data-state="closed"] .nz-user-text,
-  .nz-nav[data-state="closed"] .nz-user-chevron {
+  .nz-nav[data-state="closed"] .nz-nav-label {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -549,13 +622,20 @@
   }
 
   .nz-nav[data-state="closed"] .nz-nav-foot {
-    padding: 8px 12px;
+    padding: 8px 10px;
   }
 
-  .nz-nav[data-state="closed"] .nz-user-trigger {
-    justify-content: center;
-    min-height: 28px;
-    padding: 0;
+  .nz-nav[data-state="closed"] .nz-nav-social {
+    flex-direction: column;
+    width: 32px;
+  }
+
+  .nz-nav[data-state="closed"] .nz-social-link {
+    flex: none;
+  }
+
+  .nz-nav[data-state="closed"] .nz-social-link + .nz-social-link {
+    border-width: 1px 0 0;
   }
 
   /* ---------- Theme picker: three equal parts, an icon and a word each ---------- */
@@ -619,7 +699,7 @@
     outline-offset: -2px;
   }
 
-  /* ---------- User menu: as wide as the sidebar's items, opening upward ---------- */
+  /* ---------- Account menu ---------- */
   .nz-pop.nz-user-menu {
     width: 256px;
     max-width: calc(100vw - 16px);
@@ -627,25 +707,15 @@
   }
 
   .nz-user-menu-head {
-    display: block;
-    padding: 8px 12px 6px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
     color: var(--nz-text);
   }
 
   .nz-user-menu-head:hover {
     background: var(--nz-hover);
-  }
-
-  .nz-user-menu-title {
-    font-size: 12px;
-    line-height: 16px;
-    font-weight: 500;
-  }
-
-  .nz-user-menu-email {
-    color: var(--nz-text-faint);
-    font-size: 11px;
-    line-height: 16px;
   }
 
   .nz-user-menu-theme {
@@ -706,10 +776,6 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: 8px;
-  }
-
-  .nz-sheet-foot {
     padding: 8px;
   }
 

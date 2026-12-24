@@ -12,6 +12,7 @@ import {
   SHOWCASE_SCENES,
 } from "../../lib/auth-showcase.ts";
 import type { IconName } from "../../lib/icons.ts";
+import { socialLinks } from "../../lib/routes.ts";
 import { skyStars } from "../../lib/sky.ts";
 import Icon from "../ui/Icon.astro";
 
@@ -67,6 +68,7 @@ const sessionRows = [...scenes].reverse();
         <span class="nz-show-sep">/</span>
         <span class="nz-show-crumb">Acme <Icon name="chevrons-up-down" size={14} /></span>
         <span class="nz-show-bell"><Icon name="bell" size={16} /><span class="nz-show-badge">1</span></span>
+        <span class="nz-show-avatar">ML</span>
       </div>
 
       <div class="nz-show-rail">
@@ -77,8 +79,14 @@ const sessionRows = [...scenes].reverse();
         {infrastructure.map((icon) => (
           <span class="nz-show-rail-item"><Icon name={icon} size={16} /></span>
         ))}
-        <span class="nz-show-avatar">ML</span>
-        <span class="nz-show-collapse"><Icon name="chevron-right" size={16} /></span>
+        <span class="nz-show-rail-foot">
+          <span class="nz-show-rail-item"><Icon name="feedback" size={16} /></span>
+          <span class="nz-show-rail-item"><Icon name="docs" size={16} /></span>
+          <span class="nz-show-social">
+            {socialLinks().map(({ icon }) => <span><Icon name={icon} size={16} /></span>)}
+          </span>
+        </span>
+        <span class="nz-show-collapse"><Icon name="chevron-right" size={14} /></span>
       </div>
 
       <div class="nz-show-sessions">

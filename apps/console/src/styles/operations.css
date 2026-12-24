@@ -1226,6 +1226,12 @@
     align-self: center;
   }
 
+  /* Beside a file's tall content box, its type and note stay on the first line. */
+  .nz-edit-row--mount:has(> textarea:not([hidden])) > :is(.nz-badge, .nz-dim) {
+    align-self: start;
+    margin-top: 4px;
+  }
+
   /* Each field keeps its column whatever the mount's type, under its name in the head. */
   @media (min-width: 640px) {
     .nz-edit-row--mount > * {
@@ -1719,10 +1725,12 @@
     min-width: 0;
   }
 
+  /* As tall as a button, so the values share one line whether or not one stands beside them. */
   .nz-about-fact-value {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
+    min-height: 26px;
     gap: 4px 8px;
     min-width: 0;
   }

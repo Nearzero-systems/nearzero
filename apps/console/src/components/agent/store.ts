@@ -741,7 +741,7 @@ export class AgentStore {
       greeting: greetingFor(home, new Date().getHours(), variant),
       viewerName: name,
     });
-    // The shell's user button shows the new name too (B3-10).
+    // The header's account button shows the new name too (B3-10).
     if (saved?.person) announceProfileSaved(saved.person);
     return null;
   }

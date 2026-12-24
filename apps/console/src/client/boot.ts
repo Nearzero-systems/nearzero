@@ -20,6 +20,7 @@ import { initDeployButtons } from "./deploys.ts";
 import { initDialogs, openMarkedDialogs } from "./dialogs.ts";
 import { initAddDomain } from "./domains.ts";
 import { initEnvironmentDialogs } from "./environments.ts";
+import { initFeedback } from "./feedback.ts";
 import { initFirewall } from "./firewall.ts";
 import { initForms } from "./forms.ts";
 import { initGitImport } from "./git-import.ts";
@@ -128,6 +129,7 @@ function boot(): void {
   initProfile();
   initTwoFactor();
   initUserButton();
+  initFeedback();
   initMembers();
   initSettingsPages();
   initRouterFiles();

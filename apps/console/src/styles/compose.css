@@ -305,7 +305,7 @@
     margin-top: 6px;
   }
 
-  /* The YAML box: grey, two lines (its rows), scrolling inside. */
+  /* The YAML box: grey, as tall as its rows, scrolling inside (spec 50.3). */
   .nz-textarea.nz-cs-yaml {
     border-color: var(--nz-line);
     background: var(--nz-field-filled);

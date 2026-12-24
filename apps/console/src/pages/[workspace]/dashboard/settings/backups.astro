@@ -80,20 +80,20 @@ const savedOn = (iso: string) =>
             {can.manage && <Button variant="primary" data-destination-open="add">Add destination</Button>}
           </EmptyState>
         ) : (
-          <TableWrap label="Backup destinations" class="nz-settings-table">
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Provider</th>
-                <th>Bucket</th>
-                <th>Endpoint</th>
-                <th class="nz-col-actions">Actions</th>
+          <TableWrap label="Backup destinations" class="nz-settings-table" cards>
+            <thead role="rowgroup">
+              <tr role="row">
+                <th role="columnheader">Name</th>
+                <th role="columnheader">Provider</th>
+                <th role="columnheader">Bucket</th>
+                <th role="columnheader">Endpoint</th>
+                <th role="columnheader" class="nz-col-actions">Actions</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {list.destinations.map((destination) => (
-                <tr data-destination-row={destination.id}>
-                  <td>
+                <tr role="row" data-destination-row={destination.id}>
+                  <td role="cell" class="nz-cards-title">
                     <p
                       class="font-medium nz-truncate"
                       title={[
@@ -108,17 +108,17 @@ const savedOn = (iso: string) =>
                       {destination.name}
                     </p>
                   </td>
-                  <td class="nz-dim">{destination.providerLabel}</td>
-                  <td>
+                  <td role="cell" data-label="Provider" class="nz-dim">{destination.providerLabel}</td>
+                  <td role="cell" data-label="Bucket">
                     <code class="nz-code nz-dim">{destination.bucket}</code>
                   </td>
-                  <td class="nz-backup-endpoint">
+                  <td role="cell" data-label="Endpoint" class="nz-backup-endpoint">
                     <span class="nz-truncate nz-code nz-dim">{destination.endpoint}</span>
                     {!destination.keys.readable && (
                       <span class="nz-small nz-inline-error">The keys can't be read any more. Edit it and paste them again.</span>
                     )}
                   </td>
-                  <td class="nz-cell-actions">
+                  <td role="cell" class="nz-cell-actions">
                     <div class="nz-backup-actions">
                       <Button variant="ghost" data-destination-test={destination.id} data-destination-name={destination.name}>
                         Test

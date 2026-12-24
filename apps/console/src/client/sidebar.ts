@@ -10,12 +10,13 @@ import { NAV_COOKIE, NAV_COOKIE_MAX_AGE, type NavState, parseNavState } from "..
 import { writeCookie } from "./cookies.ts";
 
 /**
- * The primary sidebar on rail pages opens and closes from its toggle; the choice is saved in a
- * cookie so every rail page renders it the same way on first paint (spec 21.6).
+ * The primary sidebar folds to its rail and opens again from its right edge, on every page; the
+ * choice is saved in a cookie so every page renders it the same way on first paint (spec 21.6,
+ * 50.19).
  *
  * Its width animates over 200ms (spec 21.7) and the content beside it follows, since it is laid
- * out next to it. The rail and the open sidebar place their icons, the group label and the user
- * button differently, so those parts slide from where they were to where they will be with
+ * out next to it. The rail and the open sidebar place their icons, the group label and the social
+ * icons differently, so those parts slide from where they were to where they will be with
  * transforms (measured before and after the change), while the labels fade out first or back in
  * last (styles/motion.css). A click midway starts from wherever everything is drawn, so nothing
  * jumps and nothing queues.
@@ -25,8 +26,7 @@ import { writeCookie } from "./cookies.ts";
  * menu), the new page starts as the old one looked and moves into place the same way.
  */
 
-const MOVERS =
-  ".nz-nav-item, .nz-nav-group, .nz-nav-foot .nz-avatar, .nz-nav-foot .nz-user-text, .nz-nav-foot .nz-user-chevron";
+const MOVERS = ".nz-nav-item, .nz-nav-group, .nz-social-link > svg";
 
 function shown(element: Element): boolean {
   return element.getClientRects().length > 0;
@@ -68,7 +68,8 @@ function labelToggle(toggle: Element, state: NavState): void {
   const label = state === "open" ? "Collapse sidebar" : "Expand sidebar";
   toggle.setAttribute("aria-expanded", state === "open" ? "true" : "false");
   toggle.setAttribute("aria-label", label);
-  toggle.setAttribute("title", label);
+  // The tip belongs to the handle, so it shows beside it and not at the end of the long edge.
+  toggle.querySelector(".nz-nav-handle")?.setAttribute("title", label);
 }
 
 // ---- In-app navigation: the shell moves from the old page's shape to the new one's

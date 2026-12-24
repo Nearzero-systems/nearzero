@@ -1,17 +1,18 @@
 ---
+import FeedbackDialog from "../components/shell/FeedbackDialog.astro";
 import Header, { type Crumbs } from "../components/shell/Header.astro";
 import NavSheet from "../components/shell/NavSheet.astro";
 import type { NavKey } from "../components/shell/nav-items.ts";
 import PrimaryNav from "../components/shell/PrimaryNav.astro";
 import WorkspaceDialogs from "../components/shell/WorkspaceDialogs.astro";
-import { NAV_COOKIE, type RailPage, resolveNavState } from "../lib/nav-state.ts";
+import { NAV_COOKIE, type NavPage, resolveNavState } from "../lib/nav-state.ts";
 import type { DashboardContext } from "../lib/page.ts";
 import { DEFAULT_DESCRIPTION, SECTION_DESCRIPTIONS } from "../lib/page-meta.ts";
 import Document from "./Document.astro";
 
 /**
- * The dashboard shell (spec 21.6, 21.10): the header, the primary sidebar (or the rail on the
- * Agent and project pages), an optional secondary column, and the content on an opaque panel.
+ * The dashboard shell (spec 21.6, 21.10): the header, the primary sidebar, open or folded to its
+ * rail (spec 50.19), an optional secondary column, and the content on an opaque panel.
  * Pages build their content from strips (PageHead, Toolbar, ListFoot) and a padded body. Below
  * 1024px the sidebar and rail give way to one navigation sheet (spec 21.8).
  */
@@ -20,8 +21,8 @@ interface Props {
   title: string;
   /** The current sidebar item, if the page has one. */
   active?: NavKey;
-  /** Agent and project pages: the sidebar can collapse to a rail. */
-  rail?: RailPage;
+  /** The kind of page: a project's pages start with the sidebar folded. */
+  kind?: NavPage;
   /**
    * The rail only, with no button to open it (the new-application page, spec 32.37): a focused
    * page keeps its room for the form, whatever the sidebar is on other pages.
@@ -40,20 +41,16 @@ const {
   ctx,
   title,
   active,
-  rail,
+  kind = "other",
   railOnly = false,
   crumbs,
   plainCrumbs = false,
   padded = true,
   description,
 } = Astro.props;
-const { data, viewer, workspace } = ctx;
+const { data, workspace } = ctx;
 const deployments = await data.recent();
-const railState = railOnly
-  ? "closed"
-  : rail
-    ? resolveNavState(Astro.cookies.get(NAV_COOKIE)?.value, rail)
-    : undefined;
+const navState = railOnly ? "closed" : resolveNavState(Astro.cookies.get(NAV_COOKIE)?.value, kind);
 // Sidebar items with nothing in them for this person are left out (R3-31, spec 32.13).
 const can = ctx.access.can;
 const shown = {
@@ -75,15 +72,14 @@ const shown = {
     <Header ctx={ctx} crumbs={crumbs} deployments={deployments} plainCrumbs={plainCrumbs} />
     <div class="nz-frame">
       <PrimaryNav
-        viewer={viewer}
-        workspace={workspace}
+        workspace={workspace.slug}
         active={active}
-        railState={railState}
+        state={navState}
         toggle={!railOnly}
         shown={shown}
       />
       <slot name="secondary" />
-      <main id="main" class:list={["nz-main", rail === "agent" && "nz-main--agent"]}>
+      <main id="main" class:list={["nz-main", kind === "agent" && "nz-main--agent"]}>
         <slot name="subnav" />
         {
           padded ? (
@@ -99,7 +95,8 @@ const shown = {
       </main>
     </div>
   </div>
-  <NavSheet viewer={viewer} workspace={workspace} active={active} shown={shown} />
+  <NavSheet workspace={workspace.slug} active={active} shown={shown} />
   <WorkspaceDialogs ctx={ctx} />
+  <FeedbackDialog />
   <slot name="dialogs" />
 </Document>

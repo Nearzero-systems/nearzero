@@ -16,6 +16,7 @@ The owner's requests after company sign-in: every page should make sense to some
 ## 50.3 Text boxes keep their size
 
 - No text box has a resize handle. It keeps its size and scrolls. The Agent's box still grows with what is typed.
+- So each box is as tall as what goes in it needs: a Compose file shows sixteen lines, a mounted file's content five.
 
 ## 50.4 Sections that start closed
 
@@ -31,7 +32,7 @@ The owner's requests after company sign-in: every page should make sense to some
 ## 50.6 The account menu
 
 - The theme picker is one bordered control of three parts split by hairlines. A part takes a soft fill on hover, and the chosen one the brand's fill.
-- "Source code" left the menu. The release's source stays linked from **Settings → About**, which AGPL 3.0 section 13 asks for ([41](41-agpl-license.md)).
+- "Source code" left the menu, and then the console (owner's request, 2026-12-24). In **Settings → About** the license itself, "AGPL 3.0", links to the release, which AGPL 3.0 section 13 asks for ([41](41-agpl-license.md)).
 
 ## 50.7 Previews
 
@@ -69,7 +70,7 @@ The owner's requests after company sign-in: every page should make sense to some
 
 ## 50.13 Order, names and duplicates
 
-- **Settings** opens from the account menu at the bottom of the sidebar only. It is not an item of the main menu (owner's decision, 2026-12-24).
+- **Settings** opens from the account menu only (50.18). It is not an item of the main menu (owner's decision, 2026-12-24).
 - The rows of the Settings menu are as wide as the main menu's, 8px from each edge, so their text starts under the menu's title.
 - Settings → Channels is now **Settings → Notifications**, with **Add channel**.
 - Buttons are in sentence case and name what they add: "Create project", "Add new", "Add server", "Add SSH key".
@@ -113,9 +114,45 @@ The owner asked for the serif titles of Dusk to be in the font of nearzero.dev, 
 - The brand word stays in Space Grotesk. Names on cards, menus, labels and text keep the interface font.
 - Instrument Serif isn't shipped any more.
 
+## 50.18 The account at the top, help at the bottom (owner's request, 2026-12-24)
+
+- **The account button** is at the header's right end, beside the bell, on every page and at every width. It is the person's avatar alone, and its tip says who is signed in. It is no longer at the bottom of the sidebar, the rail or the phone menu.
+- **Its menu** opens under it: the avatar, name and email, which lead to Profile; the theme picker; Settings; Support; and Log out. It grows from the avatar over 200ms, its parts following one after the other, and closes in 100ms like every menu. Under reduced motion it is there at once.
+- **The bottom of the menu** (sidebar, rail and phone menu alike), under a hairline: **Feedback**, **Documentation**, then one bordered bar as wide as the rows, in equal parts like the theme picker, with a centred icon for each place Nearzero is on: Discord (support), X and GitHub. A part takes a soft fill on hover, and its tip names it. An icon shows only when its address is known (`lib/routes.ts`). In the rail the names are hidden and the bar stands upright. Their icons play on hover like the others (32.4).
+- **Feedback** opens a dialog with one box. **Send by email** opens the person's email app, and **Post on GitHub** opens a new issue, with their words and their Nearzero version filled in. They read it and send it from there: the console sends nothing itself (23.9). An empty message is refused. The words stay in the box, so nothing is lost when no email app opens.
+- A dialog opened from the phone menu closes the menu first, and focus then returns to the header's menu button.
+- Nearzero checks nothing daily and reports nothing home (owner's decision, 2026-12-24).
+
+## 50.19 The menu folds on every page (owner's request, 2026-12-24)
+
+The owner looked for the button that folds the menu on Projects and found none: it was on the Agent's and a project's pages only, as a faint arrow on the line.
+
+- **Every page with the menu** can fold it to the icon rail and open it again. The new-application page still shows the rail alone (32.37), and phones have the menu sheet.
+- **The whole right edge is the button**, 13px wide over the line. Under the pointer the line turns blue.
+- **A handle** halfway down shows it: 22px, with a 1px edge, a fill and an arrow pointing the way the menu will go. It is the one icon button with an edge (21.13), because it sits on a line. Its tip says "Collapse sidebar" or "Expand sidebar".
+- **The choice holds on every page**, across visits, from the first paint. Until there is one, a project's pages start folded, because they have a menu of their own, and every other page starts open.
+- In the rail each icon's tip names its page, and the folding moves as in 21.7.
+
+## 50.20 Every button answers
+
+The page check (`bun run sweep`) presses every button on every page, as the owner and as a member, and every item of the menus they open. It fails on a button something covers, one that does nothing at all, a script error, a failed request, an error message for a plain press, and a dialog or menu that leaves the window or stays open after Escape. `SWEEP_ONLY=clicks` runs that part alone. Buttons that send a form are left to the browser suites, which fill the forms in.
+
+## 50.21 Errors in words a person can use
+
+- A runner of another version can answer in a shape this Nearzero doesn't know, in the minutes between an upgrade and its own update (32.25). Every page that reads its answer says: "The server's runner answered in a way Nearzero doesn't know. It updates itself after an upgrade: try again in a few minutes." The checker's own words are never shown.
+- A deploy that fails by a mistake in Nearzero itself says "Something went wrong in Nearzero itself. Deploy again; if it happens again, send us this log with Feedback." The error's own words stay in the deployment's log.
+- **Create URL** on a Compose app whose file doesn't say which service answers the web opens **Add domain** with the app chosen and its services to pick from (10.6).
+
+## 50.22 Tables whose rows end in buttons
+
+- Where such a table is narrower than 860px, each row is a card: its name and pill first, then each fact beside its name, then the buttons. No button is ever out of view.
+- These are a service's Backups, Settings → Backups, and the DNS zones, certificates and environment defaults in Domains. The width is the table's own, so an open menu beside it counts.
+- Rows and cells name their roles, so a screen reader still reads a table.
+
 ## Acceptance
 
 - Sign-in lists the password form first and every other way under it. An empty password field shows no eye; a filled one does, and it turns the text on and off.
 - Deployments and Domains are closed on a first visit, and a person can open them with a click or the keyboard.
 - On a phone, a tablet and a desktop, in Light, Dark and Dusk, no service tab is wider than the page, and Logs never makes the page scroll.
 - A member who may not change something is never shown a button to change it.
+- The account menu opens inside the window at every width, and the phone's crumbs stay whole beside it. Feedback leaves the console only through the person's own email app or GitHub.

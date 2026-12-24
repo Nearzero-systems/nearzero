@@ -11,6 +11,7 @@ import {
   httpsStatus,
   retryRefusal,
 } from "@nearzero/shared";
+import { readAnswer } from "../runners/answer.ts";
 import { HOST_TARGET, RunnerCommandError } from "../runners/hub.ts";
 import type { ControlServices } from "../services.ts";
 import {
@@ -73,7 +74,7 @@ export async function refreshSnapshot(
       {},
       { timeoutMs: 20_000 },
     );
-    let status = certificateStatusSchema.parse(data);
+    let status = readAnswer(certificateStatusSchema, data);
     // The router's store couldn't be read (it is being made again, say): the certificates it held
     // at the last good read stay, so nothing takes HTTPS for gone.
     if (!status.readable) {

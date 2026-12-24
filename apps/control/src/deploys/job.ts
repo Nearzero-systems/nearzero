@@ -39,6 +39,10 @@ const SERVER_BUSY_RETRY_MS = 3_000;
 /** Deployments whose log already says they wait for their server. */
 const waitingNoted = new Set<string>();
 
+/** How a deploy ends when Nearzero itself made a mistake. */
+export const BROKE =
+  "Something went wrong in Nearzero itself. Deploy again; if it happens again, send us this log with Feedback.";
+
 /** Pauses between tries at recording a finished deploy. */
 export const RECORD_RETRY_MS = [500, 2_000, 5_000];
 
@@ -155,8 +159,12 @@ export function runDeployJob(services: ControlServices) {
         } else {
           const message = (error as Error)?.message || String(error);
           log.warn("a deploy failed unexpectedly", { deploymentId, error });
-          deployLog.line(`Deployment failed: ${message}`);
-          outcome = { status: "failed", error: message };
+          // A mistake in Nearzero itself reads as one; its own words stay in the log.
+          const ours = error instanceof TypeError || error instanceof RangeError;
+          if (ours) deployLog.line(message);
+          const said = ours ? BROKE : message;
+          deployLog.line(`Deployment failed: ${said}`);
+          outcome = { status: "failed", error: said };
         }
       } finally {
         clearInterval(poll);

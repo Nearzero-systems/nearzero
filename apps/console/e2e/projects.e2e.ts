@@ -834,6 +834,19 @@ describe("projects, environments, services and variables, end to end", () => {
     expect(await fact.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
     await page.keyboard.press("Escape");
     await source.locator("[data-infotip-bubble]").waitFor({ state: "hidden" });
+    // A tapped one follows its ⓘ as the page scrolls, and closes once the ⓘ is out of the window.
+    await page.setViewportSize({ width: 375, height: 420 });
+    await source.locator("[data-infotip-button]").click();
+    await source.locator("[data-infotip-bubble]").waitFor({ state: "visible" });
+    const away = await source.locator("[data-infotip-button]").evaluate((button) => {
+      // Room under the page, so it can scroll that far.
+      const hero = button.closest<HTMLElement>(".nz-app-hero");
+      if (hero) hero.style.marginBottom = "1200px";
+      for (let at = button.parentElement; at; at = at.parentElement) at.scrollTop = at.scrollHeight;
+      return button.getBoundingClientRect().bottom < 0;
+    });
+    expect(away).toBe(true);
+    await source.locator("[data-infotip-bubble]").waitFor({ state: "hidden" });
     await page.setViewportSize({ width: 1280, height: 900 });
 
     const plan = await api.call<{ plan: { copies: { id: string }[] } }>(

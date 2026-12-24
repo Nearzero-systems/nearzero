@@ -238,8 +238,18 @@ describe("the access dialog gives every kind one by one (spec 32.13)", () => {
               await tick.scrollIntoViewIfNeeded();
               await tick.check();
             }
+            // Saving loads the page again, which would close a dialog opened meanwhile: the
+            // buttons are marked, so the test can wait for the new ones.
+            await page.evaluate(() => {
+              for (const button of document.querySelectorAll("[data-member-access]"))
+                button.setAttribute("data-before-save", "");
+            });
             await dialog.locator("[data-access-save]").click();
             await dialog.waitFor({ state: "hidden" });
+            await page
+              .locator("[data-member-access]:not([data-before-save])")
+              .first()
+              .waitFor({ state: "attached" });
             const access = await owner.call<{ direct: { scope: Record<string, unknown> } }>(
               "GET",
               `/workspace/members/${personId}/access`,

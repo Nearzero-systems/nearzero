@@ -1,52 +1,48 @@
 ---
-import type { Viewer, WorkspaceSummary } from "../../lib/data/index.ts";
 import type { NavState } from "../../lib/nav-state.ts";
 import Icon from "../ui/Icon.astro";
+import NavFoot from "./NavFoot.astro";
 import NavList from "./NavList.astro";
 import type { NavKey, NavShown } from "./nav-items.ts";
-import UserMenu from "./UserMenu.astro";
 
 /**
- * The primary sidebar (272px with its hairline, spec 21.10). On the Agent and project pages it
- * collapses to a 52px icon rail from a 20px round button on its right edge; its state comes from
- * the server so the first paint is already right (spec 21.6). It starts with data-pointer-rest:
- * its icons play under the pointer only once the pointer moves (client/motion.ts, spec 32.4).
+ * The primary sidebar (272px with its hairline, spec 21.10). On every page it folds to a 52px
+ * icon rail and back (spec 50.19): the button is its whole right edge, with a bordered handle
+ * drawn halfway down. Its state comes from the server so the first paint is already right (spec
+ * 21.6). It starts with data-pointer-rest: its icons play under the pointer only once the pointer
+ * moves (client/motion.ts, spec 32.4).
  */
 interface Props {
-  viewer: Viewer;
-  workspace: WorkspaceSummary;
+  workspace: string;
   active?: NavKey;
   /** The items with something in them for this person (R3-31, spec 32.13). */
   shown: NavShown;
-  /** Present on rail pages: whether the sidebar is open, and the round toggle is shown. */
-  railState?: NavState;
+  state: NavState;
   /** False on a rail-only page: the rail stays, with no button to open it (spec 32.37). */
   toggle?: boolean;
 }
 
-const { viewer, workspace, active, railState, toggle = true, shown } = Astro.props;
-const state = railState ?? "open";
+const { workspace, active, state, toggle = true, shown } = Astro.props;
 const toggleLabel = state === "open" ? "Collapse sidebar" : "Expand sidebar";
 ---
 
 <nav class="nz-nav" aria-label="Main" data-primary-nav data-state={state} data-pointer-rest>
   <div class="nz-nav-scroll">
-    <NavList workspace={workspace.slug} active={active} shown={shown} />
+    <NavList workspace={workspace} active={active} shown={shown} />
   </div>
-  <div class="nz-nav-foot">
-    <UserMenu viewer={viewer} workspace={workspace} id="nz-user-menu" />
-  </div>
+  <NavFoot />
   {
-    railState && toggle && (
+    toggle && (
       <button
         type="button"
         class="nz-nav-collapse"
         data-nav-toggle
         aria-label={toggleLabel}
-        title={toggleLabel}
         aria-expanded={state === "open" ? "true" : "false"}
       >
-        <Icon name="chevron-left" />
+        <span class="nz-nav-handle" title={toggleLabel}>
+          <Icon name="chevron-left" />
+        </span>
       </button>
     )
   }

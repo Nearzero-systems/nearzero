@@ -22,26 +22,26 @@ const { certificates, canManage } = Astro.props;
       {canManage && <Button variant="primary" data-dialog-open="nz-certificate-upload">Upload certificate</Button>}
     </EmptyState>
   ) : (
-    <TableWrap label="Uploaded certificates" class="nz-settings-table nz-domain-tab-table">
-      <thead>
-        <tr>
-          <th>Name</th>
-          <th>Covers</th>
-          <th>Server</th>
-          <th>Expires</th>
-          <th class="nz-col-actions">Actions</th>
+    <TableWrap label="Uploaded certificates" class="nz-settings-table nz-domain-tab-table" cards>
+      <thead role="rowgroup">
+        <tr role="row">
+          <th role="columnheader">Name</th>
+          <th role="columnheader">Covers</th>
+          <th role="columnheader">Server</th>
+          <th role="columnheader">Expires</th>
+          <th role="columnheader" class="nz-col-actions">Actions</th>
         </tr>
       </thead>
-      <tbody>
+      <tbody role="rowgroup">
         {certificates.map((certificate) => (
-          <tr>
-            <td class="font-medium">{certificate.name}</td>
-            <td class="nz-small">{certificate.covers.join(", ")}</td>
-            <td>{certificate.server.name}</td>
-            <td class:list={[certificate.expired && "nz-danger-text"]}>
+          <tr role="row">
+            <td role="cell" class="font-medium nz-cards-title">{certificate.name}</td>
+            <td role="cell" data-label="Covers" class="nz-small">{certificate.covers.join(", ")}</td>
+            <td role="cell" data-label="Server">{certificate.server.name}</td>
+            <td role="cell" data-label="Expires" class:list={[certificate.expired && "nz-danger-text"]}>
               {certificate.expiresNote ?? new Date(certificate.expiresAt).toISOString().slice(0, 10)}
             </td>
-            <td class="nz-col-actions">
+            <td role="cell" class="nz-col-actions">
               {canManage && (
                 <span class="nz-backup-actions">
                   <Button

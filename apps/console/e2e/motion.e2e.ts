@@ -143,6 +143,8 @@ const NAV_ICONS = [
   "analytics",
   "servers",
   "domains",
+  "feedback",
+  "docs",
 ] as const;
 type NavIcon = (typeof NAV_ICONS)[number];
 
@@ -178,7 +180,7 @@ function iconBoxes(page: Page, scope: string, icon: NavIcon): Promise<string> {
   return page.evaluate(
     ({ scope, icon }) => {
       const svg = document.querySelector(`${scope} .nz-nav-icon--${icon}`);
-      const row = svg?.closest("a");
+      const row = svg?.closest("a, button");
       const box = (element: Element | null | undefined) => {
         const rect = element?.getBoundingClientRect();
         return rect
@@ -196,7 +198,8 @@ async function tabTo(page: Page, scope: string, icon: NavIcon): Promise<void> {
   for (let i = 0; i < 80; i++) {
     const there = await page.evaluate(
       ({ scope, icon }) =>
-        document.activeElement?.matches(`${scope} a:has(.nz-nav-icon--${icon})`) ?? false,
+        document.activeElement?.matches(`${scope} :is(a, button):has(.nz-nav-icon--${icon})`) ??
+        false,
       { scope, icon },
     );
     if (there) return;
@@ -225,7 +228,7 @@ async function checkIcons(
     wrong.push(`${label}: icons shown ${present.join(", ")}`);
   }
   for (const icon of present) {
-    const link = page.locator(`${scope} a:has(.nz-nav-icon--${icon})`);
+    const link = page.locator(`${scope} :is(a, button):has(.nz-nav-icon--${icon})`);
     // Nothing focused and the pointer away: the link starts from rest.
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.mouse.move(away.x, away.y);
@@ -650,7 +653,7 @@ describe("interface motion (spec 21.7)", () => {
       await open(page, agentPath);
       if (width < 700) await page.getByRole("button", { name: "Open menu" }).click();
       for (const icon of NAV_ICONS) {
-        const link = page.locator(`${scope} a:has(.nz-nav-icon--${icon})`);
+        const link = page.locator(`${scope} :is(a, button):has(.nz-nav-icon--${icon})`);
         if ((await link.count()) === 0) {
           wrong.push(`${theme}: no ${icon}`);
           continue;

@@ -124,6 +124,18 @@ async function connectRunner(
     }),
   };
   const runner = await FakeRunner.connect(db as never, hub as never, null);
+  // What a real runner answers on a server whose router has nothing of its own yet.
+  runner.extraHandlers.set("certificates.status", async () => ({
+    readable: true,
+    error: null,
+    certificates: [],
+    uploaded: [],
+    attempts: [],
+    holds: [],
+    backoff: [],
+    checkedAt: Date.now(),
+  }));
+  runner.extraHandlers.set("router.files", async () => ({ files: [], mainSettings: null }));
   // The link counts as dead after 35 s of silence: a heartbeat every 10 s, as the runner sends.
   let seq = 0;
   const beat = setInterval(() => {

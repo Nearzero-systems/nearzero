@@ -757,7 +757,7 @@
     border: 0;
   }
 
-  /* Moonlight across the middle 72% of the top edge (Dusk dialogs and the user menu). */
+  /* Moonlight across the middle 72% of the top edge (Dusk dialogs and the account menu). */
   :root[data-theme="dusk"] .nz-moonlit {
     position: relative;
   }

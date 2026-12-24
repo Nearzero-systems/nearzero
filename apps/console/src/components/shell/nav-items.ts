@@ -34,8 +34,8 @@ export interface NavShown {
 }
 
 /**
- * The sidebar's order (spec 21.6, 21.10): no Documentation or Support links here; they are in
- * the user menu. Items the person can't use, or with nothing in them for them, are left out
+ * The sidebar's order (spec 21.6, 21.10). Feedback, Documentation and the social links are at its
+ * bottom (NavFoot.astro, spec 50.18). Items the person can't use, or with nothing in them for them, are left out
  * (spec 32.13); their pages answer the standard no-access page.
  */
 export function navGroups(workspace: string, options: NavShown) {

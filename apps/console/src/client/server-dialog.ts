@@ -395,10 +395,7 @@ let cleanupTimer: number | undefined;
 
 function renderCleanup(root: HTMLElement, view: DockerCleanupView | null): void {
   const toggle = q<HTMLInputElement>(root, "[data-cleanup-switch]");
-  if (toggle) {
-    toggle.checked = Boolean(view?.enabled);
-    toggle.disabled = !view;
-  }
+  if (toggle) toggle.checked = Boolean(view?.enabled);
   let words = "";
   if (view?.last?.error) words = `Last cleanup failed: ${view.last.error}`;
   else if (view?.last)
@@ -413,11 +410,14 @@ function renderCleanup(root: HTMLElement, view: DockerCleanupView | null): void 
 }
 
 /**
- * Clean up now (spec 36), for who may add and remove servers there, once the server is Ready:
+ * The daily switch and Clean up now (spec 36), for who may add and remove servers there: anyone
+ * else sees whether it is on, and can't turn it. The button comes once the server is Ready:
  * "Cleaning up…" and disabled while a cleanup waits or runs. The confirmation goes away when the
  * button does, or while one runs.
  */
 function renderCleanupButton(root: HTMLElement): void {
+  const toggle = q<HTMLInputElement>(root, "[data-cleanup-switch]");
+  if (toggle) toggle.disabled = root.dataset.cleanupLoaded !== "true" || !session?.canManage;
   const button = q<HTMLButtonElement>(root, "[data-sd-cleanup-open]");
   const confirm = q(root, "[data-sd-cleanup-confirm]");
   const allowed =
@@ -1163,7 +1163,7 @@ function onChange(event: Event): void {
     })
     .catch((error) => {
       toggle.checked = !enabled;
-      toggle.disabled = false;
+      renderCleanupButton(root);
       showToast(asApiError(error).message, { tone: "error" });
     });
 }

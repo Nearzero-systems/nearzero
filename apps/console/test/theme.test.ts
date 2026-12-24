@@ -184,14 +184,16 @@ describe("the theme picked in 0.1.x (30a R1-10)", () => {
   });
 });
 
-describe("primary sidebar state (spec 21.6)", () => {
-  test("open on the Agent page and collapsed on project pages until the person chooses", () => {
+describe("primary sidebar state (spec 21.6, 50.19)", () => {
+  test("folded on project pages and open on every other until the person chooses", () => {
     expect(resolveNavState(undefined, "agent")).toBe("open");
+    expect(resolveNavState(undefined, "other")).toBe("open");
     expect(resolveNavState(undefined, "project")).toBe("closed");
   });
 
-  test("a saved choice holds on every rail page", () => {
+  test("a saved choice holds on every page", () => {
     expect(resolveNavState("closed", "agent")).toBe("closed");
+    expect(resolveNavState("closed", "other")).toBe("closed");
     expect(resolveNavState("open", "project")).toBe("open");
     expect(resolveNavState("sideways", "agent")).toBe("open");
     expect(parseNavState("open")).toBe("open");

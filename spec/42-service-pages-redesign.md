@@ -57,7 +57,7 @@ Select still works as in 32.x: a tap anywhere on a card picks it, its tile becom
 
 ## 42.6 Small items
 
-- **Source code** (AGPL 3.0 section 13, spec 41): the account menu has "Source code", and Settings → About a License fact ("AGPL 3.0 · Source code"), both linking to the release's tag in the public repository.
+- **Source code** (AGPL 3.0 section 13, spec 41): Settings → About has a License fact, "AGPL 3.0", which links to the release's tag in the public repository. The account menu has no such link, and the words "Source code" appear nowhere in the console (owner's request, 2026-12-24).
 - Danger menu items draw their icon in red too.
 
 ## Acceptance

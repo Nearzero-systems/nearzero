@@ -287,7 +287,7 @@ describe("brand files and page metadata (spec 21.9b)", () => {
     const mark = tab.locator(".nz-brand img");
     expect(await mark.getAttribute("src")).toBe("/logo.svg");
     expect(await mark.evaluate((img: HTMLImageElement) => img.naturalWidth > 0)).toBe(true);
-    await tab.locator(".nz-nav .nz-user-trigger").click();
+    await tab.locator(".nz-user-trigger").click();
     await tab.locator("#nz-user-menu input[value='dusk']").check();
     expect(await color()).toBe(PAGE_COLORS.dusk);
     await tab.keyboard.press("Escape");

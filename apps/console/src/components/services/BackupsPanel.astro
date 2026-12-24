@@ -256,30 +256,30 @@ const next: NextStep | null =
         {noVolumes && !panel.notice && panel.volumes?.note && <p class="nz-dim nz-backups-part">{panel.volumes.note}</p>}
 
         {scheduled && (
-          <TableWrap label={title}>
-            <thead>
-              <tr>
-                <th>State</th>
-                <th>Schedule</th>
-                <th>Destination</th>
-                <th>Folder</th>
-                <th>Keep</th>
-                <th>Last run</th>
-                <th>
+          <TableWrap label={title} cards>
+            <thead role="rowgroup">
+              <tr role="row">
+                <th role="columnheader">State</th>
+                <th role="columnheader">Schedule</th>
+                <th role="columnheader">Destination</th>
+                <th role="columnheader">Folder</th>
+                <th role="columnheader">Keep</th>
+                <th role="columnheader">Last run</th>
+                <th role="columnheader">
                   <span class="nz-visually-hidden">Actions</span>
                 </th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {panel.schedules.map((schedule) => {
                 const run = schedule.openRun ?? schedule.lastRun;
                 const menuId = `nz-schedule-menu-${schedule.id}`;
                 return (
-                  <tr data-schedule-row={schedule.id}>
-                    <td>
+                  <tr role="row" data-schedule-row={schedule.id}>
+                    <td role="cell" class="nz-cards-state">
                       <StatusPill status={schedule.enabled ? "ok" : "idle"} label={schedule.stateLabel} />
                     </td>
-                    <td>
+                    <td role="cell" class="nz-cards-title">
                       <p class="nz-nowrap">{schedule.scheduleText}</p>
                       {schedule.volume && <p class="nz-small nz-dim nz-truncate">{schedule.volume}</p>}
                       {schedule.database && <p class="nz-small nz-dim">Database {schedule.database}</p>}
@@ -304,12 +304,12 @@ const next: NextStep | null =
                         </div>
                       )}
                     </td>
-                    <td>{schedule.destination?.name ?? "—"}</td>
-                    <td>
+                    <td role="cell" data-label="Destination">{schedule.destination?.name ?? "—"}</td>
+                    <td role="cell" data-label="Folder">
                       <code class="nz-code nz-small">{schedule.prefix}</code>
                     </td>
-                    <td class="nz-nowrap">{schedule.keepText}</td>
-                    <td data-schedule-last data-run-id={run?.id ?? ""} data-run-open={String(Boolean(run?.open))}>
+                    <td role="cell" data-label="Keep" class="nz-nowrap">{schedule.keepText}</td>
+                    <td role="cell" data-label="Last run" data-schedule-last data-run-id={run?.id ?? ""} data-run-open={String(Boolean(run?.open))}>
                       <span data-run-pill>
                         <StatusPill status={pillOfRun(run)} label={schedule.lastRunText} />
                       </span>
@@ -324,7 +324,7 @@ const next: NextStep | null =
                         {run?.status === "failed" ? run.error : ""}
                       </p>
                     </td>
-                    <td class="nz-cell-actions">
+                    <td role="cell" class="nz-cell-actions">
                       <div class="nz-backup-actions">
                         {panel.can.manage && (
                           <Button variant="outline" data-backup-run={schedule.id} disabled={!schedule.destination}>

@@ -1742,6 +1742,18 @@ describe("certificates (spec 10.7)", () => {
     );
   });
 
+  test("Retry on a server whose runner answers in another shape says so in plain words", async () => {
+    const id = await connected();
+    // Nothing read from it before: the last good answer would be kept otherwise.
+    await harness.test.db.deleteFrom("certificate_snapshot").execute();
+    host.certificates = { store: "elsewhere" } as never;
+    const refused = await owner.post(`/domains/hostnames/${id}/retry`);
+    expect(refused.status).toBe(503);
+    expect(refused.body.error.message).toBe(
+      "Couldn't read certificates on this server: The server's runner answered in a way Nearzero doesn't know. It updates itself after an upgrade: try again in a few minutes.",
+    );
+  });
+
   test("R3-18: certificate errors read as plain advice with the fix, and a server that can't reach Let's Encrypt isn't paused", async () => {
     const id = await connected();
     const now = Date.now();

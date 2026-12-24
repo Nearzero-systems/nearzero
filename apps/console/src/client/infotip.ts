@@ -192,8 +192,8 @@ export function initInfoTips(): void {
     true,
   );
 
-  // The page scrolls under a bubble: a pinned one follows its ⓘ, a hovered one closes (the
-  // pointer has left it). A resize closes either.
+  // The page scrolls under a bubble: a pinned one follows its ⓘ and closes when that leaves the
+  // window, a hovered one closes (the pointer has left it). A resize closes either.
   let frame = 0;
   window.addEventListener(
     "scroll",
@@ -206,7 +206,10 @@ export function initInfoTips(): void {
       window.cancelAnimationFrame(frame);
       frame = window.requestAnimationFrame(() => {
         const parts = open ? partsOf(open) : null;
-        if (parts) place(parts.button, parts.bubble);
+        if (!parts) return;
+        const { top, bottom } = parts.button.getBoundingClientRect();
+        if (bottom < 0 || top > window.innerHeight) hide();
+        else place(parts.button, parts.bubble);
       });
     },
     { capture: true, passive: true },

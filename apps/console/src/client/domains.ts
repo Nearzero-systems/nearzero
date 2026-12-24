@@ -1,6 +1,7 @@
 import { DOMAIN_RECHECK_MS, domainCheckedText, ownDomainCheck } from "../lib/domains.ts";
 import { asApiError, callApi, clearErrors, refreshPage, showErrors } from "./api.ts";
 import { rememberLiveAt } from "./deploys.ts";
+import { openDialog } from "./dialogs.ts";
 import { recordFields, recordRow } from "./records.ts";
 import { showToast } from "./toasts.ts";
 
@@ -350,6 +351,25 @@ async function submit(box: HTMLFormElement): Promise<void> {
   } finally {
     box.removeAttribute("data-busy");
   }
+}
+
+/**
+ * Opens Add domain to generate a hostname for one service: for a Compose app whose file doesn't
+ * say which of its services answers the web, so the person picks it (spec 10.6).
+ */
+export function chooseDomain(serviceId: string, opener: HTMLElement): boolean {
+  const box = form();
+  const dialog = box?.closest("dialog");
+  const service = box?.querySelector<HTMLSelectElement>("[data-domain-service]");
+  const generate = box?.querySelector<HTMLInputElement>('input[name="mode"][value="generate"]');
+  if (!box || !dialog || !service || !generate) return false;
+  service.value = serviceId;
+  if (service.value !== serviceId) return false;
+  generate.checked = true;
+  openDialog(dialog, opener);
+  sync(box, true);
+  box.querySelector<HTMLElement>("[data-domain-compose-select]")?.focus();
+  return true;
 }
 
 export function initAddDomain(): void {

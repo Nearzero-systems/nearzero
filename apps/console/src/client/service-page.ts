@@ -11,6 +11,7 @@ import { asApiError, callApi, clearErrors, refreshPage, sendForm, showFormError 
 import { closeDeployLog, openDeployLog } from "./deploy-log.ts";
 import { offerDeploy, rememberLiveAt } from "./deploys.ts";
 import { openDialog } from "./dialogs.ts";
+import { chooseDomain } from "./domains.ts";
 import { showToast } from "./toasts.ts";
 
 /**
@@ -69,7 +70,10 @@ async function createUrl(button: HTMLElement): Promise<void> {
     rememberLiveAt(serviceId, answer.hostname.url);
     await refreshPage();
   } catch (error) {
-    showToast(asApiError(error).message, { tone: "error", persist: true });
+    const problem = asApiError(error);
+    // A Compose file that doesn't say which service answers the web: the person picks it.
+    if (problem.fields.composeService && chooseDomain(serviceId, button)) return;
+    showToast(problem.message, { tone: "error", persist: true });
   } finally {
     button.removeAttribute("aria-disabled");
   }

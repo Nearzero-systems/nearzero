@@ -23,7 +23,7 @@ function invokerFor(popover: HTMLElement): HTMLElement | null {
 export function placePopover(popover: HTMLElement, anchor: HTMLElement): void {
   const placement = popover.dataset.placement ?? "bottom-start";
   const [side, align] = placement.split("-");
-  // A menu may ask for its own distance from the button (the user menu sits 8px above it).
+  // A menu may ask for its own distance from the button (the account menu sits 8px below it).
   const gap = Number(popover.dataset.gap ?? GAP) || GAP;
   const anchorBox = anchor.getBoundingClientRect();
   const width = popover.offsetWidth;

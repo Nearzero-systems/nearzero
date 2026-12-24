@@ -25,6 +25,7 @@ import { readBody } from "../http/validate.ts";
 import { serviceTarget } from "../projects/objects.ts";
 import { checkRouterFile, describeRouterFileProblem } from "../routing/router-file-check.ts";
 import { listRoutes, removeRoute, upsertRoute } from "../routing/routes.ts";
+import { readAnswer } from "../runners/answer.ts";
 import { createJoinToken, revokeRunner } from "../runners/credentials.ts";
 import { HOST_TARGET } from "../runners/hub.ts";
 import { joinArguments } from "../runners/link.ts";
@@ -89,6 +90,12 @@ const TERMINAL_SHELL = [
   "-c",
   "if command -v bash >/dev/null 2>&1; then exec bash; else exec sh; fi",
 ];
+
+/** A runner's router files, with the router's main settings (absent from older runners, R3-23). */
+const routerFilesSchema = z.object({
+  files: z.array(z.looseObject({ name: z.string(), contents: z.string() })),
+  mainSettings: z.string().nullish(),
+});
 
 const routerFileRequestSchema = z.object({ contents: z.string().max(ROUTER_FILE_MAX_BYTES) });
 
@@ -429,11 +436,7 @@ export function serverRoutes(services: ControlServices): Hono<AppEnv> {
   app.get("/servers/:id/router-files", async (c) => {
     const actor = await workspaceActorFor(c, services);
     const target = await resolveTarget(services, actor, c.req.param("id"), "server.router-files");
-    const result = (await hub.command(target.key, "router.files", {})) as {
-      files: { name: string; contents: string }[];
-      /** R3-23: the router's main settings as text; absent from older runners. */
-      mainSettings?: string | null;
-    };
+    const result = readAnswer(routerFilesSchema, await hub.command(target.key, "router.files", {}));
     // Managing the server reaches everything on it (its terminal), so its managers see every
     // file; anyone else only what they may see (32.23a).
     const canEdit = canEditRouterFiles(actor, target);

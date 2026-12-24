@@ -149,7 +149,7 @@ describe("the sidebar icons' animations (spec 32.4)", () => {
   test("they run only while the link is hovered or keyboard-focused, and never under reduced motion", () => {
     // The parts read the animation's name from the link; nothing else sets it.
     expect(text).toMatch(
-      /\.nz-nav-item:hover:not\(\[data-pointer-rest\] \*\),\s+\.nz-nav-item:focus-visible:not\(\[data-quiet-focus\]\) \{[^}]*--nz-icon-pulse: nz-icon-pulse;/,
+      /\.nz-nav-item:hover:not\(\[data-pointer-rest\] \*\),\s+\.nz-nav-item:focus-visible:not\(\[data-quiet-focus\]\),\s+\.nz-social-link:hover:not\(\[data-pointer-rest\] \*\),\s+\.nz-social-link:focus-visible:not\(\[data-quiet-focus\]\) \{[^}]*--nz-icon-pulse: nz-icon-pulse;/,
     );
     for (const match of text.matchAll(/--nz-icon-[a-z]+:\s*nz-icon/g)) {
       expect(match.index).toBeGreaterThan(text.indexOf(".nz-nav-item:hover:not"));

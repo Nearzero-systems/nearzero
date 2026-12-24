@@ -64,7 +64,8 @@ beforeAll(async () => {
     controlPort: 4220,
     consolePort: 4520,
     databasePrefix: "nz_m7",
-    env: { NEARZERO_DNS_RESOLVERS: "127.0.0.1:9" },
+    // Hostnames can be generated, so a service without one offers Create URL.
+    env: { NEARZERO_DNS_RESOLVERS: "127.0.0.1:9", NEARZERO_PLATFORM_DOMAIN: "apps.example.test" },
   });
   await stack.createOwner(OWNER.email, OWNER.password);
   api = await ApiSession.signIn(stack.consoleUrl, OWNER.email, OWNER.password);
@@ -192,4 +193,44 @@ describe("a pasted Compose stack through the console", () => {
       .waitFor({ timeout: 20_000 });
     expect(problems).toEqual([]);
   }, 300_000);
+
+  test("Create URL asks which service answers the web when the file doesn't say (spec 10.6)", async () => {
+    const environmentId = envPath.split("/").at(-1);
+    const created = await api.call<{ service: { id: string } }>(
+      "POST",
+      `/environments/${environmentId}/services`,
+      {
+        kind: "compose",
+        name: "reports",
+        serverId: server.id,
+        settings: {
+          composeFile:
+            "services:\n  front:\n    image: nginx:1.29-alpine\n  worker:\n    image: busybox:1.37\n",
+        },
+      },
+    );
+    await page.goto(`${stack.consoleUrl}${envPath}/services/${created.service.id}`, {
+      waitUntil: "load",
+    });
+    await page.locator("[data-compose-page] [data-create-url]").click();
+    const dialog = page.locator("#nz-add-domain[open]");
+    await dialog.waitFor({ timeout: 10_000 });
+    // It is about this app, and lists its services to pick from.
+    expect(await dialog.locator("[data-domain-service]").inputValue()).toBe(created.service.id);
+    const inner = dialog.locator("[data-domain-compose-select]");
+    await inner.locator("option", { hasText: "worker" }).waitFor({ state: "attached" });
+    expect(await inner.isVisible()).toBe(true);
+    // Nothing went wrong, so nothing says so.
+    expect(await page.locator(".nz-toast[data-tone='error']").count()).toBe(0);
+    await inner.selectOption("front");
+    await dialog.locator("[data-domain-port]").fill("80");
+    await dialog.locator("[data-domain-submit]").click();
+    await dialog.waitFor({ state: "hidden", timeout: 20_000 });
+    await page
+      .locator("[data-compose-page] .nz-service-actions, [data-compose-page]")
+      .getByRole("link", { name: "Visit" })
+      .first()
+      .waitFor({ timeout: 20_000 });
+    expect(problems).toEqual([]);
+  }, 120_000);
 });
