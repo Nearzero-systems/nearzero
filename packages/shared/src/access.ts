@@ -122,9 +122,10 @@ export const CAPABILITIES = {
 
 /** The intro above the capabilities: in a member's access dialog, and in a policy's (31a G1-05). */
 export const CAPABILITIES_INTRO = {
-  member: "Everyone can open and deploy the projects and services they're given. These add more.",
+  member:
+    "Everyone can open the projects and services they're given, and their role says what they can do there. These add more.",
   policy:
-    "Members with this policy can open and deploy the projects and services below. These add more.",
+    "Members with this policy can open the projects and services below, and their role says what they can do there. These add more.",
 } as const;
 
 export type Capability = keyof typeof CAPABILITIES;
@@ -132,6 +133,70 @@ export const CAPABILITY_KEYS = Object.keys(CAPABILITIES) as Capability[];
 
 export function isCapability(value: string): value is Capability {
   return Object.hasOwn(CAPABILITIES, value);
+}
+
+// ---- Custom roles (spec 51.9)
+
+/**
+ * What every plain member may do with the projects and services they're given. A custom role
+ * can leave any of these out; seeing them, with their deployments and logs, always comes with
+ * being given them. Keys are stored, so they never change once released.
+ */
+export const EVERYDAY_RIGHTS = {
+  "services.deploy": {
+    label: "Deploy and run services",
+    hint: "Deploy, start, stop and roll back services they can reach, and open their terminals, where a running service's variables can be read.",
+  },
+  "services.variables": {
+    label: "See and change variables",
+    hint: "Read and edit environment variables, and see database passwords.",
+  },
+  "services.hostnames": {
+    label: "Change domains of services",
+    hint: "Add and remove the domains of services they can reach.",
+  },
+  "services.backups": {
+    label: "Back up services",
+    hint: "Set up backups of services they can reach, and run them.",
+  },
+  "services.restore": {
+    label: "Restore backups",
+    hint: "Replace a service's data with a backup, and look inside backups.",
+  },
+  "services.tasks": {
+    label: "Manage tasks",
+    hint: "Add, change and run scheduled commands on services they can reach.",
+  },
+  "agent.use": {
+    label: "Use the Agent",
+    hint: "Chat with the Agent. It can do only what their role lets them do.",
+  },
+} as const satisfies Record<string, { label: string; hint: string }>;
+
+export type EverydayRight = keyof typeof EVERYDAY_RIGHTS;
+export const EVERYDAY_RIGHT_KEYS = Object.keys(EVERYDAY_RIGHTS) as EverydayRight[];
+
+/** One thing a custom role can allow: an everyday right or a capability. */
+export type RolePermission = EverydayRight | Capability;
+export const ROLE_PERMISSION_KEYS: readonly RolePermission[] = [
+  ...EVERYDAY_RIGHT_KEYS,
+  ...CAPABILITY_KEYS,
+];
+
+export function isRolePermission(value: string): value is RolePermission {
+  return Object.hasOwn(EVERYDAY_RIGHTS, value) || isCapability(value);
+}
+
+export function rolePermissionLabel(key: RolePermission): string {
+  return isCapability(key) ? CAPABILITIES[key].label : EVERYDAY_RIGHTS[key].label;
+}
+
+/** Limits on custom roles (spec 51.9). */
+export const ROLE_LIMITS = { perWorkspace: 50, nameMax: 40, descriptionMax: 240 } as const;
+
+/** Whether a name is one of the built-in roles', which a custom role can't take. */
+export function isBuiltInRoleName(name: string): boolean {
+  return Object.values(ROLE_LABELS).some((label) => label.toLowerCase() === name.toLowerCase());
 }
 
 /** Kinds of objects an access policy's scope can name (spec 04 4.7, 32.13). */

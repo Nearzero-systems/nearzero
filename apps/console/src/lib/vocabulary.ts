@@ -15,5 +15,8 @@ export {
   type Capability,
   PRODUCTION_CONFIRMATION_PHRASE,
   ROLE_LABELS,
+  ROLE_PERMISSION_KEYS,
   type Role,
+  type RolePermission,
+  rolePermissionLabel,
 } from "@nearzero/shared/browser";

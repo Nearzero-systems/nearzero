@@ -67,7 +67,7 @@ export function mailDomainProblem(domain: string): string | null {
     return `${domain || "This"} isn't an email domain. Write it like example.com.`;
   }
   if (PUBLIC_MAIL_DOMAINS.includes(domain)) {
-    return `Anyone can have an address at ${domain}, so it can't be used for single sign-on.`;
+    return `Anyone can have an address at ${domain}, so it can't be used for single sign-on. Use your company's own domain.`;
   }
   return null;
 }

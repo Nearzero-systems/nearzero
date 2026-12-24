@@ -4,12 +4,14 @@ import {
   type FlatScopeKind,
   HOST_SERVER_ID,
   isCapability,
+  isRolePermission,
   type Role,
   type ScopeKind,
 } from "@nearzero/shared";
 import type { Db } from "../db/database.ts";
 import type { AccessScopeItemTable } from "../db/schema.ts";
 import {
+  type CustomRole,
   canSee,
   type Decision,
   decide,
@@ -131,11 +133,38 @@ export interface GrantsSubject {
   hostAllowed?: boolean;
 }
 
-/** Reads a member's direct grants and every attached policy. Owners and admins need none. */
+/** The workspace's own role a member has, or null for a plain member (spec 51.9). */
+async function loadCustomRole(
+  db: Db,
+  workspaceId: string,
+  personId: string,
+): Promise<CustomRole | null> {
+  const row = await db
+    .selectFrom("membership as m")
+    .innerJoin("workspace_role as r", (join) =>
+      join.onRef("r.id", "=", "m.custom_role_id").onRef("r.workspace_id", "=", "m.workspace_id"),
+    )
+    .select(["r.id", "r.name", "r.permissions"])
+    .where("m.workspace_id", "=", workspaceId)
+    .where("m.person_id", "=", personId)
+    .executeTakeFirst();
+  if (!row) return null;
+  return {
+    id: row.id,
+    name: row.name,
+    permissions: new Set(row.permissions.filter(isRolePermission)),
+  };
+}
+
+/**
+ * Reads a member's own role, direct grants and every attached policy. Owners and admins need
+ * none.
+ */
 export async function loadGrants(db: Db, subject: GrantsSubject): Promise<Grants> {
   if (isWorkspaceAdmin(subject.role)) return { ...subject, sources: [] };
 
-  const [direct, policies, directItems, policyItems] = await Promise.all([
+  const [customRole, direct, policies, directItems, policyItems] = await Promise.all([
+    loadCustomRole(db, subject.workspaceId, subject.personId),
     db
       .selectFrom("member_access")
       .select(["capabilities", ...ALL_COLUMNS])
@@ -196,7 +225,7 @@ export async function loadGrants(db: Db, subject: GrantsSubject): Promise<Grants
       ),
     );
   }
-  return { ...subject, sources };
+  return { ...subject, customRole, sources };
 }
 
 export interface ObjectRef {

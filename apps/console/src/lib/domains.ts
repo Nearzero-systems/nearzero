@@ -217,6 +217,29 @@ export function splitHostnames<T extends Pick<HostnameEntry, "source">>(
   return parts;
 }
 
+/** DNS states in which a hostname can't open the app yet. */
+const NOT_REACHABLE: ReadonlySet<string> = new Set([
+  "no_record",
+  "points_elsewhere",
+  "ipv6_only",
+  "waiting",
+]);
+
+/**
+ * The addresses a service is shown under (spec 51.4): the person's own domains, and never the
+ * automatic hostname beside them. The automatic one shows while no own domain reaches the app,
+ * because it is then the address that works.
+ */
+export function shownAddresses<
+  T extends { service: unknown; source?: string; dns?: { status: string } },
+>(list: readonly T[]): T[] {
+  const connected = list.filter((item) => item.service !== null);
+  const own = connected.filter((item) => item.source !== "platform" && item.source !== "server");
+  const reaches = (item: T) => !NOT_REACHABLE.has(item.dns?.status ?? "unknown");
+  if (own.some(reaches)) return [...own.filter(reaches), ...own.filter((item) => !reaches(item))];
+  return [...connected.filter((item) => !own.includes(item)), ...own];
+}
+
 /** How many hostnames each part holds. */
 export function hostnameViewCounts(
   list: readonly Pick<HostnameEntry, "source">[],

@@ -37,7 +37,9 @@ export async function accessReport(
     db
       .selectFrom("membership as m")
       .innerJoin("person as p", "p.id", "m.person_id")
+      .leftJoin("workspace_role as r", "r.id", "m.custom_role_id")
       .select([
+        "r.name as custom_role",
         "p.id",
         "p.email",
         "p.first_name",
@@ -93,7 +95,7 @@ export async function accessReport(
       displayName(person),
       person.email,
       "Member",
-      ROLE_WORDS[person.role],
+      person.custom_role ?? ROLE_WORDS[person.role],
       everything
         ? "Everything"
         : policies
@@ -113,7 +115,7 @@ export async function accessReport(
       null,
       invitation.email,
       invitation.state === "expired" ? "Invitation expired" : "Invited",
-      ROLE_WORDS[invitation.role],
+      invitation.customRole?.name ?? ROLE_WORDS[invitation.role],
       invitation.role === "admin"
         ? "Everything"
         : invitation.policies.map((policy) => policy.name).join("; "),

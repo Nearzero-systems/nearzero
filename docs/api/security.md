@@ -22,9 +22,9 @@ Conventions (errors, JSON bodies, the session cookie, `Cache-Control: no-store`)
 | Endpoint | Request | Response |
 | --- | --- | --- |
 | `GET /workspace/security/sso` | | `SsoView` (below) |
-| `PUT /workspace/security/sso` | `{ kind: "oidc" \| "saml", name, domains: string[], addPeople, newRole: "admin" \| "member", policyIds }` with, for OpenID Connect, `{ issuer, clientId, clientSecret? }`; for SAML, `{ metadata }` or `{ entityId, signInUrl, certificates }` | `SsoView` with `message`. The issuer or the metadata is read and checked first. A `clientSecret` left out keeps the saved one for the same issuer; SAML fields left out keep the saved provider. A new connection is off. Another kind, issuer or entity ID turns it off, makes it optional, and clears its people, its test and SCIM. |
+| `PUT /workspace/security/sso` | `{ kind: "oidc" \| "saml", name, domains: string[], addPeople, newRole: "admin" \| "member", newCustomRoleId?, policyIds }` with, for OpenID Connect, `{ issuer, clientId, clientSecret? }`; for SAML, `{ metadata }` or `{ entityId, signInUrl, certificates }` | `SsoView` with `message`. `issuer` is taken the way people paste it (without https://, with `/.well-known/openid-configuration`, a Microsoft tenant ID alone); the view returns the one that was found. It, or the metadata, is read and checked first. A `clientSecret` left out keeps the saved one for the same issuer; SAML fields left out keep the saved provider. A new connection is off. Another kind, issuer or entity ID turns it off, makes it optional, and clears its people, its test and SCIM. |
 | `DELETE /workspace/security/sso` | | `{ message }`. Removes it with SCIM; people without a password can't sign in until they set one. |
-| `POST /workspace/security/sso/test` | | `{ url }`: open it in the browser. The answer comes back to the settings page as `connection.lastTest`; nobody is signed in or added. |
+| `POST /workspace/security/sso/test` | | `{ url }`: open it in the browser. Until the provider sends the browser back, `connection.testStartedAt` holds when it began. The answer comes back to the settings page as `connection.lastTest`; nobody is signed in or added. |
 | `PUT /workspace/security/sso/enabled` | `{ enabled }` | `SsoView` with `message`. Off also makes it optional. |
 | `PUT /workspace/security/sso/required` | `{ required }` | `SsoView` with `message`. Needs a session that came through the connection. |
 
@@ -51,8 +51,10 @@ interface SsoView {
     certificates: { subject: string; validTo: string; expired: boolean; fingerprint: string }[];
     addPeople: boolean;
     newRole: "admin" | "member";
+    newCustomRole: { id: string; name: string } | null; // one of the workspace's own (spec 51.9)
     policies: { id: string; name: string }[];
-    lastTest: { ok: boolean; at: string; message: string } | null;
+    lastTest: { ok: boolean; at: string; message: string } | null; // null again after a change to the client, secret, sign-in address or certificates
+    testStartedAt: string | null; // a test that hasn't come back
     lastProblem: { message: string; at: string } | null;
     people: number;
     withoutPassword: number;

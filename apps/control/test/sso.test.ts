@@ -10,6 +10,7 @@ import {
 import { createHmac, sign as cryptoSign, generateKeyPairSync } from "node:crypto";
 import { SESSION_COOKIE, SSO_COOKIE, SSO_NOTE_COOKIE } from "@nearzero/shared";
 import { sql } from "kysely";
+import { readIssuer } from "../src/company-sign-in/sso/oidc.ts";
 import { hashToken } from "../src/security/tokens.ts";
 import {
   addMemberThroughInvitation,
@@ -211,6 +212,44 @@ describe("the connection", () => {
         })
       ).certificates,
     ).toMatch(/isn't a certificate/);
+  });
+
+  test("takes the issuer the way people paste it", async () => {
+    const tenant = "7f2c1f0e-4a6b-4c1d-9e2f-0a1b2c3d4e5f";
+    const microsoft = `https://login.microsoftonline.com/${tenant}/v2.0`;
+    for (const [typed, issuer] of [
+      ["  https://id.example.com/ ", "https://id.example.com"],
+      ["id.example.com", "https://id.example.com"],
+      ["https://id.example.com/.well-known/openid-configuration", "https://id.example.com"],
+      ["https://id.example.com/realms/acme/", "https://id.example.com/realms/acme"],
+      ["https://acme-admin.okta.com/admin/apps", "https://acme.okta.com"],
+      ["https://acme.okta.com/oauth2/default", "https://acme.okta.com/oauth2/default"],
+      [tenant, microsoft],
+      [tenant.toUpperCase(), microsoft],
+      [`https://login.microsoftonline.com/${tenant}`, microsoft],
+      [`https://sts.windows.net/${tenant}/`, microsoft],
+      ["http://id.example.com", "http://id.example.com"],
+      ["Okta", "Okta"],
+      ["", ""],
+    ] as const) {
+      expect(readIssuer(typed)).toBe(issuer);
+    }
+    const typed = "id.example.com/.well-known/openid-configuration";
+    const saved = await owner.put("/workspace/security/sso", oidcInput({ issuer: typed }));
+    expect(saved.body.connection.issuer).toBe(oidc.issuer);
+  });
+
+  test("an address that names its issuer on the same host becomes that one", async () => {
+    oidc.issuer = "https://id.example.com/tenants/7";
+    const answer = oidc.http;
+    h.outside.servers.set("id.example.com", (input, init) =>
+      answer(String(input).replace(/\/(?:tenants\/7|acme)\//, "/"), init),
+    );
+    const saved = await owner.put(
+      "/workspace/security/sso",
+      oidcInput({ issuer: "https://id.example.com/acme" }),
+    );
+    expect(saved.body.connection?.issuer).toBe("https://id.example.com/tenants/7");
   });
 
   test("a domain belongs to one connection, and two connections ask for the address", async () => {
@@ -624,7 +663,7 @@ describe("a test sign-in", () => {
       const begun = await owner.post("/workspace/security/sso/test");
       expect(begun.status).toBe(200);
       const done = await owner.get(oidc.approve(begun.body.url));
-      expect(at(done)).toBe("/acme-inc/dashboard/settings/security");
+      expect(at(done)).toBe("/acme-inc/dashboard/settings/security#single-sign-on");
       return (await owner.get("/workspace/security/sso")).body.connection.lastTest;
     };
     expect(await run()).toMatchObject({ ok: true, message: "Maya Chen, maya@corp.example" });
@@ -632,6 +671,32 @@ describe("a test sign-in", () => {
     expect(await h.test.db.selectFrom("person").select("id").execute()).toHaveLength(1);
     oidc.claims = { aud: "x" };
     expect(await run()).toMatchObject({ ok: false, message: expect.stringMatching(/another app/) });
+  });
+
+  test("one that never comes back is known, until an answer or a change", async () => {
+    await connect(oidcInput(), false);
+    const connection = async () => (await owner.get("/workspace/security/sso")).body.connection;
+    expect((await connection()).testStartedAt).toBeNull();
+    // The provider shows its own error for a wrong client ID, and sends nobody back.
+    await owner.post("/workspace/security/sso/test");
+    expect(Date.parse((await connection()).testStartedAt)).toBeGreaterThan(0);
+    await owner.put("/workspace/security/sso", oidcInput());
+    expect((await connection()).testStartedAt).toBeNull();
+    const begun = await owner.post("/workspace/security/sso/test");
+    await owner.get(oidc.approve(begun.body.url));
+    expect(await connection()).toMatchObject({ testStartedAt: null, lastTest: { ok: true } });
+  });
+
+  test("counts for the values it ran with, not for a new client or secret", async () => {
+    await connect(oidcInput(), false);
+    const begun = await owner.post("/workspace/security/sso/test");
+    await owner.get(oidc.approve(begun.body.url));
+    const save = async (input: Record<string, unknown>) =>
+      (await owner.put("/workspace/security/sso", input)).body.connection.lastTest;
+    expect(await save(oidcInput({ clientSecret: "", name: "Okta login" }))).toMatchObject({
+      ok: true,
+    });
+    expect(await save(oidcInput({ clientSecret: "", clientId: "another" }))).toBeNull();
   });
 });
 

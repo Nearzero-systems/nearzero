@@ -6,7 +6,12 @@ import {
   signInPlace,
 } from "../src/lib/company-sign-in.ts";
 import type { SsoConnection } from "../src/lib/data/index.ts";
-import { providerOf, readDomainList, SSO_PROVIDERS } from "../src/lib/sso-providers.ts";
+import {
+  providerOf,
+  readDomainList,
+  SSO_PROVIDERS,
+  shownIssuer,
+} from "../src/lib/sso-providers.ts";
 
 /** Settings → Sign-in & security, what it says and asks next (spec 49.2 to 49.6). */
 
@@ -19,17 +24,29 @@ const certificate = (validTo: string) => ({
 });
 
 describe("what an administrator does next", () => {
-  const connection = (enabled: boolean, test: boolean | null) =>
+  const connection = (
+    enabled: boolean,
+    test: boolean | null,
+    testStartedAt: string | null = null,
+  ) =>
     ({
       enabled,
+      testStartedAt,
       lastTest: test === null ? null : { at: now.toISOString(), ok: test, message: "" },
     }) as SsoConnection;
 
   test("a test that worked comes before turning it on", () => {
     expect(nextSsoStep(connection(false, null))).toBe("test");
-    expect(nextSsoStep(connection(false, false))).toBe("test");
     expect(nextSsoStep(connection(false, true))).toBe("turn-on");
     expect(nextSsoStep(connection(true, true))).toBeNull();
+  });
+
+  test("a test that failed or never came back is told first, also while it is on", () => {
+    const started = now.toISOString();
+    for (const enabled of [false, true]) {
+      expect(nextSsoStep(connection(enabled, false))).toBe("failed");
+      expect(nextSsoStep(connection(enabled, true, started))).toBe("waiting");
+    }
   });
 
   test("the test only works at the address the provider sends people back to", () => {
@@ -77,9 +94,17 @@ describe("the setup form", () => {
 
   test("every provider says where things go for both protocols", () => {
     for (const provider of SSO_PROVIDERS) {
-      expect(provider.oidc?.where.length).toBeGreaterThan(40);
+      expect(provider.oidc.where.length).toBeGreaterThan(40);
       expect(provider.saml.where.length).toBeGreaterThan(40);
+      // The issuer is asked for in the provider's own word, or not at all.
+      expect(provider.oidc.issuer === null).toBe(provider.oidc.fixed !== undefined);
     }
+  });
+
+  test("a Microsoft issuer is shown as the tenant ID it was typed as", () => {
+    const tenant = "7f2c1f0e-4a6b-4c1d-9e2f-0a1b2c3d4e5f";
+    expect(shownIssuer(`https://login.microsoftonline.com/${tenant}/v2.0`, "entra")).toBe(tenant);
+    expect(shownIssuer("https://example.okta.com", "okta")).toBe("https://example.okta.com");
   });
 
   test("domains come with commas, spaces or new lines between them", () => {

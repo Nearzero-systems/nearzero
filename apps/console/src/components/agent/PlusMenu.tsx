@@ -14,7 +14,8 @@ import { Icon, useAgent, useStore } from "./context.tsx";
 /**
  * The message box's "+" menu (spec 19.3): everything the box can add to a message, each one
  * real. "Upload a file" opens the file picker; "Projects" and "Servers" open a list where picking
- * one writes its name into the message at the cursor, so the Agent works on exactly that one;
+ * one attaches it to the message, like a file, so the Agent works on exactly that one (picked
+ * again, it comes off);
  * "Response mode" switches between Standard and Deep research (19.10); "Agent policies" opens
  * Settings → Agent policies for owners and admins and says who sets them for everyone else.
  *
@@ -27,11 +28,6 @@ type View = "root" | "projects" | "servers";
 
 const ITEMS = '[role^="menuitem"]:not([aria-disabled="true"])';
 
-export function mentionFor(kind: "project" | "server", name: string, host = false): string {
-  if (kind === "server" && host) return "the Nearzero host";
-  return kind === "project" ? `the ${name} project` : `the ${name} server`;
-}
-
 function Item({
   icon,
   label,
@@ -41,6 +37,7 @@ function Item({
   disabled = false,
   title,
   href,
+  checked,
 }: {
   icon?: IconName;
   label: ReactNode;
@@ -50,6 +47,8 @@ function Item({
   disabled?: boolean;
   title?: string;
   href?: string;
+  /** For something that is attached or not: ticked while it is. */
+  checked?: boolean;
 }) {
   const body = (
     <>
@@ -57,6 +56,7 @@ function Item({
       <span className="nz-plus-label">{label}</span>
       {hint && <span className="nz-plus-hint">{hint}</span>}
       {next && <Icon name="chevron-right" size={14} />}
+      {checked && <Icon name="check" size={14} />}
     </>
   );
   if (href && !disabled) {
@@ -69,7 +69,9 @@ function Item({
   return (
     <button
       type="button"
-      role="menuitem"
+      {...(checked === undefined
+        ? { role: "menuitem" }
+        : { role: "menuitemcheckbox", "aria-checked": checked })}
       aria-haspopup={next ? "menu" : undefined}
       aria-disabled={disabled ? "true" : undefined}
       className="nz-menu-item nz-plus-item"
@@ -121,16 +123,15 @@ export function PlusMenu({
   button,
   onClose,
   onUpload,
-  onMention,
 }: {
   anchor: DOMRect;
   button: RefObject<HTMLButtonElement | null>;
   onClose: (refocus: boolean) => void;
   onUpload: () => void;
-  onMention: (text: string) => void;
 }) {
   const store = useStore();
   const places = useAgent((state) => state.places);
+  const attached = useAgent((state) => state.composer.places);
   const deepResearch = useAgent((state) => state.composer.deepResearch);
   const menu = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<View>("root");
@@ -201,8 +202,8 @@ export function PlusMenu({
     }
   };
 
-  // A pick closes the menu and gives the focus back to "+", as a menu does; a mention then
-  // moves it into the message box at its caret.
+  // A pick closes the menu and gives the focus back to "+", as a menu does; attaching something
+  // then moves it into the message box.
   const pick = (run: () => void) => {
     onClose(true);
     run();
@@ -220,7 +221,6 @@ export function PlusMenu({
           label={kind === "project" ? "Projects" : "Servers"}
           onPick={() => setView("root")}
         />
-        <p className="nz-plus-note">Picking one names it in your message.</p>
         <div className="nz-plus-list">
           {entries.length === 0 ? (
             <Item label={kind === "project" ? "No projects yet" : "No servers yet"} disabled />
@@ -231,7 +231,10 @@ export function PlusMenu({
                 icon={kind === "project" ? "projects" : "server"}
                 label={<span className="nz-plus-name">{entry.name}</span>}
                 hint={entry.host && entry.name !== "Nearzero host" ? "Nearzero host" : undefined}
-                onPick={() => pick(() => onMention(mentionFor(kind, entry.name, entry.host)))}
+                checked={attached.some((item) => item.kind === kind && item.id === entry.id)}
+                onPick={() =>
+                  pick(() => store.togglePlace({ kind, id: entry.id, name: entry.name }))
+                }
               />
             ))
           )}

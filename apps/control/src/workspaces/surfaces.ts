@@ -11,7 +11,9 @@ import { canUseTasks } from "../tasks/places.ts";
  * the standard no-access page. Owners and admins see every item.
  */
 export interface WorkspaceSurfaces {
-  /** Projects: a project they see, or "Create projects". */
+  /** Agent: everyone, except people whose own role leaves it out (spec 51.9). */
+  agent: boolean;
+  /** Projects: a project they see, "Create projects", or nowhere else to start (no Agent). */
   projects: boolean;
   /** Deployments: a service they see. */
   deployments: boolean;
@@ -44,6 +46,7 @@ export async function workspaceSurfaces(
   const tasks = await canUseTasks(services, actor);
   if (isWorkspaceAdmin(actor.role)) {
     return {
+      agent: true,
       projects: true,
       deployments: true,
       tasks,
@@ -86,7 +89,9 @@ export async function workspaceSurfaces(
   const seesService = serviceRows.some((row) => access.can("service.see", serviceTarget(row)));
   const destinationRight = access.can("destinations.use") || access.can("destinations.manage");
   return {
+    agent: access.can("agent.use"),
     projects:
+      !access.can("agent.use") ||
       access.can("project.create") ||
       projects.some((row) => access.can("project.see", { kind: "project", id: row.id })),
     deployments: seesService,

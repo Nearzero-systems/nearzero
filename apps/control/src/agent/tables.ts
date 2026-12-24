@@ -1,3 +1,4 @@
+import type { AgentPlace } from "@nearzero/shared";
 import type { ColumnType, Generated } from "kysely";
 
 /**
@@ -31,6 +32,7 @@ export interface AgentMessageTable {
   text: ColumnType<string, string | undefined, string>;
   quote: string | null;
   file_ids: ColumnType<string[], string[] | undefined, string[]>;
+  places: ColumnType<AgentPlace[], string | undefined, string>;
   created_at: DbTime;
 }
 

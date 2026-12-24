@@ -198,7 +198,6 @@
   /* ---------- Analytics: By project, Busiest hosts, Top countries ---------- */
   .nz-analytics-grid.nz-an-lists {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    align-items: start;
   }
 
   .nz-analytics-projects {
@@ -402,19 +401,29 @@
     max-width: 0;
   }
 
+  /* The Request cell: the method and address, cut to the room there is, then a visit's count. */
+  .nz-logs-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
   .nz-logs-req {
     display: flex;
+    flex: 0 1 auto;
     align-items: center;
     gap: 6px;
     min-width: 0;
   }
 
-  .nz-logs-method {
-    flex: none;
+  .nz-logs-meta {
+    display: none;
   }
 
-  .nz-logs-table .nz-logs-req .nz-cut {
-    flex: 1 1 auto;
+  .nz-logs-method {
+    flex: none;
+    color: var(--nz-text-dim);
   }
 
   .nz-logs-table .nz-logs-service {
@@ -433,10 +442,10 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* Visits (spec 37.4). Shut, a visit is one row: its newest request with a chevron and, right
-     after the path, how many it made. Opened, that row gives way to the visit's header (when,
-     under Time; who, under Request, the chevron in the same place) and every request in it, in
-     the same columns as every other row, with a blue bar down the left of them all. */
+  /* Visits (spec 37.4, 51.1). Shut, a visit is one row: its newest request and, right after the
+     path, how many it made. Opened, that row gives way to the visit's header (who, when, how
+     many) and every request in it, in the same columns as every other row, with a blue bar down
+     the left of them all. */
   .nz-logs-table .nz-visit-row,
   .nz-logs-table .nz-visit-head {
     cursor: pointer;
@@ -453,34 +462,28 @@
     outline-offset: -2px;
   }
 
-  /* It hangs in the gap before the Request column, so a visit's method lines up with every other
-     row's (the 14px chevron and the 6px gap after it, out to the left). */
-  .nz-visit-chevron {
-    flex: none;
-    margin-left: -20px;
-    color: var(--nz-text-faint);
-    transition: transform 160ms ease;
-  }
-
-  .nz-visit-head .nz-visit-chevron {
-    transform: rotate(90deg);
-  }
-
-  /* The path takes only the room it needs, so the count sits right after it. */
-  .nz-logs-table .nz-visit-row .nz-logs-req .nz-cut {
-    flex: 0 1 auto;
-  }
-
   /* Drawn like the status pill beside it, in grey: an outline, so it stays seen on a hovered row. */
   .nz-visit-count {
+    display: inline-flex;
     flex: none;
-    padding: 0 6px;
+    align-items: center;
+    gap: 2px;
+    padding: 0 3px 0 6px;
     border: 1px solid var(--nz-line-strong);
     border-radius: 6px;
     color: var(--nz-text-dim);
     font-size: 12px;
     line-height: 16px;
+    font-variant-numeric: tabular-nums;
     white-space: nowrap;
+  }
+
+  .nz-visit-count > svg {
+    color: var(--nz-text-faint);
+  }
+
+  .nz-visit-count[data-open] > svg {
+    transform: rotate(180deg);
   }
 
   /* Only the header is shaded; the requests under it are drawn as every other row. (Chrome left
@@ -504,15 +507,17 @@
 
   .nz-logs-table .nz-visit-head td {
     color: var(--nz-text-dim);
-    white-space: nowrap;
   }
 
   .nz-logs-table .nz-visit-head .nz-visit-client {
     color: var(--nz-text);
   }
 
-  .nz-logs-table .nz-visit-who .nz-visit-facts {
-    flex: 1 1 auto;
+  .nz-visit-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
     min-width: 0;
   }
 
@@ -520,6 +525,8 @@
      begins a line, the first or one that wraps, never shows its dot. */
   .nz-visit-facts {
     display: block;
+    flex: 0 1 auto;
+    min-width: 0;
     overflow: hidden;
   }
 
@@ -536,6 +543,10 @@
     width: 20px;
     color: var(--nz-text-faint);
     text-align: center;
+  }
+
+  .nz-visit-span {
+    font-variant-numeric: tabular-nums;
   }
 
   .nz-visit-errors {
@@ -567,8 +578,8 @@
     }
   }
 
-  /* Phones: Refresh and Settings stay beside the title (spec 21.15); whether it records and when
-     it was last refreshed share the line under it. */
+  /* Phones: Refresh and Settings stay beside the title (spec 21.15); whether it records is on the
+     line under it. */
   @media (max-width: 639.98px) {
     .nz-analytics-head {
       display: grid;
@@ -605,15 +616,9 @@
       justify-self: end;
     }
 
-    .nz-analytics-state {
-      grid-column: 1;
+    .nz-analytics-state-tip {
+      grid-column: 1 / -1;
       grid-row: 2;
-    }
-
-    .nz-analytics-refreshed {
-      grid-column: 2 / -1;
-      grid-row: 2;
-      justify-self: end;
     }
   }
 
@@ -639,8 +644,10 @@
     }
   }
 
-  /* Phones: the search on its own line, then the range, Filters and Refresh, and each request two
-     lines: time, status and the request, then the service, host, country and duration. */
+  /* Phones: the search on its own line, then the range, Filters and Refresh. Each request is two
+     lines (spec 51.3): the status, the method and path and the time; then, under the path, the
+     service, country and duration, with a visit's count at the right. The host is left to the
+     request's details, so the path always has the room. */
   @media (max-width: 639.98px) {
     .nz-logs-toolbar .nz-logs-search {
       flex: 1 1 100%;
@@ -666,58 +673,43 @@
       display: none;
     }
 
-    /* Two lines per request: a zero-height break (the row's ::before, between the two groups
-       by `order`) sends the service, country and duration to the second line. */
-    .nz-logs-table .nz-table tbody tr {
+    /* A list that can be sorted keeps its Time heading, over the times at the right. */
+    .nz-logs-table .nz-table thead:has(.nz-sort-link) {
+      display: block;
+    }
+
+    .nz-logs-table .nz-table thead tr {
       display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      column-gap: 8px;
-      row-gap: 2px;
-      padding: 8px 12px;
       border-bottom: 1px solid var(--nz-line);
     }
 
-    .nz-logs-table .nz-table tbody tr::before {
-      content: "";
-      order: 1;
-      flex-basis: 100%;
-      height: 0;
-    }
-
-    /* Each visit is its own tbody: the line under the table's last visible row goes. */
-    .nz-logs-table .nz-table tbody:last-child > tr:last-child,
-    .nz-logs-table .nz-table tbody:last-child > tr[aria-expanded="false"] {
+    .nz-logs-table .nz-table thead th {
+      display: flex;
+      flex: 1;
+      align-items: center;
+      justify-content: flex-end;
+      padding: 0 12px;
       border-bottom: 0;
     }
 
-    /* An opened visit: the bar runs down the row itself, as its cells sit on two lines. */
-    .nz-logs-table .nz-visit[data-open] > tr {
-      background-image: linear-gradient(var(--nz-accent), var(--nz-accent));
-      background-repeat: no-repeat;
-      background-size: 2px 100%;
+    .nz-logs-table .nz-table thead th:not(:first-child) {
+      display: none;
     }
 
-    .nz-logs-table .nz-visit[data-open] > tr > td:first-child {
-      background-image: none;
+    .nz-logs-table .nz-table tbody tr {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      grid-template-areas:
+        "status request time"
+        ". meta count";
+      align-items: center;
+      gap: 4px 10px;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--nz-line);
     }
 
-    /* On two lines nothing lines up across rows, so the chevron sits in the line. */
-    .nz-visit-chevron {
-      margin-left: -2px;
-    }
-
-    /* The header: who on the first line, when on the second. */
-    .nz-logs-table td.nz-visit-who {
-      flex: 1 1 0;
-    }
-
-    .nz-logs-table td.nz-visit-span {
-      order: 2;
-    }
-
-    .nz-logs-table .nz-visit-head td {
-      white-space: normal;
+    .nz-logs-table .nz-table tbody tr[hidden] {
+      display: none;
     }
 
     .nz-table-wrap.nz-logs-table .nz-table tbody tr td {
@@ -728,35 +720,91 @@
       border: 0;
     }
 
-    .nz-logs-table td.nz-logs-time,
+    /* Each visit is its own tbody: the line under the table's last visible row goes. */
+    .nz-logs-table .nz-table tbody:last-child > tr:last-child,
+    .nz-logs-table .nz-table tbody:last-child > tr[aria-expanded="false"] {
+      border-bottom: 0;
+    }
+
     .nz-logs-table td.nz-logs-status {
-      flex: none;
+      grid-area: status;
+      width: 40px;
     }
 
-    .nz-logs-table td.nz-request-cell {
-      flex: 1 1 0;
-      max-width: none;
-    }
-
-    .nz-logs-table td.nz-logs-service,
-    .nz-logs-table td.nz-logs-country,
-    .nz-logs-table td.nz-logs-duration {
-      order: 2;
-      max-width: none;
-      color: var(--nz-text-dim);
-      text-align: left;
-    }
-
-    .nz-table-wrap.nz-logs-table .nz-table tbody tr td.nz-logs-country {
+    .nz-logs-table td.nz-logs-status .nz-pill {
       display: flex;
-      align-items: center;
+      justify-content: center;
     }
 
-    .nz-table-wrap.nz-logs-table .nz-table tbody tr td.nz-logs-country::before,
-    .nz-table-wrap.nz-logs-table .nz-table tbody tr td.nz-logs-duration::before {
+    .nz-logs-table td.nz-logs-time {
+      grid-area: time;
+      justify-self: end;
+      color: var(--nz-text-dim);
+    }
+
+    /* The Request cell's own parts take their places in the row's grid. */
+    .nz-table-wrap.nz-logs-table .nz-table tbody tr td.nz-logs-request,
+    .nz-logs-line {
+      display: contents;
+    }
+
+    .nz-logs-req {
+      grid-area: request;
+    }
+
+    .nz-logs-req .nz-cut > .nz-dim:not(:last-child) {
+      display: none;
+    }
+
+    .nz-logs-meta {
+      display: flex;
+      flex-wrap: wrap;
+      grid-area: meta;
+      min-width: 0;
+      color: var(--nz-text-dim);
+      font-size: 12px;
+      line-height: 16px;
+    }
+
+    .nz-logs-meta > span {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+
+    .nz-logs-meta > span + span::before {
       content: "·";
-      margin-right: 8px;
+      margin: 0 6px;
       color: var(--nz-text-faint);
+    }
+
+    .nz-logs-table .nz-visit-row .nz-visit-count {
+      grid-area: count;
+      justify-self: end;
+    }
+
+    .nz-table-wrap.nz-logs-table .nz-table tbody tr td.nz-logs-service,
+    .nz-table-wrap.nz-logs-table .nz-table tbody tr td.nz-logs-country,
+    .nz-table-wrap.nz-logs-table .nz-table tbody tr td.nz-logs-duration {
+      display: none;
+    }
+
+    /* An opened visit: the bar runs down the row itself, and its header keeps to one column. */
+    .nz-logs-table .nz-visit[data-open] > tr {
+      background-image: linear-gradient(var(--nz-accent), var(--nz-accent));
+      background-repeat: no-repeat;
+      background-size: 2px 100%;
+    }
+
+    .nz-logs-table .nz-visit[data-open] > tr > td:first-child {
+      background-image: none;
+    }
+
+    .nz-logs-table .nz-table tbody tr.nz-visit-head:not([hidden]) {
+      display: block;
+    }
+
+    .nz-visit-line {
+      align-items: flex-start;
     }
   }
 }

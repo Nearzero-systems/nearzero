@@ -1,6 +1,12 @@
 ---
 import { CAPABILITIES_INTRO, PASSWORD_MAX, PASSWORD_MIN, POLICY_LIMITS } from "@nearzero/shared";
-import type { AccessPolicy, ProjectTree, ScopeOption, ScopeThings } from "../../lib/data/index.ts";
+import type {
+  AccessPolicy,
+  ProjectTree,
+  ScopeOption,
+  ScopeThings,
+  WorkspaceRole,
+} from "../../lib/data/index.ts";
 import Button from "../ui/Button.astro";
 import Dialog from "../ui/Dialog.astro";
 import Field from "../ui/Field.astro";
@@ -10,6 +16,7 @@ import LabelTip from "../ui/LabelTip.astro";
 import SecretEye from "../ui/SecretEye.astro";
 import AccessEditor from "./AccessEditor.astro";
 import CapabilityGroups from "./CapabilityGroups.astro";
+import RoleChoices from "./RoleChoices.astro";
 
 /**
  * The People tab's dialogs (spec 04 4.7): Add user (invite, or set a password where allowed),
@@ -25,6 +32,8 @@ import CapabilityGroups from "./CapabilityGroups.astro";
  */
 interface Props {
   policies: AccessPolicy[];
+  /** The workspace's own roles, offered beside Admin and Member (spec 51.9). */
+  roles: WorkspaceRole[];
   projects: ProjectTree[];
   servers: ScopeOption[];
   gitAccounts: ScopeOption[];
@@ -42,6 +51,7 @@ interface Props {
 
 const {
   policies,
+  roles,
   projects,
   servers,
   gitAccounts,
@@ -96,20 +106,14 @@ const POLICY_FORM = "nz-add-user-policy-form";
       />
       <fieldset class="nz-choice-list">
         <legend class="nz-label">Role</legend>
-        <label class="nz-choice">
-          <input type="radio" name="role" value="member" checked aria-label="Member" data-add-role />
-          <span class="nz-with-tip">
-            <span class="font-medium">Member</span>
-            <InfoTip label="About Member" size={12} text="Members reach only what you give them." />
-          </span>
-        </label>
-        <label class="nz-choice">
-          <input type="radio" name="role" value="admin" aria-label="Admin" data-add-role />
-          <span class="nz-with-tip">
-            <span class="font-medium">Admin</span>
-            <InfoTip label="About Admin" size={12} text="Admins reach everything and can manage people." />
-          </span>
-        </label>
+        <RoleChoices
+          name="role"
+          custom="customRoleId"
+          roles={roles}
+          picked="member"
+          admin="Admins reach everything and can manage people."
+          member="Members do everything with what you give them, and see nothing else."
+        />
       </fieldset>
       <fieldset class="nz-choice-list nz-add-policies" data-add-policies>
         <legend class="nz-label">
@@ -247,26 +251,13 @@ const POLICY_FORM = "nz-add-user-policy-form";
     <p class="nz-dim">For <strong data-fill-text="name" style="color: var(--nz-text)"></strong>.</p>
     <fieldset class="nz-choice-list">
       <legend class="nz-visually-hidden">Role</legend>
-      <label class="nz-choice">
-        <input type="radio" name="role" value="admin" aria-label="Admin" aria-describedby="nz-member-role-admin" />
-        <span>
-          <span class="nz-with-tip">
-            <span class="font-medium">Admin</span>
-            <InfoTip label="About Admin" size={12} text="Reaches everything and can manage people, so access policies aren't needed any more." />
-          </span>
-          <span class="nz-dim" id="nz-member-role-admin">Their policies and direct access are removed.</span>
-        </span>
-      </label>
-      <label class="nz-choice">
-        <input type="radio" name="role" value="member" aria-label="Member" aria-describedby="nz-member-role-member" />
-        <span>
-          <span class="nz-with-tip">
-            <span class="font-medium">Member</span>
-            <InfoTip label="About Member" size={12} text="Reaches only what you give them." />
-          </span>
-          <span class="nz-dim" id="nz-member-role-member">They start with no access.</span>
-        </span>
-      </label>
+      <RoleChoices
+        name="role"
+        custom="customRoleId"
+        roles={roles}
+        admin="Reaches everything and can manage people, so their access policies and direct access are removed."
+        member="Does everything with what you give them, and sees nothing else."
+      />
     </fieldset>
     <div class="nz-dialog-foot">
       <Button variant="outline" data-dialog-close>Cancel</Button>

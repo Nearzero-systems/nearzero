@@ -103,6 +103,7 @@ export async function dashboardContext(
       data.pendingInvitations().catch(() => []),
       isManager(workspace.role) ? data.stoppedNotices().catch(() => []) : [],
     ]);
+    astro.locals.agentHidden = !access.can.agent;
     return {
       data,
       viewer: session.viewer,

@@ -45,6 +45,7 @@ import {
 import { agentBus, readEvents, TurnEvents } from "./events.ts";
 import { GUIDED_CAPABILITY, type GuidedHost, resumeGuided, startGuided } from "./flows.ts";
 import { buildMessages, loadItems, type ModelItem, type StoredItem, saveItem } from "./history.ts";
+import { guidedWords, placesNote } from "./places.ts";
 import { CLOSING_SUMMARY_NOTE, EMPTY_REPLY_NOTE, PERMISSION_NOTE, systemPrompt } from "./prompt.ts";
 import { OpenRouterProvider } from "./provider/openrouter.ts";
 import {
@@ -300,7 +301,7 @@ async function runLoop(
     .executeTakeFirstOrThrow();
   const message = await db
     .selectFrom("agent_message")
-    .select(["id", "text", "quote", "file_ids"])
+    .select(["id", "text", "quote", "file_ids", "places"])
     .where("id", "=", turn.message_id)
     .executeTakeFirstOrThrow();
   const state: LoopState = {
@@ -491,7 +492,7 @@ async function runLoop(
         modelKey,
         ctx.smallModel,
         session.id,
-        message.text || "(files)",
+        [message.text || "(files)", placesNote(message.places)].filter(Boolean).join("\n\n"),
       )
         .then(async (title) => {
           if (title) await events.emit("session.titled", { title });
@@ -510,13 +511,17 @@ async function runLoop(
           .map((line) => `> ${line}`)
           .join("\n")}\n\n`
       : "";
-    await remember({ role: "user", text: `${quoted}${message.text}`, fileIds: message.file_ids });
+    const text = [`${quoted}${message.text}`, placesNote(message.places)].filter(Boolean);
+    await remember({ role: "user", text: text.join("\n\n"), fileIds: message.file_ids });
   };
 
-  if (guided) {
+  // The guided steps read an attached project and server as words. A message they can't be
+  // written into is the model's, when there is one.
+  const guidedText = guidedWords(message.text, message.places);
+  if (guided && (start.kind !== "fresh" || guidedText !== null || modelKey === null)) {
     const host: GuidedHost = {
       ctx,
-      message: message.text,
+      message: guidedText ?? message.text,
       hasModel: modelKey !== null,
       say: (text) => {
         status("writing", "Writing");

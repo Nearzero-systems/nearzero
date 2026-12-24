@@ -6,6 +6,7 @@ import {
   memberAccessRequestSchema,
   resetTwoFactorRequestSchema,
   setMemberEmailRequestSchema,
+  workspaceRoleRequestSchema,
 } from "@nearzero/shared";
 import { Hono } from "hono";
 import {
@@ -38,6 +39,7 @@ import {
   setMemberEmail,
   stoppedNotices,
 } from "./members.ts";
+import { deleteRole, listRoles, saveRole } from "./roles.ts";
 import { accessThingOptions } from "./scope-options.ts";
 
 /**
@@ -68,7 +70,7 @@ export function memberRoutes(services: ControlServices): Hono<AppEnv> {
   app.patch("/workspace/members/:personId", async (c) => {
     const actor = await workspaceActorFor(c, services);
     const input = await readBody(c, changeRoleRequestSchema);
-    await changeRole(services, actor, c.req.param("personId"), input.role);
+    await changeRole(services, actor, c.req.param("personId"), input.role, input.customRoleId);
     return c.json({ updated: true });
   });
 
@@ -165,6 +167,31 @@ export function memberRoutes(services: ControlServices): Hono<AppEnv> {
     const actor = await workspaceActorFor(c, services);
     await cancelInvitation(services, actor, c.req.param("invitationId"));
     return c.json({ cancelled: true });
+  });
+
+  // The workspace's own roles (spec 51.9), given beside Admin and Member.
+  app.get("/workspace/roles", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    const roles = await listRoles(services, actor);
+    return c.json({ roles, count: roles.length });
+  });
+
+  app.post("/workspace/roles", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    const input = await readBody(c, workspaceRoleRequestSchema);
+    return c.json({ role: await saveRole(services, actor, null, input) }, 201);
+  });
+
+  app.put("/workspace/roles/:roleId", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    const input = await readBody(c, workspaceRoleRequestSchema);
+    return c.json({ role: await saveRole(services, actor, c.req.param("roleId"), input) });
+  });
+
+  app.delete("/workspace/roles/:roleId", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    await deleteRole(services, actor, c.req.param("roleId"));
+    return c.json({ deleted: true });
   });
 
   app.get("/workspace/policies", async (c) => {

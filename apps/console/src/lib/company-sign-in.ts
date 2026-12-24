@@ -10,10 +10,17 @@ export function providerKindLabel(kind: SsoConnection["kind"]): string {
   return kind === "oidc" ? "OpenID Connect" : "SAML 2.0";
 }
 
-/** What an administrator does next with a connection that isn't on yet, or null. */
-export function nextSsoStep(connection: SsoConnection): "test" | "turn-on" | null {
+/**
+ * Where a connection stands on its way to being on, or null once there is nothing left to do: a
+ * test that never came back or failed comes first, also while it is on.
+ */
+export type SsoStep = "test" | "waiting" | "failed" | "turn-on";
+
+export function nextSsoStep(connection: SsoConnection): SsoStep | null {
+  if (connection.testStartedAt) return "waiting";
+  if (connection.lastTest && !connection.lastTest.ok) return "failed";
   if (connection.enabled) return null;
-  return connection.lastTest?.ok ? "turn-on" : "test";
+  return connection.lastTest ? "turn-on" : "test";
 }
 
 /** Whether this page is open at the address the identity provider sends people back to. */

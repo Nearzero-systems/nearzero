@@ -197,6 +197,9 @@ async function openAnalytics(page: Page, query = "", workspace = "acme"): Promis
     { waitUntil: "load", timeout: 120_000 },
   );
   expect(response?.status()).toBe(200);
+  // One row per visit (spec 51.1): open them all, so every request is on the page.
+  await page.locator("tbody.nz-visit").first().waitFor();
+  for (const row of await page.locator("tr.nz-visit-row").all()) await row.click();
   await page.locator("[data-request]").first().waitFor();
   await page.waitForLoadState("networkidle", { timeout: 30_000 }).catch(() => {});
 }
@@ -213,7 +216,7 @@ async function openOverview(page: Page, query = "", workspace = "acme"): Promise
   await page.waitForLoadState("networkidle", { timeout: 30_000 }).catch(() => {});
 }
 
-/** The row of the request from `client` (the client is in the row's ⓘ, spec 21.14). */
+/** The row of the request from `client`. */
 function requestRow(page: Page, client: string) {
   return page.locator(`tbody tr[data-request*='"client":"${client}"']`);
 }
@@ -227,15 +230,27 @@ async function pageOverflow(page: Page): Promise<number> {
 /** Every row: drawn text inside its own cell, no two cells overlapping (as 32.19's check). */
 async function measureTable(page: Page) {
   return page.evaluate(() => {
-    const wrap = document.querySelector<HTMLElement>(".nz-requests-table");
+    const wrap = document.querySelector<HTMLElement>(".nz-logs-table");
     if (!wrap) throw new Error("no table");
     const spills: string[] = [];
     const rows = [...wrap.querySelectorAll<HTMLElement>("tbody tr[data-request]")];
     rows.forEach((row, rowIndex) => {
       const cells = [...row.querySelectorAll<HTMLElement>(":scope > td")];
       const boxes = cells.map((cell) => cell.getBoundingClientRect());
+      // On phones the request's cell has no box of its own (spec 51.3): its text sits in the row,
+      // and no two pieces of it may be drawn over each other.
+      const rowBox = row.getBoundingClientRect();
+      const pieces: {
+        node: Node;
+        text: string;
+        left: number;
+        right: number;
+        top: number;
+        bottom: number;
+      }[] = [];
       cells.forEach((cell, cellIndex) => {
-        const box = boxes[cellIndex] as DOMRect;
+        const own = boxes[cellIndex] as DOMRect;
+        const box = getComputedStyle(cell).display === "contents" ? rowBox : own;
         const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
         for (let node = walker.nextNode(); node; node = walker.nextNode()) {
           if (!node.textContent?.trim()) continue;
@@ -259,6 +274,7 @@ async function measureTable(page: Page) {
               bottom = Math.min(bottom, edge.bottom);
             }
             if (right - left < 0.5 || bottom - top < 0.5) continue;
+            pieces.push({ node, text: node.textContent.slice(0, 30), left, right, top, bottom });
             if (
               left < box.left - 0.5 ||
               right > box.right + 0.5 ||
@@ -269,6 +285,19 @@ async function measureTable(page: Page) {
                 `row ${rowIndex} cell ${cellIndex}: "${node.textContent.slice(0, 30)}" draws ${Math.round(left)}–${Math.round(right)} in ${Math.round(box.left)}–${Math.round(box.right)}`,
               );
             }
+          }
+        }
+      });
+      pieces.forEach((one, index) => {
+        for (const two of pieces.slice(index + 1)) {
+          // A cut text has a box for its whole and one for what shows.
+          if (one.node === two.node) continue;
+          const x = Math.min(one.right, two.right) - Math.max(one.left, two.left);
+          const y = Math.min(one.bottom, two.bottom) - Math.max(one.top, two.top);
+          if (x > 1 && y > 4) {
+            spills.push(
+              `row ${rowIndex}: "${one.text}" and "${two.text}" are drawn over each other`,
+            );
           }
         }
       });
@@ -318,7 +347,7 @@ async function requestKept(page: Page) {
       .filter((piece) => piece.scrollWidth <= piece.clientWidth + 1 && piece.clientWidth > 0)
       .map((piece) => piece.textContent ?? "");
     const height = Number.parseFloat(getComputedStyle(line).lineHeight) || 16;
-    const times = [...document.querySelectorAll<HTMLElement>("td.nz-request-time")];
+    const times = [...document.querySelectorAll<HTMLElement>("td.nz-logs-time")];
     return {
       timesWhole: times.every((cell) => cell.scrollWidth <= cell.clientWidth + 1),
       host: whole.includes("sp.example.in"),
@@ -333,7 +362,7 @@ async function countryCells(page: Page) {
   return page.evaluate(() =>
     [...document.querySelectorAll<HTMLElement>("tbody tr[data-request]")].map((row) => {
       const entry = JSON.parse(row.dataset.request ?? "{}") as { client: string };
-      const cell = row.querySelector<HTMLElement>("td.nz-request-country") as HTMLElement;
+      const cell = row.querySelector<HTMLElement>("td.nz-logs-country") as HTMLElement;
       const country = cell.querySelector<HTMLElement>(".nz-country") as HTMLElement;
       const name = country.querySelector<HTMLElement>(".nz-country-name") as HTMLElement;
       const flag = country.querySelector<HTMLElement>(".nz-flag");
@@ -343,6 +372,10 @@ async function countryCells(page: Page) {
       const height = Number.parseFloat(getComputedStyle(name).lineHeight) || 18;
       return {
         client: entry.client,
+        /** Phones: the second line's service, country and duration. */
+        meta: [...row.querySelectorAll(".nz-logs-meta > span")].map(
+          (part) => part.textContent ?? "",
+        ),
         /** What shows: the flag and the name, or (640 to 1279px) the flag and the code. */
         shownText: [...country.children]
           .filter((part) => getComputedStyle(part).display !== "none")
@@ -373,7 +406,7 @@ async function focusedCountry(page: Page, client: string) {
   await page.keyboard.press("Shift");
   await row.first().focus();
   const seen = await row.first().evaluate((element) => {
-    const cell = element.querySelector<HTMLElement>("td.nz-request-country") as HTMLElement;
+    const cell = element.querySelector<HTMLElement>("td.nz-logs-country") as HTMLElement;
     const country = cell.querySelector<HTMLElement>(".nz-country") as HTMLElement;
     const cellBox = cell.getBoundingClientRect();
     const parts = [...country.children].filter((part) => getComputedStyle(part).display !== "none");
@@ -566,24 +599,24 @@ describe("countries in the request log (spec 32.20)", () => {
         expect(table.rows, where).toBe(ROWS.length + 1);
         expect(table.scrolls, where).toBeLessThanOrEqual(0);
         expect(table.spills, where).toEqual([]);
-        // 32.19 kept: the long request still shows its hostname and its file name's end.
+        // 32.19 kept: the long request still shows its file name's end, and its hostname where
+        // there is room for one (phones leave it to the drawer, spec 51.3).
         expect(await requestKept(page), where).toEqual({
           timesWhole: true,
-          host: true,
+          host: width >= 640,
           file: true,
           oneLine: true,
         });
         if (width >= 640) {
           expect(table.display, where).toBe("table-row");
-          // The method is in the Request cell, and the client and server in the row's ⓘ
-          // (spec 21.14), headed "Details" for screen readers.
+          // The method is in the Request cell; the client and server are in the drawer (51.1).
           expect(table.heads.map((head) => head.text)).toEqual([
             "Time",
-            "Request",
             "Status",
-            "Project · service",
+            "Service",
+            "Request",
             "Country",
-            "Details",
+            "Duration",
           ]);
           for (const head of table.heads) {
             expect(head.shown && head.whole, `${where}: ${head.text}`).toBe(true);
@@ -597,6 +630,11 @@ describe("countries in the request log (spec 32.20)", () => {
         const codes = width >= 640 && width < 1280;
         for (const row of ROWS) {
           const cell = cells.find((item) => item.client === row.client);
+          // Phones name the country on the row's second line (spec 51.3).
+          if (width < 640) {
+            expect(cell?.meta, `${where} ${row.client}`).toContain(row.name);
+            continue;
+          }
           expect(cell, `${where} ${row.client}`).toMatchObject({
             shownText: `${row.flag}${codes && row.code ? row.code : row.name}`.replace(/\s+/g, ""),
             name: row.name,
@@ -618,16 +656,16 @@ describe("countries in the request log (spec 32.20)", () => {
             });
           }
         }
-        expect(
-          cells.find((item) => item.client === OLD_CLIENT),
-          where,
-        ).toMatchObject({
-          name: "—",
-          flag: "",
-          title: "",
-          shown: true,
-          inside: true,
-        });
+        const before = cells.find((item) => item.client === OLD_CLIENT);
+        if (width < 640) expect(before?.meta, where).toEqual(["No service", "12 ms"]);
+        else
+          expect(before, where).toMatchObject({
+            name: "—",
+            flag: "",
+            title: "",
+            shown: true,
+            inside: true,
+          });
         // The toolbar (spec 35.3): the search, the time button and Filters on one line; on
         // phones the search has a line of its own and the buttons share the next.
         const toolbar = await toolbarGeometry(page);
@@ -864,11 +902,11 @@ describe("countries in the request log (spec 32.20)", () => {
 
   test("a long country name shows whole on hover and on keyboard focus, at every width (32.19)", async () => {
     const long = ROWS[7];
-    for (const width of [375, 768, 1024, 1280, 1366, 1440]) {
+    for (const width of [768, 1024, 1280, 1366, 1440]) {
       const { context, page } = await newPage(width, "light");
       await openAnalytics(page);
       const where = `${width}px`;
-      const country = requestRow(page, long.client).locator("td.nz-request-country .nz-country");
+      const country = requestRow(page, long.client).locator("td.nz-logs-country .nz-country");
       // Its name and code on hover.
       expect(await hoverTip(page, country), where).toBe(`${long.name} (${long.code})`);
       // While its row has keyboard focus: the whole name, wrapped inside its cell.
@@ -878,31 +916,6 @@ describe("countries in the request log (spec 32.20)", () => {
         inside: true,
         whole: true,
       });
-      // The row's ⓘ (spec 21.14): the client and the country's whole name, inside the window;
-      // it never opens the drawer.
-      const more = requestRow(page, long.client).locator("td.nz-request-more");
-      await more.locator("[data-infotip-button]").click();
-      const bubble = more.locator("[data-infotip-bubble]");
-      await bubble.waitFor({ state: "visible" });
-      const facts = await bubble.evaluate((element) =>
-        [...element.querySelectorAll(".nz-infotip-fact")].map((fact) => [
-          fact.querySelector(".nz-infotip-label")?.textContent ?? "",
-          fact.querySelector(".nz-infotip-value")?.textContent ?? "",
-        ]),
-      );
-      expect(facts.slice(0, 2), where).toEqual([
-        ["Client", long.client],
-        ["Country", `${long.flag} ${long.name}`],
-      ]);
-      expect(
-        facts.map(([label]) => label),
-        where,
-      ).toContain("Server");
-      const box = await bubble.boundingBox();
-      expect(box !== null && box.x >= 0 && box.x + box.width <= width, where).toBe(true);
-      expect(await page.locator("#nz-request-drawer").isVisible(), where).toBe(false);
-      await page.keyboard.press("Escape");
-      await bubble.waitFor({ state: "hidden" });
       await context.close();
     }
   }, 300_000);
@@ -916,7 +929,7 @@ describe("countries in the request log (spec 32.20)", () => {
       expect(table.scrolls).toBeLessThanOrEqual(0);
       expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
       const cells = await countryCells(page);
-      expect(cells.every((cell) => cell.inside && cell.shown)).toBe(true);
+      if (width >= 640) expect(cells.every((cell) => cell.inside && cell.shown)).toBe(true);
       await openOverview(page);
       const card = await topCard(page);
       expect(card.items).toHaveLength(5);
@@ -1130,25 +1143,20 @@ describe("Analytics by service (spec 32.33)", () => {
         const { context, page } = await newPage(width, theme);
         await openAnalytics(page);
         if (width >= 640) {
-          const heads = await page.locator(".nz-requests-table thead th").allInnerTexts();
+          const heads = await page.locator(".nz-logs-table thead th").allInnerTexts();
           expect(
             heads.map((head) => head.trim()),
             where,
-          ).toEqual(["Time", "Request", "Status", "Project · service", "Country", "Details"]);
+          ).toEqual(["Time", "Status", "Service", "Request", "Country", "Duration"]);
         }
-        // A request to the service names it, linking to its page; one no route matched says so.
-        const link = page.locator(`[data-request-service="${serviceId}"] a`).first();
-        expect((await link.textContent())?.trim(), where).toBe("Checkout · checkout-api");
-        expect(await link.getAttribute("href"), where).toContain(`/services/${serviceId}`);
-        // "No service" is "—" from 640 to 1279px, with the words on hover.
-        const none = page.locator('[data-request-service="none"]').first();
-        // biome-ignore lint/performance/useDomNodeTextContent: the text drawn, not the hidden form.
-        expect((await none.innerText()).trim(), where).toBe(
-          width >= 640 && width < 1280 ? "—" : "No service",
-        );
-        expect(await none.locator("[title]").getAttribute("title"), where).toContain(
-          "No app has this domain",
-        );
+        // A request to the service names it; one no route matched says so, and why on hover.
+        const services = () =>
+          page
+            .locator("tbody.nz-visit td.nz-logs-service")
+            .evaluateAll((cells) => [...new Set(cells.map((cell) => cell.textContent?.trim()))]);
+        expect((await services()).sort(), where).toEqual(["Checkout · checkout-api", "No service"]);
+        const none = page.locator("td.nz-logs-service", { hasText: "No service" }).first();
+        expect(await none.getAttribute("title"), where).toContain("No app has this domain");
         expect(await pageOverflow(page), where).toBeLessThanOrEqual(0);
         const table = await measureTable(page);
         expect(table.spills, where).toEqual([]);
@@ -1161,22 +1169,16 @@ describe("Analytics by service (spec 32.33)", () => {
         ]);
         // The address changes before the new page is drawn: wait for the table to follow it.
         await page.waitForFunction(
-          (id) => {
-            const rows = [...document.querySelectorAll<HTMLElement>("[data-request-service]")];
-            return rows.length > 0 && rows.every((cell) => cell.dataset.requestService === id);
+          () => {
+            const cells = [...document.querySelectorAll("tbody.nz-visit td.nz-logs-service")];
+            return (
+              cells.length > 0 &&
+              cells.every((cell) => cell.textContent?.trim() === "Checkout · checkout-api")
+            );
           },
-          serviceId,
+          undefined,
           { timeout: 20_000 },
         );
-        const services = await page
-          .locator("[data-request]")
-          .evaluateAll((rows) =>
-            rows.map(
-              (row) =>
-                row.querySelector<HTMLElement>("[data-request-service]")?.dataset.requestService,
-            ),
-          );
-        expect(new Set(services), where).toEqual(new Set([serviceId]));
         expect(await page.locator("[data-analytics-service]").inputValue(), where).toBe(serviceId);
         // The panel opens again after the page comes back; Escape puts it away.
         await page.locator("#nz-analytics-filter-panel").waitFor({ state: "visible" });
@@ -1189,12 +1191,12 @@ describe("Analytics by service (spec 32.33)", () => {
           .locator("[data-analytics-refreshed]")
           .getAttribute("data-analytics-refreshed");
         expect(await page.locator("[data-analytics-refreshed]").textContent(), where).toMatch(
-          /^Last refreshed \d{2}:\d{2}:\d{2}$/,
+          /^Last refreshed \d{2}:\d{2}$/,
         );
         const refresh = page.locator("[data-analytics-refresh]");
         expect(await refresh.getAttribute("aria-label"), where).toBe("Refresh");
         expect(await refresh.getAttribute("title"), where).toMatch(
-          /^Refresh\nLast refreshed \d{2}:\d{2}:\d{2}$/,
+          /^Refresh\nLast refreshed \d{2}:\d{2}$/,
         );
         const path = `/paid-${theme}-${width}`;
         host.log += `${routed(path, 0)}\n`;
@@ -1203,7 +1205,7 @@ describe("Analytics by service (spec 32.33)", () => {
         await page
           .locator("[data-request]", { hasText: path })
           .first()
-          .waitFor({ timeout: 20_000 });
+          .waitFor({ state: "attached", timeout: 20_000 });
         expect(page.url(), where).toContain(`service=${serviceId}`);
         const after = await page
           .locator("[data-analytics-refreshed]")
@@ -1217,9 +1219,11 @@ describe("Analytics by service (spec 32.33)", () => {
           fullPage: true,
         });
 
-        // Clicking the service opens its page; the rest of the row still opens the drawer.
+        // The drawer names the service and leads to its page.
         if (width >= 640) {
-          await page.locator("[data-request]").first().locator(".nz-request-time").click();
+          const closed = page.locator("tr.nz-visit-row:visible").first();
+          if (await closed.count()) await closed.click();
+          await page.locator("[data-request]:visible").first().locator(".nz-logs-time").click();
           await page.locator("#nz-request-drawer").waitFor({ state: "visible" });
           const service = await page.evaluate(() => {
             const term = [...document.querySelectorAll("#nz-request-drawer dt")].find(
@@ -1228,11 +1232,9 @@ describe("Analytics by service (spec 32.33)", () => {
             return term?.nextElementSibling?.textContent ?? "";
           });
           expect(service, where).toBe("checkout-api (Checkout · development)");
-          await page.keyboard.press("Escape");
-          await page.locator("#nz-request-drawer").waitFor({ state: "hidden" });
           await Promise.all([
             page.waitForURL(new RegExp(`/services/${serviceId}`)),
-            page.locator(`[data-request-service="${serviceId}"] a`).first().click(),
+            page.locator("#nz-request-drawer dd a", { hasText: "checkout-api" }).click(),
           ]);
         }
         await context.close();

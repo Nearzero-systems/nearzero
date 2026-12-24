@@ -221,9 +221,21 @@ export class Seeder {
     );
     await owner.call("DELETE", `/workspace/invitations/${gone.invitation.id}`);
 
+    // Roles of the workspace's own (spec 51.9): one someone has, and one nobody has.
+    const viewer = await owner.call<{ role: { id: string } }>("POST", "/workspace/roles", {
+      name: "Viewer",
+      description: "Sees everything they're given, changes nothing.",
+      permissions: [],
+    });
+    await owner.call("POST", "/workspace/roles", {
+      name: "Release manager",
+      description: "Deploys, and looks after domains.",
+      permissions: ["services.deploy", "services.hostnames", "agent.use", "environments.create"],
+    });
     await owner.call("POST", "/workspace/members", {
       email: "lee@example.com",
       role: "member",
+      customRoleId: viewer.role.id,
       password: PASSWORD,
     });
     const lee = await ApiSession.signIn(this.base, "lee@example.com", PASSWORD);

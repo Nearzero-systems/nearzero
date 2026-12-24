@@ -534,10 +534,6 @@
     background: var(--nz-card);
   }
 
-  .nz-service-media {
-    border-bottom: 1px solid var(--nz-line);
-  }
-
   .nz-service-media > .nz-shot {
     aspect-ratio: 2 / 1;
     border: 0;
@@ -612,8 +608,6 @@
     flex-direction: column;
     gap: 8px;
     min-width: 0;
-    padding-top: 12px;
-    border-top: 1px solid var(--nz-line);
   }
 
   .nz-service-fact {

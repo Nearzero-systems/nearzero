@@ -89,6 +89,7 @@ const message: PersonMessage = {
   id: "m1",
   text: "Deploy web",
   quote: null,
+  places: [],
   files: [],
   author: { id: "p1", name: "Maya" },
   createdAt: "2026-11-25T10:00:00.000Z",

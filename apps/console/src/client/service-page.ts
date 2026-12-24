@@ -458,6 +458,17 @@ export function initServicePage(): void {
       if (banner) banner.hidden = true;
       return;
     }
+    // "+2" beside a service's domain: its other domains open underneath, and close (spec 51.4).
+    const more = target?.closest<HTMLElement>("[data-more-domains]");
+    if (more) {
+      const rest = document.getElementById(more.getAttribute("aria-controls") ?? "");
+      if (!rest) return;
+      const open = more.getAttribute("aria-expanded") !== "true";
+      more.setAttribute("aria-expanded", String(open));
+      rest.dataset.open = String(open);
+      rest.inert = !open;
+      return;
+    }
     const create = target?.closest<HTMLElement>("[data-create-url]");
     if (create) {
       event.preventDefault();

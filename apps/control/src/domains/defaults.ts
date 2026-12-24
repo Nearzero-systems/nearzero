@@ -98,7 +98,7 @@ export async function effectiveDefault(
 // ---- The Environment defaults tab (spec 10.8)
 
 export const NO_ZONE_LABEL = "No zone (apps get no automatic hostname)";
-export const PLATFORM_LABEL = "Platform domain";
+export const PLATFORM_LABEL = "Automatic hostname";
 
 function sourceLabel(choice: EffectiveDefault, viewer: WorkspaceAccess): string {
   // A zone the person wasn't given is never named (32.13).
@@ -202,7 +202,7 @@ export async function updateDefault(
   if (input.source === "platform" || input.source === "none") {
     source = input.source;
     if (source === "platform" && !services.domains.platformDomain) {
-      const message = "This Nearzero has no platform domain. Pick a zone, or No zone.";
+      const message = "Automatic hostnames are off on this Nearzero. Pick a zone, or No zone.";
       throw new AppError("invalid_request", message, { fields: { source: message } });
     }
   } else {
@@ -220,7 +220,7 @@ export async function updateDefault(
           actor.access.can("dns-zone.see", { kind: "dns_zone", id: item.id })),
     );
     if (!zone) {
-      const message = "Pick the platform domain, No zone, or one of this workspace's zones.";
+      const message = "Pick Automatic hostname, No zone, or one of this workspace's zones.";
       throw new AppError("invalid_request", message, { fields: { source: message } });
     }
     source = "zone";

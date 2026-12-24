@@ -18,7 +18,7 @@ export function dnsSourceLabel(source: HostnameSource, zone: string | null): str
   switch (source) {
     case "platform":
     case "server":
-      return "Platform domain";
+      return "Automatic hostname";
     case "zone":
       return `Nearzero DNS · ${zone ?? "zone"}`;
     case "own":

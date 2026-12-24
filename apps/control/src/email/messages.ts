@@ -61,6 +61,8 @@ export function invitationEmail(input: {
   workspaceName: string;
   inviter: { name: string | null; email: string } | null;
   role: "admin" | "member";
+  /** The name of the workspace's own role they join with (spec 51.9). */
+  roleName?: string | null;
   link: string;
 }): OutgoingEmail {
   const name = input.inviter?.name?.replace(/\s+/g, " ").trim() ?? "";
@@ -77,7 +79,7 @@ export function invitationEmail(input: {
     [
       `You've been invited to join ${input.workspaceName} on Nearzero.`,
       ...(sentBy ? [sentBy] : []),
-      `You'll join as ${ROLE_WORDS[input.role]}. The link works only for ${input.to} and expires in 7 days.`,
+      `You'll join ${input.roleName ? `with the role ${input.roleName}` : `as ${ROLE_WORDS[input.role]}`}. The link works only for ${input.to} and expires in 7 days.`,
     ],
     { url: input.link, label: "Accept invitation" },
     {

@@ -197,6 +197,7 @@ export function identityRoutes(services: ControlServices): Hono<AppEnv> {
       state,
       workspaceName: record.workspaceName,
       role: record.role,
+      roleName: record.customRole?.name ?? null,
       email: record.email,
       // Who sent it, by their real name, so the page can say so (30a R1-09).
       inviterName: await inviterNameOf(db, record.invitedBy),

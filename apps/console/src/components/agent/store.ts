@@ -1,5 +1,7 @@
 import {
+  AGENT_LIMITS,
   AGENT_MESSAGES,
+  type AgentPlace,
   type AttachmentKind,
   GREETING_SECOND_LINES,
   greetingFirstLine,
@@ -58,7 +60,7 @@ export interface ComposerFile {
 }
 
 /**
- * What the "+" menu can name in a message (spec 19.3): the workspace's projects and servers, and
+ * What the "+" menu can attach to a message (spec 19.3): the workspace's projects and servers, and
  * where Agent policies live with whether this person may change them.
  */
 export interface AgentPlaces {
@@ -123,6 +125,8 @@ export interface AgentState {
     text: string;
     quote: string | null;
     files: ComposerFile[];
+    /** Projects and servers the message is about. */
+    places: AgentPlace[];
     deepResearch: boolean;
     researchCard: boolean;
     /** Send pressed while uploads run: it goes out when they finish. */
@@ -149,6 +153,8 @@ function greetingFor(home: HomeView, hour: number, variant: number): [string, st
 }
 
 let pendingCount = 0;
+
+const samePlace = (a: AgentPlace, b: AgentPlace) => a.kind === b.kind && a.id === b.id;
 
 export class AgentStore {
   state: AgentState;
@@ -202,6 +208,7 @@ export class AgentStore {
         text: "",
         quote: null,
         files: [],
+        places: [],
         deepResearch: false,
         researchCard: false,
         queued: false,
@@ -911,6 +918,34 @@ export class AgentStore {
     );
   }
 
+  // ---- Projects and servers (spec 19.3, 51.6)
+
+  /** Attaches a project or server; picked again, it comes off. */
+  togglePlace(place: AgentPlace): void {
+    const { places } = this.state.composer;
+    if (places.some((item) => samePlace(item, place))) {
+      this.removePlace(place);
+      return;
+    }
+    if (places.length >= AGENT_LIMITS.placesPerMessage) {
+      this.#setComposer({ error: AGENT_MESSAGES.tooManyPlaces });
+      return;
+    }
+    this.#setComposer({ places: [...places, place], error: null, focus: this.#nextFocus() });
+  }
+
+  removePlace(place: AgentPlace): void {
+    this.#setComposer({
+      places: this.state.composer.places.filter((item) => !samePlace(item, place)),
+      error: null,
+      focus: this.#nextFocus(),
+    });
+  }
+
+  #nextFocus(): number {
+    return this.state.composer.focus + 1;
+  }
+
   // ---- Sending (spec 19.6)
 
   /** Sends the box (or `text` from a starter or suggestion). */
@@ -919,7 +954,8 @@ export class AgentStore {
     const text = (override ?? composer.text).trim();
     const files =
       override === undefined ? composer.files.filter((file) => file.state === "done") : [];
-    if (text === "" && files.length === 0) return;
+    const places = override === undefined ? composer.places : [];
+    if (text === "" && files.length + places.length === 0) return;
     if (this.readOnly()) return;
     if (this.workingTurn()) {
       this.#setComposer({ error: AGENT_MESSAGES.busy });
@@ -933,18 +969,27 @@ export class AgentStore {
     if (override === undefined) {
       for (const file of composer.files)
         if (file.preview && file.state !== "done") URL.revokeObjectURL(file.preview);
-      this.#setComposer({ text: "", quote: null, files: [], queued: false, error: null });
+      this.#setComposer({
+        text: "",
+        quote: null,
+        files: [],
+        places: [],
+        queued: false,
+        error: null,
+      });
     }
     await this.#post(
       {
         text,
         quote,
         fileIds: files.map((file) => file.fileId as string),
+        places,
         deepResearch: composer.deepResearch,
       },
       {
         text,
         quote,
+        places,
         files: files.map((file) => ({
           id: file.fileId as string,
           name: file.name,
@@ -969,6 +1014,7 @@ export class AgentStore {
           text: turn.message.text,
           quote: turn.message.quote,
           fileIds: turn.message.files.map((file) => file.id),
+          places: turn.message.places,
           deepResearch: turn.deepResearch,
         },
         turn.message,
@@ -976,7 +1022,14 @@ export class AgentStore {
       return;
     }
     await this.#post(
-      { text: "", quote: null, fileIds: [], deepResearch: turn.deepResearch, retryOf: turn.id },
+      {
+        text: "",
+        quote: null,
+        fileIds: [],
+        places: [],
+        deepResearch: turn.deepResearch,
+        retryOf: turn.id,
+      },
       turn.message,
     );
   }
@@ -985,7 +1038,8 @@ export class AgentStore {
     this.#setComposer({
       text: turn.message.text,
       quote: turn.message.quote,
-      focus: this.state.composer.focus + 1,
+      places: turn.message.places,
+      focus: this.#nextFocus(),
       error: null,
     });
   }
@@ -995,10 +1049,11 @@ export class AgentStore {
       text: string;
       quote: string | null;
       fileIds: string[];
+      places: AgentPlace[];
       deepResearch: boolean;
       retryOf?: string;
     },
-    shown: Pick<PersonMessage, "text" | "quote" | "files">,
+    shown: Pick<PersonMessage, "text" | "quote" | "files" | "places">,
   ): Promise<void> {
     pendingCount += 1;
     const pendingId = `pending-${pendingCount}`;
@@ -1006,6 +1061,7 @@ export class AgentStore {
       id: pendingId,
       text: shown.text,
       quote: shown.quote,
+      places: shown.places,
       files: shown.files,
       author: { id: this.state.viewerId, name: this.state.viewerName },
       createdAt: new Date().toISOString(),

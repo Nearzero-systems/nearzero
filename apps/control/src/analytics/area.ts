@@ -222,6 +222,15 @@ export const analyticsQuerySchema = z.object({
     .refine((value) => !value || SERVICE_ID.test(value), {
       message: "Pick a service from the list.",
     }),
+  /** One project (Analytics' project filter, spec 51.2): the requests that reached its services. */
+  project: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) => value?.toLowerCase() || undefined)
+    .refine((value) => !value || SERVICE_ID.test(value), {
+      message: "Pick a project from the list.",
+    }),
   /** "visits": the table lists visits (spec 37.4), and its page and counts are of visits. */
   group: z.enum(["requests", "visits"]).default("requests"),
   page: z.coerce.number().int().min(1).max(100_000).default(1),
@@ -432,6 +441,23 @@ async function environmentServices(
   );
 }
 
+/** The services of one project of this workspace that this person may see, previews included. */
+async function projectServices(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  projectId: string,
+): Promise<Set<string>> {
+  const rows = await services.db
+    .selectFrom("service")
+    .select(["id", "project_id", "environment_id", "preview_of"])
+    .where("workspace_id", "=", actor.workspace.id)
+    .where("project_id", "=", projectId)
+    .execute();
+  return new Set(
+    rows.filter((row) => actor.access.can("service.see", serviceTarget(row))).map((row) => row.id),
+  );
+}
+
 /** The page: recording state, stats, chart, busiest hosts and one page of the table. */
 export async function analyticsPage(
   services: ControlServices,
@@ -443,7 +469,7 @@ export async function analyticsPage(
   if (!parsed.success) {
     const country = parsed.error.issues.some((issue) => issue.path[0] === "country");
     const service = parsed.error.issues.some((issue) =>
-      ["service", "services", "environment"].includes(String(issue.path[0])),
+      ["service", "services", "environment", "project"].includes(String(issue.path[0])),
     );
     const server = parsed.error.issues.some((issue) => issue.path[0] === "server");
     throw new AppError(
@@ -513,9 +539,11 @@ export async function analyticsPage(
   // A project's Logs ask for its services at once, so one visit can span them (spec 37.4).
   const picked = query.environment
     ? await environmentServices(services, actor, query.environment)
-    : query.services.length > 0
-      ? new Set(query.services)
-      : null;
+    : query.project
+      ? await projectServices(services, actor, query.project)
+      : query.services.length > 0
+        ? new Set(query.services)
+        : null;
   const entries = picked
     ? visible.filter((entry) => entry.serviceId !== null && picked.has(entry.serviceId))
     : visible;

@@ -19,7 +19,7 @@ Opened from **Settings** in the user menu. `/dashboard/settings` opens About Nea
 | 7 | Backups | People with destination rights | [17](17-backup-destinations.md) |
 | 8 | Notifications | People with channel rights | [15](15-notifications.md) |
 
-Profile is in the user menu, not in this list ([04](04-identity-and-access.md) 4.6).
+Since 1.4.9 **Profile** is second, below About Nearzero, for everyone; the avatar's menu leads to it too ([51](51-visits-one-width-and-own-roles.md) 51.8, [04](04-identity-and-access.md) 4.6).
 
 Old addresses redirect: the server settings page → About Nearzero; certificates → Domains, Uploaded certificates tab; DNS → Domains. 0.1.79's own page addresses redirect too, with or without the workspace in the path and with their query kept (31a G1-03): `/dashboard/about-nearzero` and `/dashboard/monitoring` → About Nearzero (Settings), `/dashboard/traefik` → Settings → Traefik, `/dashboard/home` and `/dashboard/get-started` → the Agent, and the retired setup wizard (`/setup`, `/setup/<anything>`) → sign-in.
 
@@ -49,6 +49,6 @@ Specified in [19-agent.md](19-agent.md) 19.9 and [04-identity-and-access.md](04-
 
 ## 18.5 Settings pages that are not in 1.0
 
-Tags, container registries, the web-server settings panel (reload, Redis cleanup, queue cleanup, GPU setup, router port mappings and environment), custom roles, billing, audit log viewer and white-labeling are not in 1.0. See [27-dropped.md](27-dropped.md).
+Tags, container registries, the web-server settings panel (reload, Redis cleanup, queue cleanup, GPU setup, router port mappings and environment), custom roles, billing, audit log viewer and white-labeling are not in 1.0. See [27-dropped.md](27-dropped.md). The audit log came with [49](49-company-sign-in-audit-and-guided-setup.md), and custom roles with [51](51-visits-one-width-and-own-roles.md).
 
-**Acceptance**: a member with no extra capabilities sees only About Nearzero in the hub; an owner sees all eight entries; every hidden entry also refuses direct access by address.
+**Acceptance**: a member with no extra capabilities sees only About Nearzero and Profile in the hub; an owner sees all eight entries; every hidden entry also refuses direct access by address.

@@ -400,9 +400,8 @@
     gap: 8px;
     margin: 0;
     padding: 7px 10px;
-    border: 1px solid var(--nz-line);
     border-radius: 6px;
-    background: var(--nz-panel);
+    background: var(--nz-muted);
     color: var(--nz-text);
   }
 
@@ -420,10 +419,6 @@
     gap: 8px;
     min-width: 0;
     padding: 5px 2px;
-  }
-
-  .nz-sp-preview-list li + li {
-    border-top: 1px solid var(--nz-line);
   }
 
   .nz-sp-preview-name {
@@ -591,14 +586,11 @@
   .nz-sp-list {
     margin: 0;
     padding: 0;
-    border: 1px solid var(--nz-line);
-    border-radius: 6px;
     list-style: none;
   }
 
-  /* The publish switch opens the form: no line above it. */
+  /* The publish switch opens the form. */
   .nz-sp-form > .nz-switch-row {
-    border-top: 0;
     padding-top: 0;
   }
 
@@ -607,11 +599,7 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 14rem) minmax(0, 13rem) auto;
     align-items: center;
     gap: 8px 16px;
-    padding: 10px 12px;
-  }
-
-  .nz-sp-row + .nz-sp-row {
-    border-top: 1px solid var(--nz-line);
+    padding: 8px 0;
   }
 
   .nz-sp-row-main {

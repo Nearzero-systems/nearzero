@@ -1,5 +1,6 @@
 ---
 import type { DeploymentView, ServiceDetail, ServiceHostnames } from "../../lib/data/index.ts";
+import { liveUrl } from "../../lib/deploys.ts";
 import { sourceFacts } from "../../lib/git-providers.ts";
 import { agoLabel } from "../../lib/previews.ts";
 import { applicationSource, SERVICE_STATUS, servicePortFact } from "../../lib/projects.ts";
@@ -82,7 +83,7 @@ const shortRepository =
 const shot = serviceShotUrl(service, Astro.url);
 const shotEmpty =
   service.status === "idle" ? "A screenshot comes with the first deploy" : "No screenshot yet";
-const visit = (hostnames?.hostnames ?? []).find((item) => item.service !== null)?.url ?? null;
+const visit = liveUrl(hostnames?.hostnames ?? []);
 const last = service.deploy?.last ?? null;
 const lastAt = last?.finishedAt ? new Date(last.finishedAt) : null;
 const lastHref = last

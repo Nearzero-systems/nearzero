@@ -15,6 +15,7 @@ import type { ControlServices } from "../services.ts";
 import { saveAgentPolicies } from "../settings/agent-policies.ts";
 import { agentBus, eventId, TurnEvents } from "./events.ts";
 import { type FileRow, filesForMessage, fileView } from "./files.ts";
+import { placesForMessage, placesForRetry } from "./places.ts";
 import { resolveModelRoute } from "./provider/route.ts";
 import {
   createSession,
@@ -56,7 +57,8 @@ export async function sendMessage(
 ): Promise<Sent> {
   await actor.access.require("agent.use");
   const { db } = services;
-  if (!sessionId && input.text.trim() === "" && input.fileIds.length === 0) {
+  const attached = input.fileIds.length + input.places.length > 0;
+  if (!sessionId && input.text.trim() === "" && !attached) {
     throw new AppError("invalid_request", AGENT_MESSAGES.messageEmpty, {
       fields: { text: AGENT_MESSAGES.messageEmpty },
     });
@@ -69,11 +71,12 @@ export async function sendMessage(
   let text = input.text;
   let quote = input.quote;
   let fileIds = input.fileIds;
+  let places = input.retryOf ? [] : await placesForMessage(services, actor, input.places);
   if (input.retryOf) {
     const previous = await db
       .selectFrom("agent_turn as t")
       .innerJoin("agent_message as m", "m.id", "t.message_id")
-      .select(["t.id", "m.text", "m.quote", "m.file_ids"])
+      .select(["t.id", "m.text", "m.quote", "m.file_ids", "m.places"])
       .where("t.session_id", "=", session.id)
       .where("t.id", "=", input.retryOf)
       .executeTakeFirst();
@@ -88,8 +91,9 @@ export async function sendMessage(
     text = previous.text;
     quote = previous.quote;
     fileIds = previous.file_ids;
+    places = await placesForRetry(services, actor, previous.places);
   }
-  if (text.trim() === "" && fileIds.length === 0) {
+  if (text.trim() === "" && fileIds.length + places.length === 0) {
     throw new AppError("invalid_request", AGENT_MESSAGES.messageEmpty, {
       fields: { text: AGENT_MESSAGES.messageEmpty },
     });
@@ -134,6 +138,7 @@ export async function sendMessage(
             text,
             quote,
             file_ids: files.map((file) => file.id),
+            places: JSON.stringify(places),
           })
           .returning(["id", "created_at"])
           .executeTakeFirstOrThrow();
@@ -168,7 +173,7 @@ export async function sendMessage(
         if (Number(priorMessages.count) === 0 && session.title === null) {
           title = provisionalTitle(
             text,
-            files.map((file) => file.name),
+            [...files, ...places].map((item) => item.name),
           );
         }
         await trx
@@ -221,6 +226,7 @@ export async function sendMessage(
       id: outcome.messageId,
       text,
       quote,
+      places,
       files: files.map((file: FileRow) => fileView({ ...file, sent_at: new Date() }, null)),
       author: { id: actor.personId, name: await personName(services, actor) },
       createdAt: outcome.createdAt.toISOString(),
@@ -445,6 +451,7 @@ export async function allowPolicy(
     text: `Allowed "${AGENT_POLICIES[key].label}". Please continue.`,
     quote: null,
     fileIds: [],
+    places: [],
     deepResearch: false,
     retryOf: null,
   });

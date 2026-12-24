@@ -7,6 +7,7 @@ import {
 } from "@nearzero/shared/browser";
 import { ApiError } from "./api-error.ts";
 import type { DeployStart } from "./data/types.ts";
+import { shownAddresses } from "./domains.ts";
 import type { IconName } from "./icons.ts";
 
 /**
@@ -329,9 +330,16 @@ export function listTrigger(
   return TRIGGER_LABELS[trigger] ?? trigger;
 }
 
-/** The first hostname's URL for the "Live at" banner and the header's Visit, or null. */
-export function liveUrl(hostnames: readonly { url: string; service: unknown }[]): string | null {
-  return hostnames.find((item) => item.service !== null)?.url ?? null;
+/** The address for the "Live at" banner, a card's Visit and the header's, or null (spec 51.4). */
+export function liveUrl(
+  hostnames: readonly {
+    url: string;
+    service: unknown;
+    source?: string;
+    dns?: { status: string };
+  }[],
+): string | null {
+  return shownAddresses(hostnames)[0]?.url ?? null;
 }
 
 /** The deploy log's closing line names the address once a deploy is complete (spec 6.1). */

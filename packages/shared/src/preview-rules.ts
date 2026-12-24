@@ -105,7 +105,7 @@ export const PREVIEW_REMOVED_BY_PERSON =
   "Removed in Nearzero. A push to the pull request deploys it again.";
 
 export const PREVIEW_NO_ADDRESS =
-  "No address: this app's server has no automatic hostname, because Nearzero has no platform domain. The preview runs, but nothing routes to it.";
+  "No address: this app's server has no automatic hostname. The preview runs, but nothing routes to it.";
 
 export const PREVIEWS_NEED_PROVIDER =
   "Previews work for apps that build from a repository through a connected GitHub, GitLab, Bitbucket or Gitea account.";

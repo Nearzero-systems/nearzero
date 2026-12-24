@@ -33,12 +33,19 @@ For owners and admins (`security.manage`, never for members). Sections, in this 
 
 **Connecting.** A page of its own (`settings/security/single-sign-on`) in four parts: choose the provider (Okta, Microsoft Entra ID, Google Workspace or another) and OpenID Connect or SAML; copy what it needs (redirect URL, or ACS URL and entity ID, which is also the metadata address); paste what it gives back; say who gets in. The SAML addresses carry the workspace's id: `<console>/api/v1/sso/saml/<workspace id>/acs` and `/metadata`. It needs the console to have an address people reach over HTTPS (or localhost): "Give Nearzero its own address first, in Settings → Domain. Identity providers only send people back to an https address."
 - *Name*: the word on the sign-in button ("Continue with Okta"), up to 40 characters.
-- *Email domains*: one or more. Only addresses at these domains can sign in with it. A domain belongs to one connection on an install; public mail domains (gmail.com and the like) are refused.
-- *OpenID Connect*: issuer, client ID, client secret. Saving reads `<issuer>/.well-known/openid-configuration` and refuses an issuer that doesn't answer or answers with another issuer.
+- *Email domains*: one or more, starting with the domain of the administrator's own address. Only addresses at these domains can sign in with it. A domain belongs to one connection on an install; public mail domains (gmail.com and the like) are refused with "Use your company's own domain."
+- *OpenID Connect*: issuer, client ID, client secret. The issuer goes by the provider's own word: "Okta address", "Directory (tenant) ID" for Microsoft, nothing to fill in for Google, "Issuer" for the rest. It is taken the way people paste it: without https://, with `/.well-known/openid-configuration` or a slash after it, Okta's `-admin` address, a Microsoft tenant ID alone or in any of its addresses. An address whose configuration names another issuer on the same host becomes that one. Saving reads `<issuer>/.well-known/openid-configuration` and refuses an issuer that doesn't answer or answers with another issuer.
 - *SAML*: the identity provider's metadata XML, or its entity ID, sign-in URL and certificate(s) typed in.
 - *New people*: "Add people the first time they sign in" (on by default), with the role (Member by default) and access policies they start with. Off, only people already in the workspace or invited to it get in.
 
-A new connection is saved switched off. "Test sign-in" runs it for the administrator and says what came back; "Turn on" puts the button on the sign-in page.
+A new connection is saved switched off.
+
+**Testing.** "Save and test sign-in" saves and goes straight on to the provider's own sign-in; "Save" beside it only saves. The provider sends the administrator back to Sign-in & security, where the top of the single sign-on card says the one thing to do next, with its button:
+- not tested yet: "Test sign-in";
+- didn't come back (`test_started_at` without an answer): a provider that refuses the request shows its own error and sends nobody back, so the card names what to check, with the redirect address (or SAML's two addresses) to copy, "Edit" and "Test again". The browser's Back button lands here;
+- failed: the reason, "Edit" and "Test again";
+- worked and still off: who the provider said signed in, and "Turn on", which puts the button on the sign-in page.
+A test only works at the address the provider sends people back to. Opened anywhere else, the setup page saves without testing and both pages link to that address. A test counts for the client ID, secret, sign-in address and certificates it ran with: changing one asks for a new test, a new name or domain doesn't.
 
 **Changing it.** Names, domains and access apply as soon as they're saved. Another protocol, issuer or identity provider entity ID is another provider: the connection turns off and optional until it is tested again, and the people linked to it, SCIM's token and its list of people are cleared. A saved client secret is kept only for the same issuer. Turning the connection off, or removing it, also makes it optional.
 

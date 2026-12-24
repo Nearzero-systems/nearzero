@@ -13,7 +13,7 @@ import WorkspaceSwitcher from "./WorkspaceSwitcher.astro";
  * The 42px header (spec 21.6, 21.10): the phone menu button below 1024px, the brand (the owner's
  * mark, logo.svg, and the word, spec 21.9b; hidden on phones), the workspace switcher, then the
  * project crumb (with the project switcher) and the environment crumb (with the environment
- * switcher and a PRODUCTION badge), and at the right end the bell and the account button.
+ * switcher and a Production badge), and at the right end the bell and the account button.
  */
 export interface Crumbs {
   project?: {
@@ -108,7 +108,7 @@ const production = environment?.current.isProduction === true;
           <span class="nz-crumb-sep" aria-hidden="true">/</span>
           <span class="nz-crumb nz-crumb--plain">
             <span class="nz-crumb-name">{environment.current.name}</span>
-            {production && <span class="nz-badge nz-badge--prod">PRODUCTION</span>}
+            {production && <span class="nz-badge nz-badge--prod">Production</span>}
           </span>
         </>
       )
@@ -126,7 +126,7 @@ const production = environment?.current.isProduction === true;
             aria-label={`Environment: ${environment.current.name}`}
           >
             <span class="nz-crumb-name">{environment.current.name}</span>
-            {production && <span class="nz-badge nz-badge--prod">PRODUCTION</span>}
+            {production && <span class="nz-badge nz-badge--prod">Production</span>}
             <Icon name="chevrons-up-down" />
           </button>
           <Menu id="nz-environment-menu" label="Environments">

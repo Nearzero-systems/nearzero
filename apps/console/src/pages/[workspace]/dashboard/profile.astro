@@ -60,7 +60,7 @@ const twoFactor = viewer.twoFactor;
 const backupLeft = `${twoFactor.backupCodesLeft} ${twoFactor.backupCodesLeft === 1 ? "backup code is" : "backup codes are"} left`;
 ---
 
-<SettingsLayout ctx={ctx} current={null} title="Profile" active="profile">
+<SettingsLayout ctx={ctx} current="profile" active="profile">
   <form
     method="post"
     class="nz-form nz-account"
@@ -98,26 +98,28 @@ const backupLeft = `${twoFactor.backupCodesLeft} ${twoFactor.backupCodesLeft ===
       }
     </div>
     <FormError />
-    <Field
-      id="nz-profile-first"
-      name="firstName"
-      label="First name"
-      value={viewer.firstName}
-      class="nz-input--filled"
-      autocomplete="given-name"
-      maxlength={NAME_MAX}
-      data-required="Enter your first name."
-    />
-    <Field
-      id="nz-profile-last"
-      name="lastName"
-      label="Last name"
-      value={viewer.lastName}
-      placeholder="Doe"
-      class="nz-input--filled"
-      autocomplete="family-name"
-      maxlength={NAME_MAX}
-    />
+    <div class="nz-account-pair">
+      <Field
+        id="nz-profile-first"
+        name="firstName"
+        label="First name"
+        value={viewer.firstName}
+        class="nz-input--filled"
+        autocomplete="given-name"
+        maxlength={NAME_MAX}
+        data-required="Enter your first name."
+      />
+      <Field
+        id="nz-profile-last"
+        name="lastName"
+        label="Last name"
+        value={viewer.lastName}
+        placeholder="Doe"
+        class="nz-input--filled"
+        autocomplete="family-name"
+        maxlength={NAME_MAX}
+      />
+    </div>
     <Field
       id="nz-profile-email"
       name="email"
@@ -165,29 +167,29 @@ const backupLeft = `${twoFactor.backupCodesLeft} ${twoFactor.backupCodesLeft ===
       )
     }
     {viewer.hasPassword && (
-    <>
-    <Field
-      id="nz-profile-current-password"
-      name="currentPassword"
-      type="password"
-      label="Current password"
-      placeholder="Current password"
-      class="nz-input--filled"
-      autocomplete="current-password"
-    />
-    <Field
-      id="nz-profile-new-password"
-      name="newPassword"
-      type="password"
-      label="New password"
-      placeholder="New password"
-      class="nz-input--filled"
-      autocomplete="new-password"
-      maxlength={PASSWORD_MAX}
-      data-minlength={String(PASSWORD_MIN)}
-      data-minlength-message={`Use ${PASSWORD_MIN} to ${PASSWORD_MAX} characters.`}
-    />
-    </>
+    <div class="nz-account-pair">
+      <Field
+        id="nz-profile-current-password"
+        name="currentPassword"
+        type="password"
+        label="Current password"
+        placeholder="Current password"
+        class="nz-input--filled"
+        autocomplete="current-password"
+      />
+      <Field
+        id="nz-profile-new-password"
+        name="newPassword"
+        type="password"
+        label="New password"
+        placeholder="New password"
+        class="nz-input--filled"
+        autocomplete="new-password"
+        maxlength={PASSWORD_MAX}
+        data-minlength={String(PASSWORD_MIN)}
+        data-minlength-message={`Use ${PASSWORD_MIN} to ${PASSWORD_MAX} characters.`}
+      />
+    </div>
     )}
     <fieldset class="nz-avatar-pick">
       <legend class="nz-label">Avatar</legend>

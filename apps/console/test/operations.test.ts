@@ -397,12 +397,24 @@ describe("deployments (spec 11)", () => {
       ),
     ).toBe("https://a.example.com");
     expect(liveAtFromLog("Deployment complete. This app has no domain yet")).toBeNull();
+    const at = (
+      url: string,
+      source: string,
+      status = "points_here",
+      service: object | null = {},
+    ) => ({
+      url,
+      service,
+      source,
+      dns: { status },
+    });
     expect(
-      liveUrl([
-        { url: "https://x", service: null },
-        { url: "https://y", service: {} },
-      ]),
+      liveUrl([at("https://x", "own", "points_here", null), at("https://y", "platform")]),
     ).toBe("https://y");
+    // The person's own domain comes before the automatic one, once it reaches the app (51.4).
+    const auto = at("https://auto", "platform");
+    expect(liveUrl([auto, at("https://own", "own")])).toBe("https://own");
+    expect(liveUrl([auto, at("https://own", "own", "no_record")])).toBe("https://auto");
   });
 });
 
@@ -593,9 +605,9 @@ describe("domains (spec 10)", () => {
     const zone = { id: "z", name: "shop.test" };
     const list = [
       entry({ id: "own", source: "own", sourceLabel: "Your DNS provider" }),
-      entry({ id: "host", source: "platform", sourceLabel: "Platform domain", automatic: true }),
+      entry({ id: "host", source: "platform", sourceLabel: "Automatic hostname", automatic: true }),
       entry({ id: "zone", source: "zone", sourceLabel: "Nearzero DNS · shop.test", zone }),
-      entry({ id: "server", source: "server", sourceLabel: "Platform domain", automatic: true }),
+      entry({ id: "server", source: "server", sourceLabel: "Automatic hostname", automatic: true }),
       // Named by a zone's environment default, so automatic, but on a domain the workspace owns.
       entry({ id: "zone-auto", source: "zone", zone, automatic: true }),
     ];

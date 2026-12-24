@@ -4,7 +4,7 @@ import type { Initial } from "../../../components/agent/store.ts";
 import AppShell from "../../../layouts/AppShell.astro";
 import { dashboardContext } from "../../../lib/page.ts";
 import { HOME_TITLE } from "../../../lib/page-meta.ts";
-import { settingsPath } from "../../../lib/routes.ts";
+import { projectsPath, settingsPath } from "../../../lib/routes.ts";
 import { hourIn, knownTimeZone } from "../../../lib/time.ts";
 
 // The Agent (spec 19.1, 21.10): sessions on the left and the chat beside them; the empty home
@@ -16,6 +16,8 @@ import { hourIn, knownTimeZone } from "../../../lib/time.ts";
 const ctx = await dashboardContext(Astro);
 if (ctx instanceof Response) return ctx;
 const { data, viewer, workspace } = ctx;
+// Every way in leads here first; someone whose role leaves the Agent out starts at Projects.
+if (!ctx.access.can.agent) return Astro.redirect(projectsPath(workspace.slug));
 
 const sessionId = Astro.url.searchParams.get("session");
 const timeZone = knownTimeZone(Astro.cookies.get("nz_tz")?.value);

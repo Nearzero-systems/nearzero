@@ -1,4 +1,8 @@
-import type { Capability } from "@nearzero/shared";
+import {
+  type Capability,
+  EVERYDAY_RIGHT_KEYS,
+  type RolePermission,
+} from "@nearzero/shared/browser";
 import { emptyScope, grantSources } from "../lib/access-tree.ts";
 import {
   chosenCount,
@@ -46,14 +50,23 @@ interface Delivery {
   link: string;
 }
 
-function policies(): PolicyData[] {
-  const raw = document.getElementById("nz-policies-data")?.textContent ?? "[]";
+/** One of the workspace's own roles (spec 51.9). */
+interface RoleData {
+  id: string;
+  name: string;
+  description: string;
+  permissions: RolePermission[];
+}
+
+function pageData<T>(id: string): T[] {
   try {
-    return JSON.parse(raw) as PolicyData[];
+    return JSON.parse(document.getElementById(id)?.textContent ?? "[]") as T[];
   } catch {
     return [];
   }
 }
+
+const policies = () => pageData<PolicyData>("nz-policies-data");
 
 function dialog(id: string): HTMLDialogElement | null {
   const element = document.getElementById(id);
@@ -152,14 +165,14 @@ function syncAddUser(root: HTMLElement): void {
     form.querySelector<HTMLInputElement>("[data-add-mode]:checked")?.value === "password"
       ? "password"
       : "invite";
-  const role = form.querySelector<HTMLInputElement>("[data-add-role]:checked")?.value ?? "member";
+  const role = form.querySelector<HTMLInputElement>("[data-role-choice]:checked")?.value;
   const password = form.querySelector<HTMLElement>("[data-add-password]");
   if (password) password.hidden = mode !== "password";
   const note = form.querySelector<HTMLElement>("[data-add-invite-only]");
   if (note) note.hidden = mode === "password";
   // Policies are for members only; the API refuses them for admins.
   const policyBox = form.querySelector<HTMLElement>("[data-add-policies]");
-  if (policyBox) policyBox.hidden = role !== "member";
+  if (policyBox) policyBox.hidden = role === "admin";
   const submit = form.querySelector<HTMLElement>("[data-add-submit]");
   if (submit)
     submit.textContent =
@@ -417,6 +430,7 @@ async function submitAddUser(form: HTMLFormElement): Promise<void> {
     mode?: string;
     email: string;
     role: string;
+    customRoleId?: string | null;
     policyIds?: string[];
     password?: string;
   };
@@ -424,6 +438,7 @@ async function submitAddUser(form: HTMLFormElement): Promise<void> {
   const payload: Record<string, unknown> = {
     email: body.email,
     role: body.role,
+    customRoleId: body.customRoleId ?? null,
     policyIds: body.role === "member" ? (body.policyIds ?? []) : [],
   };
   form.setAttribute("data-busy", "");
@@ -470,7 +485,12 @@ async function submitAddUser(form: HTMLFormElement): Promise<void> {
 
 // ---------- A member's access
 
-let accessTarget: { personId: string; name: string } | null = null;
+/** Whose access is open, and what their own role already lets them do. */
+let accessTarget: {
+  personId: string;
+  name: string;
+  role?: MemberAccess["customRole"];
+} | null = null;
 
 function accessForm(): HTMLFormElement | null {
   return document.querySelector<HTMLFormElement>("[data-member-access-form]");
@@ -483,7 +503,15 @@ function updateSources(form: HTMLFormElement): void {
       .map((input) => input.value),
   );
   const editor = form.querySelector<HTMLElement>("[data-access-editor]");
-  if (editor) showSources(editor, grantSources(policies(), attached));
+  const role = accessTarget?.role;
+  const given = role
+    ? [
+        { id: role.id, name: role.name, capabilities: role.permissions, scope: emptyScope() },
+        ...policies(),
+      ]
+    : policies();
+  if (role) attached.add(role.id);
+  if (editor) showSources(editor, grantSources(given, attached));
 }
 
 async function openMemberAccess(trigger: HTMLElement): Promise<void> {
@@ -515,6 +543,7 @@ async function openMemberAccess(trigger: HTMLElement): Promise<void> {
       `/workspace/members/${encodeURIComponent(personId)}/access`,
     );
     if (accessTarget?.personId !== personId) return;
+    accessTarget.role = access.customRole;
     const attached = new Set(access.policies.map((policy) => policy.id));
     for (const input of form.querySelectorAll<HTMLInputElement>("[data-access-policy]")) {
       input.checked = attached.has(input.value);
@@ -614,9 +643,74 @@ async function savePolicy(form: HTMLFormElement): Promise<void> {
     }
     showToast(fields.policyId ? "Policy saved" : "Policy created", { tone: "success" });
     form.closest("dialog")?.close();
-    const url = new URL(location.href);
-    url.searchParams.set("tab", "policies");
-    history.replaceState(history.state, "", url);
+    rememberTab("policies");
+    await refreshPage();
+  } catch (error) {
+    showErrors(form, asApiError(error));
+  } finally {
+    form.removeAttribute("data-busy");
+    for (const button of form.querySelectorAll('button[type="submit"]'))
+      button.removeAttribute("aria-disabled");
+  }
+}
+
+// ---------- Roles (spec 51.9)
+
+function rolePermissions(form: HTMLFormElement): HTMLInputElement[] {
+  return Array.from(
+    form.querySelectorAll<HTMLInputElement>("[data-role-permission], [data-capability]"),
+  );
+}
+
+/** Says so when nothing is ticked: a read only role, not a mistake. */
+function syncRole(form: HTMLFormElement): void {
+  const note = form.querySelector<HTMLElement>("[data-role-readonly]");
+  if (note) note.hidden = rolePermissions(form).some((input) => input.checked);
+}
+
+function openRole(trigger: HTMLElement, role: Omit<RoleData, "id"> & { id?: string }): void {
+  const box = dialog("nz-role");
+  const form = box?.querySelector<HTMLFormElement>("[data-role-form]");
+  if (!box || !form) return;
+  trigger.closest<HTMLElement>("[popover]")?.hidePopover();
+  form.reset();
+  clearErrors(form);
+  const title = box.querySelector<HTMLElement>(".nz-dialog-title");
+  if (title) title.textContent = role.id ? `Edit ${role.name}` : "New role";
+  const values = { roleId: role.id ?? "", name: role.name, description: role.description };
+  for (const [name, value] of Object.entries(values)) {
+    const field = form.querySelector<HTMLInputElement>(`[name="${name}"]`);
+    if (field) field.value = value;
+  }
+  const allowed = new Set<string>(role.permissions);
+  for (const input of rolePermissions(form)) input.checked = allowed.has(input.value);
+  for (const fold of form.querySelectorAll<HTMLDetailsElement>("[data-capability-fold]")) {
+    fold.open = false;
+    updateChosenCount(fold);
+  }
+  syncRole(form);
+  openDialog(box, trigger);
+}
+
+async function saveRole(form: HTMLFormElement): Promise<void> {
+  const fields = formBody(form) as { roleId?: string; name: string; description: string };
+  const body = {
+    name: fields.name,
+    description: fields.description,
+    permissions: rolePermissions(form)
+      .filter((input) => input.checked)
+      .map((input) => input.value),
+  };
+  form.setAttribute("data-busy", "");
+  try {
+    if (fields.roleId) {
+      await callApi("PUT", `/workspace/roles/${encodeURIComponent(fields.roleId)}`, body);
+    } else {
+      await callApi("POST", "/workspace/roles", body);
+    }
+    showToast(fields.roleId ? "Role saved" : "Role created", { tone: "success" });
+    form.closest("dialog")?.close();
+    rememberTab("roles");
     await refreshPage();
   } catch (error) {
     showErrors(form, asApiError(error));
@@ -629,6 +723,14 @@ async function savePolicy(form: HTMLFormElement): Promise<void> {
 
 // ---------- Wiring
 
+/** Keeps the open tab in the address, so reloading after a change stays on it. */
+function rememberTab(tab: "people" | "roles" | "policies"): void {
+  const url = new URL(location.href);
+  if (tab === "people") url.searchParams.delete("tab");
+  else url.searchParams.set("tab", tab);
+  history.replaceState(history.state, "", url);
+}
+
 export function initMembers(): void {
   document.addEventListener("input", (event) => {
     const input = event.target;
@@ -640,12 +742,17 @@ export function initMembers(): void {
   document.addEventListener("change", (event) => {
     const input = event.target;
     if (!(input instanceof HTMLInputElement)) return;
-    if (input.matches("[data-add-mode], [data-add-role]")) {
+    if (input.matches("[data-add-mode], [data-add-user] [data-role-choice]")) {
       const root = addRoot();
       if (root) syncAddUser(root);
     } else if (input.matches("[data-capability-fold] [data-capability]")) {
       const fold = input.closest<HTMLElement>("[data-capability-fold]");
       if (fold) updateChosenCount(fold);
+      const role = input.closest<HTMLFormElement>("[data-role-form]");
+      if (role) syncRole(role);
+    } else if (input.matches("[data-role-permission]")) {
+      const role = input.closest<HTMLFormElement>("[data-role-form]");
+      if (role) syncRole(role);
     } else if (input.matches("[data-access-policy]")) {
       const form = input.closest<HTMLFormElement>("form");
       if (form) updateSources(form);
@@ -705,6 +812,20 @@ export function initMembers(): void {
       }
       return;
     }
+    const newRole = target.closest<HTMLElement>("[data-role-new]");
+    if (newRole) {
+      // What a plain member may do, to take away from.
+      openRole(newRole, { name: "", description: "", permissions: [...EVERYDAY_RIGHT_KEYS] });
+      return;
+    }
+    const editRole = target.closest<HTMLElement>("[data-role-edit]");
+    if (editRole) {
+      const found = pageData<RoleData>("nz-roles-data").find(
+        (role) => role.id === editRole.dataset.roleEdit,
+      );
+      if (found) openRole(editRole, found);
+      return;
+    }
     const newPolicy = target.closest<HTMLElement>("[data-policy-new]");
     if (newPolicy) {
       openPolicy(newPolicy, { name: "", description: "", capabilities: [], scope: emptyScope() });
@@ -721,13 +842,11 @@ export function initMembers(): void {
       if (found) openPolicy(edit, found);
       return;
     }
-    // Remembers the tab in the address, so reloading after a change stays on it.
     const tab = target.closest<HTMLElement>('#nz-members-tabs [role="tab"]');
     if (tab) {
-      const url = new URL(location.href);
-      if (tab.id.endsWith("-policies")) url.searchParams.set("tab", "policies");
-      else url.searchParams.delete("tab");
-      history.replaceState(history.state, "", url);
+      rememberTab(
+        tab.id.endsWith("-policies") ? "policies" : tab.id.endsWith("-roles") ? "roles" : "people",
+      );
     }
   });
 
@@ -744,6 +863,9 @@ export function initMembers(): void {
     } else if (form.matches("[data-member-access-form]")) {
       event.preventDefault();
       if (!form.hasAttribute("data-busy")) void saveMemberAccess(form);
+    } else if (form.matches("[data-role-form]")) {
+      event.preventDefault();
+      if (!form.hasAttribute("data-busy")) void saveRole(form);
     } else if (form.matches("[data-policy-form]")) {
       event.preventDefault();
       if (!form.hasAttribute("data-busy")) void savePolicy(form);

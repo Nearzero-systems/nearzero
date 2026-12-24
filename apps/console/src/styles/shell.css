@@ -309,9 +309,16 @@
     letter-spacing: -0.4px;
   }
 
+  /* The line is the title's; the tabs or the search under it draw no second one (spec 51.5). */
   .nz-strip--tabs {
     justify-content: space-between;
     flex-wrap: wrap;
+  }
+
+  .nz-strip--tabs,
+  .nz-toolbar.nz-strip {
+    padding-bottom: 0;
+    border-bottom: 0;
   }
 
   /* The footer strip: "N total" and Previous / Next, pinned to the bottom of the window. */
@@ -354,23 +361,15 @@
     margin-top: 6px;
   }
 
-  /* "INFRASTRUCTURE": 10px, tracked; Geist Mono 11px in Dusk. */
+  /* "Infrastructure": the menu's one heading, as written (spec 51.5). */
   .nz-nav-group {
     margin: 0;
     padding: 8px 8px 4px;
     color: var(--nz-text-faint);
     font-family: var(--nz-font-ui);
-    font-size: 10px;
+    font-size: 11px;
     line-height: 15px;
     font-weight: 500;
-    letter-spacing: 1.4px;
-    text-transform: uppercase;
-  }
-
-  :root[data-theme="dusk"] .nz-nav-group {
-    font-family: var(--nz-font-small);
-    font-size: 11px;
-    letter-spacing: 1.1px;
   }
 
   .nz-nav-list + .nz-nav-group {
@@ -551,7 +550,7 @@
     width: 22px;
     height: 22px;
     border: 1px solid var(--nz-line-strong);
-    border-radius: 6px;
+    border-radius: 9px;
     background: var(--nz-raised);
     color: var(--nz-text-dim);
     transform: translate(-50%, -50%);
@@ -946,12 +945,23 @@
     min-width: 0;
   }
 
-  /* The body is padded 32px and its content is at most about 888px wide. */
+  /* Every settings page fills its column the same way, so no block is narrower than the next
+     (spec 51.8); on very wide screens it stops where lines get too long to follow. */
   .nz-settings-body {
     flex: 1;
     min-width: 0;
-    max-width: calc(888px + 64px);
+    max-width: calc(1400px + 64px);
     padding: 32px;
+  }
+
+  /* A page with nothing in it yet (Backups, Notifications) has its words and button in the
+     middle of the page (spec 51.8). */
+  .nz-settings-body:has(> :only-child > .nz-empty:only-child) {
+    display: grid;
+    align-content: center;
+    max-width: none;
+    min-height: calc(100dvh - var(--nz-header-h) - 65px);
+    padding-bottom: calc(32px + 12dvh);
   }
 
   /* The page's title lines up with its body, 32px in. */

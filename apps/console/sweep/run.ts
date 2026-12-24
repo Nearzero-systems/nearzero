@@ -178,6 +178,7 @@ function mainRoutes(people: People): Route[] {
     { path: `${W}/settings/domain`, as: "owner", shot: "u2/settings-domain" },
     { path: `${W}/settings/members`, as: "owner", shot: "m2b/members-people" },
     { path: `${W}/settings/members?tab=policies`, as: "owner", shot: "m2b/members-policies" },
+    { path: `${W}/settings/members?tab=roles`, as: "owner", shot: "m51/members-roles" },
     { path: `${W}/settings/agent-policies`, as: "owner" },
     { path: `${W}/settings/api-keys`, as: "owner", shot: "u2/api-keys" },
     { path: `${W}/settings/backups`, as: "owner", shot: "m5/settings-backups" },
@@ -211,8 +212,9 @@ function mainRoutes(people: People): Route[] {
     { path: `${W}/settings/audit-log`, as: "member", status: 403 },
     { path: service(ids.database, "backups"), as: "member" },
     { path: `${W}/settings/router-files`, as: "member", status: 403 },
+    // Lee's role is read only and leaves the Agent out, so their first page is Projects (51.9).
     {
-      path: `${W}/agent`,
+      path: `${W}/projects`,
       as: "lee",
       cookies: { nz_invitation_seen: people.leeInvitationId },
     },

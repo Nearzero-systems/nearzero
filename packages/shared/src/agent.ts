@@ -16,6 +16,16 @@ export const sendAgentMessageRequestSchema = z.object({
     .nullish()
     .transform((value) => (value?.trim() ? value : null)),
   fileIds: z.array(id).max(AGENT_LIMITS.filesPerMessage, AGENT_MESSAGES.tooManyFiles).default([]),
+  /** Projects and servers attached from the "+" menu; the Nearzero host's id is "host". */
+  places: z
+    .array(
+      z.object({
+        kind: z.enum(["project", "server"]),
+        id: z.string().regex(/^(?:[0-9a-f-]{36}|host)$/, "That id isn't valid."),
+      }),
+    )
+    .max(AGENT_LIMITS.placesPerMessage, AGENT_MESSAGES.tooManyPlaces)
+    .default([]),
   deepResearch: z.boolean().default(false),
   retryOf: id.nullish().transform((value) => value ?? null),
 });

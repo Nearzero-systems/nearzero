@@ -122,16 +122,16 @@ Reached from **Profile** in the user menu (1.0 adds this link; today the page ha
 
 **People tab**
 - "Filter by name or email" ("No one matches this filter.") and **Add user**.
-- Members table: Name (initials avatar, name, email, "You" on your row), Role (Owner, Admin, Member), Joined. Hovering, focusing or tapping a role says what it reaches: "Reaches everything" for owners and admins, otherwise the member's policy names or "Reaches only what's granted to them", and whether two-factor sign-in is on (50.16).
+- Members table: Name (initials avatar, name, email, "You" on your row), Role (Owner, Admin, Member, or one of the workspace's own: [51](51-visits-one-width-and-own-roles.md) 51.9), Joined. Hovering, focusing or tapping a role says what it reaches: "Reaches everything" for owners and admins, otherwise the member's policy names or "Reaches only what's granted to them", and whether two-factor sign-in is on (50.16).
 - Row menu:
-  - **Change role**: never for the owner or yourself. Owners can change anyone else; admins only members. Choices Admin or Member; "The owner role can't be given away"; "Update role". Server refusals: "You cannot change your own role", "The owner role is nontransferable", "Only the workspace owner can change admin roles…".
+  - **Change role**: never for the owner or yourself. Owners can change anyone else; admins only members. Choices Admin, Member or one of the workspace's own roles; "The owner role can't be given away"; "Update role". Server refusals: "You cannot change your own role", "The owner role is nontransferable", "Only the workspace owner can change admin roles…".
   - **Access**: only for members (not owners or admins) and not yourself. Refusals: "You can't change your own access. Ask another owner or admin." / "Owners and admins already reach everything. Change their role to Member…".
   - **Remove from workspace**: "X will lose access to this workspace. Their account isn't deleted." Owners and admins only; nobody removes the owner; admins cannot remove themselves or other admins.
 - Invitations table: Email, Role, Status ("Sent <time>", policy names, Pending or Expired with "Expires in …" / "Expired … ago"). A ⋯ menu per row, on every width: "Copy link", "Resend" ("Send again" when expired), "Cancel invitation" ("The invitation link for X will stop working.").
 
 **Add user** dialog
 - A switch "Send invitation" / "Set a password" (the second only where allowed).
-- Email; Role (Member: "Members reach only what you give them."; Admin: "Admins reach everything and can manage people."); Access policies (checkboxes, members only; the server refuses policies for other roles).
+- Email; Role (Member: "Members reach only what you give them."; Admin: "Admins reach everything and can manage people."; or one of the workspace's own); Access policies (checkboxes, members only; the server refuses policies for other roles).
 - Submit "Send invitation" (or "Create invitation" when email is off). Result: "Emailed to X." / "Not emailed: email isn't set up…" / "Not emailed. <reason>…", with the link and Copy.
 - **Set a password** is allowed only when the person adding is an owner or admin of this workspace, is an instance administrator, and the workspace has a real name (not the personal placeholder). Refusals: "Only owners and admins can add people with a password.", "Only this server's administrators can add people with a password. Send an invitation instead.", "Give this workspace its own name before adding people with a password." Password: 8 to 128 characters, no leading or trailing space, "Show", "Generate" (16 characters without look-alike letters). An existing account: "X already has an account on this server. Send an invitation instead…". Result: copyable sign-in details (address, email, password). The person finishes their profile on first sign-in.
 - Inviting as owner is refused: "Cannot invite a user with the owner role".
@@ -165,11 +165,11 @@ Reached from **Profile** in the user menu (1.0 adds this link; today the page ha
 | | Manage DNS | Add and remove the DNS zones Nearzero manages, and change the environments' default domains. |
 | | See Traefik files | Read the Traefik configuration files. |
 
-The intro above them reads "Everyone can open and deploy the projects and services they're given. These add more." in the member access dialog, and "Members with this policy can open and deploy the projects and services below. These add more." in the policy dialog.
+The intro above them reads "Everyone can open the projects and services they're given, and their role says what they can do there. These add more." in the member access dialog, and "Members with this policy can open the projects and services below, and their role says what they can do there. These add more." in the policy dialog.
 
 Dropped from today's catalog because nothing uses them: "Manage container registries", "See the Docker tab" (unless the server page keeps a container list, see [09-servers-and-ssh-keys.md](09-servers-and-ssh-keys.md)), "Use the API and CLI".
 
-**What a member can do by default** (no capabilities): within the projects, environments and services they are given: see them, deploy and cancel, edit service variables, manage domains, mounts, backups, volume backups and tasks of those services, read logs and monitoring. Nothing else: no members, servers, SSH keys, Git, destinations, channels, certificates, DNS, router files.
+**What a member can do by default** (no capabilities, and no role of the workspace's own that leaves something out: 51.9): within the projects, environments and services they are given: see them, deploy and cancel, edit service variables, manage domains, mounts, backups, volume backups and tasks of those services, read logs and monitoring. Nothing else: no members, servers, SSH keys, Git, destinations, channels, certificates, DNS, router files.
 
 **Owners and admins** reach everything in the workspace. Only they edit members and policies. Nobody edits their own access. Promoting a member to admin removes their policies and direct grants (they no longer need them); demoting an admin to member starts them with none.
 

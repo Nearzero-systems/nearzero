@@ -1,5 +1,6 @@
 import {
   AppError,
+  customRoleIdField,
   mailDomainProblem,
   normalizeMailDomain,
   SSO_DOMAINS_MAX,
@@ -13,9 +14,10 @@ import type { SsoKind } from "../../db/schema.ts";
 import { auditActor, type WorkspaceActor } from "../../http/actor.ts";
 import { httpsConsoleAddress } from "../../identity/console-address.ts";
 import { checkPolicyIds } from "../../members/invitations.ts";
+import { checkCustomRole } from "../../members/roles.ts";
 import type { ControlServices } from "../../services.ts";
 import { domainOf } from "./facts.ts";
-import { discover, OidcError, providerAddress } from "./oidc.ts";
+import { confirmIssuer, OidcError, providerAddress, readIssuer } from "./oidc.ts";
 import { readIdpMetadata, type ServiceProvider } from "./saml.ts";
 import { XmlError } from "./xml.ts";
 import { readCertificate } from "./xml-signature.ts";
@@ -38,6 +40,8 @@ export interface ConnectionRow {
   domains: string[];
   addPeople: boolean;
   newRole: "admin" | "member";
+  /** One of the workspace's own roles, when new people join with one (spec 51.9). */
+  newCustomRole: { id: string; name: string } | null;
   createdBy: string | null;
 }
 
@@ -48,8 +52,10 @@ export async function findConnection(
   const row = await db
     .selectFrom("sso_connection as c")
     .innerJoin("workspace as w", "w.id", "c.workspace_id")
+    .leftJoin("workspace_role as r", "r.id", "c.new_custom_role_id")
     .selectAll("c")
     .select([
+      "r.name as new_custom_role_name",
       "w.name as workspace_name",
       "w.slug as workspace_slug",
       sql<
@@ -95,6 +101,10 @@ export async function findConnection(
     domains: row.domains,
     addPeople: row.add_people,
     newRole: row.new_role,
+    newCustomRole:
+      row.new_custom_role_id && row.new_custom_role_name
+        ? { id: row.new_custom_role_id, name: row.new_custom_role_name }
+        : null,
     createdBy: row.created_by,
   };
 }
@@ -185,6 +195,7 @@ export const connectionSchema = z
     certificates: z.string().max(60_000).optional(),
     addPeople: z.boolean().default(true),
     newRole: z.enum(["admin", "member"], { error: "Choose a role." }).default("member"),
+    newCustomRoleId: customRoleIdField,
     policyIds: z.array(z.string().max(60)).max(100).default([]),
   })
   .strict();
@@ -237,22 +248,23 @@ async function readOidc(
   input: ConnectionInput,
   saved: ConnectionRow | null,
 ): Promise<Provider> {
-  const issuer = input.issuer ?? "";
-  if (!providerAddress(issuer)) {
+  const typed = readIssuer(input.issuer ?? "");
+  if (!providerAddress(typed)) {
     refuse("issuer", "Enter the issuer's https address, like https://example.okta.com.");
   }
   const clientId = input.clientId || refuse("clientId", "Enter the client ID.");
-  // A saved secret is only ever sent to the provider it was given for.
-  const kept = saved?.oidc?.issuer === issuer ? saved.oidc.secretSealed : null;
-  const secretSealed = input.clientSecret
-    ? services.secrets.seal(input.clientSecret, secretContext(workspaceId))
-    : (kept ?? refuse("clientSecret", "Enter the client secret."));
+  let issuer: string;
   try {
-    await discover(services, issuer);
+    issuer = await confirmIssuer(services, typed);
   } catch (error) {
     if (error instanceof OidcError) refuse("issuer", error.message);
     throw error;
   }
+  // A saved secret is only ever sent to the provider it was given for.
+  const kept = saved?.oidc && sameIssuer(saved.oidc.issuer, issuer) ? saved.oidc : null;
+  const secretSealed = input.clientSecret
+    ? services.secrets.seal(input.clientSecret, secretContext(workspaceId))
+    : (kept?.secretSealed ?? refuse("clientSecret", "Enter the client secret."));
   return { kind: "oidc", issuer, clientId, secretSealed };
 }
 
@@ -292,11 +304,27 @@ function readSaml(input: ConnectionInput, saved: ConnectionRow | null): Provider
   }
 }
 
+const sameIssuer = (a: string, b: string): boolean => readIssuer(a) === readIssuer(b);
+
+/** True when the last test no longer says anything: it ran with other values. */
+function needsNewTest(saved: ConnectionRow, provider: Provider): boolean {
+  if (provider.kind === "oidc") {
+    return (
+      saved.oidc?.clientId !== provider.clientId ||
+      saved.oidc.secretSealed !== provider.secretSealed
+    );
+  }
+  return (
+    saved.saml?.signInUrl !== provider.signInUrl ||
+    saved.saml.certificates.join() !== provider.certificates.join()
+  );
+}
+
 /** True when the people behind the connection may be others: another provider altogether. */
 function isOtherProvider(saved: ConnectionRow, provider: Provider): boolean {
   if (saved.kind !== provider.kind) return true;
   return provider.kind === "oidc"
-    ? saved.oidc?.issuer !== provider.issuer
+    ? !saved.oidc || !sameIssuer(saved.oidc.issuer, provider.issuer)
     : saved.saml?.entityId !== provider.entityId;
 }
 
@@ -322,8 +350,14 @@ export async function saveConnection(
       ? await readOidc(services, workspaceId, input, before)
       : readSaml(input, before);
   const replaced = before !== null && isOtherProvider(before, provider);
+  const untested = before !== null && (replaced || needsNewTest(before, provider));
 
   await db.transaction().execute(async (trx) => {
+    const customRole = await checkCustomRole(
+      trx,
+      workspaceId,
+      input.newRole === "member" ? input.newCustomRoleId : null,
+    );
     const values = {
       kind: provider.kind,
       name: input.name,
@@ -335,8 +369,11 @@ export async function saveConnection(
       saml_certificates: provider.kind === "saml" ? provider.certificates : null,
       add_people: input.addPeople,
       new_role: input.newRole,
+      new_custom_role_id: customRole?.id ?? null,
       last_problem: null,
       last_problem_at: null,
+      ...(untested ? { last_test: null } : {}),
+      test_started_at: null,
       updated_at: new Date(),
     };
     const { id } = await trx
@@ -348,11 +385,6 @@ export async function saveConnection(
     if (replaced) {
       // Another provider's subjects are other people, so nobody stays linked by them.
       await turnOff(trx, workspaceId, id);
-      await trx
-        .updateTable("sso_connection")
-        .set({ last_test: null })
-        .where("id", "=", id)
-        .execute();
       await trx.deleteFrom("sso_identity").where("connection_id", "=", id).execute();
       await trx.deleteFrom("sso_flow").where("connection_id", "=", id).execute();
       await trx.deleteFrom("scim_token").where("connection_id", "=", id).execute();
@@ -529,8 +561,11 @@ export interface SsoView {
     certificates: { subject: string; validTo: string; expired: boolean; fingerprint: string }[];
     addPeople: boolean;
     newRole: "admin" | "member";
+    newCustomRole: { id: string; name: string } | null;
     policies: { id: string; name: string }[];
     lastTest: TestResult | null;
+    /** When a test was begun that hasn't come back, or null. */
+    testStartedAt: string | null;
     lastProblem: { message: string; at: string } | null;
     /** Accounts linked to it, and those of them that have no password to fall back on. */
     people: number;
@@ -572,7 +607,7 @@ export async function ssoView(
   const [state, policies, people, scim] = await Promise.all([
     db
       .selectFrom("sso_connection")
-      .select(["last_test", "last_problem", "last_problem_at"])
+      .select(["last_test", "test_started_at", "last_problem", "last_problem_at"])
       .where("id", "=", connection.id)
       .executeTakeFirstOrThrow(),
     db
@@ -626,8 +661,10 @@ export async function ssoView(
     }),
     addPeople: connection.addPeople,
     newRole: connection.newRole,
+    newCustomRole: connection.newCustomRole,
     policies,
     lastTest: (state.last_test as TestResult | null) ?? null,
+    testStartedAt: state.test_started_at?.toISOString() ?? null,
     lastProblem:
       state.last_problem && state.last_problem_at
         ? { message: state.last_problem, at: state.last_problem_at.toISOString() }

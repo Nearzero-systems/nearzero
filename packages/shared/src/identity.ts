@@ -1,5 +1,15 @@
 import { z } from "zod";
-import { CAPABILITY_KEYS, type Capability, INVITABLE_ROLES, POLICY_LIMITS } from "./access.ts";
+import {
+  CAPABILITY_KEYS,
+  type Capability,
+  INVITABLE_ROLES,
+  isBuiltInRoleName,
+  isRolePermission,
+  POLICY_LIMITS,
+  ROLE_LIMITS,
+  ROLE_PERMISSION_KEYS,
+  type RolePermission,
+} from "./access.ts";
 import { EMAIL_MAX, isEmailAddress, normalizeEmail } from "./email-address.ts";
 import { OWNER_SETUP_STEPS } from "./setup-steps.ts";
 
@@ -291,11 +301,30 @@ const roleField = z.enum(INVITABLE_ROLES, {
 
 const idList = z.array(z.string().trim().min(1).max(64)).max(500);
 
-export const createInvitationRequestSchema = z.object({
-  email: emailField,
-  role: roleField,
-  policyIds: idList.default([]),
-});
+/** A custom role's id beside the role "member" (spec 51.9); empty or left out means none. */
+export const customRoleIdField = z
+  .union([z.string().trim().max(64), z.null()])
+  .optional()
+  .transform((value) => value || null);
+
+/** Custom roles are kinds of member; admins reach everything. */
+const customRoleRule = {
+  check: (value: { role: string; customRoleId: string | null }) =>
+    value.customRoleId === null || value.role === "member",
+  options: {
+    path: ["customRoleId"],
+    message: "Only members can have one of the workspace's own roles.",
+  },
+};
+
+export const createInvitationRequestSchema = z
+  .object({
+    email: emailField,
+    role: roleField,
+    customRoleId: customRoleIdField,
+    policyIds: idList.default([]),
+  })
+  .refine(customRoleRule.check, customRoleRule.options);
 
 /** Passwords set by an administrator: 8 to 128 characters, no space at either end. */
 export const adminSetPasswordField = newPasswordField.refine(
@@ -303,18 +332,57 @@ export const adminSetPasswordField = newPasswordField.refine(
   "Remove the spaces at the start or end of the password.",
 );
 
-export const addMemberWithPasswordRequestSchema = z.object({
-  email: emailField,
-  role: roleField,
-  policyIds: idList.default([]),
-  password: adminSetPasswordField,
-});
+export const addMemberWithPasswordRequestSchema = z
+  .object({
+    email: emailField,
+    role: roleField,
+    customRoleId: customRoleIdField,
+    policyIds: idList.default([]),
+    password: adminSetPasswordField,
+  })
+  .refine(customRoleRule.check, customRoleRule.options);
 
-export const changeRoleRequestSchema = z.object({
-  role: z.enum(INVITABLE_ROLES, {
-    error: (issue) =>
-      issue.input === "owner" ? "The owner role is nontransferable" : "Choose Admin or Member.",
-  }),
+export const changeRoleRequestSchema = z
+  .object({
+    role: z.enum(INVITABLE_ROLES, {
+      error: (issue) =>
+        issue.input === "owner" ? "The owner role is nontransferable" : "Choose Admin or Member.",
+    }),
+    customRoleId: customRoleIdField,
+  })
+  .refine(customRoleRule.check, customRoleRule.options);
+
+/** A custom role: its name, what it's for, and what people with it may do (spec 51.9). */
+export const workspaceRoleRequestSchema = z.object({
+  name: z
+    .string({ error: "Enter a name for the role." })
+    .trim()
+    .min(1, "Enter a name for the role.")
+    .max(ROLE_LIMITS.nameMax, `Use at most ${ROLE_LIMITS.nameMax} characters.`)
+    .refine((name) => !isBuiltInRoleName(name), "Nearzero already has a role with this name."),
+  description: z
+    .string()
+    .trim()
+    .max(ROLE_LIMITS.descriptionMax, `Use at most ${ROLE_LIMITS.descriptionMax} characters.`)
+    .default(""),
+  permissions: z
+    .array(z.string())
+    .max(ROLE_PERMISSION_KEYS.length * 2)
+    .superRefine((values, ctx) => {
+      for (const value of values) {
+        if (!isRolePermission(value)) {
+          ctx.addIssue({
+            code: "custom",
+            message: `"${value}" is not a permission Nearzero knows.`,
+          });
+        }
+      }
+    })
+    .transform((values) => {
+      const set = new Set(values);
+      return ROLE_PERMISSION_KEYS.filter((key) => set.has(key)) as RolePermission[];
+    })
+    .default([]),
 });
 
 /**

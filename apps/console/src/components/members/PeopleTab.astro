@@ -59,7 +59,7 @@ const fill = (member: Member) =>
   JSON.stringify({
     personId: member.person.id,
     name: member.person.name,
-    role: member.role === "admin" ? "admin" : "member",
+    role: member.customRole?.id ?? (member.role === "admin" ? "admin" : "member"),
     email: member.person.email,
     // What stops when they're removed (spec 32.28f): their channels and shared-volume schedules.
     stops: stopsOnRemovalText(member.stops ?? []) ?? "",
@@ -112,7 +112,7 @@ const fill = (member: Member) =>
               </td>
               <td>
                 <InfoTip class="nz-access-note" text={`${accessNote(member)}.${member.twoFactor ? " Two-factor sign-in is on." : ""}`}>
-                  <span slot="trigger" class="nz-pill">{roleLabel(member.role)}</span>
+                  <span slot="trigger" class="nz-pill">{roleLabel(member.role, member.customRole?.name)}</span>
                 </InfoTip>
               </td>
               <td class="nz-col-optional">
@@ -205,10 +205,10 @@ const fill = (member: Member) =>
                 <td>
                   {invitation.policies.length > 0 ? (
                     <InfoTip class="nz-access-note" text={invitation.policies.map((policy) => policy.name).join(", ")}>
-                      <span slot="trigger" class="nz-pill">{roleLabel(invitation.role)}</span>
+                      <span slot="trigger" class="nz-pill">{roleLabel(invitation.role, invitation.customRole?.name)}</span>
                     </InfoTip>
                   ) : (
-                    <span class="nz-pill">{roleLabel(invitation.role)}</span>
+                    <span class="nz-pill">{roleLabel(invitation.role, invitation.customRole?.name)}</span>
                   )}
                 </td>
                 <td class="nz-col-optional">

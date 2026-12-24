@@ -1,6 +1,14 @@
 import type { AccessScope, Member, WorkspaceInvitation } from "./data/types.ts";
 import { relativeTime } from "./time.ts";
-import { CAPABILITIES, CAPABILITY_KEYS, type Capability, ROLE_LABELS } from "./vocabulary.ts";
+import {
+  CAPABILITIES,
+  CAPABILITY_KEYS,
+  type Capability,
+  ROLE_LABELS,
+  ROLE_PERMISSION_KEYS,
+  type RolePermission,
+  rolePermissionLabel,
+} from "./vocabulary.ts";
 
 /**
  * The short sentences of Members & access (spec 04 4.7): policy cards, access notes under roles,
@@ -23,12 +31,39 @@ export function orderedCapabilities(capabilities: readonly Capability[]): Capabi
   return CAPABILITY_KEYS.filter((key) => set.has(key));
 }
 
+/** "Can" of one of the workspace's own roles: its first two permissions and "and N more". */
+export function roleSummary(permissions: readonly RolePermission[]): string {
+  const labels = permissionLabels(permissions);
+  if (labels.length === 0) return "Read only";
+  if (labels.length <= 2) return joinNames(labels);
+  return `${labels.slice(0, 2).join(", ")} and ${labels.length - 2} more`;
+}
+
+/** What a role allows in full, for the ⓘ beside it. */
+export function rolePermissionsText(permissions: readonly RolePermission[]): string {
+  const labels = permissionLabels(permissions);
+  return labels.length === 0
+    ? "Read only: sees what they're given and changes nothing."
+    : `Can ${joinNames(labels.map(lowerFirst))}.`;
+}
+
+function permissionLabels(permissions: readonly RolePermission[]): string[] {
+  const set = new Set(permissions);
+  return ROLE_PERMISSION_KEYS.filter((key) => set.has(key)).map((key, index) =>
+    index === 0 ? rolePermissionLabel(key) : lowerFirst(rolePermissionLabel(key)),
+  );
+}
+
+function lowerFirst(text: string): string {
+  return text.charAt(0).toLowerCase() + text.slice(1);
+}
+
 /** "Can": the first two capabilities and "and N more", or "No extra permissions". */
 export function capabilitySummary(capabilities: readonly Capability[]): string {
   // "Create environments, create services": one sentence, so only the first is capitalised.
   const labels = orderedCapabilities(capabilities).map((key, index) => {
     const label: string = CAPABILITIES[key].label;
-    return index === 0 ? label : label.charAt(0).toLowerCase() + label.slice(1);
+    return index === 0 ? label : lowerFirst(label);
   });
   if (labels.length === 0) return "No extra permissions";
   if (labels.length <= 2) return labels.join(", ");
@@ -101,8 +136,9 @@ export function accessNote(member: Pick<Member, "role" | "access">): string {
   return member.access.direct ? `${joinNames(names)}, and direct grants` : joinNames(names);
 }
 
-export function roleLabel(role: keyof typeof ROLE_LABELS): string {
-  return ROLE_LABELS[role];
+/** The role's name: one of the workspace's own, or Owner, Admin or Member. */
+export function roleLabel(role: keyof typeof ROLE_LABELS, own?: string | null): string {
+  return own || ROLE_LABELS[role];
 }
 
 /** The invitations table's status: "Pending · Expires in 6 days" or "Expired 2 days ago". */

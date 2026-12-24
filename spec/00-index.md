@@ -66,6 +66,7 @@ Status: draft for the owner's review, written 2026-11-25 against the behavior of
 | 48 | [48-model-providers-and-console-polish.md](48-model-providers-and-console-polish.md) | After the status page (2026-12-24): the Agent on any one of six model providers with its models fetched from the provider, the status page moved into Settings, the Services page cards (Visit, one line per deploy), hover fills instead of underlines, smoother folds and a larger sign-in picture |
 | 49 | [49-company-sign-in-audit-and-guided-setup.md](49-company-sign-in-audit-and-guided-setup.md) | After the model providers (2026-12-24): single sign-on with OpenID Connect or SAML, SCIM, two-factor required for a workspace, an audit log page with export, the access report, and the owner's first run as a guided setup that also asks for the email key |
 | 50 | [50-clearer-console.md](50-clearer-console.md) | After company sign-in (2026-12-24): every page makes sense on a first visit: the password form before single sign-on, an eye in password fields, sections that start closed, a calmer bell, and new Previews, Variables, Backups, Logs, Advanced and Firewall overview pages |
+| 51 | [51-visits-one-width-and-own-roles.md](51-visits-one-width-and-own-roles.md) | After 1.4.8 (2026-12-24): requests listed as visits on Analytics too, without seconds; one width and fewer lines; the person's own domain first; a picked project or server as an attachment; a workspace's own roles; and saving single sign-on goes straight to the test |
 
 ## Changes from today's product at a glance
 

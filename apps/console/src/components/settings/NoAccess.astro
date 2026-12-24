@@ -1,5 +1,5 @@
 ---
-import { agentPath, NO_ACCESS_MESSAGE } from "../../lib/routes.ts";
+import { agentPath, NO_ACCESS_MESSAGE, projectsPath } from "../../lib/routes.ts";
 import Button from "../ui/Button.astro";
 import EmptyState from "../ui/EmptyState.astro";
 
@@ -11,8 +11,11 @@ interface Props {
 }
 
 const { workspace, reason } = Astro.props;
+const home = Astro.locals.agentHidden
+  ? { href: projectsPath(workspace), label: "Back to Projects" }
+  : { href: agentPath(workspace), label: "Back to Agent" };
 ---
 
 <EmptyState icon="alert" title={NO_ACCESS_MESSAGE} text={reason}>
-  <Button variant="outline" href={agentPath(workspace)}>Back to Agent</Button>
+  <Button variant="outline" href={home.href}>{home.label}</Button>
 </EmptyState>

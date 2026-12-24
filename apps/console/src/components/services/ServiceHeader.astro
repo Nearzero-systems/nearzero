@@ -82,9 +82,7 @@ const moreLabel = `More actions for ${service.name}${waiting ? " (changes waitin
   <div class="nz-service-actions">
     {
       visit && (
-        <Button variant="primary" href={visit} target="_blank" class="nz-visit" aria-label={`Visit ${service.name}`}>
-          Visit
-        </Button>
+        <Button variant="icon" icon="external" href={visit} target="_blank" label={`Visit ${service.name}`} />
       )
     }
     {

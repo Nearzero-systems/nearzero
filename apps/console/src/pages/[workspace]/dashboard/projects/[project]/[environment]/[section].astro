@@ -18,7 +18,7 @@ import VariablesPanel from "../../../../../../components/variables/VariablesPane
 import ProjectLayout from "../../../../../../layouts/ProjectLayout.astro";
 import type { EnvironmentVariablesView, ServiceView } from "../../../../../../lib/data/index.ts";
 import { liveUrl } from "../../../../../../lib/deploys.ts";
-import { canvasHostname } from "../../../../../../lib/domains.ts";
+import { canvasHostname, shownAddresses } from "../../../../../../lib/domains.ts";
 import { dashboardContext } from "../../../../../../lib/page.ts";
 import { loadProjectPage } from "../../../../../../lib/project-page.ts";
 import {
@@ -80,7 +80,7 @@ const hostnameLists =
 const hostnames = Object.fromEntries(
   hostnameLists.map(([id, list]) => [
     id,
-    (list?.hostnames ?? []).filter((item) => item.service).map(canvasHostname),
+    shownAddresses(list?.hostnames ?? []).map(canvasHostname),
   ]),
 );
 const routable = services.filter(isRoutable);
@@ -244,7 +244,9 @@ const envVar = ["$", "{{environment.NAME}}"].join("");
               canEdit={variables.can.edit}
               readOnly={!(variables.can.reveal ?? variables.can.edit)}
               emptyTitle="No shared variables yet"
-              emptyText="Add them one at a time, or paste a whole .env file."
+              emptyText={
+                variables.can.edit ? "Add them one at a time, or paste a whole .env file." : undefined
+              }
             />
             <section class="nz-card nz-section" aria-labelledby="nz-service-variables">
               <div class="nz-section-head">

@@ -55,6 +55,8 @@ export function projectLogsViews(access: { can: { analytics: boolean } }): {
 
 export const SETTINGS_ENTRIES = [
   { key: "about", label: "About Nearzero", path: "" },
+  // The person's own account, open to everyone (spec 51.8). Its page is outside settings/.
+  { key: "profile", label: "Profile", path: "profile" },
   { key: "domain", label: "Domain", path: "domain" },
   { key: "members", label: "Members & access", path: "members" },
   { key: "security", label: "Sign-in & security", path: "security" },
@@ -167,6 +169,7 @@ export function firewallPath(
 }
 
 export function settingsPath(workspace: string, key: SettingsKey = "about"): string {
+  if (key === "profile") return dashboardPath(workspace, "profile");
   const entry = SETTINGS_ENTRIES.find((item) => item.key === key);
   return dashboardPath(workspace, `settings${entry?.path ? `/${entry.path}` : ""}`);
 }
@@ -221,6 +224,7 @@ export function settingsVisibility(audience: SettingsAudience): Record<SettingsK
   const holds = (capability: Capability) => manager || audience.capabilities.includes(capability);
   return {
     about: true,
+    profile: true,
     // The console's own domain is the install's, set up by its administrators (spec 32.5, 10.9).
     domain: audience.isInstanceAdmin,
     members: audience.can.manageMembers,

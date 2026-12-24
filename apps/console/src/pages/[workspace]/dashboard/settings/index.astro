@@ -82,14 +82,6 @@ const domainPage = settingsVisibility(ctx.access).domain
         )}
       </div>
     </div>
-    {
-      about?.platformDomain && (
-        <div class="nz-about-fact">
-          <p class="nz-eyebrow">Platform domain</p>
-          <p class="nz-about-fact-value"><span class="nz-code">{about.platformDomain}</span></p>
-        </div>
-      )
-    }
     <div class="nz-about-fact">
       <p class="nz-eyebrow">License</p>
       <p class="nz-about-fact-value">
@@ -99,8 +91,6 @@ const domainPage = settingsVisibility(ctx.access).domain
       </p>
     </div>
   </section>
-
-  <hr class="nz-about-rule" />
 
   {
     admin && workspaces && (

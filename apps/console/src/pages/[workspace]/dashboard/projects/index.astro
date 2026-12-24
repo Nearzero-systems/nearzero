@@ -164,7 +164,12 @@ const previewLabel = (status: PreviewStatus) => PREVIEW_LABELS[status];
         <div class="nz-projects-list">
           {
             all.length === 0 ? (
-              <EmptyState title="No projects found" text="Create a project to start deploying services.">
+              <EmptyState
+                title={canCreate ? "No projects found" : "No projects yet"}
+                text={canCreate
+                  ? "Create a project to start deploying services."
+                  : "An owner or admin of this workspace gives you the ones you work on."}
+              >
                 {canCreate && (
                   <Button variant="primary" data-dialog-open="nz-create-project">
                     Create project

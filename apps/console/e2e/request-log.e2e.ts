@@ -160,6 +160,9 @@ async function openAnalytics(page: Page, workspace = "acme"): Promise<void> {
     { waitUntil: "load", timeout: 120_000 },
   );
   expect(response?.status()).toBe(200);
+  // One row per visit (spec 51.1): open them all, so every request is on the page.
+  await page.locator("tbody.nz-visit").first().waitFor();
+  for (const row of await page.locator("tr.nz-visit-row").all()) await row.click();
   await page.locator("[data-request]").first().waitFor();
   await page.waitForLoadState("networkidle", { timeout: 30_000 }).catch(() => {});
 }
@@ -196,15 +199,27 @@ interface TableMeasure {
  */
 async function measureTable(page: Page): Promise<TableMeasure> {
   return page.evaluate(() => {
-    const wrap = document.querySelector<HTMLElement>(".nz-requests-table");
+    const wrap = document.querySelector<HTMLElement>(".nz-logs-table");
     if (!wrap) throw new Error("no table");
     const spills: string[] = [];
     const rows = [...wrap.querySelectorAll<HTMLElement>("tbody tr[data-request]")];
     rows.forEach((row, rowIndex) => {
       const cells = [...row.querySelectorAll<HTMLElement>(":scope > td")];
       const boxes = cells.map((cell) => cell.getBoundingClientRect());
+      // On phones the request's cell has no box of its own (spec 51.3): its text sits in the row,
+      // and no two pieces of it may be drawn over each other.
+      const rowBox = row.getBoundingClientRect();
+      const pieces: {
+        node: Node;
+        text: string;
+        left: number;
+        right: number;
+        top: number;
+        bottom: number;
+      }[] = [];
       cells.forEach((cell, cellIndex) => {
-        const box = boxes[cellIndex] as DOMRect;
+        const own = boxes[cellIndex] as DOMRect;
+        const box = getComputedStyle(cell).display === "contents" ? rowBox : own;
         const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
         for (let node = walker.nextNode(); node; node = walker.nextNode()) {
           if (!node.textContent?.trim()) continue;
@@ -228,6 +243,7 @@ async function measureTable(page: Page): Promise<TableMeasure> {
               bottom = Math.min(bottom, edge.bottom);
             }
             if (right - left < 0.5 || bottom - top < 0.5) continue;
+            pieces.push({ node, text: node.textContent.slice(0, 30), left, right, top, bottom });
             if (
               left < box.left - 0.5 ||
               right > box.right + 0.5 ||
@@ -238,6 +254,19 @@ async function measureTable(page: Page): Promise<TableMeasure> {
                 `row ${rowIndex} cell ${cellIndex}: "${node.textContent.slice(0, 30)}" draws ${Math.round(left)}–${Math.round(right)} in ${Math.round(box.left)}–${Math.round(box.right)}`,
               );
             }
+          }
+        }
+      });
+      pieces.forEach((one, index) => {
+        for (const two of pieces.slice(index + 1)) {
+          // A cut text has a box for its whole and one for what shows.
+          if (one.node === two.node) continue;
+          const x = Math.min(one.right, two.right) - Math.max(one.left, two.left);
+          const y = Math.min(one.bottom, two.bottom) - Math.max(one.top, two.top);
+          if (x > 1 && y > 4) {
+            spills.push(
+              `row ${rowIndex}: "${one.text}" and "${two.text}" are drawn over each other`,
+            );
           }
         }
       });
@@ -314,8 +343,8 @@ async function measureLine(page: Page, selector: string): Promise<LineMeasure> {
 
 const MP3 = `tr[aria-label*="${FILE.slice(-30)}"] .nz-request-cell .nz-cut`;
 const LONG_HOST_ROW = `tr[aria-label*="${LONG_HOST}"] .nz-request-cell .nz-cut`;
-/** The IPv6 request's ⓘ, which names its client whole (spec 21.14). */
-const IPV6_MORE = `tr[data-request*="${IPV6}"] td.nz-request-more`;
+/** The IPv6 request: its drawer names its client whole. */
+const IPV6_ROW = `tr[data-request*="${IPV6}"]`;
 
 beforeAll(async () => {
   await mkdir(SHOTS, { recursive: true });
@@ -362,11 +391,11 @@ describe("the request log (spec 32.19)", () => {
           expect(table.display, where).toBe("table-row");
           expect(table.heads.map((head) => head.text)).toEqual([
             "Time",
-            "Request",
             "Status",
-            "Project · service",
+            "Service",
+            "Request",
             "Country",
-            "Details",
+            "Duration",
           ]);
           for (const head of table.heads) {
             expect(head.shown && head.whole, `${where}: ${head.text}`).toBe(true);
@@ -382,24 +411,27 @@ describe("the request log (spec 32.19)", () => {
         expect(mp3, where).toMatchObject({ cut: true, oneLine: true, inside: true });
         expect(mp3.title).toBe(URL_FULL);
         expect(mp3.text).toBe(`${HOST}${PATH}`);
-        // The hostname and the file name's end are drawn whole; the cut is between them.
-        expect(mp3.whole, where).toContain(HOST);
+        // The hostname and the file name's end are drawn whole; the cut is between them. Phones
+        // leave the hostname to the drawer (spec 51.3).
+        if (width >= 640) expect(mp3.whole, where).toContain(HOST);
+        else expect(mp3.whole, where).not.toContain(HOST);
         expect(mp3.whole, where).toContain("_Records_dOA98jg.mp3");
         const longHost = await measureLine(page, LONG_HOST_ROW);
-        expect(longHost, where).toMatchObject({ oneLine: true, inside: true });
-        expect(longHost.whole, where).toContain(".example.com");
-        // The long IPv6 client: whole in the row's ⓘ, inside the window.
-        await page.locator(`${IPV6_MORE} [data-infotip-button]`).click();
-        const bubble = page.locator(`${IPV6_MORE} [data-infotip-bubble]`);
-        await bubble.waitFor({ state: "visible" });
-        expect(await bubble.textContent(), where).toContain(`Client${IPV6}`);
-        const bubbleBox = await bubble.boundingBox();
+        if (width >= 640) {
+          expect(longHost, where).toMatchObject({ oneLine: true, inside: true });
+          expect(longHost.whole, where).toContain(".example.com");
+        }
+        // The long IPv6 client: whole in the request's drawer, inside the window.
+        await page.locator(IPV6_ROW).click();
+        const client = page.locator("#nz-request-drawer dd", { hasText: IPV6 }).first();
+        await client.waitFor({ state: "visible" });
+        const clientBox = await client.boundingBox();
         expect(
-          bubbleBox !== null && bubbleBox.x >= 0 && bubbleBox.x + bubbleBox.width <= width,
+          clientBox !== null && clientBox.x >= 0 && clientBox.x + clientBox.width <= width,
           where,
         ).toBe(true);
         await page.keyboard.press("Escape");
-        await bubble.waitFor({ state: "hidden" });
+        await page.locator("#nz-request-drawer").waitFor({ state: "hidden" });
         await page.locator(".nz-requests-card").scrollIntoViewIfNeeded();
         await page.screenshot({ path: resolve(SHOTS, `requests-${theme}-${width}.png`) });
         // The Busy hosts card, on the Overview: the long hostname on one line inside its card,
@@ -453,7 +485,8 @@ describe("the request log (spec 32.19)", () => {
       expect(focused).toBe(true);
       const shown = await page.evaluate((selector) => {
         const element = document.querySelector<HTMLElement>(selector) as HTMLElement;
-        const cell = element.closest("td") as HTMLElement;
+        // Phones: the text sits in the row, not in a cell with a box (spec 51.3).
+        const cell = element.closest(innerWidth < 640 ? "tr" : "td") as HTMLElement;
         return {
           whole: element.scrollWidth <= element.clientWidth + 1,
           lines: element.getBoundingClientRect().height,

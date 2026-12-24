@@ -8,7 +8,13 @@ export interface SsoProvider {
   key: string;
   /** In the list, and the word on the sign-in button unless changed. */
   name: string;
-  oidc: { where: string; issuer: string; hint: string } | null;
+  oidc: {
+    where: string;
+    /** What this provider calls the issuer, and an example of it; null when it is always `fixed`. */
+    issuer: { label: string; example: string; missing: string } | null;
+    fixed?: string;
+    hint: string;
+  };
   saml: { where: string; hint: string };
 }
 
@@ -19,8 +25,12 @@ export const SSO_PROVIDERS: readonly SsoProvider[] = [
     oidc: {
       where:
         "In the Okta admin console, open Applications, choose Create App Integration, then OIDC and Web Application. Paste the redirect address under Sign-in redirect URIs.",
-      issuer: "https://example.okta.com",
-      hint: "Your Okta address, like https://example.okta.com. The client ID and secret are on the app's General tab.",
+      issuer: {
+        label: "Okta address",
+        example: "example.okta.com",
+        missing: "Enter your Okta address, like example.okta.com.",
+      },
+      hint: "The client ID and secret are on the app's General tab.",
     },
     saml: {
       where:
@@ -34,8 +44,12 @@ export const SSO_PROVIDERS: readonly SsoProvider[] = [
     oidc: {
       where:
         "In the Microsoft Entra admin center, open App registrations and choose New registration. Under Redirect URI choose Web and paste the redirect address.",
-      issuer: "https://login.microsoftonline.com/<tenant ID>/v2.0",
-      hint: "https://login.microsoftonline.com/, then your Directory (tenant) ID, then /v2.0. The client ID is the Application (client) ID; make the secret under Certificates & secrets and copy its Value.",
+      issuer: {
+        label: "Directory (tenant) ID",
+        example: "00000000-0000-0000-0000-000000000000",
+        missing: "Enter your Directory (tenant) ID.",
+      },
+      hint: "Both IDs are on the app's Overview page; the client ID is called Application (client) ID there. Make the secret under Certificates & secrets and copy its Value.",
     },
     saml: {
       where:
@@ -49,8 +63,9 @@ export const SSO_PROVIDERS: readonly SsoProvider[] = [
     oidc: {
       where:
         "In the Google Cloud console, open the OAuth clients of a project your company owns and make a client of the type Web application. Paste the redirect address under Authorized redirect URIs.",
-      issuer: "https://accounts.google.com",
-      hint: "Always https://accounts.google.com. Only accounts of your Google Workspace domains get in.",
+      issuer: null,
+      fixed: "https://accounts.google.com",
+      hint: "Google shows both once the client is made. Only accounts of your Google Workspace domains get in.",
     },
     saml: {
       where:
@@ -64,8 +79,12 @@ export const SSO_PROVIDERS: readonly SsoProvider[] = [
     oidc: {
       where:
         "Make a web application (a confidential client) with the authorization code flow at your provider, and paste the redirect address there.",
-      issuer: "https://login.example.com",
-      hint: "The address your provider calls issuer. Its settings are read from /.well-known/openid-configuration under it.",
+      issuer: {
+        label: "Issuer",
+        example: "https://login.example.com",
+        missing: "Enter the address your provider calls issuer.",
+      },
+      hint: "The issuer is the address your provider's OpenID settings are read from.",
     },
     saml: {
       where:
@@ -91,6 +110,14 @@ export function providerOf(connection: {
   if (host === "login.microsoftonline.com" || host === "sts.windows.net") return "entra";
   if (host === "accounts.google.com") return "google";
   return "other";
+}
+
+/** A saved issuer as its provider's field shows it: a Microsoft one is the tenant ID alone. */
+export function shownIssuer(issuer: string, provider: SsoProvider["key"]): string {
+  if (provider !== "entra") return issuer;
+  return (
+    issuer.match(/^https:\/\/login\.microsoftonline\.com\/([0-9a-f-]{36})\/v2\.0$/)?.[1] ?? issuer
+  );
 }
 
 /** "example.com, example.org" as a list: commas, spaces and new lines all separate. */

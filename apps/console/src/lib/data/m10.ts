@@ -273,6 +273,8 @@ export function m10Data(ctx: DataContext): M10Data {
         "country",
         "service",
         "services",
+        "environment",
+        "project",
         "server",
         "host",
         "group",

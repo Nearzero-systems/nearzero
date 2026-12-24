@@ -24,6 +24,9 @@ describe("navigation shows Analytics only to people who can use it (spec 24 G8)"
   });
 
   test("Tasks is left out for people with nowhere to run one (spec 12.1, R3-31)", () => {
+    // A role that leaves the Agent out takes it from the menu too (spec 51.9).
+    const readOnly = navGroups("acme", { analytics: false, agent: false }).main;
+    expect(readOnly[0]?.key).toBe("projects");
     const hidden = navGroups("acme", { analytics: false, tasks: false }).main.map(
       (item) => item.key,
     );

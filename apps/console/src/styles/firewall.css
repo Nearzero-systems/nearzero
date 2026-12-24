@@ -48,8 +48,7 @@
     justify-content: space-between;
     gap: 6px 16px;
     min-width: 0;
-    padding: 8px 12px;
-    border-bottom: 1px solid var(--nz-line);
+    padding: 8px 12px 0;
     background: var(--nz-panel);
   }
 
@@ -251,8 +250,7 @@
     grid-template-columns: minmax(0, 1fr) 13rem 7.5rem;
     align-items: center;
     gap: 4px 20px;
-    padding: 12px 16px;
-    border-top: 1px solid var(--nz-line);
+    padding: 8px 16px;
   }
 
   .nz-fw-protection-text {

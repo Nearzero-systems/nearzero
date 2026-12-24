@@ -93,7 +93,7 @@ const link = (centre: number) =>
             {row.own.length > 0 ? (
               row.own.map((hostname) => <DomainNode hostname={hostname} />)
             ) : (
-              <NoDomainNode service={row.service} canAdd={row.service.can.deploy} />
+              <NoDomainNode service={row.service} canAdd={row.service.can.hostnames ?? row.service.can.deploy} />
             )}
           </div>
         </div>

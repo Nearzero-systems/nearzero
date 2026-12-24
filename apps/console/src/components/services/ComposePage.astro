@@ -48,11 +48,14 @@ import ServiceVariables from "./ServiceVariables.astro";
  */
 interface Props {
   service: ServiceDetail;
-  variables: ServiceVariablesView;
+  /** Null when their role leaves variables out (spec 51.9): the section isn't shown. */
+  variables: ServiceVariablesView | null;
   workspace: string;
   sharedHref: string;
   afterDelete: string;
   canManageDestinations: boolean;
+  /** Whether they have the Domains page (spec 32.13). */
+  canOpenDomains: boolean;
   hostnames?: ServiceHostnames | null;
   deployments?: DeploymentView[];
   webhook?: WebhookView | null;
@@ -71,6 +74,7 @@ const {
   sharedHref,
   afterDelete,
   canManageDestinations,
+  canOpenDomains,
   hostnames = null,
   deployments = [],
   webhook = null,
@@ -206,7 +210,7 @@ const innerServices = overview?.services ?? [];
         </label>
       )
     }
-    {visit && <Button variant="outline" href={visit} target="_blank">Visit</Button>}
+    {visit && <Button variant="icon" icon="external" href={visit} target="_blank" label={`Visit ${service.name}`} />}
     {
       createUrl && (
         <Button variant="outline" data-create-url={service.id}>
@@ -298,9 +302,13 @@ const innerServices = overview?.services ?? [];
 
   <LogsPanel service={service} containers />
 
-  <div class="nz-cs-vars" id="nz-compose-variables">
-    <ServiceVariables service={service} variables={variables} sharedHref={sharedHref} />
-  </div>
+  {
+    variables && (
+      <div class="nz-cs-vars" id="nz-compose-variables">
+        <ServiceVariables service={service} variables={variables} sharedHref={sharedHref} />
+      </div>
+    )
+  }
 
   <section
     class="nz-cs-section"
@@ -390,7 +398,7 @@ const innerServices = overview?.services ?? [];
       }
     </div>
     <div class="nz-cs-body">
-      <HostnameRows hostnames={hostList} domainsHref={dashboardPath(workspace, "domains")} serviceName={service.name} />
+      <HostnameRows hostnames={hostList} domainsHref={canOpenDomains ? dashboardPath(workspace, "domains") : null} serviceName={service.name} />
     </div>
   </section>
 

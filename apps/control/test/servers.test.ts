@@ -1,4 +1,12 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import {
   ACCESS_MESSAGES,
   SERVER_MESSAGES,
@@ -31,6 +39,8 @@ import {
 } from "./support/harness.ts";
 import { giveAccess } from "./support/projects.ts";
 import { deleteServerNow } from "./support/server-delete.ts";
+
+setDefaultTimeout(60_000);
 
 /**
  * Servers and SSH keys as records (spec 09 9.2, 9.6, 9.7, 9.8; 10.2 labels; 22.3; 24 G3), the

@@ -1,0 +1,92 @@
+---
+import { providerKindLabel, type SsoStep } from "../../lib/company-sign-in.ts";
+import type { SsoConnection, SsoSettings } from "../../lib/data/index.ts";
+import Button from "../ui/Button.astro";
+import CopyButton from "../ui/CopyButton.astro";
+import Icon from "../ui/Icon.astro";
+
+/**
+ * What to do next with a single sign-on connection (spec 49.4), at the top of its card: test it,
+ * find out why a test failed or never came back, or turn it on. One thing at a time, with the one
+ * button that does it. A test only works at the address the identity provider sends people back
+ * to, so anywhere else this links there instead.
+ */
+interface Props {
+  step: SsoStep;
+  connection: SsoConnection;
+  sso: SsoSettings;
+  /** This page is open at the provider's return address. */
+  here: boolean;
+  /** This page's path, for the link to it at that address. */
+  path: string;
+  setupPath: string;
+}
+
+const { step, connection, sso, here, path, setupPath } = Astro.props;
+const { name } = connection;
+const words = {
+  test: {
+    icon: "info",
+    title: `Sign in at ${name} once to check it`,
+    text: "You come straight back here. It stays off for everyone until you turn it on.",
+  },
+  waiting: {
+    icon: "alert",
+    title: `You haven't come back from ${name}`,
+    text: `If ${name} showed an error, ${connection.kind === "oidc" ? "check the client ID, and that this redirect address is saved there exactly:" : "check that these are saved there exactly:"}`,
+  },
+  failed: {
+    icon: "alert",
+    title: "The test didn't work",
+    text: connection.lastTest?.message ?? "",
+  },
+  "turn-on": {
+    icon: "check",
+    title: "It works",
+    text: `${name} signed you in as ${connection.lastTest?.message}. Turn it on to show the button on the sign-in page.`,
+  },
+} as const;
+const { icon, title, text } = words[step];
+const addresses =
+  step !== "waiting"
+    ? []
+    : connection.kind === "oidc"
+      ? [{ label: "redirect address", value: sso.redirectUrl }]
+      : [
+          { label: "answer address", value: sso.acsUrl },
+          { label: "entity ID", value: sso.entityId },
+        ];
+---
+
+<div class="nz-sso-next" data-sso-next={step}>
+  <Icon name={icon} size={16} />
+  <div class="nz-sso-next-words">
+    <p class="nz-sso-next-title" title={providerKindLabel(connection.kind)}>{title}</p>
+    <p class="nz-dim">{text}</p>
+    {addresses.map((item) => item.value && (
+      <p class="nz-sso-next-address">
+        <span class="nz-code">{item.value}</span>
+        <CopyButton text={item.value} what={item.label} />
+      </p>
+    ))}
+    {!here && step !== "turn-on" && (
+      <p>
+        To test it, open Nearzero at{" "}
+        <a class="nz-text-link" href={`${sso.address}${path}`}>{sso.address}</a>.
+      </p>
+    )}
+  </div>
+  <div class="nz-form-actions">
+    {(step === "waiting" || step === "failed") && (
+      <Button variant="outline" href={setupPath}>Edit</Button>
+    )}
+    {step === "turn-on" ? (
+      <form method="post" data-api="PUT /workspace/security/sso/enabled">
+        <input type="hidden" name="enabled" value="true" data-json="bool" />
+        <Button variant="primary" type="submit">Turn on</Button>
+      </form>
+    ) : (
+      here && <Button variant="primary" data-sso-test>{step === "test" ? "Test sign-in" : "Test again"}</Button>
+    )}
+  </div>
+</div>

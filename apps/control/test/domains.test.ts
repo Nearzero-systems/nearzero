@@ -1120,7 +1120,7 @@ describe("managed DNS zones (spec 10.8)", () => {
     expect(rows.map((row) => row.host)).toEqual(["shop.staging.example.net"]);
     const listed = await owner.get("/domains/defaults");
     expect(listed.body.options.map((option: { label: string }) => option.label)).toEqual([
-      "Platform domain",
+      "Automatic hostname",
       "No zone (apps get no automatic hostname)",
       "example.net",
     ]);

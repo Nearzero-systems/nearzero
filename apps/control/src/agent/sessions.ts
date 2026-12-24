@@ -1,4 +1,10 @@
-import { ACCESS_MESSAGES, AGENT_LIMITS, AGENT_MESSAGES, AppError } from "@nearzero/shared";
+import {
+  ACCESS_MESSAGES,
+  AGENT_LIMITS,
+  AGENT_MESSAGES,
+  type AgentPlace,
+  AppError,
+} from "@nearzero/shared";
 import { sql } from "kysely";
 import { isWorkspaceAdmin } from "../access/evaluate.ts";
 import { type Redactor, redactDeep, redacts } from "../access/redact.ts";
@@ -333,6 +339,8 @@ export interface PersonMessage {
   id: string;
   text: string;
   quote: string | null;
+  /** Projects and servers attached to it, as they were named then. */
+  places: AgentPlace[];
   files: FileView[];
   author: { id: string; name: string } | null;
   createdAt: string;
@@ -578,6 +586,7 @@ export async function sessionDetail(
       "m.text",
       "m.quote",
       "m.file_ids",
+      "m.places",
       "m.created_at as message_at",
       "m.author_id",
       "p.first_name",
@@ -651,6 +660,11 @@ export async function sessionDetail(
         id: row.message_id,
         text: words(row.text),
         quote: row.quote === null ? null : words(row.quote),
+        // Someone else's chat never names what this viewer wasn't given (32.23a).
+        places: row.places.map((place) => {
+          const name = words(place.name);
+          return { kind: place.kind, id: name === place.name ? place.id : "", name };
+        }),
         files: row.file_ids
           .map((fileId) => files.get(fileId))
           .filter((file): file is FileRow => !!file)

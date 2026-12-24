@@ -41,10 +41,21 @@ const UP_KEYS = new Set(["ArrowUp", "PageUp", "Home"]);
 
 // ---- The person's message
 
-function Attachments({ files }: { files: PersonMessage["files"] }) {
-  if (files.length === 0) return null;
+function Attachments({ files, places }: Pick<PersonMessage, "files" | "places">) {
+  if (files.length + places.length === 0) return null;
   return (
     <div className="nz-q-files">
+      {places.map((place) => (
+        <span
+          key={`${place.kind}:${place.id || place.name}`}
+          className="nz-file-chip"
+          title={place.name}
+          data-place={place.kind}
+        >
+          <Icon name={place.kind === "project" ? "projects" : "server"} />
+          <span className="nz-file-name">{place.name}</span>
+        </span>
+      ))}
       {files.map((file) =>
         file.kind === "image" && file.url ? (
           <a
@@ -160,7 +171,7 @@ function Question({ message }: { message: PersonMessage }) {
             {message.quote.length > 280 ? `${message.quote.slice(0, 280)}…` : message.quote}
           </blockquote>
         )}
-        <Attachments files={message.files} />
+        <Attachments files={message.files} places={message.places} />
         {message.text &&
           (long ? (
             <button

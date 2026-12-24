@@ -496,6 +496,8 @@ describe("M10 through the console", () => {
       page.locator(".nz-analytics-views a", { hasText: "Requests" }).click(),
     ]);
     expect(new URL(page.url()).searchParams.getAll("status")).toEqual(["5xx"]);
+    await page.locator("tbody.nz-visit").first().waitFor();
+    for (const row of await page.locator("tr.nz-visit-row").all()) await row.click();
     await page.locator("[data-request]").first().waitFor();
     const statuses = await page
       .locator("[data-request]")
@@ -507,22 +509,11 @@ describe("M10 through the console", () => {
       );
     expect(statuses.length).toBe(12);
     expect(statuses.every((status) => status >= 500 && status < 600)).toBe(true);
-    // No Server column (spec 37.1, 21.14): each request names its server in its ⓘ.
+    // One row per visit, with no Server or Details column (spec 37.1, 51.1).
     expect(
-      (await page.locator(".nz-requests-table thead th").allInnerTexts()).map((text) =>
-        text.trim(),
-      ),
-    ).toEqual(["Time", "Request", "Status", "Project · service", "Country", "Details"]);
-    const more = page.locator("[data-request]").first().locator("td.nz-request-more");
-    await more.locator("[data-infotip-button]").click();
-    const bubble = more.locator("[data-infotip-bubble]");
-    await bubble.waitFor({ state: "visible" });
-    expect(await bubble.locator(".nz-infotip-label").allTextContents()).toContain("Server");
-    expect(await page.locator("#nz-request-drawer").isVisible()).toBe(false);
-    await page.keyboard.press("Escape");
-    await bubble.waitFor({ state: "hidden" });
-
-    await page.locator("[data-request]").first().locator(".nz-request-time").click();
+      (await page.locator(".nz-logs-table thead th").allInnerTexts()).map((text) => text.trim()),
+    ).toEqual(["Time", "Status", "Service", "Request", "Country", "Duration"]);
+    await page.locator("[data-request]").first().locator(".nz-logs-time").click();
     const drawer = page.locator("#nz-request-drawer");
     await drawer.waitFor({ state: "visible" });
     expect(await drawer.locator("[data-request-json]").textContent()).toContain("RequestHost");

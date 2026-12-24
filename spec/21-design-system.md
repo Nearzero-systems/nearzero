@@ -78,7 +78,7 @@ Accent and Dusk-only tokens (the accent row values are Dusk's; Light and Dark di
 | --- | --- | --- |
 | Interface text | Geist (variable), falling back to the system UI stack | Geist, antialiased |
 | Code, terminals, logs | System monospace | Geist Mono (variable) |
-| Small print: sidebar section labels, uppercase eyebrows (DOMAIN, STATUS), session times, composer hint, live timers | Interface font | Geist Mono 11px; uppercase labels tracked 0.08 to 0.1em, sidebar labels in `text-faint` |
+| Small print: sidebar section labels, uppercase eyebrows (DOMAIN, STATUS), session times, composer hint, live timers | Interface font | Geist Mono 11px; sidebar labels in `text-faint`. Since 1.4.9 no label is in capitals (51.5) |
 | Page titles | The landing's headline font (50.17), Bricolage Grotesque 600, 16px | The same font, 22px, tracking -0.03em, line height 1.3 |
 | Agent greeting (empty chat) | Interface font, two lines | The landing's headline type (spec 40): Bricolage Grotesque 600, fluid 30px to 46px, line height 1, tracking -0.045em, centered; the second line in `accent-soft`, upright |
 
@@ -328,6 +328,7 @@ The owner found Analytics, Deployments, Domains and a service's Overview too cro
 
 **Analytics.**
 - Two views under the title, as a segmented control: **Overview** (the numbers, charts and top lists) and **Requests** (the request log, with its count). The choice is kept in the address (`?view=requests`), and the filters apply to both. Clear filters keeps the view.
+- (Since 1.4.9 the request log is one row per visit, with the columns Time, Status, Service, Request, Country and Duration, and no ⓘ: [51](51-visits-one-width-and-own-roles.md) 51.1.)
 - The request log's columns are Time, Request (the method in small grey type before the host and path), Status, Project · service, Country and an ⓘ with the client, the country's full name, the server and how long it took. The header reads "Project · service" at every width.
 - On phones each request is two lines: the request with its status, then the time, the service, the country and the ⓘ.
 - The note on where countries come from and the note under the 95th percentile are ⓘ buttons beside their titles.

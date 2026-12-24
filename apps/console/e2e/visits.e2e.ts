@@ -263,8 +263,10 @@ describe("visits in a project's Logs (spec 37.4)", () => {
     expect(await header.getAttribute("aria-expanded")).toBe("true");
     expect(
       (await visit.locator(".nz-visit-span").textContent())?.replace(/\s+/g, " ").trim(),
-    ).toMatch(/^\d{2}:\d{2}:\d{2} to \d{2}:\d{2}:\d{2}$/);
-    const facts = (await visit.locator(".nz-visit-who").textContent())?.replace(/\s+/g, " ").trim();
+    ).toMatch(/^\d{2}:\d{2}( to \d{2}:\d{2})?$/);
+    const facts = (await visit.locator(".nz-visit-line").textContent())
+      ?.replace(/\s+/g, " ")
+      .trim();
     expect(facts).toContain(MAYA_IP);
     expect(facts).toContain("Chrome on macOS");
     expect(facts).toContain("6 requests");

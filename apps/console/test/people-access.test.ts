@@ -10,6 +10,9 @@ import {
   invitationStatus,
   joinNames,
   projectScopeSummary,
+  roleLabel,
+  rolePermissionsText,
+  roleSummary,
   serverScopeSummary,
   thingsScopeSummary,
 } from "../src/lib/access-text.ts";
@@ -63,6 +66,22 @@ describe("policy cards and access notes (spec 04 4.7)", () => {
     expect(
       capabilitySummary(["dns.manage", "projects.create", "services.create", "servers.manage"]),
     ).toBe("Create projects, create services and 2 more");
+  });
+
+  test("a role of the workspace's own says what it can do (spec 51.9)", () => {
+    expect(roleSummary([])).toBe("Read only");
+    expect(roleSummary(["agent.use", "services.deploy"])).toBe(
+      "Deploy and run services and use the Agent",
+    );
+    expect(roleSummary(["projects.create", "agent.use", "services.deploy"])).toBe(
+      "Deploy and run services, use the Agent and 1 more",
+    );
+    expect(rolePermissionsText([])).toBe("Read only: sees what they're given and changes nothing.");
+    expect(rolePermissionsText(["services.deploy", "agent.use", "projects.create"])).toBe(
+      "Can deploy and run services, use the Agent and create projects.",
+    );
+    expect(roleLabel("member", "Viewer")).toBe("Viewer");
+    expect(roleLabel("member", null)).toBe("Member");
   });
 
   test("Projects, Servers and Git read the scope", () => {
@@ -352,8 +371,14 @@ describe("the invitation page (spec 04 4.5)", () => {
       kind: "pending",
       workspaceName: "Acme",
       role: "member",
+      roleName: null,
       email: "sam@example.com",
       inviterName: null,
+    });
+    // One of the workspace's own roles is named (spec 51.9).
+    expect(invitationView({ ...base, state: "pending", roleName: "Viewer" }, true)).toMatchObject({
+      role: "member",
+      roleName: "Viewer",
     });
     expect(
       invitationView(
@@ -375,6 +400,7 @@ describe("the invitation page (spec 04 4.5)", () => {
       workspaceName: "Acme",
       inviterName: null,
       role: "member",
+      roleName: null,
       email: "sam@example.com",
     });
     const accepted = invitationView({ ...base, state: "accepted" }, true);
@@ -460,6 +486,7 @@ describe("the invitation page (spec 04 4.5)", () => {
       kind: "pending",
       workspaceName: "Side",
       role: "admin",
+      roleName: null,
       email: "lee@example.com",
       inviterName: null,
     });
@@ -548,17 +575,17 @@ describe("the hidden settings entries (spec 18.1)", () => {
       .filter(([, on]) => on)
       .map(([key]) => key);
 
-  test("a member with no extra capabilities sees only About Nearzero", () => {
+  test("a member with no extra capabilities sees About Nearzero and their own profile", () => {
     const visible = settingsVisibility({
       role: "member",
       isInstanceAdmin: false,
       capabilities: [],
       can,
     });
-    expect(shown(visible)).toEqual(["about"]);
+    expect(shown(visible)).toEqual(["about", "profile"]);
   });
 
-  test("an owner who administers the install sees every entry, Domain second (spec 32.5, 48.3, 49.2)", () => {
+  test("an owner who administers the install sees every entry, Profile below About (spec 32.5, 48.3, 49.2, 51.8)", () => {
     const visible = settingsVisibility({
       role: "owner",
       isInstanceAdmin: true,
@@ -569,10 +596,10 @@ describe("the hidden settings entries (spec 18.1)", () => {
     expect(Object.keys(visible)).toHaveLength(SETTINGS_ENTRIES.length);
     expect(SETTINGS_ENTRIES.map((entry) => entry.label).slice(0, 5)).toEqual([
       "About Nearzero",
+      "Profile",
       "Domain",
       "Members & access",
       "Sign-in & security",
-      "Audit log",
     ]);
     expect(settingsPath("acme", "domain")).toBe("/acme/dashboard/settings/domain");
   });
@@ -666,7 +693,7 @@ describe("the hidden settings entries (spec 18.1)", () => {
           can,
         }),
       ),
-    ).toEqual(["about", "git-providers", "backups", "channels"]);
+    ).toEqual(["about", "profile", "git-providers", "backups", "channels"]);
     expect(
       settingsVisibility({
         role: "member",

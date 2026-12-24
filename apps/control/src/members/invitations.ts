@@ -16,6 +16,7 @@ import { displayName, isRealName } from "../identity/names.ts";
 import { hasRealName } from "../identity/people.ts";
 import { constantTimeEqual, hashToken, hmac, randomToken } from "../security/tokens.ts";
 import type { ControlServices } from "../services.ts";
+import { checkCustomRole } from "./roles.ts";
 
 /**
  * Invitations (spec 04 4.5): a 7-day link for one email address to join a workspace with a role
@@ -102,6 +103,8 @@ export interface InvitationView {
   id: string;
   email: string;
   role: "admin" | "member";
+  /** One of the workspace's own roles, for a member (spec 51.9). */
+  customRole: { id: string; name: string } | null;
   state: "pending" | "expired";
   policies: { id: string; name: string }[];
   createdAt: string;
@@ -142,10 +145,13 @@ export async function listInvitations(db: Db, workspaceId: string): Promise<Invi
   const rows = await db
     .selectFrom("invitation as i")
     .leftJoin("person as p", "p.id", "i.invited_by")
+    .leftJoin("workspace_role as r", "r.id", "i.custom_role_id")
     .select([
       "i.id",
       "i.email",
       "i.role",
+      "r.id as custom_role_id",
+      "r.name as custom_role_name",
       "i.created_at",
       "i.expires_at",
       "i.last_emailed_at",
@@ -172,6 +178,10 @@ export async function listInvitations(db: Db, workspaceId: string): Promise<Invi
     id: row.id,
     email: row.email,
     role: row.role,
+    customRole:
+      row.custom_role_id && row.custom_role_name
+        ? { id: row.custom_role_id, name: row.custom_role_name }
+        : null,
     state: row.expired ? "expired" : "pending",
     policies: policies.get(row.id) ?? [],
     createdAt: row.created_at.toISOString(),
@@ -233,7 +243,13 @@ export async function checkPolicyIds(
 
 async function deliver(
   services: ControlServices,
-  invitation: { id: string; email: string; role: "admin" | "member"; workspace_id: string },
+  invitation: {
+    id: string;
+    email: string;
+    role: "admin" | "member";
+    custom_role_name: string | null;
+    workspace_id: string;
+  },
   token: string,
   inviterId: string | null,
 ): Promise<Delivery> {
@@ -293,6 +309,7 @@ async function deliver(
           }
         : null,
       role: invitation.role,
+      roleName: invitation.custom_role_name,
       // Only the install's own mail can carry a proof of the address (C1-01).
       link: invitationLink(services, token, {
         proof: route.source === "instance" ? "address" : "link",
@@ -315,6 +332,7 @@ async function deliver(
 export interface NewInvitation {
   email: string;
   role: "admin" | "member";
+  customRoleId?: string | null;
   policyIds: string[];
 }
 
@@ -347,7 +365,8 @@ export async function createInvitation(
 
   const id = crypto.randomUUID();
   const token = randomToken(32);
-  await db.transaction().execute(async (trx) => {
+  const customRole = await db.transaction().execute(async (trx) => {
+    const given = await checkCustomRole(trx, workspaceId, input.customRoleId);
     // One at a time per workspace, so the pending cap holds however many arrive together.
     await trx
       .selectFrom("workspace")
@@ -402,6 +421,7 @@ export async function createInvitation(
         workspace_id: workspaceId,
         email: input.email,
         role: input.role,
+        custom_role_id: given?.id ?? null,
         token_hash: hashToken(token),
         token_sealed: services.secrets.seal(token, tokenContext(id)),
         invited_by: actor.personId,
@@ -420,11 +440,18 @@ export async function createInvitation(
         )
         .execute();
     }
+    return given;
   });
 
   const delivery = await deliver(
     services,
-    { id, email: input.email, role: input.role, workspace_id: workspaceId },
+    {
+      id,
+      email: input.email,
+      role: input.role,
+      custom_role_name: customRole?.name ?? null,
+      workspace_id: workspaceId,
+    },
     token,
     actor.personId,
   );
@@ -432,7 +459,12 @@ export async function createInvitation(
     action: "member.invited",
     workspaceId,
     target: { kind: "invitation", id },
-    details: { email: input.email, role: input.role, policyIds, emailed: delivery.emailed },
+    details: {
+      email: input.email,
+      role: customRole?.name ?? input.role,
+      policyIds,
+      emailed: delivery.emailed,
+    },
   });
   const view = (await listInvitations(db, workspaceId)).find((item) => item.id === id);
   if (!view) throw new Error("The new invitation could not be read back.");
@@ -441,11 +473,13 @@ export async function createInvitation(
 
 async function workspaceInvitation(db: Db, workspaceId: string, invitationId: string) {
   const row = await db
-    .selectFrom("invitation")
-    .selectAll()
-    .where("workspace_id", "=", workspaceId)
-    .where(sql<boolean>`id::text = ${invitationId}`)
-    .where("status", "=", "pending")
+    .selectFrom("invitation as i")
+    .leftJoin("workspace_role as r", "r.id", "i.custom_role_id")
+    .selectAll("i")
+    .select("r.name as custom_role_name")
+    .where("i.workspace_id", "=", workspaceId)
+    .where(sql<boolean>`i.id::text = ${invitationId}`)
+    .where("i.status", "=", "pending")
     .executeTakeFirst();
   if (!row) {
     throw new AppError(
@@ -566,6 +600,7 @@ export interface InvitationRecord {
   workspaceName: string;
   email: string;
   role: "admin" | "member";
+  customRole: { id: string; name: string } | null;
   status: InvitationStatus;
   expired: boolean;
   everEmailed: boolean;
@@ -579,12 +614,15 @@ export async function findInvitationByToken(
   const row = await db
     .selectFrom("invitation as i")
     .innerJoin("workspace as w", "w.id", "i.workspace_id")
+    .leftJoin("workspace_role as r", "r.id", "i.custom_role_id")
     .select([
       "i.id",
       "i.workspace_id",
       "w.name as workspace_name",
       "i.email",
       "i.role",
+      "r.id as custom_role_id",
+      "r.name as custom_role_name",
       "i.status",
       "i.invited_by",
       sql<boolean>`i.last_emailed_at is not null`.as("ever_emailed"),
@@ -599,6 +637,10 @@ export async function findInvitationByToken(
     workspaceName: row.workspace_name,
     email: row.email,
     role: row.role,
+    customRole:
+      row.custom_role_id && row.custom_role_name
+        ? { id: row.custom_role_id, name: row.custom_role_name }
+        : null,
     status: row.status,
     expired: row.expired,
     everEmailed: row.ever_emailed,
@@ -636,6 +678,7 @@ export async function addMembership(
   workspaceId: string,
   personId: string,
   role: "admin" | "member",
+  customRoleId: string | null = null,
 ): Promise<boolean> {
   const existing = await db
     .selectFrom("membership")
@@ -651,7 +694,12 @@ export async function addMembership(
   }
   await db
     .insertInto("membership")
-    .values({ workspace_id: workspaceId, person_id: personId, role })
+    .values({
+      workspace_id: workspaceId,
+      person_id: personId,
+      role,
+      custom_role_id: role === "member" ? customRoleId : null,
+    })
     .execute();
   return true;
 }
@@ -675,7 +723,8 @@ export async function joinFromInvitation(
   if (Number(claimed.numUpdatedRows) !== 1) {
     throw new AppError("conflict", "This invitation was already accepted");
   }
-  if (!(await addMembership(db, record.workspaceId, personId, record.role))) return;
+  const { workspaceId, role, customRole } = record;
+  if (!(await addMembership(db, workspaceId, personId, role, customRole?.id))) return;
   if (record.role === "member") {
     await sql`
       insert into policy_attachment (policy_id, workspace_id, person_id, attached_by)
@@ -776,7 +825,7 @@ export async function acceptInvitation(
     action: "member.joined",
     workspaceId: record.workspaceId,
     target: { kind: "person", id: actor.personId },
-    details: { role: record.role, invitationId: record.id },
+    details: { role: record.customRole?.name ?? record.role, invitationId: record.id },
   });
   // With a name step ahead, the welcome waits for it, so it can greet them by name.
   if (!nameStepNext) {
@@ -847,6 +896,7 @@ export async function pendingInvitationsFor(
     id: string;
     workspaceName: string;
     role: "admin" | "member";
+    roleName: string | null;
     expiresAt: string;
     inviterName: string | null;
   }[]
@@ -855,10 +905,12 @@ export async function pendingInvitationsFor(
     .selectFrom("invitation as i")
     .innerJoin("workspace as w", "w.id", "i.workspace_id")
     .leftJoin("person as p", "p.id", "i.invited_by")
+    .leftJoin("workspace_role as r", "r.id", "i.custom_role_id")
     .select([
       "i.id",
       "w.name",
       "i.role",
+      "r.name as role_name",
       "i.expires_at",
       "p.first_name as inviter_first_name",
       "p.last_name as inviter_last_name",
@@ -872,6 +924,7 @@ export async function pendingInvitationsFor(
     id: row.id,
     workspaceName: row.name,
     role: row.role,
+    roleName: row.role_name,
     expiresAt: row.expires_at.toISOString(),
     inviterName: inviterName(row),
   }));
@@ -885,12 +938,15 @@ export async function findInvitationForPerson(
   const row = await db
     .selectFrom("invitation as i")
     .innerJoin("workspace as w", "w.id", "i.workspace_id")
+    .leftJoin("workspace_role as r", "r.id", "i.custom_role_id")
     .select([
       "i.id",
       "i.workspace_id",
       "w.name as workspace_name",
       "i.email",
       "i.role",
+      "r.id as custom_role_id",
+      "r.name as custom_role_name",
       "i.status",
       "i.invited_by",
       sql<boolean>`i.last_emailed_at is not null`.as("ever_emailed"),
@@ -906,6 +962,10 @@ export async function findInvitationForPerson(
     workspaceName: row.workspace_name,
     email: row.email,
     role: row.role,
+    customRole:
+      row.custom_role_id && row.custom_role_name
+        ? { id: row.custom_role_id, name: row.custom_role_name }
+        : null,
     status: row.status,
     expired: row.expired,
     everEmailed: row.ever_emailed,

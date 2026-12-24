@@ -178,6 +178,7 @@ const MATRIX: Row[] = [
   { action: "members.manage", target: null, member: "admins" },
   { action: "invitations.manage", target: null, member: "admins" },
   { action: "policies.manage", target: null, member: "admins" },
+  { action: "roles.manage", target: null, member: "admins" },
   { action: "agent-policies.manage", target: null, member: "admins" },
   // The audit log and Sign-in & security (spec 49).
   { action: "audit.see", target: null, member: "admins" },

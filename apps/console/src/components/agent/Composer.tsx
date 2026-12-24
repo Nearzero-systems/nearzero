@@ -12,7 +12,7 @@ import type { ComposerFile } from "./store.ts";
  * The message box (spec 19.3, 21.10): it grows to about 8 lines; Enter sends on a computer and
  * Return adds a line on a phone (Ctrl/Cmd+Enter sends everywhere), with no hint written out;
  * "+" opens a menu (PlusMenu.tsx) with Upload a file, Projects, Servers, the response mode and
- * Agent policies; files also come from a drop or a paste and upload three at a time with
+ * Agent policies; a picked project or server sits in the box as a chip beside the files; files also come from a drop or a paste and upload three at a time with
  * progress; Deep research shows as a chip while it is on; one Send / Stop button.
  * On the empty home it sits under the greeting (the home puts the disclaimer under the
  * starters); in a conversation it docks at the bottom with the disclaimer under it.
@@ -149,7 +149,9 @@ export function Composer({
     (file) => file.state === "uploading" || file.state === "queued" || file.state === "preparing",
   );
   const hasContent =
-    composer.text.trim() !== "" || composer.files.some((file) => file.state !== "failed");
+    composer.text.trim() !== "" ||
+    composer.places.length > 0 ||
+    composer.files.some((file) => file.state !== "failed");
   const action = sendState({ hasContent, working, uploading, readOnly, disabled: false });
   const placeholder = composer.quote
     ? AGENT_MESSAGES.placeholderWithQuote
@@ -159,24 +161,6 @@ export function Composer({
     setMenuAt(null);
     if (refocus) plus.current?.focus();
   }, []);
-
-  // A name picked in the "+" menu goes in at the cursor, with spaces around it as needed.
-  const mention = (phrase: string) => {
-    const element = box.current;
-    const text = composer.text;
-    const start = element?.selectionStart ?? text.length;
-    const end = element?.selectionEnd ?? text.length;
-    const before = text.slice(0, start);
-    const after = text.slice(end);
-    const lead = before !== "" && !/\s$/.test(before) ? " " : "";
-    const trail = /^\s/.test(after) ? "" : " ";
-    const caret = before.length + lead.length + phrase.length + trail.length;
-    store.setText(`${before}${lead}${phrase}${trail}${after}`);
-    requestAnimationFrame(() => {
-      element?.focus();
-      element?.setSelectionRange(caret, caret);
-    });
-  };
 
   const submit = () => {
     if (action === "stop") return;
@@ -252,8 +236,28 @@ export function Composer({
             </button>
           </div>
         )}
-        {composer.files.length > 0 && (
+        {composer.places.length + composer.files.length > 0 && (
           <div className="nz-attach-list">
+            {composer.places.map((place) => (
+              <div
+                key={`${place.kind}:${place.id}`}
+                className="nz-attach-chip"
+                title={place.name}
+                data-place={place.kind}
+              >
+                <Icon name={place.kind === "project" ? "projects" : "server"} size={14} />
+                <span className="nz-file-name">{place.name}</span>
+                <button
+                  type="button"
+                  className="nz-btn nz-btn--icon nz-attach-x"
+                  aria-label={`Remove ${place.name}`}
+                  title="Remove"
+                  onClick={() => store.removePlace(place)}
+                >
+                  <Icon name="close" size={12} />
+                </button>
+              </div>
+            ))}
             {composer.files.map((file) => (
               <FileChip key={file.key} file={file} />
             ))}
@@ -312,7 +316,6 @@ export function Composer({
               button={plus}
               onClose={closeMenu}
               onUpload={() => fileInput.current?.click()}
-              onMention={mention}
             />
           )}
           <input

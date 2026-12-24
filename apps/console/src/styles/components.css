@@ -719,21 +719,13 @@
     color: var(--nz-text);
   }
 
-  /* A menu's uppercase heading (ORGANIZATIONS): 10px, tracked, light grey. */
+  /* A menu's heading (Organizations), as written (spec 51.5). */
   .nz-menu-eyebrow {
     padding: 6px 8px 4px;
     color: var(--nz-text-faint);
-    font-family: var(--nz-font-small);
-    font-size: 10px;
+    font-size: 11px;
     line-height: 14px;
     font-weight: 500;
-    letter-spacing: 1.4px;
-    text-transform: uppercase;
-  }
-
-  :root[data-theme="dusk"] .nz-menu-eyebrow {
-    font-size: 10px;
-    letter-spacing: 1.1px;
   }
 
   .nz-pop.nz-workspace-menu {
@@ -934,8 +926,7 @@
   }
 
   .nz-tabs--lined {
-    padding-bottom: 6px;
-    border-bottom: 1px solid var(--nz-line);
+    padding-bottom: 2px;
   }
 
   /* Pill tabs: 24px, 4px by 8px, 12px weight 500 (spec 21.10). */
@@ -1200,12 +1191,9 @@
     padding: 0 4px;
     border: 1px solid var(--nz-line-strong);
     border-radius: 6px;
-    font-family: var(--nz-font-small);
-    font-size: 10px;
+    font-size: 11px;
     line-height: 14px;
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    font-weight: 500;
     color: var(--nz-text-dim);
     white-space: nowrap;
   }
@@ -1350,6 +1338,11 @@
     width: 100%;
   }
 
+  /* In its card the picture has no line of its own (spec 51.5). */
+  .nz-shot--hero {
+    border: 0;
+  }
+
   .nz-shot-img {
     position: absolute;
     inset: 0;
@@ -1484,8 +1477,6 @@
   .nz-hero-note {
     grid-column: 1 / -1;
     margin: 0;
-    padding-top: 14px;
-    border-top: 1px solid var(--nz-line);
     color: var(--nz-text-dim);
     line-height: 18px;
     overflow-wrap: anywhere;
@@ -1648,7 +1639,6 @@
   }
 
   .nz-panel-empty {
-    border-top: 1px solid var(--nz-line);
     background: var(--nz-muted);
   }
 

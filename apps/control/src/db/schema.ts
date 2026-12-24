@@ -28,6 +28,7 @@ export interface Database {
   workspace_old_slug: WorkspaceOldSlugTable;
   install_state: InstallStateTable;
   membership: MembershipTable;
+  workspace_role: WorkspaceRoleTable;
   access_policy: AccessPolicyTable;
   member_access: MemberAccessTable;
   access_scope_item: AccessScopeItemTable;
@@ -158,7 +159,9 @@ export interface SsoConnectionTable {
   saml_certificates: string[] | null;
   add_people: Generated<boolean>;
   new_role: ColumnType<"admin" | "member", "admin" | "member" | undefined, "admin" | "member">;
+  new_custom_role_id: string | null;
   last_test: ColumnType<unknown, string | null | undefined, string | null>;
+  test_started_at: Date | null;
   last_problem: string | null;
   last_problem_at: Date | null;
   created_by: string | null;
@@ -302,7 +305,21 @@ export interface MembershipTable {
   workspace_id: string;
   person_id: string;
   role: RoleColumn;
+  /** One of the workspace's own roles, on members only (spec 51.9). */
+  custom_role_id: string | null;
   created_at: DbTime;
+}
+
+/** A role a workspace made for itself; `permissions` holds everyday rights and capabilities. */
+export interface WorkspaceRoleTable {
+  id: GeneratedId;
+  workspace_id: string;
+  name: string;
+  description: ColumnType<string, string | undefined, string>;
+  permissions: ColumnType<string[], string[] | undefined, string[]>;
+  created_by: string | null;
+  created_at: DbTime;
+  updated_at: DbTime;
 }
 
 export interface AccessPolicyTable {
@@ -374,6 +391,7 @@ export interface InvitationTable {
   workspace_id: string;
   email: string;
   role: "admin" | "member";
+  custom_role_id: string | null;
   token_hash: Buffer;
   token_sealed: string;
   invited_by: string | null;

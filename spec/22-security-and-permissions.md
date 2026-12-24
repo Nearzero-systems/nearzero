@@ -37,7 +37,7 @@ Capabilities and access policies ([04](04-identity-and-access.md) 4.7) only wide
 | Configure a service (source, builder, ports, mounts, autodeploy, webhook) | ✓ | — | Create services |
 | Edit service variables | ✓ | own services | |
 | See shared variable names | ✓ | environments they can see | |
-| Show shared variable values | ✓ | environments where they have a service (they receive them, C1-20) | |
+| Show shared variable values | ✓ | environments where they have a service whose variables they may edit (C1-20, 51.9) | |
 | Edit shared variables | ✓ | whole environments only | |
 | Add / remove hostnames on services | ✓ | own services | |
 | Certificates | ✓ | — | Manage certificates |
@@ -60,6 +60,8 @@ Capabilities and access policies ([04](04-identity-and-access.md) 4.7) only wide
 | Use the Agent | ✓ | ✓ (within all of the above) | |
 
 The Agent applies the same matrix for the person who asked, plus Agent policies ([19](19-agent.md) 19.9).
+
+A role the workspace made for itself ([51](51-visits-one-width-and-own-roles.md) 51.9) can leave out what members do by default (deploying, variables, hostnames, backups, restores, tasks, the Agent) and can add capabilities. It never adds anything an "owners and admins" row allows, and it is checked after sight: something the person wasn't given is "not found" whatever their role.
 
 ## 22.4 Rules every request follows
 

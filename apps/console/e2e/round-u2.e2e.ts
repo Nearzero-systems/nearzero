@@ -816,6 +816,7 @@ describe("Settings → Domain and About Nearzero (spec 32.5)", () => {
     const member = await open(miaToken, "/acme/dashboard/settings");
     expect(await member.page.locator(".nz-settings-links a").allTextContents()).toEqual([
       "About Nearzero",
+      "Profile",
     ]);
     const refused = await member.page.goto(`${stack.consoleUrl}/acme/dashboard/settings/domain`);
     expect(refused?.status()).toBe(403);

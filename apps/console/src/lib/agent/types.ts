@@ -1,5 +1,6 @@
 import type {
   AgentErrorCode,
+  AgentPlace,
   AttachmentKind,
   FormRequest,
   StatusKind,
@@ -66,6 +67,8 @@ export interface PersonMessage {
   id: string;
   text: string;
   quote: string | null;
+  /** Projects and servers attached to it, as they were named then. */
+  places: AgentPlace[];
   files: FileView[];
   author: { id: string; name: string } | null;
   createdAt: string;

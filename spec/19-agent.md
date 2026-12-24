@@ -31,7 +31,7 @@ The Agent is the first item in the sidebar and the page people land on after sig
 - No keyboard hint is written beside the send button (owner's decision, 2026-12-14). While uploads are still running after Send, it says "Sends when the uploads finish".
 - **"+" menu** (2026-12-14): everything the box can add, and nothing that doesn't work.
   - **Upload a file** opens the file picker.
-  - **Projects ›** and **Servers ›** open a list in place, with a way back ("Picking one names it in your message."). Picking one writes "the Shop project", "the web-1 server" or "the Nearzero host" into the message at the cursor, so the Agent works on exactly that one.
+  - **Projects ›** and **Servers ›** open a list in place, with a way back. Picking one adds it above the message as a chip, like a file, so the Agent works on exactly that one ([51](51-visits-one-width-and-own-roles.md) 51.6).
   - **Response mode**: Standard ("Everyday tasks") or Deep research ("Searches the web"), with a tick on the current one (see 19.10).
   - **Agent policies ›** opens Settings → Agent policies for owners and admins. Everyone else sees it greyed with "Set by admins" and a tip saying who decides.
   - Arrow keys move, Right opens a list, Left or Escape goes back, Escape at the top closes it and focus returns to "+".

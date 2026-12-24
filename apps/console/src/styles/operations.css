@@ -696,13 +696,9 @@
     font-weight: 600;
   }
 
-  .nz-acc[open] > .nz-acc-head {
-    border-bottom: 1px solid var(--nz-line);
-  }
-
   .nz-acc-body {
     margin: 0;
-    padding: 12px;
+    padding: 4px 12px 12px;
   }
 
   .nz-deployment-facts {
@@ -842,7 +838,6 @@
 
   .nz-fold-body .nz-keep-versions {
     padding-top: 8px;
-    border-top: 1px solid var(--nz-line);
   }
 
   .nz-keep-versions-row {
@@ -878,11 +873,91 @@
   }
 
   /* ---------- Overview facts, hostnames, webhook ---------- */
+  /* The address takes only its own room, so "+N", Copy and Visit sit right beside it. */
   .nz-domain-fact {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 6px;
     min-width: 0;
+  }
+
+  .nz-domain-fact .nz-url-text {
+    flex: 0 1 auto;
+  }
+
+  .nz-domain-tools {
+    display: flex;
+    flex: none;
+    align-items: center;
+  }
+
+  /* "+2": opens the service's other domains underneath, and closes them again (spec 51.4). */
+  .nz-domain-more {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 1px;
+    padding: 1px 3px 1px 6px;
+    border: 0;
+    border-radius: 6px;
+    background: var(--nz-hover);
+    color: var(--nz-text-dim);
+    font: inherit;
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    transition:
+      background-color 120ms ease,
+      color 120ms ease;
+  }
+
+  .nz-domain-more:hover,
+  .nz-domain-more[aria-expanded="true"] {
+    background: var(--nz-active-fill);
+    color: var(--nz-active-text);
+  }
+
+  .nz-domain-more > svg {
+    transition: transform 220ms var(--nz-ease-settle);
+  }
+
+  .nz-domain-more[aria-expanded="true"] > svg {
+    transform: rotate(180deg);
+  }
+
+  .nz-domain-rest {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition:
+      grid-template-rows 220ms var(--nz-ease-settle),
+      opacity 160ms ease;
+  }
+
+  .nz-domain-rest[data-open="true"] {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+
+  .nz-domain-rest > ul {
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    list-style: none;
+  }
+
+  .nz-domain-rest li {
+    padding-top: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nz-domain-rest,
+    .nz-domain-more > svg {
+      transition: none;
+    }
   }
 
   .nz-host-rows {
@@ -1160,8 +1235,6 @@
     flex-direction: column;
     gap: 6px;
     margin-top: 12px;
-    padding-top: 10px;
-    border-top: 1px solid var(--nz-line);
   }
 
   /* ---------- Upload progress ---------- */
@@ -1589,14 +1662,12 @@
 
   .nz-auto-row {
     padding: 10px 0;
-    border-top: 1px solid var(--nz-line);
   }
 
   /* The one line about HTTPS under the rows (spec 32.3). */
   .nz-auto-help {
     margin: 0;
     padding-top: 10px;
-    border-top: 1px solid var(--nz-line);
   }
 
   /* ---------- About Nearzero (spec 18.2, 21.10) ---------- */
@@ -1683,9 +1754,8 @@
     padding: 20px;
   }
 
-  .nz-about-card + .nz-about-card,
-  .nz-about-rule + .nz-about-card {
-    margin-top: 24px;
+  .nz-about-card + .nz-about-card {
+    margin-top: 16px;
   }
 
   .nz-about-card .nz-section-head {
@@ -1744,12 +1814,6 @@
     width: auto;
   }
 
-  .nz-about-rule {
-    margin: 24px 0 0;
-    border: 0;
-    border-top: 1px solid var(--nz-line);
-  }
-
   @media (max-width: 639.98px) {
     .nz-about-facts {
       flex-direction: column;
@@ -1759,10 +1823,6 @@
   }
 
   /* ---------- Settings → Domain (spec 32.5): the console's own address ---------- */
-  .nz-console-domain .nz-about-card + .nz-about-card {
-    margin-top: 16px;
-  }
-
   .nz-console-domain-head {
     display: flex;
     flex-wrap: wrap;
@@ -1809,8 +1869,6 @@
     flex-direction: column;
     gap: 6px;
     margin-top: 16px;
-    padding-top: 14px;
-    border-top: 1px solid var(--nz-line);
   }
 
   .nz-console-domain-record-hint {
@@ -1822,8 +1880,8 @@
     display: grid;
     grid-template-columns: auto minmax(0, 1.4fr) minmax(0, 1fr);
     margin: 2px 0 0;
-    border: 1px solid var(--nz-line);
     border-radius: 6px;
+    background: var(--nz-muted);
   }
 
   .nz-record-field {
@@ -1832,10 +1890,6 @@
     gap: 4px;
     min-width: 0;
     padding: 8px 10px;
-  }
-
-  .nz-record-field + .nz-record-field {
-    border-left: 1px solid var(--nz-line);
   }
 
   .nz-record-field dd {
@@ -1876,11 +1930,6 @@
 
     .nz-record-fields {
       grid-template-columns: minmax(0, 1fr);
-    }
-
-    .nz-record-field + .nz-record-field {
-      border-top: 1px solid var(--nz-line);
-      border-left: 0;
     }
   }
 

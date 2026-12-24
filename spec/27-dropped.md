@@ -14,7 +14,7 @@ Things that exist in today's code but that people can't use through the console,
 - **Building on the Nearzero host for an app on another server**: needs a registry, which has no screen; builds run on the app's own server.
 - **Multi-server clusters (worker and manager nodes)**: backend only; the "Cluster nodes" dialog is never opened. *Planned for 1.2.0-dev without Swarm: [33](33-owner-requests-1-2.md) 33.3.*
 - **Tags**: a settings page that redirects away and assignment that only the API can do.
-- **Custom roles**: the backend allows up to 10, but no screen creates them.
+- **Custom roles**: the backend allows up to 10, but no screen creates them. *Built after 1.4.8: [51](51-visits-one-width-and-own-roles.md) 51.9.*
 - **Whole-instance (control-plane) backups and restore**: backend only; replaced by `nearzero backup-db` / `restore-db`. The "Nearzero backup" notification event goes with it.
 - **Compose database backups**: backend only.
 - **Project-level variables**: accepted by the API with no screen; values move into each environment's shared variables during migration.

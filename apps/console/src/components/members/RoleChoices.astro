@@ -1,0 +1,54 @@
+---
+import { rolePermissionsText } from "../../lib/access-text.ts";
+import type { WorkspaceRole } from "../../lib/data/index.ts";
+import InfoTip from "../ui/InfoTip.astro";
+
+/**
+ * Admin, Member and the workspace's own roles, one of them picked (spec 04 4.7, 51.9). Add user,
+ * Change role and single sign-on all draw their roles from here. Each radio carries the role's
+ * key, and one of the workspace's own its id; in the body sent (client/api.ts formBody) such an
+ * id becomes the role "member" and the id under `custom`.
+ */
+interface Props {
+  name: string;
+  custom: string;
+  roles: WorkspaceRole[];
+  /** The key or id that starts out picked, if any. */
+  picked?: string | null;
+  /** What being an admin or a plain member means here; the ⓘ beside each. */
+  admin: string;
+  member: string;
+}
+
+const { name, custom, roles, picked = null, admin, member } = Astro.props;
+const choices = [
+  { value: "admin", label: "Admin", text: admin },
+  { value: "member", label: "Member", text: member },
+  ...roles.map((role) => ({
+    value: role.id,
+    label: role.name,
+    text: [role.description, rolePermissionsText(role.permissions)].filter(Boolean).join(" "),
+  })),
+];
+---
+
+{
+  choices.map((choice) => (
+    <label class="nz-choice">
+      <input
+        type="radio"
+        name={name}
+        value={choice.value}
+        checked={choice.value === picked}
+        aria-label={choice.label}
+        data-json="role"
+        data-json-custom={custom}
+        data-role-choice
+      />
+      <span class="nz-with-tip">
+        <span class="nz-choice-name font-medium">{choice.label}</span>
+        <InfoTip label={`About ${choice.label}`} size={12} text={choice.text} />
+      </span>
+    </label>
+  ))
+}

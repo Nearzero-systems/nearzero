@@ -1,0 +1,113 @@
+---
+import { ANALYTICS_MESSAGES, deviceText } from "@nearzero/shared/browser";
+import { logTime } from "../../lib/analytics-views.ts";
+import type { AnalyticsEntryView, AnalyticsPageView } from "../../lib/data/index.ts";
+import Button from "../ui/Button.astro";
+import Icon from "../ui/Icon.astro";
+import TableWrap from "../ui/TableWrap.astro";
+import LogRequestRow from "./LogRequestRow.astro";
+
+/**
+ * The request log as visits (spec 37.4, 51.1), in a project's Logs and on Analytics: one
+ * visitor's requests close together (one address, one browser) are one row, showing the newest
+ * and how many. Opened, that row gives way to the visit's header (who, when, how many) over its
+ * requests, each of which opens the request drawer.
+ */
+interface Props {
+  table: AnalyticsPageView["table"];
+  /** What the Service column says for a request that reached one. */
+  service: (entry: AnalyticsEntryView) => string;
+  /** The address of another page of the list. */
+  pageHref: (page: number) => string;
+  /** The address that turns the order around; without it Time is a plain heading. */
+  sortHref?: string;
+  /** Shown when there are no visits. */
+  empty?: string;
+}
+
+const {
+  table,
+  service,
+  pageHref,
+  sortHref,
+  empty = `${ANALYTICS_MESSAGES.noRequests}. ${ANALYTICS_MESSAGES.noRequestsText}`,
+} = Astro.props;
+const visits = table.visits ?? [];
+const plural = (count: number, one: string, many: string) =>
+  `${count.toLocaleString("en-US")} ${count === 1 ? one : many}`;
+const oldest = table.sort === "time-asc";
+const serviceFacts = (entry: AnalyticsEntryView) =>
+  entry.service
+    ? { service: service(entry) }
+    : { service: ANALYTICS_MESSAGES.noService, serviceNote: ANALYTICS_MESSAGES.noServiceTitle };
+---
+
+<div class="nz-card nz-requests-card nz-logs-card">
+  <TableWrap label="Requests" class="nz-logs-table nz-table-wrap--flush">
+    <thead>
+      <tr>
+        <th aria-sort={sortHref ? (oldest ? "ascending" : "descending") : undefined}>
+          {sortHref ? (
+            <a class="nz-sort-link" href={sortHref}>Time <Icon name={oldest ? "arrow-up" : "arrow-down"} /></a>
+          ) : (
+            "Time"
+          )}
+        </th>
+        <th>Status</th>
+        <th>Service</th>
+        <th class="nz-requests-wide">Request</th>
+        <th>Country</th>
+        <th class="nz-logs-duration">Duration</th>
+      </tr>
+    </thead>
+    {visits.map((visit) => {
+      const latest = visit.entries[0];
+      if (!latest) return null;
+      if (visit.requests === 1) {
+        return (
+          <tbody class="nz-visit">
+            <LogRequestRow entry={latest} {...serviceFacts(latest)} />
+          </tbody>
+        );
+      }
+      const device = deviceText(visit.userAgent);
+      const who = visit.client || "An unknown address";
+      const count = plural(visit.requests, "request", "requests");
+      const about = `${count} from ${who}${device ? `, ${device}` : ""}`;
+      const [from, to] = [logTime(visit.first), logTime(visit.last)];
+      return (
+        <tbody class="nz-visit" data-visit={visit.id}>
+          <LogRequestRow entry={latest} {...serviceFacts(latest)} count={count} about={about} country={visit.country} />
+          <tr class="nz-visit-head" tabindex="0" aria-expanded="true" data-visit-toggle data-no-reveal hidden aria-label={about}>
+            <td colspan="6">
+              <span class="nz-visit-line">
+                <span class="nz-visit-facts"><span class="nz-visit-facts-row">
+                  <span class="nz-code nz-visit-client">{who}</span>
+                  {device && <span>{device}</span>}
+                  <span class="nz-visit-span">
+                    <time datetime={visit.first} data-log-time={visit.first}>{from}</time>
+                    <span class="nz-visit-to" hidden={from === to}> to <time datetime={visit.last} data-log-time={visit.last}>{to}</time></span>
+                  </span>
+                  {visit.serverErrors > 0 && <span class="nz-visit-errors">{plural(visit.serverErrors, "server error", "server errors")}</span>}
+                  {visit.requests > visit.entries.length && <span>Showing the newest {visit.entries.length}</span>}
+                </span></span>
+                <span class="nz-visit-count" data-open>{count}<Icon name="chevron-down" size={12} /></span>
+              </span>
+            </td>
+          </tr>
+          {visit.entries.map((entry) => <LogRequestRow entry={entry} {...serviceFacts(entry)} nested />)}
+        </tbody>
+      );
+    })}
+  </TableWrap>
+  {visits.length === 0 && <p class="nz-requests-empty">{empty}</p>}
+  <div class="nz-requests-foot">
+    <span>{table.total === 0 ? "0 visits" : table.total === 1 ? "1 visit" : `${table.rangeText} visits`}</span>
+    {table.pages > 1 && (
+      <span class="flex gap-2">
+        <Button variant="outline" href={pageHref(table.page - 1)} disabled={table.page <= 1}>Previous</Button>
+        <Button variant="outline" href={pageHref(table.page + 1)} disabled={table.page >= table.pages}>Next</Button>
+      </span>
+    )}
+  </div>
+</div>

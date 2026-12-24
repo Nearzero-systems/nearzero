@@ -24,8 +24,8 @@ import { domainOf, type SignInIdentity, SsoRefused } from "./facts.ts";
 
 export interface Admitted {
   personId: string;
-  /** The role someone who wasn't in the workspace joined with. */
-  joinedAs: "admin" | "member" | null;
+  /** The role someone who wasn't in the workspace joined with: a built-in key or a role's name. */
+  joinedAs: string | null;
   created: boolean;
 }
 
@@ -47,7 +47,8 @@ export async function joinWithStartingAccess(
   connection: ConnectionRow,
   personId: string,
 ): Promise<boolean> {
-  const added = await addMembership(trx, connection.workspaceId, personId, connection.newRole);
+  const { workspaceId, newRole, newCustomRole } = connection;
+  const added = await addMembership(trx, workspaceId, personId, newRole, newCustomRole?.id);
   if (added && connection.newRole === "member") {
     await sql`
       insert into policy_attachment (policy_id, workspace_id, person_id, attached_by)
@@ -111,7 +112,10 @@ export async function admit(
     .set({ last_workspace_id: connection.workspaceId })
     .where("id", "=", personId)
     .execute();
-  return { personId, joinedAs: invitation?.role ?? connection.newRole, created: !existing };
+  const joinedAs = invitation
+    ? (invitation.customRole?.name ?? invitation.role)
+    : (connection.newCustomRole?.name ?? connection.newRole);
+  return { personId, joinedAs, created: !existing };
 }
 
 /** An account without a password: the provider confirmed the address and signs the person in. */

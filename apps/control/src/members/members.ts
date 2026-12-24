@@ -21,6 +21,7 @@ import { endOtherSessions } from "../identity/sessions.ts";
 import { disableTwoFactor } from "../identity/two-factor.ts";
 import type { ControlServices } from "../services.ts";
 import { checkPolicyIds, MEMBER_LIMIT_REACHED, memberCount } from "./invitations.ts";
+import { checkCustomRole } from "./roles.ts";
 import { type PersonThing, stoppedView, thingsRunningFor } from "./stopped.ts";
 
 /** The People tab (spec 04 4.7): the member list, role changes, removal and adding with a password. */
@@ -28,6 +29,8 @@ import { type PersonThing, stoppedView, thingsRunningFor } from "./stopped.ts";
 export interface MemberView {
   person: PersonSummary;
   role: Role;
+  /** One of the workspace's own roles, for a member (spec 51.9). */
+  customRole: { id: string; name: string } | null;
   joinedAt: string;
   isYou: boolean;
   /** Whether the account's address is confirmed (spec 04 4.6). */
@@ -55,9 +58,12 @@ export async function listMembers(
     db
       .selectFrom("membership as m")
       .innerJoin("person as p", "p.id", "m.person_id")
+      .leftJoin("workspace_role as r", "r.id", "m.custom_role_id")
       .selectAll("p")
       .select([
         "m.role",
+        "r.id as custom_role_id",
+        "r.name as custom_role_name",
         "m.created_at as joined_at",
         sql<boolean>`exists (select 1 from two_factor t where t.person_id = p.id and t.enabled_at is not null)`.as(
           "two_factor",
@@ -100,6 +106,10 @@ export async function listMembers(
     return {
       person: summarizePerson(row, images.has(row.id)),
       role: row.role,
+      customRole:
+        row.custom_role_id && row.custom_role_name
+          ? { id: row.custom_role_id, name: row.custom_role_name }
+          : null,
       joinedAt: row.joined_at.toISOString(),
       isYou: row.id === actor.personId,
       emailConfirmed: row.email_verified_at !== null,
@@ -126,7 +136,9 @@ async function targetMembership(db: Db, workspaceId: string, personId: string) {
   const row = await db
     .selectFrom("membership as m")
     .innerJoin("person as p", "p.id", "m.person_id")
+    .leftJoin("workspace_role as r", "r.id", "m.custom_role_id")
     .select(["m.role", "p.id", "p.email", "p.email_verified_at", "p.first_name", "p.last_name"])
+    .select(["r.id as custom_role_id", "r.name as custom_role_name"])
     .where("m.workspace_id", "=", workspaceId)
     .where(sql<boolean>`m.person_id::text = ${personId}`)
     .executeTakeFirst();
@@ -148,6 +160,7 @@ export async function changeRole(
   actor: WorkspaceActor,
   personId: string,
   role: "admin" | "member",
+  customRoleId: string | null = null,
 ): Promise<void> {
   await actor.access.require("members.manage");
   const { db } = services;
@@ -163,11 +176,12 @@ export async function changeRole(
       "Only the workspace owner can change admin roles. Ask the owner to make this change.",
     );
   }
-  if (target.role === role) return;
-  await db.transaction().execute(async (trx) => {
+  if (target.role === role && target.custom_role_id === customRoleId) return;
+  const customRole = await db.transaction().execute(async (trx) => {
+    const given = await checkCustomRole(trx, workspaceId, customRoleId);
     await trx
       .updateTable("membership")
-      .set({ role })
+      .set({ role, custom_role_id: given?.id ?? null })
       .where("workspace_id", "=", workspaceId)
       .where("person_id", "=", target.id)
       .execute();
@@ -184,12 +198,17 @@ export async function changeRole(
         .where("person_id", "=", target.id)
         .execute();
     }
+    return given;
   });
   await recordAudit(db, services.log, auditActor(actor), {
     action: "member.role-changed",
     workspaceId,
     target: { kind: "person", id: target.id },
-    details: { email: target.email, from: target.role, to: role },
+    details: {
+      email: target.email,
+      from: target.custom_role_name ?? target.role,
+      to: customRole?.name ?? role,
+    },
   });
 }
 
@@ -263,7 +282,7 @@ export async function removeMember(
     target: { kind: "person", id: target.id },
     details: {
       email: target.email,
-      role: target.role,
+      role: target.custom_role_name ?? target.role,
       stopped: stopping.map(({ kind, id, name }) => ({ kind, id, name })),
     },
   });
@@ -405,6 +424,7 @@ export async function resetMemberTwoFactor(
 export interface AddWithPasswordInput {
   email: string;
   role: "admin" | "member";
+  customRoleId?: string | null;
   policyIds: string[];
   password: string;
 }
@@ -446,9 +466,10 @@ export async function addWithPassword(
     { fields: { email: "This email already has an account on this server." } },
   );
   // Two adds of the same address at once: the second gets the same answer as a later one (B1-65).
-  const personId = await db
+  const { personId, customRole } = await db
     .transaction()
     .execute(async (trx) => {
+      const given = await checkCustomRole(trx, workspaceId, input.customRoleId);
       const created = await createPerson(trx, {
         email: input.email,
         passwordHash,
@@ -458,7 +479,12 @@ export async function addWithPassword(
       });
       await trx
         .insertInto("membership")
-        .values({ workspace_id: workspaceId, person_id: created.personId, role: input.role })
+        .values({
+          workspace_id: workspaceId,
+          person_id: created.personId,
+          role: input.role,
+          custom_role_id: given?.id ?? null,
+        })
         .execute();
       await trx
         .updateTable("person")
@@ -478,7 +504,7 @@ export async function addWithPassword(
           )
           .execute();
       }
-      return created.personId;
+      return { personId: created.personId, customRole: given };
     })
     .catch((error: unknown) => {
       if (isDuplicateEmail(error)) throw alreadyHasAccount;
@@ -488,7 +514,7 @@ export async function addWithPassword(
     action: "member.added-with-password",
     workspaceId,
     target: { kind: "person", id: personId },
-    details: { email: input.email, role: input.role, policyIds },
+    details: { email: input.email, role: customRole?.name ?? input.role, policyIds },
   });
   const member = (await listMembers(services, actor)).find((item) => item.person.id === personId);
   if (!member) throw new Error("The new member could not be read back.");

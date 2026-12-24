@@ -18,6 +18,7 @@ export const AGENT_LIMITS = {
   messageMax: 20_000,
   quoteMax: 1_200,
   filesPerMessage: 10,
+  placesPerMessage: 10,
   concurrentUploads: 3,
   defaultTotalAttachmentMegabytes: 25,
   stepLimit: 30,
@@ -32,6 +33,13 @@ export const AGENT_LIMITS = {
   providerSilenceMs: 120_000,
   turnsPerPage: 30,
 } as const;
+
+/** A project or server attached to a message (spec 19.3, 51.6); the Nearzero host's id is "host". */
+export interface AgentPlace {
+  kind: "project" | "server";
+  id: string;
+  name: string;
+}
 
 export const ATTACHMENT_KINDS = ["image", "pdf", "docx", "text", "video"] as const;
 export type AttachmentKind = (typeof ATTACHMENT_KINDS)[number];
@@ -95,6 +103,9 @@ export const AGENT_MESSAGES = {
   messageTooLong: "Messages can be up to 20,000 characters.",
   quoteTooLong: "Quotes can be up to 1,200 characters.",
   tooManyFiles: "Attach up to 10 files per message.",
+  tooManyPlaces: "Attach up to 10 projects and servers per message.",
+  placeGone:
+    "An attached project or server is gone, or you can't open it any more. Remove it and send again.",
   productionCard: "Production changes are turned on in Agent policies, with a typed confirmation.",
   membersCard:
     "Owners and admins decide what the Agent may do. Ask one to allow it in Settings → Agent policies.",

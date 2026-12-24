@@ -240,15 +240,14 @@ const kindLine = (service: ServiceView) => {
                         </span>
                       )}
                       {visit && (
-                        <a
-                          class="nz-btn nz-btn--outline nz-service-visit"
+                        <Button
+                          variant="icon"
+                          icon="external"
                           href={visit}
                           target="_blank"
-                          rel="noopener"
-                          aria-label={`Visit ${service.name} (opens in a new tab)`}
-                        >
-                          Visit
-                        </a>
+                          class="nz-service-visit"
+                          label={`Visit ${service.name}`}
+                        />
                       )}
                     </div>
                   )}

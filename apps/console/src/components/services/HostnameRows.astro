@@ -12,7 +12,8 @@ import VisitButton from "../ui/VisitButton.astro";
  */
 interface Props {
   hostnames: HostnameEntry[];
-  domainsHref: string;
+  /** Null for people without the Domains page (spec 32.13): no Manage. */
+  domainsHref: string | null;
   serviceName: string;
 }
 
@@ -41,7 +42,9 @@ const { hostnames, domainsHref, serviceName } = Astro.props;
           <span class="nz-host-tools">
             <CopyButton text={item.url} what="URL" />
             <VisitButton href={item.url} />
-            <Button variant="ghost" href={`${domainsHref}?q=${encodeURIComponent(item.hostname)}`}>Manage</Button>
+            {domainsHref && (
+              <Button variant="ghost" href={`${domainsHref}?q=${encodeURIComponent(item.hostname)}`}>Manage</Button>
+            )}
           </span>
           {item.dns.record && item.dns.status !== "points_here" && (
             <p class="nz-hint nz-host-hint">

@@ -29,6 +29,7 @@ import type {
   Viewer,
   WorkspaceAccess,
   WorkspaceInvitation,
+  WorkspaceRole,
   WorkspaceSecurity,
   WorkspaceSummary,
 } from "./types.ts";
@@ -291,6 +292,9 @@ export function identityData(ctx: DataContext): IdentityData {
     },
     async policies() {
       return (await api.get<{ policies: AccessPolicy[] }>("/workspace/policies")).policies;
+    },
+    async workspaceRoles() {
+      return (await api.get<{ roles: WorkspaceRole[] }>("/workspace/roles")).roles;
     },
     emailSettings() {
       return api.get<EmailSettings>("/workspace/email");

@@ -9,6 +9,7 @@ import {
   HOST_SERVER_ID,
   isCapability,
   POLICY_LIMITS,
+  type RolePermission,
   type ScopeKind,
 } from "@nearzero/shared";
 import { sql } from "kysely";
@@ -18,7 +19,7 @@ import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { displayName } from "../identity/names.ts";
 import type { ControlServices } from "../services.ts";
 import { workspaceMayUseHost } from "../workspaces/workspaces.ts";
-import { capabilitySources, flatGrant, isWorkspaceAdmin } from "./evaluate.ts";
+import { capabilitySources, flatGrant, hasCapability, isWorkspaceAdmin } from "./evaluate.ts";
 import { loadGrants } from "./grants.ts";
 
 /**
@@ -400,6 +401,8 @@ export async function deletePolicy(
 export interface MemberAccessView {
   personId: string;
   role: "owner" | "admin" | "member";
+  /** One of the workspace's own roles, with what it lets them do (spec 51.9). */
+  customRole: { id: string; name: string; permissions: RolePermission[] } | null;
   policies: { id: string; name: string }[];
   /** Given directly, beside the policies. */
   direct: { capabilities: Capability[]; scope: ScopeView };
@@ -460,6 +463,13 @@ export async function memberAccessView(
   return {
     personId,
     role,
+    customRole: grants.customRole
+      ? {
+          id: grants.customRole.id,
+          name: grants.customRole.name,
+          permissions: [...grants.customRole.permissions],
+        }
+      : null,
     policies: grants.sources
       .filter((source) => source.policy !== null)
       .map((source) => ({ id: source.policy?.id ?? "", name: source.policy?.name ?? "" })),
@@ -468,9 +478,7 @@ export async function memberAccessView(
       scope: scopeView(direct ?? NO_FLAGS, directItems),
     },
     effective: {
-      capabilities: CAPABILITY_KEYS.filter(
-        (key) => admin || grants.sources.some((source) => source.capabilities.has(key)),
-      ).map((key) => ({
+      capabilities: CAPABILITY_KEYS.filter((key) => hasCapability(grants, key)).map((key) => ({
         key,
         from: admin ? ["role"] : capabilitySources(grants, key),
       })),

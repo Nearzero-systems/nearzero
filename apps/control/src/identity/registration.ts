@@ -144,7 +144,7 @@ export async function registerFromInvitation(
     action: "member.joined",
     workspaceId: record.workspaceId,
     target: { kind: "person", id: created.personId },
-    details: { role: record.role, invitationId: record.id },
+    details: { role: record.customRole?.name ?? record.role, invitationId: record.id },
   });
   // The welcome goes out after the name step, which every new account has (spec 04 4.3).
   return {

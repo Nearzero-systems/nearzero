@@ -855,7 +855,7 @@ describe("spec 32.26: Domains → Hostnames in two parts", () => {
       expect(await hosts("custom")).toEqual(["shop.example.org"]);
       expect(await sources("custom")).toEqual(["Your DNS provider"]);
       expect(await hosts("automatic")).toEqual([`a3f9c2b1.${labels.edge}.${DOMAIN}`]);
-      expect(await sources("automatic")).toEqual(["Platform domain"]);
+      expect(await sources("automatic")).toEqual(["Automatic hostname"]);
 
       // The address names the part: the card, then the hostnames Nearzero gave.
       await page.goto(`${base}/domains?view=automatic`);

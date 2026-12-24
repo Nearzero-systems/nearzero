@@ -82,19 +82,21 @@ Rules apply to apps' domains only. The console's own route is never filtered, so
 
 A busy page loads its scripts, styles, pictures and API calls at once, so one person opening it fills the request log with rows that all say the same thing. A project's Logs shows each visit as one row instead (owner's request, 2026-12-22).
 
+(Since 1.4.9 Analytics lists visits the same way, and times in the list have no seconds: [51](51-visits-one-width-and-own-roles.md) 51.1.)
+
 **A visit** is the requests from one visitor with no more than 30 minutes between one and the next. A visitor is one address (the client the router logged) with one browser (the request's User-Agent): someone's phone and laptop behind the same address are two visitors, and a visitor who comes back after 30 quiet minutes starts a new visit. A visit spans the project's services, so a page and the API it calls are one visit. Requests logged in the same millisecond keep their order in the log.
 
 **The row** shows the visit's newest request: its time, status, service, method, host and path, the country (the newest one known) and how long it took. A visit of more than one request has a chevron in the gap before the method, so its method lines up with every other row's, and "N requests" in an outlined pill right after the path. A visit of one request is an ordinary request row: clicking it opens the request's detail.
 
 **Opening a visit** (a click, or Enter or Space on the focused row) turns its row into the visit's header, so the newest request is never listed twice:
-- the header, on a quieter ground: "HH:MM:SS to HH:MM:SS" under Time, and, under Request with the chevron turned down, the address, the browser and system ("Chrome on macOS", "Safari on iPhone"; a crawler's name, such as Googlebot; a tool's, such as curl), "N requests", and "N server errors" in red when there are any. A visit lists its newest 50 and says "Showing the newest 50" when it has more. A click, Enter or Space on the header shuts the visit, and focus moves between the row and the header;
+- the header, on a quieter ground: "HH:MM to HH:MM" (one time when both are the same minute), and with the chevron turned down the address, the browser and system ("Chrome on macOS", "Safari on iPhone"; a crawler's name, such as Googlebot; a tool's, such as curl), "N requests", and "N server errors" in red when there are any. A visit lists its newest 50 and says "Showing the newest 50" when it has more. A click, Enter or Space on the header shuts the visit, and focus moves between the row and the header;
 - under it, its requests, newest first, drawn and lined up as every other row, each opening its detail as any request row does.
 
 A blue bar down the left joins the header to its requests. The requests fade in as anything shown in place does (21.7); the row and the header swap at once. Refresh keeps the visits that stand open open.
 
-**The page.** Visits are newest first, by their newest request, 25 a page, and the footer counts visits ("1–4 of 4 visits"). The summary, the chart and the filters still count requests. The project's services are read in one request, so the median and 95th percentile are the whole project's. Analytics' Requests view stays one row per request.
+**The page.** Visits are newest first, by their newest request, 25 a page, and the footer counts visits ("1–4 of 4 visits"). The summary, the chart and the filters still count requests. The project's services are read in one request, so the median and 95th percentile are the whole project's. Analytics' Requests view is the same list.
 
-**API.** `GET /analytics` takes `environment`, an environment's id, for the requests that reached any of its services however many it has, `services`, several service ids separated by commas (at most 200), and `group=visits`, which pages through visits instead of requests: `table.visits` lists them, `table.entries` is empty, and `total`, `pages` and `rangeText` count visits. `sort=time-asc` puts the oldest visit first.
+**API.** `GET /analytics` takes `project`, a project's id, `environment`, an environment's id, for the requests that reached any of its services however many it has, `services`, several service ids separated by commas (at most 200), and `group=visits`, which pages through visits instead of requests: `table.visits` lists them, `table.entries` is empty, and `total`, `pages` and `rangeText` count visits. `sort=time-asc` puts the oldest visit first.
 
 **Acceptance**
 - Ten requests (six from one browser across two services 45 minutes ago, a curl request, the same address on an iPhone, and the first browser again a minute ago) show as four rows: the returning browser's two requests, the iPhone's, curl's, and the six.

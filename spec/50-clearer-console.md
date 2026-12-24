@@ -129,7 +129,7 @@ The owner looked for the button that folds the menu on Projects and found none: 
 
 - **Every page with the menu** can fold it to the icon rail and open it again. The new-application page still shows the rail alone (32.37), and phones have the menu sheet.
 - **The whole right edge is the button**, 13px wide over the line. Under the pointer the line turns blue.
-- **A handle** halfway down shows it: 22px, with a 1px edge, a fill and an arrow pointing the way the menu will go. It is the one icon button with an edge (21.13), because it sits on a line. Its tip says "Collapse sidebar" or "Expand sidebar".
+- **A handle** halfway down shows it: 22px, with a 1px edge and 9px corners (51.5), a fill and an arrow pointing the way the menu will go. It is the one icon button with an edge (21.13), because it sits on a line. Its tip says "Collapse sidebar" or "Expand sidebar".
 - **The choice holds on every page**, across visits, from the first paint. Until there is one, a project's pages start folded, because they have a menu of their own, and every other page starts open.
 - In the rail each icon's tip names its page, and the folding moves as in 21.7.
 

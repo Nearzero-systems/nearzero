@@ -1,9 +1,9 @@
 ---
-import { ROLE_LABELS } from "@nearzero/shared";
 import AuthFrame from "../components/auth/AuthFrame.astro";
 import Button from "../components/ui/Button.astro";
 import Icon from "../components/ui/Icon.astro";
 import PublicLayout from "../layouts/PublicLayout.astro";
+import { roleLabel } from "../lib/access-text.ts";
 import { type ApiError, isApiError } from "../lib/api-error.ts";
 import {
   consoleData,
@@ -154,7 +154,7 @@ const wayOut = signedIn
             <dt>Workspace</dt>
             <dd>{view.workspaceName}</dd>
             <dt>Role</dt>
-            <dd>{ROLE_LABELS[view.role]}</dd>
+            <dd>{roleLabel(view.role, view.roleName)}</dd>
             <dt>Invited email</dt>
             <dd>{view.email}</dd>
           </dl>
@@ -180,7 +180,7 @@ const wayOut = signedIn
               <dt>Workspace</dt>
               <dd>{facts.workspaceName}</dd>
               <dt>Role</dt>
-              <dd>{ROLE_LABELS[facts.role]}</dd>
+              <dd>{roleLabel(facts.role, facts.roleName)}</dd>
               <dt>Invited email</dt>
               <dd>{facts.email}</dd>
             </dl>

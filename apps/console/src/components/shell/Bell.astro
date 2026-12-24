@@ -1,4 +1,5 @@
 ---
+import { roleLabel } from "../../lib/access-text.ts";
 import type { PendingInvitation, RecentDeployments, StoppedNotice } from "../../lib/data/index.ts";
 import {
   BELL_ICONS,
@@ -47,7 +48,6 @@ const failures = list
   .map((item) => bellTime(item).getTime())
   .join(",");
 const now = new Date();
-const roleLabel = { owner: "Owner", admin: "Admin", member: "Member" } as const;
 ---
 
 <div
@@ -90,7 +90,7 @@ const roleLabel = { owner: "Owner", admin: "Admin", member: "Member" } as const;
               <p class="nz-bell-card-name">Invitation to {invitation.workspaceName}</p>
               <p class="nz-dim">
                 {/* The same short time as the deployment rows (31a G1-09, spec 21.15). */}
-                Role: {roleLabel[invitation.role]} · Expires: <Time date={invitation.expiresAt} />
+                Role: {roleLabel(invitation.role, invitation.roleName)} · Expires: <Time date={invitation.expiresAt} />
               </p>
               <div>
                 <Button

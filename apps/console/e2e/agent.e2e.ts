@@ -537,6 +537,35 @@ describe("the Agent chat", () => {
     await lastTurnDone(page);
   }, 300_000);
 
+  test("a project and a server picked from + are attached, not typed, and go with the message (spec 51.6)", async () => {
+    await open(page);
+    const box = page.locator("#nz-composer-input");
+    const chips = page.locator(".nz-composer [data-place]");
+    const pick = async (list: "Projects" | "Servers", name: string) => {
+      await page.getByRole("button", { name: "Add files and more" }).click();
+      await page.getByRole("menuitem", { name: list }).click();
+      await page.getByRole("menu", { name: list }).getByText(name, { exact: true }).click();
+      await page.locator(".nz-plus-menu").waitFor({ state: "detached" });
+    };
+    await pick("Projects", "Shop");
+    await pick("Servers", "Nearzero host");
+    expect(await chips.allTextContents()).toEqual(["Shop", "Nearzero host"]);
+    expect(await box.inputValue()).toBe("");
+    // Its × takes one away, and picking it again brings it back.
+    await page.getByRole("button", { name: "Remove Shop" }).click();
+    expect(await chips.allTextContents()).toEqual(["Nearzero host"]);
+    await pick("Projects", "Shop");
+    await send(page, "What runs here?");
+    const sent = page.locator(".nz-question").last();
+    await sent.locator('[data-place="project"]', { hasText: "Shop" }).waitFor();
+    await sent.locator('[data-place="server"]', { hasText: "Nearzero host" }).waitFor();
+    expect(await sent.textContent()).not.toContain("the Shop project");
+    expect(await chips.count()).toBe(0);
+    await lastTurnDone(page);
+    await page.reload();
+    await sent.locator('[data-place="project"]', { hasText: "Shop" }).waitFor();
+  }, 300_000);
+
   test("sessions: rename, move, drag and delete", async () => {
     await open(page);
     const list = page.locator(".nz-sessions--column .nz-session-items").first();

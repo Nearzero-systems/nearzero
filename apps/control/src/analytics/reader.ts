@@ -2,6 +2,7 @@ import {
   ACCESS_LOG_PIECE_BYTES,
   ACCESS_LOG_READ_LIMIT_BYTES,
   type AccessLogPiece,
+  isAddressRequest,
   parseAccessLine,
   type RequestEntry,
 } from "@nearzero/shared";
@@ -158,7 +159,7 @@ export class AccessLogReader {
     // The host's ids stay as they were; a server's start with its id, so no two logs share one.
     const id = `${fileId.replace(/[^0-9]/g, "")}-${offset}`;
     const entry = parseAccessLine(line, this.#serverId ? `${this.#serverId}-${id}` : id);
-    if (!entry || this.#leaveOut(entry)) return;
+    if (!entry || isAddressRequest(entry) || this.#leaveOut(entry)) return;
     entry.serverId = this.#serverId;
     this.#held.push({ entry, offset, key: lineKey(line) });
   }

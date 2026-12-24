@@ -138,11 +138,15 @@ describe("the Services page (spec 42.5)", () => {
     );
   });
 
-  test("a card with an address has Visit on its source line, not the address under its name (spec 48.4)", () => {
-    const line = between(list, "{(source || branch || visit) && (", "</div>");
-    expect(line).toContain('class="nz-btn nz-btn--outline nz-service-visit"');
-    expect(line).toContain("href={visit}");
-    expect(line).toContain('target="_blank"');
+  test("a card with an address has Visit as an icon, not the address under its name (spec 51.4)", () => {
+    const link = list.slice(
+      list.indexOf("nz-service-visit") - 260,
+      list.indexOf("nz-service-visit") + 420,
+    );
+    expect(link).toContain('icon="external"');
+    expect(link).toContain('target="_blank"');
+    expect(link).toMatch(/Visit \$\{service\.name\}/);
+    expect(list).not.toContain(">Visit<");
   });
 });
 

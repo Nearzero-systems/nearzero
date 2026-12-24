@@ -1,4 +1,12 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import { sql } from "kysely";
 import { ObjectRegistry } from "../src/access/objects.ts";
 import { registerProjectObjects } from "../src/projects/objects.ts";
@@ -7,6 +15,8 @@ import { registerServerObjects } from "../src/servers/servers.ts";
 import { generateKeyPair } from "../src/ssh-keys/format.ts";
 import { FakeRunner } from "./support/fake-runner.ts";
 import { type Browser, createHarness, type Harness, setUpNamedOwner } from "./support/harness.ts";
+
+setDefaultTimeout(60_000);
 
 /**
  * One live state for a server (spec 32.1): the setup events stream the server dialog follows

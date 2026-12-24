@@ -16,6 +16,7 @@ import {
 import { type ChartSpec, chartTicks, timeText } from "../lib/line-chart.ts";
 import { type CutText, requestText, requestUrl } from "../lib/long-text.ts";
 import { customRangeOfDays, localInputValue, localTime } from "../lib/m10.ts";
+import { servicePath } from "../lib/routes.ts";
 import { refreshPage } from "./api.ts";
 import { openDialog } from "./dialogs.ts";
 import { showToast } from "./toasts.ts";
@@ -40,9 +41,12 @@ interface RequestRow {
   client: string;
   country?: string | null;
   service?: {
+    id: string;
     name: string;
     project: string | null;
+    projectId?: string | null;
     environment: string | null;
+    environmentId?: string | null;
   } | null;
   /** The server whose router answered (spec 37.1); missing in answers from before it. */
   server?: { id: string; name: string };
@@ -79,17 +83,32 @@ function requestBody(value: unknown): string {
   return value !== undefined && Number(value) === 0 ? "None" : bytes(value);
 }
 
-function facts(slot: HTMLElement | null, rows: [string, string][]): void {
+/** Rows of a drawer section: a label, its value and, for a value with a page of its own, its address. */
+function facts(slot: HTMLElement | null, rows: [string, string, string?][]): void {
   if (!slot) return;
   slot.replaceChildren(
-    ...rows.flatMap(([label, value]) => {
+    ...rows.flatMap(([label, value, href]) => {
       const term = document.createElement("dt");
       term.textContent = label;
       const detail = document.createElement("dd");
-      detail.textContent = value;
+      if (href) {
+        const link = document.createElement("a");
+        link.className = "nz-text-link";
+        link.href = href;
+        link.textContent = value;
+        detail.append(link);
+      } else detail.textContent = value;
       return [term, detail];
     }),
   );
+}
+
+/** The page of the service a request reached; none for another workspace's or a removed one. */
+function serviceAddress(service: RequestRow["service"]): string | undefined {
+  const workspace = decodeURIComponent(location.pathname.split("/")[1] ?? "");
+  return service?.projectId && service.environmentId && workspace
+    ? servicePath(workspace, service.projectId, service.environmentId, service.id)
+    : undefined;
 }
 
 /** A long value on one line, as components/ui/CutText.astro draws it (spec 32.19). */
@@ -110,7 +129,7 @@ function cutLine(text: CutText): HTMLElement {
 }
 
 /**
- * Opens or shuts a visit in a project's Logs (spec 37.4). Shut, its one row shows the newest request; opened, that row
+ * Opens or shuts a visit in the request lists (spec 37.4). Shut, its one row shows the newest request; opened, that row
  * gives way to the visit's header and every request in it. Focus follows to the row that stands
  * in place of the one pressed.
  */
@@ -192,6 +211,7 @@ function openDrawer(row: HTMLElement): void {
       service
         ? `${service.name}${service.project && service.environment ? ` (${service.project} · ${service.environment})` : ""}`
         : ANALYTICS_MESSAGES.noService,
+      serviceAddress(service),
     ],
     ...(inProject
       ? []
@@ -224,7 +244,7 @@ function download(): void {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-/** "Last refreshed 13:42:27", then how long ago, in the browser's clock (spec 32.33). */
+/** "Last refreshed 13:42", then how long ago, in the browser's clock (spec 32.33). */
 function showRefreshed(): void {
   for (const slot of document.querySelectorAll<HTMLElement>("[data-analytics-refreshed]")) {
     const at = new Date(slot.dataset.analyticsRefreshed ?? "");
@@ -245,14 +265,16 @@ function showRefreshed(): void {
 /** Times drawn on the server are in its zone; show them in the browser's. */
 function localize(): void {
   showRefreshed();
-  for (const cell of document.querySelectorAll<HTMLElement>("[data-local-iso]")) {
-    cell.textContent = localTime(cell.dataset.localIso ?? "", true);
-  }
-  // A project's Logs: the time alone today, with the day before.
+  // The request lists: the time alone today, with the day before; to the second on hover.
   const now = new Date();
   for (const cell of document.querySelectorAll<HTMLElement>("[data-log-time]")) {
     cell.textContent = logTime(cell.dataset.logTime ?? "", now);
     cell.title = localTime(cell.dataset.logTime ?? "", true);
+  }
+  // A visit within one minute names that minute once: "18:35", else "18:35 to 18:41".
+  for (const to of document.querySelectorAll<HTMLElement>(".nz-visit-to")) {
+    const [from, last] = [to.previousElementSibling, to.querySelector("time")];
+    to.hidden = from?.textContent === last?.textContent;
   }
   for (const input of document.querySelectorAll<HTMLInputElement>("[data-local-time][data-utc]")) {
     const iso = input.dataset.utc;

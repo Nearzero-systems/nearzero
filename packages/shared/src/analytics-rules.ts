@@ -61,8 +61,8 @@ export const ANALYTICS_MESSAGES = {
   noService: "No service",
   noServiceTitle:
     "No app has this domain and path, so the router answered the request itself (usually a 404).",
-  /** Under the filters (spec 35.1): what the router keeps out of the log. */
-  ipBlocked: "Requests to a server's IP address instead of a domain are refused and not recorded.",
+  /** On hover of "Recording requests" (spec 35.1): what isn't counted. */
+  ipBlocked: "Requests to a server's IP address instead of a domain are refused and not counted.",
   removedService: "Removed service",
   otherService: "Another service",
   unknownService: "That isn't a service the filter knows. Pick one from the list.",
@@ -153,9 +153,20 @@ export function serviceIdOfRequest(fields: Record<string, unknown>): string | nu
   return null;
 }
 
-/** "Last refreshed 13:42:27", and how long ago once it's a minute or more (spec 32.33). */
+/**
+ * A request made to the server's IP address instead of a domain, which no route matched (spec
+ * 35.1). The router refuses these and keeps them out of its log; this covers a router that logged
+ * one all the same, such as one whose runner is from before that. A route that names the address
+ * itself has a router's name, so its requests count.
+ */
+export function isAddressRequest(entry: Pick<RequestEntry, "host" | "fields">): boolean {
+  if (entry.fields.RouterName) return false;
+  return /^\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?$/.test(entry.host) || /:.*:/.test(entry.host);
+}
+
+/** "Last refreshed 13:42", and how long ago once it's a minute or more (spec 32.33). */
 export function lastRefreshedText(at: Date, now: Date): string {
-  const time = [at.getHours(), at.getMinutes(), at.getSeconds()]
+  const time = [at.getHours(), at.getMinutes()]
     .map((part) => String(part).padStart(2, "0"))
     .join(":");
   const minutes = Math.floor((now.getTime() - at.getTime()) / 60_000);

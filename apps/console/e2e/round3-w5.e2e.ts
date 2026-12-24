@@ -225,7 +225,7 @@ describe("Members & access without server email (G1-05, G1-06, R1-02, G1-02)", (
     expect(html).toContain("Manage DNS");
     expect(html).toContain("Start new projects. They get access to the projects they create.");
     expect(html).toContain(
-      "Members with this policy can open and deploy the projects and services below. These add more.",
+      "Members with this policy can open the projects and services below, and their role says what they can do there. These add more.",
     );
     const row = page.locator("[data-people-row]", { hasText: MEMBER.email });
     // Every ⓘ bubble that opens from here on, by id.

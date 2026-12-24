@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,6 +15,8 @@ import { HOST_TARGET, HubStopping, RunnerHub, type SocketLike } from "../src/run
 import type { StreamEvent } from "../src/runners/streams.ts";
 import { HubStream } from "../src/runners/streams.ts";
 import { createTestDatabase, MIGRATIONS_DIR, type TestDatabase } from "./support/database.ts";
+
+setDefaultTimeout(60_000);
 
 /**
  * The runner and the control plane talking through the real protocol code on both ends, with

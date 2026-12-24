@@ -1,0 +1,88 @@
+---
+import { EVERYDAY_RIGHT_KEYS, EVERYDAY_RIGHTS, ROLE_LIMITS } from "@nearzero/shared";
+import Button from "../ui/Button.astro";
+import Dialog from "../ui/Dialog.astro";
+import Field from "../ui/Field.astro";
+import FormError from "../ui/FormError.astro";
+import InfoTip from "../ui/InfoTip.astro";
+import CapabilityGroups from "./CapabilityGroups.astro";
+
+/**
+ * A role's dialog and its delete confirmation (spec 51.9). Everything a plain member may do is
+ * ticked in a new role, so making one starts with unticking; nothing ticked is a read only role.
+ */
+---
+
+<Dialog id="nz-role" title="New role" wide>
+  <form method="post" class="nz-form" data-role-form data-api="POST /workspace/roles" data-api-manual data-validate novalidate>
+    <FormError />
+    <input type="hidden" name="roleId" value="" />
+    <Field
+      id="nz-role-name"
+      name="name"
+      label="Name"
+      placeholder="Viewer"
+      maxlength={ROLE_LIMITS.nameMax}
+      data-required="Enter a name for the role."
+      autofocus
+    />
+    <Field
+      id="nz-role-description"
+      name="description"
+      label="Description"
+      placeholder="Sees everything they're given, changes nothing."
+      maxlength={ROLE_LIMITS.descriptionMax}
+      hint="Optional."
+    />
+    <div class="nz-access">
+    <fieldset class="nz-access-section">
+      <legend class="nz-subtitle">
+        <span class="nz-with-tip">
+          With what they're given
+          <InfoTip
+            label="About these permissions"
+            size={12}
+            text="They always see the services they're given, with their deployments and logs. Tick what else they may do with them."
+          />
+        </span>
+      </legend>
+      <div class="nz-option-list nz-role-rights">
+        {
+          EVERYDAY_RIGHT_KEYS.map((key) => (
+            <div class="nz-role-right">
+              <label class="nz-check">
+                <input type="checkbox" value={key} data-role-permission />
+                <span>{EVERYDAY_RIGHTS[key].label}</span>
+              </label>
+              <InfoTip label={`About ${EVERYDAY_RIGHTS[key].label}`} size={12} text={EVERYDAY_RIGHTS[key].hint} />
+            </div>
+          ))
+        }
+      </div>
+    </fieldset>
+    <fieldset class="nz-access-section">
+      <legend class="nz-subtitle">Also allow</legend>
+      <CapabilityGroups fold />
+    </fieldset>
+    </div>
+    <p class="nz-dim" role="status" data-role-readonly hidden>
+      This role is read only: they see what they're given and change nothing.
+    </p>
+    <div class="nz-dialog-foot">
+      <Button variant="outline" data-dialog-close>Cancel</Button>
+      <Button variant="primary" type="submit">Save role</Button>
+    </div>
+  </form>
+</Dialog>
+
+<Dialog id="nz-role-delete" title="Delete role">
+  <form method="post" class="nz-form" data-api="DELETE /workspace/roles/{roleId}" data-api-toast="Role deleted">
+    <FormError />
+    <input type="hidden" name="roleId" value="" />
+    <p><strong data-fill-text="name"></strong> will be gone for good. A role someone still has can't be deleted.</p>
+    <div class="nz-dialog-foot">
+      <Button variant="outline" data-dialog-close>Cancel</Button>
+      <Button variant="danger" type="submit">Delete role</Button>
+    </div>
+  </form>
+</Dialog>

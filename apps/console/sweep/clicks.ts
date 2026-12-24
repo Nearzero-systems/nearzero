@@ -180,7 +180,12 @@ export async function clickProblems(
       const message = error instanceof Error ? error.message : String(error);
       const why = message.match(/<[^>]+>[^\n]* intercepts pointer events/)?.[0];
       // An open menu or tip over the button: a person closes it first.
-      if (why?.includes('role="menuitem"') || why?.includes('role="tooltip"')) return "gone";
+      if (
+        why?.includes('role="menu"') ||
+        why?.includes('role="menuitem"') ||
+        why?.includes('role="tooltip"')
+      )
+        return "gone";
       const log = message.split("\n").filter((line) => /element|visible|stable|view/.test(line));
       if (await target.isVisible().catch(() => false))
         note(`can't be pressed: ${(why ?? log.at(-1) ?? message).trim()}`);

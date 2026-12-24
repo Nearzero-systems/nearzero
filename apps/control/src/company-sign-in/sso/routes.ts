@@ -118,7 +118,7 @@ export function ssoRoutes(services: ControlServices): Hono<AppEnv> {
     return c.redirect(safe ? `/sign-in?next=${encodeURIComponent(safe)}` : "/sign-in", 303);
   }
 
-  const securityPage = (slug: string) => `/${slug}/dashboard/settings/security`;
+  const securityPage = (slug: string) => `/${slug}/dashboard/settings/security#single-sign-on`;
 
   function stopped(c: Context<AppEnv>, error: unknown): Response {
     if (!(error instanceof SignOnFailed)) throw error;
@@ -371,6 +371,11 @@ export function ssoRoutes(services: ControlServices): Hono<AppEnv> {
       address,
       browserToken: getCookie(c, SSO_COOKIE) ?? null,
     }).catch(asAppError);
+    await db
+      .updateTable("sso_connection")
+      .set({ test_started_at: new Date(services.now()) })
+      .where("id", "=", connection.id)
+      .execute();
     rememberBrowser(c, begun.browserToken);
     return c.json({ url: begun.url });
   });

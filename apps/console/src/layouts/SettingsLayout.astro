@@ -13,13 +13,13 @@ import AppShell from "./AppShell.astro";
 /**
  * The settings hub (spec 18.1, 21.10): a 216px column headed "Settings" in its own 65px strip,
  * then the entries; beside it the current page's own 65px title strip and a body padded 32px.
- * Profile shows in the same layout with no entry active. Below 1024px the links become one
+ * Profile is an entry too (spec 51.8), at its own address. Below 1024px the links become one
  * sideways-scrolling row with the current one centred (spec 21.8).
  */
 interface Props {
   ctx: DashboardContext;
-  /** The current entry, or null for a page shown inside the layout (Profile). */
-  current: SettingsKey | null;
+  /** The current entry. */
+  current: SettingsKey;
   /** A page title other than the entry's label (Backups is titled "Backup destinations"). */
   title?: string;
   /** What the page is for, behind an ⓘ beside its title (spec 50.16). */

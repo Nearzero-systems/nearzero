@@ -28,10 +28,13 @@ const MICROSOFT_HOSTS = [
 export class OidcError extends Error {
   /** The provider couldn't be reached or failed, so trying again may help. */
   readonly unavailable: boolean;
-  constructor(message: string, unavailable = false) {
+  /** The issuer the provider named instead of the one it was asked for. */
+  readonly named: string | null;
+  constructor(message: string, unavailable = false, named: string | null = null) {
     super(message);
     this.name = "OidcError";
     this.unavailable = unavailable;
+    this.named = named;
   }
 }
 
@@ -63,6 +66,35 @@ export function providerAddress(value: unknown): URL | null {
   if (url.username || url.password) return null;
   if (url.protocol === "https:") return url;
   return url.protocol === "http:" && isLocalHost(url.hostname) ? url : null;
+}
+
+const TENANT_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+
+/**
+ * The issuer in what an administrator pastes: an address without https://, the page the
+ * configuration is read from, Okta's admin address, or a Microsoft directory (tenant) ID with or
+ * without the address around it. Anything else stays as it was typed.
+ */
+export function readIssuer(typed: string): string {
+  const value = typed.trim();
+  if (TENANT_ID.test(value)) return `https://${MICROSOFT_HOSTS[0]}/${value.toLowerCase()}/v2.0`;
+  if (value === "") return "";
+  let url: URL;
+  try {
+    url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : `https://${value}`);
+  } catch {
+    return value;
+  }
+  if (!url.hostname.includes(".") && !isLocalHost(url.hostname)) return value;
+  const host = url.hostname.replace(/-admin(?=\.(?:okta|oktapreview|okta-emea)\.com$)/, "");
+  if (host !== url.hostname) return `https://${host}`;
+  const path = url.pathname.replace(/\/\.well-known\/.*$/, "").replace(/\/+$/, "");
+  const microsoft = host === "sts.windows.net" ? MICROSOFT_HOSTS[0] : host;
+  const [, tenant] = path.split("/");
+  if (tenant && microsoft && MICROSOFT_HOSTS.includes(microsoft)) {
+    return `https://${microsoft}/${tenant.toLowerCase()}/v2.0`;
+  }
+  return `${url.origin}${path}`;
 }
 
 async function readLimited(response: Response): Promise<string> {
@@ -148,8 +180,10 @@ export async function discover(services: ControlServices, issuer: string): Promi
   if (!named || named.replace(/\/+$/, "") !== issuer.replace(/\/+$/, "")) {
     throw new OidcError(
       named?.includes("{tenantid}")
-        ? "This Microsoft address is for every organization. Use the one with your directory (tenant) ID."
+        ? "This Microsoft address is for every organization. Paste your own Directory (tenant) ID instead."
         : `The provider calls itself ${named ?? "nothing"}, not ${issuer}. Use that issuer address.`,
+      false,
+      named,
     );
   }
   const authorizationEndpoint = providerAddress(found.authorization_endpoint)?.toString();
@@ -168,6 +202,24 @@ export async function discover(services: ControlServices, issuer: string): Promi
     userinfoEndpoint: providerAddress(found.userinfo_endpoint)?.toString() ?? null,
     tokenAuth: methods.length === 0 || methods.includes("client_secret_basic") ? "basic" : "post",
   };
+}
+
+/**
+ * The issuer an administrator means. An address whose configuration names another issuer on the
+ * same host (a Microsoft domain name instead of its ID) becomes that one, once it says the same.
+ */
+export async function confirmIssuer(services: ControlServices, issuer: string): Promise<string> {
+  try {
+    await discover(services, issuer);
+    return issuer;
+  } catch (error) {
+    const named = error instanceof OidcError ? error.named : null;
+    const host = providerAddress(named)?.host;
+    if (!named || named.includes("{") || host !== new URL(issuer).host) throw error;
+    const found = readIssuer(named);
+    await discover(services, found);
+    return found;
+  }
 }
 
 export function pkceChallenge(verifier: string): string {

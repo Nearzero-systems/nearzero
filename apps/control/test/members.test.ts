@@ -246,6 +246,7 @@ describe("the invitee's page and sign-up (spec 04 4.2, 4.5, spec 24 G5)", () => 
       state: "pending",
       workspaceName: "Acme Inc.",
       role: "admin",
+      roleName: null,
       email: "dev@example.com",
       // Who sent it, so the page can name them (30a R1-09).
       inviterName: "Olivia Owner",

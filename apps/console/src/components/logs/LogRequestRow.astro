@@ -1,40 +1,67 @@
 ---
-import { durationText } from "@nearzero/shared/browser";
+import { countryName, durationText } from "@nearzero/shared/browser";
 import { logTime } from "../../lib/analytics-views.ts";
 import type { AnalyticsEntryView } from "../../lib/data/index.ts";
 import { requestText, requestUrl } from "../../lib/long-text.ts";
 import { localTime, statusPill } from "../../lib/m10.ts";
 import CountryName from "../analytics/CountryName.astro";
 import CutText from "../ui/CutText.astro";
+import Icon from "../ui/Icon.astro";
 import StatusPill from "../ui/StatusPill.astro";
 
 /**
- * One request in a project's Logs; it opens the request drawer. Inside a visit of several
- * requests it starts hidden and shows under the visit's header once the visit is opened, in the
- * same columns as every other row (spec 37.4).
+ * One request in a list of visits (spec 37.4, 51.1): its time, status, service, method and
+ * address, country and duration. It opens the request drawer; as a visit's one row (`count`) it
+ * opens the visit instead, and says how many requests the visit has. Inside a visit it starts
+ * hidden. Phones show it on two lines: the status, the method, the path and the time, then the
+ * service, country and duration (`nz-logs-meta`) with the count at the right.
  */
 interface Props {
   entry: AnalyticsEntryView;
-  /** The service's name as this page knows it, or "—". */
+  /** The service's name as this page knows it. */
   service: string;
+  /** Says why there is none, when the request reached no service. */
+  serviceNote?: string;
+  /** A request inside an opened visit. */
   nested?: boolean;
+  /** For a visit's one row: "6 requests", and what a screen reader hears about the visit. */
+  count?: string;
+  about?: string;
+  /** For a visit's one row: the visit's country. */
+  country?: string | null;
 }
 
-const { entry, service, nested = false } = Astro.props;
+const { entry, service, serviceNote, nested = false, count, about } = Astro.props;
+const country = Astro.props.country === undefined ? entry.country : Astro.props.country;
 const full = requestUrl(entry);
+const names = `${entry.method} ${full}, ${entry.status}`;
+const row = count
+  ? {
+      class: "nz-visit-row",
+      "aria-expanded": "false" as const,
+      "data-visit-toggle": true,
+      "data-no-reveal": true,
+      "aria-label": `${about}. The newest: ${names}`,
+    }
+  : {
+      class: nested ? "nz-request-row nz-visit-request" : "nz-request-row",
+      "data-request": JSON.stringify(entry),
+      "aria-label": names,
+    };
+const meta = [service, country ? countryName(country) : null, durationText(entry.durationMs)];
 ---
 
-<tr
-  class:list={["nz-request-row", nested && "nz-visit-request"]}
-  tabindex="0"
-  data-request={JSON.stringify(entry)}
-  aria-label={`${entry.method} ${full}, ${entry.status}`}
-  hidden={nested}
->
-  <td class="nz-nowrap nz-code nz-logs-time" data-log-time={entry.at} title={localTime(entry.at, true)}>{logTime(entry.at)}</td>
+<tr {...row} tabindex="0" hidden={nested}>
+  <td class="nz-nowrap nz-logs-time" data-log-time={entry.at} title={localTime(entry.at, true)}>{logTime(entry.at)}</td>
   <td class="nz-logs-status"><StatusPill status={statusPill(entry.status)} label={String(entry.status)} /></td>
-  <td class="nz-logs-service">{service}</td>
-  <td class="nz-request-cell nz-logs-request"><span class="nz-logs-req"><span class="nz-logs-method">{entry.method}</span><CutText text={requestText(entry.host, entry.path, full)} /></span></td>
-  <td class="nz-logs-country"><CountryName country={entry.country} /></td>
+  <td class:list={["nz-logs-service", { "nz-dim": serviceNote }]} title={serviceNote ?? service}>{service}</td>
+  <td class="nz-request-cell nz-logs-request">
+    <span class="nz-logs-line">
+      <span class="nz-logs-req"><span class="nz-logs-method">{entry.method}</span><CutText text={requestText(entry.host, entry.path, full)} /></span>
+      <span class="nz-logs-meta" aria-hidden="true">{meta.filter(Boolean).map((item) => <span>{item}</span>)}</span>
+      {count && <span class="nz-visit-count">{count}<Icon name="chevron-down" size={12} /></span>}
+    </span>
+  </td>
+  <td class="nz-logs-country"><CountryName country={country} /></td>
   <td class="nz-nowrap nz-logs-duration">{durationText(entry.durationMs)}</td>
 </tr>

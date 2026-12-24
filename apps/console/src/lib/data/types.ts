@@ -10,6 +10,7 @@ import type {
   PendingChanges,
   PreviewsResponse,
   Role,
+  RolePermission,
   StoppedThing,
 } from "@nearzero/shared";
 import type { AstroCookies } from "astro";
@@ -99,6 +100,8 @@ export interface WorkspaceRights {
   tasks: boolean;
   // Sidebar items and settings entries with something in them for this person (spec 32.13):
   // hidden otherwise, and their pages answer the standard no-access page.
+  /** The Agent: everyone, unless their role leaves it out (spec 51.9). */
+  agent: boolean;
   projects: boolean;
   deployments: boolean;
   analytics: boolean;
@@ -198,8 +201,11 @@ export interface SsoConnection {
   certificates: SsoCertificate[];
   addPeople: boolean;
   newRole: InvitableRole;
+  newCustomRole?: RoleName | null;
   policies: { id: string; name: string }[];
   lastTest: { ok: boolean; at: string; message: string } | null;
+  /** When a test was begun that hasn't come back, or null. */
+  testStartedAt: string | null;
   lastProblem: { message: string; at: string } | null;
   people: number;
   withoutPassword: number;
@@ -231,6 +237,8 @@ export interface PendingInvitation {
   id: string;
   workspaceName: string;
   role: Role;
+  /** The name of the workspace's own role it gives, or null (spec 51.9). */
+  roleName?: string | null;
   expiresAt: Date;
   /** Who sent it, by their real name, or null (30a R1-09). */
   inviterName?: string | null;
@@ -243,6 +251,8 @@ export type InvitationInspection =
       state: "pending" | "expired" | "cancelled" | "accepted";
       workspaceName: string;
       role: Role;
+      /** The name of the workspace's own role it gives, or null (spec 51.9). */
+      roleName?: string | null;
       email: string;
       accountExists?: boolean;
       /** The workspace's single sign-on, when it is on for the invited address (spec 49.4). */
@@ -301,9 +311,17 @@ export interface MemberPerson {
   avatar: Avatar;
 }
 
+/** One of the workspace's own roles, by id and name (spec 51.9). */
+export interface RoleName {
+  id: string;
+  name: string;
+}
+
 export interface Member {
   person: MemberPerson;
   role: Role;
+  /** The workspace's own role a member has; null for a plain member. */
+  customRole?: RoleName | null;
   joinedAt: string;
   isYou: boolean;
   /** Whether their address is confirmed (spec 04 4.6). */
@@ -330,6 +348,7 @@ export interface WorkspaceInvitation {
   id: string;
   email: string;
   role: InvitableRole;
+  customRole?: RoleName | null;
   state: "pending" | "expired";
   policies: { id: string; name: string }[];
   createdAt: string;
@@ -368,9 +387,21 @@ export interface AccessPolicy {
   updatedAt: string;
 }
 
+/** A role the workspace made for itself, and who has it (spec 51.9). */
+export interface WorkspaceRole extends RoleName {
+  description: string;
+  permissions: RolePermission[];
+  holders: { id: string; name: string; email: string }[];
+  invitations: number;
+  startsSignOn: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface MemberAccess {
   personId: string;
   role: Role;
+  customRole: (RoleName & { permissions: RolePermission[] }) | null;
   policies: { id: string; name: string }[];
   direct: { capabilities: Capability[]; scope: AccessScope };
   effective: {
@@ -530,6 +561,8 @@ export interface ServiceView {
     variables: boolean;
     /** Backups tab / Volume backups section (spec 6.2, 8.3); absent from older answers. */
     backups?: boolean;
+    /** Add domain on the project's canvas (spec 51.9); absent from older answers. */
+    hostnames?: boolean;
   };
   /** The last finished deploy and the one in progress (docs/api/deploys.md, Shapes). */
   deploy?: ServiceDeploySummary;
@@ -734,6 +767,7 @@ export interface IdentityData {
   signedInSessions(): Promise<SignedInSession[]>;
   workspaceInvitations(): Promise<WorkspaceInvitation[]>;
   policies(): Promise<AccessPolicy[]>;
+  workspaceRoles(): Promise<WorkspaceRole[]>;
   emailSettings(): Promise<EmailSettings>;
   keys(): Promise<KeyView[]>;
   /** Model providers' keys and the Agent's model (spec 19.10). */

@@ -4,6 +4,8 @@ import MemberDialogs from "../../../../components/members/MemberDialogs.astro";
 import PeopleTab from "../../../../components/members/PeopleTab.astro";
 import PoliciesTab from "../../../../components/members/PoliciesTab.astro";
 import PolicyDialogs from "../../../../components/members/PolicyDialogs.astro";
+import RoleDialogs from "../../../../components/members/RoleDialogs.astro";
+import RolesTab from "../../../../components/members/RolesTab.astro";
 import LoadFailed from "../../../../components/settings/LoadFailed.astro";
 import NoAccess from "../../../../components/settings/NoAccess.astro";
 import Tabs from "../../../../components/ui/Tabs.astro";
@@ -11,8 +13,8 @@ import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
 import { isApiError } from "../../../../lib/api-error.ts";
 import { dashboardContext } from "../../../../lib/page.ts";
 
-// Settings → Members & access (spec 04 4.7): the invitation emails strip, then People and
-// Access policies. For owners and admins; everyone else gets the hub's refusal.
+// Settings → Members & access (spec 04 4.7): the invitation emails strip, then People,
+// Roles (spec 51.9) and Access policies. For owners and admins; everyone else gets the hub's refusal.
 const ctx = await dashboardContext(Astro);
 if (ctx instanceof Response) return ctx;
 const { data, access, workspace } = ctx;
@@ -20,10 +22,11 @@ const allowed = access.can.manageMembers;
 if (!allowed) Astro.response.status = 403;
 
 async function load() {
-  const [members, invitations, policies, email, projects, servers, gitAccounts, things] =
+  const [members, invitations, roles, policies, email, projects, servers, gitAccounts, things] =
     await Promise.all([
       data.members(),
       data.workspaceInvitations(),
+      data.workspaceRoles(),
       data.policies(),
       data.emailSettings(),
       data.scopeProjects(),
@@ -31,7 +34,7 @@ async function load() {
       data.scopeGitAccounts(),
       data.scopeThings(),
     ]);
-  return { members, invitations, policies, email, projects, servers, gitAccounts, things };
+  return { members, invitations, roles, policies, email, projects, servers, gitAccounts, things };
 }
 
 let loaded: Awaited<ReturnType<typeof load>> | null = null;
@@ -45,19 +48,28 @@ if (allowed) {
     failure = error.message;
   }
 }
-const tab = Astro.url.searchParams.get("tab") === "policies" ? "policies" : "people";
+const asked = Astro.url.searchParams.get("tab");
+const tab = asked === "policies" || asked === "roles" ? asked : "people";
+const json = (value: unknown) => JSON.stringify(value).replace(/</g, "\\u003c");
 // The policy and member access dialogs fill themselves from this (client/members.ts).
-const policyData = loaded
-  ? JSON.stringify(
-      loaded.policies.map((policy) => ({
-        id: policy.id,
-        name: policy.name,
-        description: policy.description,
-        capabilities: policy.capabilities,
-        scope: policy.scope,
-      })),
-    ).replace(/</g, "\\u003c")
-  : "[]";
+const policyData = json(
+  (loaded?.policies ?? []).map((policy) => ({
+    id: policy.id,
+    name: policy.name,
+    description: policy.description,
+    capabilities: policy.capabilities,
+    scope: policy.scope,
+  })),
+);
+// So does the role dialog.
+const roleData = json(
+  (loaded?.roles ?? []).map((role) => ({
+    id: role.id,
+    name: role.name,
+    description: role.description,
+    permissions: role.permissions,
+  })),
+);
 ---
 
 <SettingsLayout ctx={ctx} current="members">
@@ -76,6 +88,7 @@ const policyData = loaded
           selected={tab}
           tabs={[
             { id: "people", label: "People", count: loaded.members.list.length + loaded.invitations.length },
+            { id: "roles", label: "Roles", count: 3 + loaded.roles.length },
             { id: "policies", label: "Access policies", count: loaded.policies.length },
           ]}
         >
@@ -87,9 +100,16 @@ const policyData = loaded
             canSetEmail={loaded.members.canSetEmail}
             canResetTwoFactor={loaded.members.canResetTwoFactor}
           />
+          <RolesTab
+            slot="roles"
+            roles={loaded.roles}
+            members={loaded.members.list}
+            canManage={access.can.managePolicies}
+          />
           <PoliciesTab slot="policies" policies={loaded.policies} canManage={access.can.managePolicies} />
         </Tabs>
         <script is:inline type="application/json" id="nz-policies-data" set:html={policyData} />
+        <script is:inline type="application/json" id="nz-roles-data" set:html={roleData} />
       </div>
     )
   }
@@ -99,6 +119,7 @@ const policyData = loaded
         <>
           <MemberDialogs
             policies={loaded.policies}
+            roles={loaded.roles}
             projects={loaded.projects}
             servers={loaded.servers}
             gitAccounts={loaded.gitAccounts}
@@ -110,6 +131,7 @@ const policyData = loaded
             canResetTwoFactor={loaded.members.canResetTwoFactor}
             viewerHasPassword={ctx.viewer.hasPassword}
           />
+          <RoleDialogs />
           <PolicyDialogs
             projects={loaded.projects}
             servers={loaded.servers}

@@ -23,7 +23,7 @@ interface Hostname {
   hostname: string;                    // lowercase, punycode for IDNs
   url: string;                         // https://<hostname><path>
   source: "platform" | "server" | "zone" | "own";
-  sourceLabel: string;                 // "Platform domain" | "Nearzero DNS · <zone>" | "Your DNS provider"
+  sourceLabel: string;                 // "Automatic hostname" | "Nearzero DNS · <zone>" | "Your DNS provider"
   zone: { id; name } | null;
   automatic: boolean;                  // given by Nearzero: can't be moved to another service
   service: { id; name; kind; projectId; projectName; environmentId; environmentName;
@@ -181,7 +181,7 @@ Record rules: A is IPv4, AAAA IPv6; TXT at most 255 bytes per string; CAA as `fl
 
 | Endpoint | Request | Response |
 | --- | --- | --- |
-| `GET /domains/defaults` | | `{ defaults: { projectId, projectName, environmentId, environmentName, source ("platform" \| "none" \| zone id), sourceLabel, prefix, saved }[], options: { value, label }[] ("Platform domain", "No zone (apps get no automatic hostname)", zones), prefixHint }` |
+| `GET /domains/defaults` | | `{ defaults: { projectId, projectName, environmentId, environmentName, source ("platform" \| "none" \| zone id), sourceLabel, prefix, saved }[], options: { value, label }[] ("Automatic hostname", "No zone (apps get no automatic hostname)", zones), prefixHint }` |
 | `PUT /domains/defaults/:environmentId` | `{ source, prefix? }` | the same, plus `message`: "Saved and N automatic hostnames updated", or "Saved. N automatic hostnames update on the next deploy." (servers that couldn't be reached), or "Saved. Existing automatic hostnames stay until you remove them." (No zone) |
 
 Without a saved choice, an environment uses the workspace's first zone, else the platform domain.

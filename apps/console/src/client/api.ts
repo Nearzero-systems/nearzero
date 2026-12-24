@@ -1,4 +1,5 @@
 import { navigate } from "astro:transitions/client";
+import { INVITABLE_ROLES } from "@nearzero/shared/browser";
 import { ApiError, apiErrorFrom, unreachableError } from "../lib/api-error.ts";
 import { secureAccountPath } from "../lib/next-step.ts";
 import { jsonNumber } from "../lib/number-fields.ts";
@@ -221,7 +222,13 @@ export function formBody(form: HTMLFormElement): Record<string, unknown> {
       continue;
     }
     if (field instanceof HTMLInputElement && field.type === "radio") {
-      if (field.checked) setPath(body, field.name, field.value);
+      if (!field.checked) continue;
+      const own = kind === "role" && !(INVITABLE_ROLES as readonly string[]).includes(field.value);
+      // One of the workspace's own roles is a kind of member, sent by its id (spec 51.9).
+      setPath(body, field.name, own ? "member" : field.value);
+      if (kind === "role") {
+        setPath(body, field.dataset.jsonCustom ?? "customRoleId", own ? field.value : null);
+      }
       continue;
     }
     if (field instanceof HTMLInputElement && field.type === "file") continue;
@@ -282,7 +289,7 @@ export function showErrors(form: HTMLFormElement, error: ApiError): void {
   first?.focus();
 }
 
-function setBusy(form: HTMLFormElement, busy: boolean): void {
+export function setBusy(form: HTMLFormElement, busy: boolean): void {
   // form.elements also holds submit buttons outside the form that name it (form="...").
   for (const button of form.elements) {
     if (!(button instanceof HTMLButtonElement) || button.type !== "submit") continue;

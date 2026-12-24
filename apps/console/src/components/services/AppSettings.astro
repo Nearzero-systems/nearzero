@@ -27,11 +27,21 @@ interface Props {
   workspace: string;
   hostnames: ServiceHostnames | null;
   webhook: WebhookView | null;
+  /** Whether they have the Domains page (spec 32.13). */
+  canOpenDomains: boolean;
   /** The service's server by name, for the kept images' line; null when not given (33.2a). */
   serverName?: string | null;
 }
 
-const { service, afterDelete, workspace, hostnames, webhook, serverName = null } = Astro.props;
+const {
+  service,
+  afterDelete,
+  workspace,
+  hostnames,
+  webhook,
+  canOpenDomains,
+  serverName = null,
+} = Astro.props;
 const source = appSource(service.settings);
 const git = source.type === "git" || source.type === "provider";
 // Image apps redeploy when their registry calls the webhook (30b R2-03).
@@ -46,7 +56,7 @@ const port = servicePort(service);
 const detected = service.settings.servicePortAuto === true;
 const configure = service.can.configure;
 const list = hostnames?.hostnames ?? [];
-const domainsHref = dashboardPath(workspace, "domains");
+const domainsHref = canOpenDomains ? dashboardPath(workspace, "domains") : null;
 ---
 
 <div class="nz-folds">
@@ -217,15 +227,17 @@ const domainsHref = dashboardPath(workspace, "domains");
           />
         </span>
       </form>
-      <div class="nz-fold-row">
-        <div class="nz-fold-row-text">
-          <span class="nz-with-tip">
-            <span class="nz-fold-row-label">All domains</span>
-            <InfoTip label="About all domains" size={12} text="Every domain, DNS record and certificate in this workspace." />
-          </span>
+      {domainsHref && (
+        <div class="nz-fold-row">
+          <div class="nz-fold-row-text">
+            <span class="nz-with-tip">
+              <span class="nz-fold-row-label">All domains</span>
+              <InfoTip label="About all domains" size={12} text="Every domain, DNS record and certificate in this workspace." />
+            </span>
+          </div>
+          <Button variant="outline" href={domainsHref}>Open Domains</Button>
         </div>
-        <Button variant="outline" href={domainsHref}>Open Domains</Button>
-      </div>
+      )}
     </div>
   </Fold>
 

@@ -22,6 +22,28 @@ import { usePresence } from "./motion.tsx";
  * reorder, and every failure in a line under "New session". Sessions others shared follow.
  */
 
+/** How fast a long name glides past, in pixels a second: slow enough to read. */
+const GLIDE_SPEED = 40;
+
+/**
+ * A name longer than its line is cut with "…"; pointing at the row, or reaching it with the
+ * keyboard, glides the rest of it past and back (spec 51.7). The style sheet runs the glide;
+ * this only says how far and how long. For someone who asked for less motion nothing moves, and
+ * the whole name is the row's tip instead.
+ */
+function glide(link: HTMLElement): void {
+  const title = link.querySelector<HTMLElement>(".nz-session-title");
+  const words = title?.firstElementChild;
+  if (!title || !(words instanceof HTMLElement)) return;
+  const hidden = Math.ceil(words.getBoundingClientRect().width - title.clientWidth);
+  title.toggleAttribute("data-long", hidden > 0);
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  link.title = hidden > 0 && still ? (words.textContent ?? "") : "";
+  if (hidden <= 0) return;
+  title.style.setProperty("--glide", `${-hidden}px`);
+  title.style.setProperty("--glide-time", `${Math.max(2.4, (2 * hidden) / GLIDE_SPEED + 1.6)}s`);
+}
+
 const DELETE_WORDS = (title: string) =>
   `Delete "${title}"? Its messages and files are deleted. This can't be undone.`;
 
@@ -330,8 +352,14 @@ function SessionRow({
             className="nz-session-link"
             data-prefetch="false"
             draggable={false}
-            onMouseEnter={() => store.preload(session.id)}
-            onFocus={() => store.preload(session.id)}
+            onMouseEnter={(event) => {
+              glide(event.currentTarget);
+              store.preload(session.id);
+            }}
+            onFocus={(event) => {
+              glide(event.currentTarget);
+              store.preload(session.id);
+            }}
             onClick={(event) => {
               if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
               event.preventDefault();
@@ -349,7 +377,9 @@ function SessionRow({
                 aria-label={session.state === "waiting" ? "Waiting for you" : "Working"}
               />
             )}
-            <span className="nz-session-title">{title}</span>
+            <span className="nz-session-title">
+              <span>{title}</span>
+            </span>
             {time && (
               <span
                 className="nz-session-time nz-small"

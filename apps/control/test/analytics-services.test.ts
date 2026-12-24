@@ -131,8 +131,8 @@ beforeEach(async () => {
     line("web.example.org", "/", 0, web),
     line("web.example.org", "/cart", 1, web, 500),
     line("api.example.org", "/v1", 2, api),
-    line("198.51.100.23", "/", 3, null, 404),
-    line("198.51.100.23", "/Bin/ScreenConnect.ClientSetup.msi", 4, null, 404),
+    line("nobody.example.org", "/", 3, null, 404),
+    line("nobody.example.org", "/Bin/ScreenConnect.ClientSetup.msi", 4, null, 404),
     line("old.example.org", "/", 5, GONE),
   ].join("\n")}\n`;
 });
@@ -235,7 +235,7 @@ describe("which service each request went to (spec 32.33)", () => {
     const text = JSON.stringify(reply.body);
     expect(text).not.toContain("api-internal");
     expect(text).not.toContain(api);
-    expect(text).not.toContain("198.51.100.23");
+    expect(text).not.toContain("nobody.example.org");
   });
 
   test("a pull request preview counts as its app's, named as a preview and never linked (33.1)", async () => {
@@ -296,9 +296,29 @@ describe("a project's services at once, and visits (spec 37.4)", () => {
     const none = (await owner.get(`/analytics?range=24h&environment=${crypto.randomUUID()}`)).body;
     expect(none.stats.requests).toBe(0);
     expect((await owner.get("/analytics?range=24h&environment=nope")).status).toBe(400);
+    // One project's, over all its environments (Analytics' project filter, spec 51.2).
+    const project = (await owner.get(`/analytics?range=24h&project=${projectId}`)).body;
+    expect(project.stats.requests).toBeGreaterThanOrEqual(whole.stats.requests);
+    for (const choice of project.serviceChoices as { service: { projectId: string } | null }[]) {
+      expect(choice.service?.projectId).toBe(projectId);
+    }
+    const nobody = (await owner.get(`/analytics?range=24h&project=${crypto.randomUUID()}`)).body;
+    expect(nobody.stats.requests).toBe(0);
+    expect((await owner.get("/analytics?range=24h&project=nope")).status).toBe(400);
     const bad = await owner.get(`/analytics?range=24h&services=${web},nope`);
     expect(bad.status).toBe(400);
     expect(bad.body.error.message).toBe(ANALYTICS_MESSAGES.unknownService);
+  });
+
+  test("a request to the server's address that no route matched isn't counted (spec 35.1)", async () => {
+    const bare = line("203.0.113.80", "/.env", 6, null, 404);
+    log = `${log}${bare}\n`;
+    const body = (await owner.get("/analytics?range=24h")).body;
+    // The six of the log above, two of them to a domain no app has: those still show.
+    expect(body.stats.requests).toBe(6);
+    const hosts = body.hosts.map((item: { host: string }) => item.host);
+    expect(hosts).toContain("nobody.example.org");
+    expect(hosts).not.toContain("203.0.113.80");
   });
 
   test("group=visits: one visitor's requests are one row, the newest visit first", async () => {

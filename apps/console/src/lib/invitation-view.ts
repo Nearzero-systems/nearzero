@@ -10,7 +10,7 @@ import type { InvitationInspection, PendingInvitation } from "./data/types.ts";
 /** Who sent the invitation, by their real name, or null: the page then keeps its plain words. */
 type Inviter = { inviterName: string | null };
 /** What a used-up link still lists under its message (31a G1-08). */
-type Details = { role: Role; email: string };
+type Details = { role: Role; roleName: string | null; email: string };
 
 export type InvitationView =
   | { kind: "incomplete" }
@@ -28,7 +28,7 @@ export type InvitationView =
   /** Signed out with a live link: the sign-in page (existing account) or sign-up. */
   | { kind: "sign-in"; workspaceName: string; email: string }
   | { kind: "sign-up"; workspaceName: string; email: string }
-  | ({ kind: "pending"; workspaceName: string; role: Role; email: string } & Inviter);
+  | ({ kind: "pending"; workspaceName: string } & Details & Inviter);
 
 /**
  * The line under the heading (spec 4.5, 30a R1-09, 31a G1-08): it names who sent the invitation
@@ -97,7 +97,11 @@ export function invitationView(
   if (result.state === "not_found") return { kind: "not-found" };
   const { workspaceName } = result;
   const inviterName = result.inviterName ?? null;
-  const details = { role: result.role, email: result.email };
+  const details = {
+    role: result.role,
+    roleName: result.roleName ?? null,
+    email: result.email,
+  };
   if (result.state === "expired")
     return { kind: "expired", workspaceName, inviterName, ...details };
   if (result.state === "cancelled") {
@@ -120,7 +124,7 @@ export function invitationView(
       ? { kind: "sign-in", workspaceName, email: result.email }
       : { kind: "sign-up", workspaceName, email: result.email };
   }
-  return { kind: "pending", workspaceName, role: result.role, email: result.email, inviterName };
+  return { kind: "pending", workspaceName, ...details, inviterName };
 }
 
 /** An invitation the bell or the API's next step named by id, for the signed-in person. */
@@ -136,6 +140,7 @@ export function invitationByIdView(
     kind: "pending",
     workspaceName: found.workspaceName,
     role: found.role,
+    roleName: found.roleName ?? null,
     email,
     inviterName: found.inviterName ?? null,
   };

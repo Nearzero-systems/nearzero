@@ -4,6 +4,7 @@ import {
   type FlatScopeKind,
   HOST_SERVER_ID,
   type Role,
+  type RolePermission,
   type ScopeKind,
 } from "@nearzero/shared";
 import { type Action, ruleFor } from "./matrix.ts";
@@ -71,7 +72,18 @@ export interface Grants {
    * instance administrator allowed. Its members still need the host among their servers (32.11).
    */
   hostAllowed?: boolean;
+  /**
+   * The workspace's own role a member has (spec 51.9): what they may do with what they're given.
+   * Without one they may do everything a plain member can.
+   */
+  customRole?: CustomRole | null;
   sources: readonly GrantSource[];
+}
+
+export interface CustomRole {
+  id: string;
+  name: string;
+  permissions: ReadonlySet<RolePermission>;
 }
 
 export type Decision =
@@ -192,14 +204,19 @@ export function reachOf(grants: Grants, kind: FlatScopeKind): "all" | Set<string
 
 export function hasCapability(grants: Grants, capability: Capability): boolean {
   if (isWorkspaceAdmin(grants.role)) return true;
+  if (grants.customRole?.permissions.has(capability)) return true;
   return grants.sources.some((source) => source.capabilities.has(capability));
 }
 
-/** Where a member's capability comes from, for "From <policy>" labels. */
+/** Where a member's capability comes from, for "From <policy>" labels: their own role first. */
 export function capabilitySources(grants: Grants, capability: Capability): string[] {
-  return grants.sources
-    .filter((source) => source.capabilities.has(capability))
-    .map((source) => source.policy?.name ?? "direct");
+  const role = grants.customRole?.permissions.has(capability) ? [grants.customRole.name] : [];
+  return [
+    ...role,
+    ...grants.sources
+      .filter((source) => source.capabilities.has(capability))
+      .map((source) => source.policy?.name ?? "direct"),
+  ];
 }
 
 const KIND_WORDS: Record<ScopeKind, string> = {
@@ -241,10 +258,22 @@ export function decide(grants: Grants, action: Action, target?: AccessTarget): D
 
   if (admin) return ALLOWED;
 
+  // A role of the workspace's own can leave an everyday right out (spec 51.9). What someone can't
+  // see still answers "not found" first, so a refusal never says that it exists.
+  const role = grants.customRole;
+  const outsideRole: Decision | null =
+    role && rule.right && !role.permissions.has(rule.right)
+      ? {
+          allowed: false,
+          hide: false,
+          message: `You can't ${rule.phrase}: your role, ${role.name}, doesn't include it. Ask an owner or admin of this workspace.`,
+        }
+      : null;
+
   const member = rule.member;
   switch (member.kind) {
     case "always":
-      return ALLOWED;
+      return outsideRole ?? ALLOWED;
     case "never":
       return {
         allowed: false,
@@ -255,13 +284,14 @@ export function decide(grants: Grants, action: Action, target?: AccessTarget): D
       if (!target || target.kind !== member.within) {
         throw new Error(`The action ${action} needs a ${member.within} to check against.`);
       }
-      return canSee(grants, target) ? ALLOWED : hidden(target);
+      return canSee(grants, target) ? (outsideRole ?? ALLOWED) : hidden(target);
     }
     case "whole": {
       if (target?.kind !== "environment") {
         throw new Error(`The action ${action} needs an environment to check against.`);
       }
       if (!canSee(grants, target)) return hidden(target);
+      if (outsideRole) return outsideRole;
       if (grants.sources.some((source) => coversEnvironmentWhole(source, target))) return ALLOWED;
       return {
         allowed: false,

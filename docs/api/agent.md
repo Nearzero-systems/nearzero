@@ -42,6 +42,7 @@ interface FileView {
 
 interface PersonMessage {
   id: string; text: string; quote: string | null; files: FileView[];
+  places: { kind: "project" | "server"; id: string; name: string }[];  // picked from "+" (spec 51.6)
   author: { id: string; name: string }; createdAt: string;
 }
 
@@ -90,12 +91,13 @@ New messages never move a session. The console disables Delete while it shows th
 
 | Endpoint | Request | Response |
 | --- | --- | --- |
-| `POST /agent/sessions/:id/messages` | `{ text, quote?, fileIds?: string[], deepResearch?: boolean, retryOf?: turnId }` | 202 `{ session, message: PersonMessage, turn: { id, lastEventId } }` |
+| `POST /agent/sessions/:id/messages` | `{ text, quote?, fileIds?: string[], places?: Place[], deepResearch?: boolean, retryOf?: turnId }` | 202 `{ session, message: PersonMessage, turn: { id, lastEventId } }` |
 | `POST /agent/messages` | the same | 202, the same, in a new session (for the first message of a new chat) |
 | `GET /agent/turns/:turnId/events` | `Last-Event-ID` (or `?lastEventId=`) | Server-sent events, below |
 | `POST /agent/turns/:turnId/stop` | | `{ stopping: true }`; a finished turn answers `{ stopping: false }` |
 
 - `text` up to 20,000 characters; empty text needs at least one file. `quote` up to 1,200 characters; it is sent as quoted lines before the question. `retryOf` re-sends that turn's question, quote and files as a new message, only for the session's last turn: any other answers 409 "Only the last message in a chat can be retried or edited. Send a new message instead." (`canEdit` and `canRetry` are true only on the session's last turn, on whichever page it is.)
+- `places`: up to 10 projects and servers picked for this message, each `{ kind: "project" \| "server", id }`, once each (`id: "host"` for the Nearzero host). The Agent is told them by id. One that is gone, or that the person can't see, refuses the message (400, `fields.places`); a retry leaves it out.
 - A second message while a turn works: 409 "The Agent is still working on the last message in this chat. Wait for it to finish, then send this again." A turn that is only waiting on a form is closed ("The form was left unanswered.") and the new message starts a new turn.
 - A body with `secret: true` anywhere: 400 "Secret input cannot be submitted through Agent chat."
 - Files: up to 10 per message, each sent only in the chat it was sent in first ("This file was already sent in another chat. Attach it again here.").

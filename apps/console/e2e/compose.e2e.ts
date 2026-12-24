@@ -228,7 +228,7 @@ describe("a pasted Compose stack through the console", () => {
     await dialog.waitFor({ state: "hidden", timeout: 20_000 });
     await page
       .locator("[data-compose-page] .nz-service-actions, [data-compose-page]")
-      .getByRole("link", { name: "Visit" })
+      .getByRole("link", { name: /^Visit/ })
       .first()
       .waitFor({ timeout: 20_000 });
     expect(problems).toEqual([]);

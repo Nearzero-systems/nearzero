@@ -407,6 +407,7 @@
   }
 
   .nz-people-heading .nz-count,
+  .nz-policies-intro .nz-count,
   .nz-tabs--underline .nz-count {
     padding: 0 4px;
     border-radius: 4px;
@@ -609,6 +610,30 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
+  }
+
+  /* A role's everyday permissions: two columns where they fit, each with its ⓘ (spec 51.9). */
+  .nz-option-list.nz-role-rights {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+    gap: 6px 16px;
+  }
+
+  .nz-role-right {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .nz-role-name {
+    min-width: 0;
+    max-width: min(22rem, 46vw);
+  }
+
+  .nz-choice-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .nz-from {
@@ -988,7 +1013,7 @@
   }
 
   /* Agent policies (spec 19.9, 21.10): the intro, full-width group cards whose rows put the
-     switch beside the label, a red PRODUCTION eyebrow, and Save changes at the bottom left. */
+     switch beside the label, a red Production heading, and Save changes at the bottom left. */
   .nz-agent-policies {
     display: flex;
     flex-direction: column;
@@ -1005,7 +1030,7 @@
   }
 
   .nz-agent-policies > .nz-agent-group:first-of-type {
-    margin-top: 17px;
+    margin-top: 0;
   }
 
   .nz-agent-group-title {
@@ -1017,11 +1042,6 @@
 
   .nz-agent-group-title--danger {
     color: var(--nz-danger-text);
-    font-family: var(--nz-font-small);
-    font-size: 12px;
-    font-weight: 500;
-    letter-spacing: 0.6px;
-    text-transform: uppercase;
   }
 
   /* 5px under the heading (its own 4px margin collapses into this one). */
@@ -1034,7 +1054,7 @@
     padding-top: 7px;
   }
 
-  /* PRODUCTION stands further from its one row than the other headings do. */
+  /* Production stands further from its one row than the other headings do. */
   .nz-agent-group.nz-production > .nz-switch-row {
     padding-top: 13px;
   }
@@ -1064,7 +1084,6 @@
     justify-content: space-between;
     gap: 12px;
     padding: 8px 0;
-    border-top: 1px solid var(--nz-line);
   }
 
   /* The label covers its row, so a click anywhere turns the switch; the ⓘ and the switch itself
@@ -1085,12 +1104,10 @@
   }
 
   .nz-switch-list > .nz-switch-row:first-child {
-    border-top: 0;
     padding-top: 0;
   }
 
   .nz-production > .nz-switch-row {
-    border-top: 0;
     padding-top: 0;
   }
 

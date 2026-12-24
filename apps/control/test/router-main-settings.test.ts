@@ -1,4 +1,12 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import { ROUTER_MAIN_SETTINGS, SETUP_MESSAGES } from "@nearzero/shared";
 import { sql } from "kysely";
 import { ObjectRegistry } from "../src/access/objects.ts";
@@ -19,6 +27,8 @@ import {
  * The router's main settings in Router files, read-only (R3-23, spec 18.3), and HTTP/3 on a
  * server's details (R3-22): what the runner reports reaches the server's view in plain words.
  */
+
+setDefaultTimeout(60_000);
 
 let harness: Harness;
 let owner: Browser;

@@ -261,7 +261,7 @@ describe("people and access, end to end", () => {
     expect(slug).toBe("acme");
     await page.goto(`${stack.consoleUrl}/acme/dashboard/settings`);
     const entries = await page.locator(".nz-settings-links a").allTextContents();
-    expect(entries.map((entry) => entry.trim())).toEqual(["About Nearzero"]);
+    expect(entries.map((entry) => entry.trim())).toEqual(["About Nearzero", "Profile"]);
     for (const entry of ["members", "api-keys", "agent-policies", "channels"]) {
       const response = await page.goto(`${stack.consoleUrl}/acme/dashboard/settings/${entry}`);
       expect(response?.status()).toBe(403);
@@ -283,6 +283,66 @@ describe("people and access, end to end", () => {
     );
     expect(names).toEqual(["storefront"]);
   }, 60_000);
+
+  test("a role of the workspace's own: made, given, felt at once, and kept while in use (spec 51.9)", async () => {
+    const page = owner.pages()[0] as Page;
+    const membersUrl = `${stack.consoleUrl}/acme/dashboard/settings/members`;
+    await page.goto(`${membersUrl}?tab=roles`);
+    await page.getByRole("button", { name: "New role" }).click();
+    const dialog = page.locator("#nz-role");
+    // The built-in names are taken.
+    await dialog.locator("#nz-role-name").fill("Admin");
+    await dialog.getByRole("button", { name: "Save role" }).click();
+    await dialog.getByText("Nearzero already has a role with this name.").waitFor();
+    await dialog.locator("#nz-role-name").fill("Viewer");
+    for (const box of await dialog.locator("[data-role-permission]").all()) await box.uncheck();
+    await dialog.getByText("This role is read only").waitFor();
+    await dialog.getByRole("button", { name: "Save role" }).click();
+    await toast(page, "Role created");
+    const role = page.locator("[data-role-row]", { hasText: "Viewer" });
+    expect(await role.textContent()).toContain("Read only");
+
+    const changeRole = async (name: string) => {
+      await page.goto(membersUrl);
+      const row = page.locator("[data-people-row]", { hasText: MEMBER.email });
+      await row.getByRole("button", { name: /Actions for/ }).click();
+      await page.getByRole("menuitem", { name: "Change role" }).click();
+      const change = page.locator("#nz-member-role");
+      await change.getByRole("radio", { name, exact: true }).check();
+      await change.getByRole("button", { name: "Update role" }).click();
+      await toast(page, "Role updated");
+      return row;
+    };
+    const row = await changeRole("Viewer");
+    await row.getByText("Viewer", { exact: true }).waitFor();
+
+    // No Agent and nothing to create: they start on Projects.
+    const theirs = member.pages()[0] as Page;
+    await theirs.goto(`${stack.consoleUrl}/acme/dashboard`);
+    await theirs.waitForURL(/\/dashboard\/projects$/);
+    expect(await theirs.locator(".nz-nav a", { hasText: "Agent" }).count()).toBe(0);
+    const agent = await theirs.request.get(`${stack.consoleUrl}/api/v1/agent`);
+    expect(agent.status()).toBe(403);
+
+    // Someone has it, so it stays.
+    await page.goto(`${membersUrl}?tab=roles`);
+    await role.getByRole("button", { name: "Actions for Viewer" }).click();
+    await page.getByRole("menuitem", { name: "Delete role" }).click();
+    const remove = page.locator("#nz-role-delete");
+    await remove.getByRole("button", { name: "Delete role" }).click();
+    await remove.getByText("1 person has this role. Give them another role first.").waitFor();
+    await page.keyboard.press("Escape");
+
+    await changeRole("Member");
+    await theirs.goto(`${stack.consoleUrl}/acme/dashboard`);
+    await theirs.waitForURL(/\/dashboard\/agent$/);
+    await page.goto(`${membersUrl}?tab=roles`);
+    await role.getByRole("button", { name: "Actions for Viewer" }).click();
+    await page.getByRole("menuitem", { name: "Delete role" }).click();
+    await remove.getByRole("button", { name: "Delete role" }).click();
+    await toast(page, "Role deleted");
+    await role.waitFor({ state: "detached" });
+  }, 90_000);
 
   test("the owner's settings: email, API keys, Agent policies and a workspace rename", async () => {
     const page = owner.pages()[0] as Page;

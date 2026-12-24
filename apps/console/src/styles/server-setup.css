@@ -173,10 +173,9 @@
     font-weight: 600;
   }
 
-  /* A switch heads its own group: no hairline above it. */
+  /* A switch heads its own group. */
   .nz-sd-group > .nz-switch-row {
     padding: 0;
-    border-top: 0;
   }
 
   .nz-sd-group > .nz-switch-row + p:empty {

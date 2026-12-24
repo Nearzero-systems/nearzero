@@ -1,5 +1,6 @@
 ---
-import { SSO_NAME_MAX } from "@nearzero/shared/browser";
+import { mailDomainProblem, normalizeMailDomain, SSO_NAME_MAX } from "@nearzero/shared/browser";
+import RoleChoices from "../../../../../components/members/RoleChoices.astro";
 import LoadFailed from "../../../../../components/settings/LoadFailed.astro";
 import NoAccess from "../../../../../components/settings/NoAccess.astro";
 import Button from "../../../../../components/ui/Button.astro";
@@ -11,26 +12,36 @@ import InfoTip from "../../../../../components/ui/InfoTip.astro";
 import Switch from "../../../../../components/ui/Switch.astro";
 import SettingsLayout from "../../../../../layouts/SettingsLayout.astro";
 import { isApiError } from "../../../../../lib/api-error.ts";
-import type { AccessPolicy, SsoSettings } from "../../../../../lib/data/index.ts";
+import { signInPlace } from "../../../../../lib/company-sign-in.ts";
+import type { AccessPolicy, SsoSettings, WorkspaceRole } from "../../../../../lib/data/index.ts";
 import { dashboardContext } from "../../../../../lib/page.ts";
-import { settingsPath, settingsVisibility } from "../../../../../lib/routes.ts";
-import { providerOf, SSO_PROVIDERS } from "../../../../../lib/sso-providers.ts";
+import { consoleOrigin } from "../../../../../lib/page-meta.ts";
+import { peerOf } from "../../../../../lib/peer.ts";
+import { settingsPath, settingsVisibility, ssoSettingsPath } from "../../../../../lib/routes.ts";
+import { providerOf, SSO_PROVIDERS, shownIssuer } from "../../../../../lib/sso-providers.ts";
 
 // Setting single sign-on up, or changing it (spec 49.4), as four numbered cards: which provider,
 // what to paste there, what it gives back, and who gets in. Only what the chosen provider and
-// protocol need is shown, in the words that provider uses (client/company-sign-in.ts). Saving
-// goes back to Sign-in & security, where the connection is tested and then turned on.
+// protocol need is shown, in the words that provider uses (client/company-sign-in.ts). "Save and
+// test sign-in" goes straight on to the provider, and the test ends on Sign-in & security, where
+// the connection is turned on.
 const ctx = await dashboardContext(Astro);
 if (ctx instanceof Response) return ctx;
 const { workspace } = ctx;
-const back = settingsPath(workspace.slug, "security");
+const security = settingsPath(workspace.slug, "security");
+const back = `${security}#single-sign-on`;
 let sso: SsoSettings | null = null;
 let policies: AccessPolicy[] = [];
+let roles: WorkspaceRole[] = [];
 let failure: string | null = null;
 let allowed = settingsVisibility(ctx.access).security;
 if (allowed) {
   try {
-    [sso, policies] = await Promise.all([ctx.data.ssoSettings(), ctx.data.policies()]);
+    [sso, policies, roles] = await Promise.all([
+      ctx.data.ssoSettings(),
+      ctx.data.policies(),
+      ctx.data.workspaceRoles(),
+    ]);
     allowed = sso.canChange;
   } catch (error) {
     if (!isApiError(error)) throw error;
@@ -40,11 +51,20 @@ if (allowed) {
 }
 if (!allowed) Astro.response.status = 403;
 // Without an address of its own there is nothing to give the provider yet.
-if (allowed && sso && !sso.address) return Astro.redirect(back);
+if (allowed && sso && !sso.address) return Astro.redirect(security);
 const saved = sso?.connection ?? null;
 const kind = saved?.kind ?? "oidc";
 const provider = saved ? providerOf(saved) : "okta";
 const start = SSO_PROVIDERS.find((item) => item.key === provider);
+const issuer = start?.oidc.issuer ?? null;
+// The provider sends people back to one address, so the test only works from there.
+const place = signInPlace(
+  sso?.address ?? null,
+  consoleOrigin(Astro.request, peerOf(Astro), Astro.url),
+);
+// Most often the company's domain is the one in the address of whoever sets this up.
+const ownDomain = normalizeMailDomain(ctx.viewer.email);
+const domains = saved?.domains.join(", ") ?? (mailDomainProblem(ownDomain) ? "" : ownDomain);
 const chosenPolicies = new Set(saved?.policies.map((policy) => policy.id));
 const kinds = [
   {
@@ -63,7 +83,7 @@ const title = saved ? `Change ${saved.name}` : "Set up single sign-on";
   title={title}
   info={sso?.connection
     ? "Names, domains and access change as soon as you save. Moving to another provider turns single sign-on off until you test the new one."
-    : "It takes about ten minutes, with your identity provider's admin page open beside this one. Nothing changes for anyone until you test it and turn it on."}
+    : "It takes about ten minutes, with your identity provider's admin page open beside this one. Nothing changes for anyone until you turn it on."}
 >
   {!allowed ? (
     <NoAccess workspace={workspace.slug} />
@@ -81,6 +101,12 @@ const title = saved ? `Change ${saved.name}` : "Set up single sign-on";
       data-validate
       novalidate
     >
+      {!place.here && (
+        <p class="nz-inline-note">
+          To test it as you save, open this page at{" "}
+          <a class="nz-text-link" href={`${sso.address}${ssoSettingsPath(workspace.slug)}`}>{sso.address}</a>.
+        </p>
+      )}
       <section class="nz-card nz-sp-card" aria-labelledby="nz-sso-1">
         <h2 class="nz-sp-card-title" id="nz-sso-1">1. Where does your company sign in?</h2>
         <fieldset class="nz-sso-choices">
@@ -164,17 +190,20 @@ const title = saved ? `Change ${saved.name}` : "Set up single sign-on";
           )),
         )}
         <div class="nz-form nz-sp-form" data-sso-kind="oidc" hidden={kind !== "oidc"}>
-          <Field
-            id="nz-sso-issuer"
-            name="issuer"
-            type="url"
-            label="Issuer"
-            value={saved?.issuer ?? (provider === "google" ? "https://accounts.google.com" : "")}
-            placeholder={start?.oidc?.issuer}
-            autocomplete="off"
-            spellcheck="false"
-            data-required="Enter the issuer's https address."
-          />
+          <div data-sso-issuer hidden={issuer === null}>
+            <Field
+              id="nz-sso-issuer"
+              name="issuer"
+              inputmode="url"
+              label={issuer?.label ?? "Issuer"}
+              value={saved?.issuer && issuer ? shownIssuer(saved.issuer, provider) : ""}
+              placeholder={issuer?.example}
+              autocomplete="off"
+              autocapitalize="none"
+              spellcheck="false"
+              data-required={issuer?.missing ?? "Enter the issuer."}
+            />
+          </div>
           <Field
             id="nz-sso-client-id"
             name="clientId"
@@ -191,6 +220,7 @@ const title = saved ? `Change ${saved.name}` : "Set up single sign-on";
             label="Client secret"
             autocomplete="off"
             hint={saved?.kind === "oidc" ? "Leave it empty to keep the saved one. It is stored encrypted and never shown." : "Stored encrypted, and never shown again."}
+            data-required={saved?.kind === "oidc" ? undefined : "Enter the client secret."}
             data-omit-empty
           />
         </div>
@@ -265,7 +295,7 @@ const title = saved ? `Change ${saved.name}` : "Set up single sign-on";
             id="nz-sso-domains"
             name="domains"
             label="Your company's email domains"
-            value={saved?.domains.join(", ") ?? ""}
+            value={domains}
             placeholder="example.com"
             autocomplete="off"
             spellcheck="false"
@@ -291,23 +321,16 @@ const title = saved ? `Change ${saved.name}` : "Set up single sign-on";
           />
           <fieldset class="nz-choice-list" data-sso-role hidden={saved?.addPeople === false}>
             <legend class="nz-label">
-              <span class="nz-with-tip">
-                New people start as
-                <InfoTip label="About roles" size={12} text="Members reach only what you give them. Admins reach everything and can manage people, and here that is everyone your provider lets in." />
-              </span>
+              New people start as
             </legend>
-            <label class="nz-choice">
-              <input type="radio" name="newRole" value="member" checked={saved?.newRole !== "admin"} />
-              <span>
-                <span class="font-medium">Member</span>
-              </span>
-            </label>
-            <label class="nz-choice">
-              <input type="radio" name="newRole" value="admin" checked={saved?.newRole === "admin"} />
-              <span>
-                <span class="font-medium">Admin</span>
-              </span>
-            </label>
+            <RoleChoices
+              name="newRole"
+              custom="newCustomRoleId"
+              roles={roles}
+              picked={saved?.newCustomRole?.id ?? saved?.newRole ?? "member"}
+              admin="Reaches everything and can manage people, and here that is everyone your provider lets in."
+              member="Does everything with what you give them, and sees nothing else."
+            />
           </fieldset>
           <fieldset
             class="nz-choice-list"
@@ -336,7 +359,14 @@ const title = saved ? `Change ${saved.name}` : "Set up single sign-on";
       <FormError />
       <div class="nz-form-actions nz-sso-save">
         <Button variant="outline" href={back}>Cancel</Button>
-        <Button variant="primary" type="submit">{saved ? "Save" : "Save and go on to the test"}</Button>
+        {place.here ? (
+          <>
+            <Button variant="outline" data-sso-save>Save</Button>
+            <Button variant="primary" type="submit">Save and test sign-in</Button>
+          </>
+        ) : (
+          <Button variant="primary" type="submit" data-sso-save>Save</Button>
+        )}
       </div>
     </form>
   )}

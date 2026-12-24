@@ -22,6 +22,8 @@ const { service, connection } = Astro.props;
 const kind = service.kind as DatabaseKind;
 const hasRoot = DATABASE_DEFAULTS[kind]?.hasRootPassword ?? false;
 const isPublic = connection?.public.enabled ?? service.publicPort !== null;
+// Reading and copying the password belong to the variables permission (spec 51.9).
+const canReveal = service.can.variables;
 const actionLabel = isPublic ? "Make private" : "Make public";
 const confirm = isPublic
   ? `Make ${service.name} private? Its public port closes${service.status === "idle" ? "" : " and it restarts in the background"}.`
@@ -46,8 +48,12 @@ const confirm = isPublic
               {connection.public.url ? (
                 <span class="nz-conn-url">
                   <code class="nz-url-text" data-conn-url="public">{connection.public.url}</code>
-                  <Button variant="icon" icon="eye" label="Show password" data-conn-reveal aria-pressed="false" />
-                  <Button variant="icon" icon="copy" label="Copy public URL" data-conn-copy="public" />
+                  {canReveal && (
+                    <>
+                      <Button variant="icon" icon="eye" label="Show password" data-conn-reveal aria-pressed="false" />
+                      <Button variant="icon" icon="copy" label="Copy public URL" data-conn-copy="public" />
+                    </>
+                  )}
                 </span>
               ) : (
                 <span class="nz-dim">{isPublic ? "Not reachable yet" : "Private"}</span>
@@ -76,8 +82,12 @@ const confirm = isPublic
             <div class="nz-conn-value">
               <span class="nz-conn-url">
                 <code class="nz-url-text" data-conn-url="internal">{connection.internal.url}</code>
-                <Button variant="icon" icon="eye" label="Show password" data-conn-reveal aria-pressed="false" />
-                <Button variant="icon" icon="copy" label="Copy internal URL" data-conn-copy="internal" />
+                {canReveal && (
+                  <>
+                    <Button variant="icon" icon="eye" label="Show password" data-conn-reveal aria-pressed="false" />
+                    <Button variant="icon" icon="copy" label="Copy internal URL" data-conn-copy="internal" />
+                  </>
+                )}
               </span>
             </div>
           </div>
@@ -97,8 +107,12 @@ const confirm = isPublic
             <span class="nz-eyebrow">Password</span>
             <span class="nz-conn-url">
               <code class="nz-url-text" data-conn-secret="password">{MASK}</code>
-              <Button variant="icon" icon="eye" label="Show password" data-conn-reveal aria-pressed="false" />
-              <Button variant="icon" icon="copy" label="Copy password" data-conn-copy="password" />
+              {canReveal && (
+                <>
+                  <Button variant="icon" icon="eye" label="Show password" data-conn-reveal aria-pressed="false" />
+                  <Button variant="icon" icon="copy" label="Copy password" data-conn-copy="password" />
+                </>
+              )}
             </span>
           </div>
           {hasRoot && (
@@ -106,8 +120,12 @@ const confirm = isPublic
               <span class="nz-eyebrow">Root password</span>
               <span class="nz-conn-url">
                 <code class="nz-url-text" data-conn-secret="rootPassword">{MASK}</code>
-                <Button variant="icon" icon="eye" label="Show root password" data-conn-reveal aria-pressed="false" />
-                <Button variant="icon" icon="copy" label="Copy root password" data-conn-copy="rootPassword" />
+                {canReveal && (
+                  <>
+                    <Button variant="icon" icon="eye" label="Show root password" data-conn-reveal aria-pressed="false" />
+                    <Button variant="icon" icon="copy" label="Copy root password" data-conn-copy="rootPassword" />
+                  </>
+                )}
               </span>
             </div>
           )}

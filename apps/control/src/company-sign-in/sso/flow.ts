@@ -492,7 +492,7 @@ async function recordTest(
   const test: TestResult = { ...result, at: new Date(services.now()).toISOString() };
   await services.db
     .updateTable("sso_connection")
-    .set({ last_test: JSON.stringify(test) })
+    .set({ last_test: JSON.stringify(test), test_started_at: null })
     .where("id", "=", flow.connection.id)
     .execute();
   await recordAudit(

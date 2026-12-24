@@ -92,17 +92,10 @@
     margin: 12px 8px 4px;
     color: var(--nz-text-faint);
     font-size: 11px;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
   }
 
   :root[data-tone="dark"] .nz-sessions-heading {
     color: var(--nz-text-dim);
-  }
-
-  :root[data-theme="dusk"] .nz-sessions-heading {
-    font-family: var(--nz-font-small);
-    letter-spacing: 0.09em;
   }
 
   .nz-session-items {
@@ -183,7 +176,7 @@
     text-decoration: none;
   }
 
-  /* The working dot sits in the middle of the title's first line. */
+  /* The working dot sits in the middle of the title's line. */
   .nz-session-link > .nz-session-working {
     align-self: flex-start;
     margin-top: calc((1lh - 6px) / 2);
@@ -198,12 +191,44 @@
     outline-offset: -2px;
   }
 
-  /* The title is what tells sessions apart (spec 19.5): a long one wraps rather than being cut,
-     and the time is a short "4m" or "3d" that always stays whole on the first line (C3-05). */
+  /* The title keeps to one line, cut with "…" (spec 51.7), and the time is a short "4m" or "3d"
+     that always stays whole beside it. Pointing at the row glides a long title past and back. */
   .nz-session-title {
     flex: 1 1 auto;
     min-width: 0;
-    overflow-wrap: anywhere;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .nz-session-row:hover .nz-session-title[data-long],
+    .nz-session-row:has(.nz-session-link:focus-visible) .nz-session-title[data-long] {
+      text-overflow: clip;
+    }
+
+    .nz-session-row:hover .nz-session-title[data-long] > span,
+    .nz-session-row:has(.nz-session-link:focus-visible) .nz-session-title[data-long] > span {
+      display: inline-block;
+      animation: nz-glide var(--glide-time, 4s) linear 300ms infinite;
+    }
+  }
+
+  @keyframes nz-glide {
+    0%,
+    8% {
+      transform: none;
+    }
+
+    46%,
+    58% {
+      transform: translateX(var(--glide, 0));
+    }
+
+    96%,
+    100% {
+      transform: none;
+    }
   }
 
   .nz-session-time {
@@ -854,8 +879,6 @@
     font-size: 11px;
     line-height: 14px;
     font-weight: 500;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
     color: var(--nz-text-faint);
   }
 

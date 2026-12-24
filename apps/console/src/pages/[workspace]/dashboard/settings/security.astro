@@ -3,6 +3,7 @@ import { SESSION_LENGTH_CHOICES } from "@nearzero/shared/browser";
 import LoadFailed from "../../../../components/settings/LoadFailed.astro";
 import NoAccess from "../../../../components/settings/NoAccess.astro";
 import SecurityFact from "../../../../components/settings/SecurityFact.astro";
+import SsoNextStep from "../../../../components/settings/SsoNextStep.astro";
 import Button from "../../../../components/ui/Button.astro";
 import CardHead from "../../../../components/ui/CardHead.astro";
 import CopyButton from "../../../../components/ui/CopyButton.astro";
@@ -138,6 +139,9 @@ const waiting = twoFactor?.without.filter((person) => !person.isYou) ?? [];
           )
         ) : (
           <>
+            {next && (
+              <SsoNextStep step={next} connection={connection} sso={sso} here={place.here} path={here} setupPath={setupPath} />
+            )}
             <dl class="nz-sec-facts">
               <SecurityFact label={connection.name}>
                 <InfoTip
@@ -153,14 +157,11 @@ const waiting = twoFactor?.without.filter((person) => !person.isYou) ?? [];
                   {canChange && (
                     <>
                       <Button variant="ghost" data-dialog-open="nz-sec-sso-remove">Remove</Button>
-                      <Button variant="outline" href={setupPath}>Edit</Button>
-                      {connection.enabled ? (
+                      {next !== "waiting" && next !== "failed" && (
+                        <Button variant="outline" href={setupPath}>Edit</Button>
+                      )}
+                      {connection.enabled && (
                         <Button variant="outline" data-dialog-open="nz-sec-sso-off">Turn off</Button>
-                      ) : (
-                        <form method="post" data-api="PUT /workspace/security/sso/enabled">
-                          <input type="hidden" name="enabled" value="true" data-json="bool" />
-                          <Button variant={next === "turn-on" ? "primary" : "outline"} type="submit">Turn on</Button>
-                        </form>
                       )}
                     </>
                   )}
@@ -187,37 +188,31 @@ const waiting = twoFactor?.without.filter((person) => !person.isYou) ?? [];
               <SecurityFact label="Used by">
                 <InfoTip
                   text={connection.addPeople
-                    ? `New people join as ${connection.newRole === "admin" ? "admins" : "members"} the first time they sign in${connection.policies.length > 0 ? `, with ${connection.policies.map((policy) => policy.name).join(", ")}` : ""}.`
+                    ? `New people join as ${connection.newCustomRole?.name ?? (connection.newRole === "admin" ? "admins" : "members")} the first time they sign in${connection.policies.length > 0 ? `, with ${connection.policies.map((policy) => policy.name).join(", ")}` : ""}.`
                     : "Only people who were added or invited get in."}
                 >
                   <span slot="trigger">{connection.people === 0 ? "Nobody yet" : peopleText(connection.people)}</span>
                 </InfoTip>
               </SecurityFact>
-              <SecurityFact label="Last test">
-                {!connection.lastTest ? (
-                  <InfoTip text={`You sign in at ${connection.name} once and come back here. Nobody else notices anything.`}>
-                    <span slot="trigger" class="nz-dim">Not tested yet</span>
-                  </InfoTip>
-                ) : connection.lastTest.ok ? (
-                  <>
-                    <InfoTip text={`Signed in as ${connection.lastTest.message}`}>
-                      <StatusPill slot="trigger" status="ok" label="Worked" />
+              {!next && (
+                <SecurityFact label="Last test">
+                  {!connection.lastTest ? (
+                    <InfoTip text={`You sign in at ${connection.name} once and come back here. Nobody else notices anything.`}>
+                      <span slot="trigger" class="nz-dim">Not tested yet</span>
                     </InfoTip>
-                    <Time date={connection.lastTest.at} now={now} class="nz-dim" />
-                  </>
-                ) : (
-                  <>
-                    <StatusPill status="fail" label="Failed" />
-                    <Time date={connection.lastTest.at} now={now} class="nz-dim" />
-                    <span class="nz-dim">{connection.lastTest.message}</span>
-                  </>
-                )}
-                <Fragment slot="action">
-                  {canChange && place.here && (
-                    <Button variant={next === "test" ? "primary" : "outline"} data-sso-test>Test sign-in</Button>
+                  ) : (
+                    <>
+                      <InfoTip text={`Signed in as ${connection.lastTest.message}`}>
+                        <StatusPill slot="trigger" status="ok" label="Worked" />
+                      </InfoTip>
+                      <Time date={connection.lastTest.at} now={now} class="nz-dim" />
+                    </>
                   )}
-                </Fragment>
-              </SecurityFact>
+                  <Fragment slot="action">
+                    {canChange && place.here && <Button variant="outline" data-sso-test>Test sign-in</Button>}
+                  </Fragment>
+                </SecurityFact>
+              )}
               {certificates && (
                 <SecurityFact label="Certificate">
                   {certificates.status === "ok" ? (
@@ -239,7 +234,7 @@ const waiting = twoFactor?.without.filter((person) => !person.isYou) ?? [];
                 </SecurityFact>
               )}
             </dl>
-            {canChange && !place.here && sso.address && (
+            {canChange && !next && !place.here && sso.address && (
               <p class="nz-inline-note">
                 To test or require it, open Nearzero at{" "}
                 <a class="nz-text-link" href={`${sso.address}${here}`}>{sso.address}</a>.

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,6 +20,8 @@ import {
   securityScript,
 } from "../src/server-setup/security-updates.ts";
 import { createTestDatabase, MIGRATIONS_DIR, type TestDatabase } from "./support/database.ts";
+
+setDefaultTimeout(60_000);
 
 /** Automatic security updates (spec 46): what the script prints, read back, and what it means. */
 

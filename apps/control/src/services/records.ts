@@ -150,6 +150,8 @@ export interface ServiceView {
     variables: boolean;
     /** Its Backups tab (apps, databases) or Volume backups section (Compose), spec 6.2, 8.3. */
     backups: boolean;
+    /** Add domain, on the project's canvas (spec 51.9). */
+    hostnames: boolean;
   };
   /**
    * The newest screenshot of the app (spec 43), its image at GET /services/:id/screenshot; null
@@ -200,6 +202,7 @@ export function serviceView(
       deploy: access.can("service.deploy", target),
       variables: access.can("service.variables", target),
       backups: access.can("service.backups", target),
+      hostnames: access.can("service.hostnames", target),
     },
     screenshot,
   };

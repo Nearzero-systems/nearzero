@@ -6,6 +6,7 @@ import {
   deviceText,
   durationText,
   groupVisits,
+  isAddressRequest,
   lastRefreshedText,
   loggingSwitchWarning,
   logOrder,
@@ -357,16 +358,32 @@ describe("which service each request went to (spec 32.33)", () => {
     expect(failed.serviceChoices).toEqual([{ serviceId: WEB, requests: 1, errors: 1 }]);
   });
 
+  test("a request to the server's address that no route matched isn't one of yours (spec 35.1)", () => {
+    const to = (host: string, RouterName?: string) =>
+      isAddressRequest({ host, fields: RouterName ? { RouterName } : {} });
+    for (const host of ["203.0.113.7", "203.0.113.7:443", "2001:db8::1", "[2001:db8::1]"]) {
+      expect(to(host)).toBe(true);
+      expect(to(host, "nz-s-1-https@file")).toBe(false);
+    }
+    for (const host of [
+      "shop.example.com",
+      "1.2.3.4.example.com",
+      "cafe",
+      "unknown.test:8080",
+      "",
+    ]) {
+      expect(to(host)).toBe(false);
+    }
+  });
+
   test("Last refreshed: the time, then how long ago", () => {
     const at = new Date(2026, 11, 11, 13, 42, 7);
-    expect(lastRefreshedText(at, new Date(2026, 11, 11, 13, 42, 50))).toBe(
-      "Last refreshed 13:42:07",
-    );
+    expect(lastRefreshedText(at, new Date(2026, 11, 11, 13, 42, 50))).toBe("Last refreshed 13:42");
     expect(lastRefreshedText(at, new Date(2026, 11, 11, 13, 45, 8))).toBe(
-      "Last refreshed 13:42:07 · 3 min ago",
+      "Last refreshed 13:42 · 3 min ago",
     );
     expect(lastRefreshedText(at, new Date(2026, 11, 11, 15, 50, 0))).toBe(
-      "Last refreshed 13:42:07 · 2 hours ago",
+      "Last refreshed 13:42 · 2 hours ago",
     );
   });
 });

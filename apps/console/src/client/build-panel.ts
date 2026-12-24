@@ -1,5 +1,6 @@
 import { navigate } from "astro:transitions/client";
-import { liveAtFromLog } from "../lib/deploys.ts";
+import type { HostnameEntry } from "../lib/data/operations-types.ts";
+import { liveAtFromLog, liveUrl } from "../lib/deploys.ts";
 import { callApi } from "./api.ts";
 import { openDeployLog } from "./deploy-log.ts";
 import { deploy, rememberLiveAt } from "./deploys.ts";
@@ -22,15 +23,15 @@ function setMessage(panel: HTMLElement, text: string): void {
   if (slot) slot.textContent = text;
 }
 
-async function liveUrl(serviceId: string, log: HTMLElement): Promise<string | null> {
+async function liveAddress(serviceId: string, log: HTMLElement): Promise<string | null> {
   const fromLog = liveAtFromLog(log.textContent ?? "");
   if (fromLog) return fromLog;
   try {
-    const answer = await callApi<{ hostnames: { url: string; service: unknown }[] }>(
+    const answer = await callApi<{ hostnames: HostnameEntry[] }>(
       "GET",
       `/services/${encodeURIComponent(serviceId)}/hostnames`,
     );
-    return answer.hostnames.find((item) => item.service !== null)?.url ?? null;
+    return liveUrl(answer.hostnames);
   } catch {
     return null;
   }
@@ -78,7 +79,7 @@ export async function followCreatedDeploy(
       panel.querySelector<HTMLElement>("[data-build-spinner]")?.setAttribute("hidden", "");
       if (detail.status === "active") {
         setTitle(panel, "Deployment complete");
-        void liveUrl(serviceId, log).then((url) => {
+        void liveAddress(serviceId, log).then((url) => {
           if (!url) {
             setMessage(
               panel,

@@ -100,7 +100,7 @@ function revealed(stored: StoredVariables): RevealedVariables {
 }
 
 const NAMES_ONLY =
-  "You can see the names. Their values are for people who can deploy a service in this environment or edit its variables. Ask an owner or admin.";
+  "You can see the names. Their values are for people who can edit the variables of a service in this environment. Ask an owner or admin.";
 const EDIT_NEEDS_WHOLE =
   "Editing them needs access to the whole environment, since they reach every service in it. Ask an owner or admin.";
 
@@ -117,9 +117,9 @@ async function requireSharedVariablesEdit(actor: WorkspaceActor, environmentId: 
 
 /**
  * Who reads shared values (the C1-20 decision in spec 31, replacing B1-33's): every service in
- * the environment receives them, so anyone who can deploy, edit the variables of, or open the
- * terminal of at least one service there could read them anyway, and may. Access to the whole
- * environment, which editing needs, counts too.
+ * the environment receives them, so anyone who may edit the variables of at least one service there
+ * may read them. A role that leaves variables out leaves these out too, even with deploys (spec
+ * 51.9). Access to the whole environment, which editing needs, counts too.
  */
 async function canReadSharedValues(
   services: ControlServices,
@@ -136,12 +136,7 @@ async function canReadSharedValues(
     .where("s.workspace_id", "=", actor.workspace.id)
     .where("s.environment_id", "=", environment.id)
     .execute();
-  return rows.some((row) => {
-    const target = serviceTarget(row);
-    return (
-      actor.access.can("service.variables", target) || actor.access.can("service.deploy", target)
-    );
-  });
+  return rows.some((row) => actor.access.can("service.variables", serviceTarget(row)));
 }
 
 async function environmentRow(db: Db, workspaceId: string, environmentId: string) {

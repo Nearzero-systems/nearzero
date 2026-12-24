@@ -1,12 +1,22 @@
 import { readDomainList, SSO_PROVIDERS } from "../lib/sso-providers.ts";
-import { asApiError, callApi, formBody, refreshPage, sendForm, showFormError } from "./api.ts";
+import {
+  asApiError,
+  callApi,
+  clearErrors,
+  formBody,
+  refreshPage,
+  sendForm,
+  setBusy,
+  showFormError,
+} from "./api.ts";
 import { openDialog } from "./dialogs.ts";
 import { showToast } from "./toasts.ts";
 
 /**
  * Settings → Sign-in & security (spec 49.4, 49.6): "Test sign-in" goes to the identity provider
  * and back, a new SCIM token is shown once, and the single sign-on form shows only what the
- * chosen provider and protocol need. Everything else on the page is plain forms (client/api.ts).
+ * chosen provider and protocol need and goes straight on to the test once it is saved. Everything
+ * else on the page is plain forms (client/api.ts).
  */
 
 function busy(button: HTMLElement, on: boolean): void {
@@ -14,11 +24,27 @@ function busy(button: HTMLElement, on: boolean): void {
   else button.removeAttribute("aria-disabled");
 }
 
+/** The submit under way came from the "Save" button. */
+let saveOnly = false;
+
+/** This page was left for the identity provider. */
+let atProvider = false;
+
+/**
+ * Begins a test and goes to the identity provider. A provider that refuses shows its own error
+ * and sends nobody back, so Back opens `home`, the page that says what to check, as it is by then.
+ */
+async function beginTest(home: string): Promise<void> {
+  const { url } = await callApi<{ url: string }>("POST", "/workspace/security/sso/test");
+  atProvider = true;
+  history.replaceState(history.state, "", home);
+  location.assign(url);
+}
+
 async function test(button: HTMLElement): Promise<void> {
   busy(button, true);
   try {
-    const { url } = await callApi<{ url: string }>("POST", "/workspace/security/sso/test");
-    location.assign(url);
+    await beginTest(`${location.pathname}#single-sign-on`);
   } catch (error) {
     showToast(asApiError(error).message, { tone: "error" });
     busy(button, false);
@@ -73,7 +99,7 @@ function arrange(form: HTMLFormElement): void {
   const access = form.querySelector<HTMLElement>("[data-sso-policies]");
   if (access) {
     const adds = form.querySelector<HTMLInputElement>('[name="addPeople"]')?.checked ?? true;
-    access.hidden = !adds || picked(form, "newRole") !== "member";
+    access.hidden = !adds || picked(form, "newRole") === "admin";
     const role = form.querySelector<HTMLElement>("[data-sso-role]");
     if (role) role.hidden = !adds;
   }
@@ -87,28 +113,62 @@ function follow(form: HTMLFormElement): void {
   if (name && (name.value === "" || SSO_PROVIDERS.some((item) => item.name === name.value))) {
     name.value = provider.name;
   }
-  const issuer = form.querySelector<HTMLInputElement>('[name="issuer"]');
-  if (issuer && provider.oidc) {
-    issuer.placeholder = provider.oidc.issuer;
-    const fixed = provider.key === "google" ? provider.oidc.issuer : "";
-    if (issuer.value === "" || issuer.value === "https://accounts.google.com") issuer.value = fixed;
-  }
+  // The issuer goes by the provider's own word for it; Google's is always the same.
+  const { issuer } = provider.oidc;
+  const field = form.querySelector<HTMLInputElement>('[name="issuer"]');
+  const label = form.querySelector<HTMLElement>(`label[for="${field?.id}"]`);
+  const part = field?.closest<HTMLElement>("[data-sso-issuer]");
+  if (part) part.hidden = issuer === null;
+  if (!field || !label || !issuer) return;
+  label.textContent = issuer.label;
+  field.placeholder = issuer.example;
+  field.dataset.required = issuer.missing;
+  // One provider's address or ID means nothing to the next.
+  field.value = "";
+  clearErrors(form);
 }
 
-async function save(form: HTMLFormElement): Promise<void> {
+async function save(form: HTMLFormElement, thenTest: boolean): Promise<void> {
   // The picked provider is only the page's. What was typed in a part that is now hidden (the
   // other protocol, the metadata beside the three values) stays out.
-  const { provider: _provider, domains, ...rest } = formBody(form);
+  const { provider: key, domains, ...rest } = formBody(form);
   for (const field of form.querySelectorAll<HTMLInputElement>("[data-sso-kind] [name]")) {
     if (field.closest("[hidden]")) delete rest[field.name];
   }
+  const fixed = SSO_PROVIDERS.find((item) => item.key === key)?.oidc.fixed;
+  if (rest.kind === "oidc" && fixed) rest.issuer = fixed;
   const saved = await sendForm(form, { ...rest, domains: readDomainList(String(domains ?? "")) });
-  if (saved) location.assign(form.dataset.back ?? "/");
+  if (!saved) return;
+  const back = form.dataset.back ?? "/";
+  if (!thenTest) {
+    location.assign(back);
+    return;
+  }
+  setBusy(form, true);
+  try {
+    await beginTest(back);
+  } catch (error) {
+    setBusy(form, false);
+    showFormError(form, `It's saved, but the test couldn't start. ${asApiError(error).message}`);
+  }
 }
 
 export function initCompanySignIn(): void {
+  // Back from the provider can show this page as it was left, and it is out of date by then.
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted && atProvider) location.reload();
+  });
+
   document.addEventListener("click", (event) => {
     const target = event.target instanceof Element ? event.target : null;
+    // "Save" beside "Save and test sign-in": the same form, checked the same way.
+    const saver = target?.closest<HTMLButtonElement>('button[type="button"][data-sso-save]');
+    if (saver?.form) {
+      saveOnly = true;
+      saver.form.requestSubmit();
+      saveOnly = false;
+      return;
+    }
     const button = target?.closest<HTMLElement>("[data-sso-test], [data-scim-token]");
     if (!button || button.getAttribute("aria-disabled") === "true") return;
     void (button.matches("[data-sso-test]") ? test(button) : makeToken(button));
@@ -168,6 +228,7 @@ export function initCompanySignIn(): void {
     const form = event.target;
     if (!(form instanceof HTMLFormElement) || !form.matches("[data-sso-form]")) return;
     event.preventDefault();
-    if (!form.hasAttribute("data-busy")) void save(form);
+    if (form.hasAttribute("data-busy")) return;
+    void save(form, !saveOnly && !(event.submitter?.hasAttribute("data-sso-save") ?? false));
   });
 }

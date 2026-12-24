@@ -214,16 +214,20 @@ describe("the rules that make it (spec 32.19)", () => {
     expect(focus).toContain("overflow-wrap: anywhere");
   });
 
-  test("the Request cell never widens the table; phones get stacked rows", () => {
-    expect(rule(css, ".nz-requests-table td.nz-request-cell")).toContain("max-width: 0");
-    expect(css).toContain("@media (max-width: 639.98px)");
-    expect(rule(css, ".nz-requests-table .nz-table tbody tr")).toContain("display: grid");
+  test("the Request cell never widens the table; phones get two lines (spec 51.3)", () => {
+    const list = read("styles/refresh-analytics.css");
+    expect(rule(list, ".nz-logs-table td.nz-request-cell")).toContain("max-width: 0");
+    expect(list).toContain("@media (max-width: 639.98px)");
+    expect(rule(list, ".nz-logs-table .nz-table tbody tr")).toContain("display: grid");
   });
 
   test("the page, the drawer and the busy hosts use the one-line rule", () => {
-    expect(page).toContain("<CutText text={requestText(entry.host, entry.path, url)} />");
-    // The client is in the row's ⓘ (spec 21.14), whole.
-    expect(page).toContain('["Client", entry.client]');
+    const row = read("components/logs/LogRequestRow.astro");
+    expect(row).toContain("<CutText text={requestText(entry.host, entry.path, full)} />");
+    // Analytics and a project's Logs show the same rows (spec 51.1).
+    for (const list of [page, read("components/logs/ProjectLogs.astro")]) {
+      expect(list).toContain("<VisitsTable");
+    }
     expect(page).toContain("<CutText text={hostText(host.host)} />");
     expect(drawer).toContain("data-request-copy-url");
     expect(client).toContain("copyText(requestUrl(current)");

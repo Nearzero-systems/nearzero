@@ -46,11 +46,15 @@ const group =
     : service.kind === "compose"
       ? "compose"
       : "database";
-// The Backups tab only for people who may see this service's backups (spec 6.2, 8.3); Previews
-// only for an app that builds from a Git repository (spec 33.1).
+// The Backups and Variables tabs only for people whose role allows them (spec 6.2, 8.3, 51.9);
+// Previews only for an app that builds from a Git repository (spec 33.1).
 const canSeeBackups = service.can.backups !== false;
+const canSeeVariables = service.can.variables;
 const tabs: readonly ServiceTab[] = SERVICE_TABS[group].filter(
-  (key) => (key !== "backups" || canSeeBackups) && (key !== "previews" || hasPreviews(service)),
+  (key) =>
+    (key !== "backups" || canSeeBackups) &&
+    (key !== "variables" || canSeeVariables) &&
+    (key !== "previews" || hasPreviews(service)),
 );
 const tab = (Astro.params.tab ?? "overview") as ServiceTab;
 if (!tabs.includes(tab)) {
@@ -59,7 +63,8 @@ if (!tabs.includes(tab)) {
 const servicesHref = projectPath(slug, project.id, environment.id, "services");
 const sharedHref = projectPath(slug, project.id, environment.id, "variables");
 const needsVariables =
-  tab === "variables" || service.kind === "compose" || (tab === "previews" && service.can.deploy);
+  canSeeVariables &&
+  (tab === "variables" || service.kind === "compose" || (tab === "previews" && service.can.deploy));
 const routable = isRoutable(service);
 const database = isDatabase(service);
 const overview = tab === "overview";
@@ -103,6 +108,7 @@ const suggestion =
 const manager = ctx.access.role === "owner" || ctx.access.role === "admin";
 const canManageDestinations =
   manager || ctx.access.capabilities.includes("backups.manage-destinations");
+const canOpenDomains = ctx.access.can.domains !== false;
 // The names "Not shared with previews" offers: the app's own and the environment's shared ones.
 const variableNames =
   tab === "previews" && variables
@@ -137,7 +143,7 @@ const title = tab === "overview" ? service.name : `${SERVICE_TAB_LABELS[tab]} ·
   {tab !== "overview" && service.kind !== "compose" && <DeployLive service={service} open={false} />}
 
   {
-    service.kind === "compose" && variables && (
+    service.kind === "compose" && (
       <ComposePage
         service={service}
         variables={variables}
@@ -145,6 +151,7 @@ const title = tab === "overview" ? service.name : `${SERVICE_TAB_LABELS[tab]} ·
         sharedHref={sharedHref}
         afterDelete={servicesHref}
         canManageDestinations={canManageDestinations}
+        canOpenDomains={canOpenDomains}
         hostnames={hostnames}
         deployments={deployments}
         webhook={webhook}
@@ -200,7 +207,7 @@ const title = tab === "overview" ? service.name : `${SERVICE_TAB_LABELS[tab]} ·
   }
   {
     service.kind === "application" && tab === "settings" && (
-      <AppSettings service={service} afterDelete={servicesHref} workspace={slug} hostnames={hostnames} webhook={webhook} />
+      <AppSettings service={service} afterDelete={servicesHref} workspace={slug} hostnames={hostnames} webhook={webhook} canOpenDomains={canOpenDomains} />
     )
   }
   {isDatabase(service) && tab === "settings" && <DatabaseSettings service={service} server={server} afterDelete={servicesHref} />}

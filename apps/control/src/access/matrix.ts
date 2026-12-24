@@ -1,4 +1,4 @@
-import type { Capability, ScopeKind } from "@nearzero/shared";
+import type { Capability, EverydayRight, ScopeKind } from "@nearzero/shared";
 
 /**
  * The permission matrix of spec 22.3 (and the instance-administrator rules of 22.2) as data.
@@ -28,6 +28,11 @@ export interface ActionRule {
   /** Finishes "You can't …" in refusals, so it reads as plain words. */
   phrase: string;
   member: MemberRule;
+  /**
+   * The everyday right it takes: every plain member has them all, and one of the workspace's own
+   * roles only those it lists (spec 51.9).
+   */
+  right?: EverydayRight;
   /** Instance administrators only (spec 22.2). */
   instanceAdmin?: InstanceAdminRule;
 }
@@ -89,6 +94,7 @@ export const ACTIONS = {
   "environment.shared-variables": {
     phrase: "edit this environment's shared variables",
     member: { kind: "whole", within: "environment" },
+    right: "services.variables",
   },
   "service.see": { phrase: "see this service", member: scope("service") },
   "service.create": {
@@ -102,22 +108,37 @@ export const ACTIONS = {
   "service.deploy": {
     phrase: "deploy, start, stop, reload or cancel this service, or open its terminal",
     member: scope("service"),
+    right: "services.deploy",
   },
   "service.configure": {
     phrase: "change this service's settings",
     member: capability("services.create", "service"),
   },
-  "service.variables": { phrase: "edit this service's variables", member: scope("service") },
+  "service.variables": {
+    phrase: "edit this service's variables",
+    member: scope("service"),
+    right: "services.variables",
+  },
   "service.hostnames": {
     phrase: "add or remove this service's hostnames",
     member: scope("service"),
+    right: "services.hostnames",
   },
   "service.backups": {
     phrase: "manage this service's backups",
     member: scope("service"),
+    right: "services.backups",
   },
-  "service.restore": { phrase: "restore this service's backups", member: scope("service") },
-  "service.tasks": { phrase: "manage this service's tasks", member: scope("service") },
+  "service.restore": {
+    phrase: "restore this service's backups",
+    member: scope("service"),
+    right: "services.restore",
+  },
+  "service.tasks": {
+    phrase: "manage this service's tasks",
+    member: scope("service"),
+    right: "services.tasks",
+  },
   "service.deployments": {
     phrase: "see this service's deployments and logs",
     member: scope("service"),
@@ -211,10 +232,11 @@ export const ACTIONS = {
   "members.manage": { phrase: "manage this workspace's members", member: never },
   "invitations.manage": { phrase: "invite people to this workspace", member: never },
   "policies.manage": { phrase: "manage access policies", member: never },
+  "roles.manage": { phrase: "make or change this workspace's roles", member: never },
   "agent-policies.manage": { phrase: "change the Agent's policies", member: never },
   "api-keys.manage": { phrase: "see the workspace's API keys", member: never },
   "workspace-email.manage": { phrase: "change how invitation emails are sent", member: never },
-  "agent.use": { phrase: "use the Agent", member: { kind: "always" } },
+  "agent.use": { phrase: "use the Agent", member: { kind: "always" }, right: "agent.use" },
   // Instance administrators (spec 22.2).
   "workspaces.add": {
     phrase: "add workspaces",

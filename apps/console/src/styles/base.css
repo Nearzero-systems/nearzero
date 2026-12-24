@@ -129,21 +129,13 @@
     line-height: 14px;
   }
 
-  /* Uppercase labels (DOMAIN, STATUS, ORGANIZATIONS): 12px weight 500, 0.6px tracking; Geist
-     Mono in Dusk (spec 21.10). */
+  /* The label over a value (Version, Status): 12px in the interface's font, as written, never in
+     spaced capitals (spec 51.5). */
   .nz-eyebrow {
-    font-family: var(--nz-font-small);
     font-size: 12px;
     line-height: 16px;
     font-weight: 500;
-    text-transform: uppercase;
-    letter-spacing: 0.6px;
     color: var(--nz-text-dim);
-  }
-
-  :root[data-theme="dusk"] .nz-eyebrow {
-    font-size: 11px;
-    letter-spacing: 1.1px;
   }
 
   .nz-truncate {

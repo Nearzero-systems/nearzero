@@ -153,10 +153,19 @@
 
 /* ---------- Sign-in & security: how each thing stands, and the button that changes it ---------- */
 @layer components {
+  /* The card is the box: what's in it has no box of its own (spec 51.5). */
   .nz-sec-facts {
     margin: 0;
-    border: 1px solid var(--nz-line);
-    border-radius: 6px;
+  }
+
+  .nz-sso-next {
+    grid-template-columns: 16px minmax(0, 1fr);
+  }
+
+  .nz-sso-next > .nz-form-actions {
+    grid-column: 2;
+    justify-content: flex-start;
+    margin-top: 4px;
   }
 
   .nz-sec-fact {
@@ -164,12 +173,8 @@
     grid-template-columns: 11rem minmax(0, 1fr);
     gap: 4px 16px;
     align-items: center;
-    padding: 8px 12px;
-    min-height: 44px;
-  }
-
-  .nz-sec-fact + .nz-sec-fact {
-    border-top: 1px solid var(--nz-line);
+    padding: 4px 0;
+    min-height: 36px;
   }
 
   .nz-sec-fact dt {
@@ -209,6 +214,56 @@
     justify-content: flex-start;
   }
 
+  /* Opened by its address, a card stops under the top bar. */
+  .nz-sec .nz-sp-card[id] {
+    scroll-margin-top: 72px;
+  }
+
+  /* What to do next with single sign-on: one thing, with its button. */
+  .nz-sso-next {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+    gap: 4px 10px;
+    align-items: start;
+    padding: 12px;
+    border-radius: 6px;
+    background: var(--nz-muted);
+  }
+
+  .nz-sso-next > svg {
+    margin-top: 2px;
+    color: var(--nz-text-dim);
+  }
+
+  .nz-sso-next[data-sso-next="turn-on"] > svg {
+    color: var(--nz-ok);
+  }
+
+  .nz-sso-next[data-sso-next="failed"] > svg,
+  .nz-sso-next[data-sso-next="waiting"] > svg {
+    color: var(--nz-warn);
+  }
+
+  .nz-sso-next-words {
+    display: grid;
+    gap: 4px;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-sso-next-words > p {
+    margin: 0;
+  }
+
+  .nz-sso-next-title {
+    font-weight: 500;
+  }
+
+  .nz-sso-next-address {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
   .nz-sec-narrow {
     max-width: 20rem;
   }
@@ -236,10 +291,6 @@
   }
 
   /* ---------- The single sign-on form ---------- */
-  .nz-sso-form {
-    max-width: 48rem;
-  }
-
   .nz-sso-guide {
     margin: 0;
   }
@@ -269,11 +320,6 @@
   /* The addresses are long, so each has a line of its own. */
   .nz-sso-form .nz-sso-values {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .nz-sso-form .nz-record-field + .nz-record-field {
-    border-top: 1px solid var(--nz-line);
-    border-left: 0;
   }
 
   .nz-sso-values[hidden],

@@ -54,6 +54,7 @@ const navState = railOnly ? "closed" : resolveNavState(Astro.cookies.get(NAV_COO
 // Sidebar items with nothing in them for this person are left out (R3-31, spec 32.13).
 const can = ctx.access.can;
 const shown = {
+  agent: can.agent,
   analytics: can.analytics,
   tasks: can.tasks,
   projects: can.projects,

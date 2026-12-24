@@ -102,11 +102,11 @@ Signing in again in a browser ends that browser's previous session.
 
 | Endpoint | Auth | Request | Response |
 | --- | --- | --- | --- |
-| `POST /invitations/inspect` | optional | `{ token }` | `{ state: "not_found" }` or `{ state: "pending" \| "expired" \| "cancelled" \| "accepted", workspaceName, role, email, inviterName (the inviter's real name, or null), accountExists? (pending only), signedInEmail, forAnotherEmail }` |
+| `POST /invitations/inspect` | optional | `{ token }` | `{ state: "not_found" }` or `{ state: "pending" \| "expired" \| "cancelled" \| "accepted", workspaceName, role, roleName (one of the workspace's own, or null), email, inviterName (the inviter's real name, or null), accountExists? (pending only), signedInEmail, forAnotherEmail }` |
 | `POST /auth/register` | none | `{ token, proof?, email?, password }` | 201 `{ status: "signed_in", next }` + session cookie; the new account is a member of the workspace with the invitation's role and policies |
 | `POST /invitations/accept` | session | `{ token }` | `{ workspace: { id, name, slug }, message: "You've joined <workspace>", next }`; the workspace becomes active |
 | `POST /invitations/decline` | session | `{ token }` | `{ declined: true, signedOut: boolean }`; signed out when onboarding is unfinished |
-| `GET /me/invitations` | session | | `{ invitations: [{ id, workspaceName, role, expiresAt, inviterName }] }` (the bell; empty when the address isn't proven) |
+| `GET /me/invitations` | session | | `{ invitations: [{ id, workspaceName, role, roleName, expiresAt, inviterName }] }` (the bell; empty when the address isn't proven) |
 | `POST /me/invitations/:id/accept` | session | | as `/invitations/accept` |
 | `POST /me/invitations/:id/decline` | session | | as `/invitations/decline` |
 
@@ -179,7 +179,7 @@ Workspace endpoints act on the session's **active** workspace (`/workspace/...`)
 | `POST /workspaces` | `{ name, logoUrl? }` | 201 `{ workspace }`; instance administrators only; the creator is owner |
 | `POST /workspaces/:id/switch` | | `{ workspace }`; also the default for new sessions |
 | `GET /workspaces/by-slug/:slug` | | `{ activeSlug, isActive, workspace: WorkspaceSummary \| null, renamed }`: for `/<slug>/dashboard/...`, redirect to `activeSlug` when `isActive` is false (no switching) |
-| `GET /workspace` | | `{ workspace, role, isInstanceAdmin, can: { rename, manageMembers, managePolicies, manageAgentPolicies, manageApiKeys, manageEmail, addWithPassword, tasks, projects, deployments, analytics, servers, domains, backups, channels } }`; `tasks` says whether Tasks is for this person (owners, admins, instance administrators, or a member with somewhere to run one). The last seven say whether a sidebar item or settings entry has anything in it for this person (spec 32.13); the console hides the item when false and its page answers the standard no-access page. Always true for owners and admins. For members: `projects` a project they see or "Create projects"; `deployments` a service they see; `analytics` an instance administrator, or "See Analytics" and a service they see; `servers` a server they see (the host too), "Add and remove servers", the host's use, or for the SSH keys tab "Add and remove SSH keys" or a key they were given; `domains` a service whose hostnames they may change, "Manage certificates" or "Manage DNS"; `backups` "Add and remove backup destinations", or a destination they were given with "Use backup destinations"; `channels` "Manage notification channels" |
+| `GET /workspace` | | `{ workspace, role, isInstanceAdmin, can: { rename, manageMembers, managePolicies, manageAgentPolicies, manageApiKeys, manageEmail, addWithPassword, agent, tasks, projects, deployments, analytics, servers, domains, backups, channels } }`; `tasks` says whether Tasks is for this person (owners, admins, instance administrators, or a member with somewhere to run one). The last seven say whether a sidebar item or settings entry has anything in it for this person (spec 32.13); the console hides the item when false and its page answers the standard no-access page. Always true for owners and admins. For members: `agent` everyone, unless their own role leaves it out; `projects` a project they see, "Create projects", or no Agent; `deployments` a service they see; `analytics` an instance administrator, or "See Analytics" and a service they see; `servers` a server they see (the host too), "Add and remove servers", the host's use, or for the SSH keys tab "Add and remove SSH keys" or a key they were given; `domains` a service whose hostnames they may change, "Manage certificates" or "Manage DNS"; `backups` "Add and remove backup destinations", or a destination they were given with "Use backup destinations"; `channels` "Manage notification channels" |
 | `PATCH /workspace` | `{ name?, logoUrl? }` (`null` or `""` removes the logo) | `{ workspace }`; the slug follows the name, old slugs keep redirecting |
 | `DELETE /workspace` | | `{ deleted: true, activeWorkspace }`; API only |
 
@@ -195,24 +195,29 @@ Owners and admins only (members get 403 "Only owners and admins can … Ask one 
 | --- | --- | --- |
 | `GET /workspace/members` | | `{ members: Member[], count, canSetEmail }`; `canSetEmail` is true for an instance administrator while the server can't send email |
 | `PUT /workspace/members/:personId/email` | `{ email }` | `{ member: Member, changed, sessionsEnded, message }`: an instance administrator vouches for a member's address on a server that can't send email (31a G1-02). It counts as confirmed; a changed address ends all of their sessions; the same unconfirmed address is confirmed. Audited as `person.email-set` or `person.email-confirmed` |
-| `PATCH /workspace/members/:personId` | `{ role: "admin" \| "member" }` | `{ updated: true }` |
+| `PATCH /workspace/members/:personId` | `{ role: "admin" \| "member", customRoleId? }` | `{ updated: true }` |
 | `DELETE /workspace/members/:personId` | | `{ removed: true, stopped: StoppedThing[] }`; the account isn't deleted. `stopped` lists, by name, what stops because they leave (spec 32.28f, below) |
 | `GET /workspace/stopped` | | `{ stopped: (StoppedThing & { personName, place: { projectId, environmentId } \| null })[] }`: everything stopped because its person left, for the bell; owners and admins only, anyone else gets `[]` |
-| `POST /workspace/members` | `{ email, role, policyIds?, password }` (add with a password) | 201 `{ member: Member, signIn: { address, email } }`; the password isn't echoed |
+| `POST /workspace/members` | `{ email, role, customRoleId?, policyIds?, password }` (add with a password) | 201 `{ member: Member, signIn: { address, email } }`; the password isn't echoed |
 | `GET /workspace/access/servers` | | `{ servers: { id, name, detail, host }[] }`: what the member and policy access dialogs list (spec 32.11): the Nearzero host first (`id: "host"`) when the workspace may use it, then every server of the workspace |
 | `GET /workspace/access/things` | | `{ backupDestinations, notificationChannels, dnsZones, sshKeys }`, each `{ id, name, detail }[]` sorted by name: every one of the workspace, for the access dialogs to give one by one (spec 32.13). `detail` is the provider and bucket, the channel's type, `""` for a zone, or the key type. Needs `members.manage` (owners and admins); another workspace's items are never listed |
 | `GET /workspace/members/:personId/access` | | `MemberAccess` |
 | `PUT /workspace/members/:personId/access` | `{ policyIds, capabilities, scope }` | `MemberAccess` (replaces policies and direct grants) |
 | `GET /workspace/invitations` | | `{ invitations: Invitation[] }` (pending, and expired up to 7 days) |
-| `POST /workspace/invitations` | `{ email, role, policyIds? }` | 201 `{ invitation: Invitation, delivery }` |
+| `POST /workspace/invitations` | `{ email, role, customRoleId?, policyIds? }` | 201 `{ invitation: Invitation, delivery }` |
 | `POST /workspace/invitations/:id/resend` | | `{ invitation, delivery }`; same link, 7 days restart |
 | `GET /workspace/invitations/:id/link` | | `{ link }` (Copy link; never carries the emailed proof) |
 | `DELETE /workspace/invitations/:id` | | `{ cancelled: true }` |
+| `GET /workspace/roles` | | `{ roles: WorkspaceRole[], count }`: the workspace's own roles (spec 51.9), by name |
+| `POST /workspace/roles` | `{ name, description?, permissions? }` | 201 `{ role: WorkspaceRole }` |
+| `PUT /workspace/roles/:id` | the same | `{ role: WorkspaceRole }`; everyone who has it can do what it now says from their next request |
+| `DELETE /workspace/roles/:id` | | `{ deleted: true }`; 409 while people or invitations have it, or single sign-on starts with it |
 
 ```ts
 interface Member {
   person: { id; email; name; firstName; lastName; avatar: Avatar };
-  role: Role; joinedAt: string; isYou: boolean; emailConfirmed: boolean;
+  role: Role; customRole: { id; name } | null;  // one of the workspace's own; role is then "member"
+  joinedAt: string; isYou: boolean; emailConfirmed: boolean;
   access: { everything: boolean; policies: { id; name }[]; direct: boolean };  // note under the role
   stops: StoppedThing[];  // what stops if they're removed; [] for the owner
 }
@@ -222,10 +227,20 @@ interface StoppedThing {
   serviceId: string | null; // a schedule's service
 }
 interface Invitation {
-  id; email; role: "admin" | "member"; state: "pending" | "expired";
+  id; email; role: "admin" | "member"; customRole: { id; name } | null; state: "pending" | "expired";
   policies: { id; name }[]; createdAt; expiresAt; lastEmailedAt: string | null;
   invitedBy: { id; name } | null;
 }
+interface WorkspaceRole {
+  id; name; description: string;
+  permissions: RolePermission[];  // everyday rights and capabilities, in the catalog's order; [] is read only
+  holders: { id; name; email }[]; invitations: number;
+  startsSignOn: boolean;          // new people from single sign-on start with it
+  createdAt; updatedAt;
+}
+type RolePermission =
+  | "services.deploy" | "services.variables" | "services.hostnames" | "services.backups"
+  | "services.restore" | "services.tasks" | "agent.use" | Capability;
 interface Delivery { emailed: boolean; reason?: string; link: string }
 // reason: "Not emailed: email isn't set up for this workspace or this server." or "Not emailed. <provider's reason>"
 ```
@@ -235,6 +250,8 @@ Refusals (spec wording): "Cannot invite a user with the owner role" (400), "User
 Add user's "New policy" (spec 32.6) is `POST /workspace/policies` with `{ name, capabilities }` (the Access policies tab's route and rules), followed by `POST /workspace/invitations` or `POST /workspace/members` with the new policy's id among `policyIds`: two calls, so a policy made for an invitation that then fails stays.
 
 Roles: "You cannot change your own role", "The owner role is nontransferable", "Only the workspace owner can change admin roles. Ask the owner to make this change." Admins may promote members; promoting drops the member's policies and direct grants.
+
+**The workspace's own roles** (spec 51.9). `customRoleId` goes with `role: "member"` only ("Only members can have one of the workspace's own roles."); leaving it out gives plain Member, also when changing a role. A role's everyday rights say which of a member's defaults they keep, and its capabilities add to those from policies and direct access. Without the right, an action answers 403 "You can't <do this>: your role, <name>, doesn't include it. Ask an owner or admin of this workspace.", and only after the usual "not found" for what they weren't given. Refusals: "Enter a name for the role.", "Nearzero already has a role with this name.", "There is already a role called \"<name>\".", "2 people and 1 invitation have this role. Give them another role first." (409). At most 50 a workspace. Audited as `role.created`, `role.updated` and `role.deleted`.
 
 Setting an address (instance administrator who is an owner or admin here, server without email): "Only owners and admins can change a member's email address.", "Only this server's administrators can change someone's email address. Ask a Nearzero administrator.", "This server can send email, so people change their address from Profile and confirm it from the link sent to it." (409), "You can't change your own address here. …", "The workspace owner's address can't be changed here. …", "Only the workspace owner can change an admin's email address. …", "Another account already uses this email address. Use a different one." (409), "That is already their email address." (400).
 
@@ -249,10 +266,11 @@ Member access: "You can't change your own access. Ask another owner or admin." (
 ```ts
 interface MemberAccess {
   personId; role: Role;
+  customRole: { id; name; permissions: RolePermission[] } | null;
   policies: { id; name }[];
   direct: { capabilities: Capability[]; scope: Scope };
   effective: {
-    capabilities: { key: Capability; from: string[] }[];  // policy names, or "direct"; ["role"] for owners/admins
+    capabilities: { key: Capability; from: string[] }[];  // policy names, the name of their own role, or "direct"; ["role"] for owners/admins
     allProjects: boolean; allServers: boolean; allGitAccounts: boolean;
     allBackupDestinations: boolean; allNotificationChannels: boolean;
     allDnsZones: boolean; allSshKeys: boolean;   // all true for owners and admins
@@ -410,7 +428,7 @@ Exit code 0 on success, 1 otherwise. Nothing printed contains a password. When t
 ## For later milestones: the permission module
 
 `apps/control/src/access/`:
-- `matrix.ts`: every action of spec 22.3 and 22.2 with its rule (owners/admins always; members never, always, by capability, or by scope).
+- `matrix.ts`: every action of spec 22.3 and 22.2 with its rule (owners/admins always; members never, always, by capability, or by scope), and the everyday right (`right`) a role of the workspace's own must have for it.
 - `evaluate.ts`: `decide(grants, action, target?)`, pure.
 - `grants.ts`: `WorkspaceAccess` (on every `WorkspaceActor` as `actor.access`): `require(action, { kind, id }?)` resolves the object inside the active workspace and throws `not_found` (outside the workspace or out of sight) or `forbidden` (seen, not allowed); `can(...)`; `visible(targets)` for lists and pickers; `sees(target)` and `seesServer(id)`, the one "can they see it" rule every list, picker, count and message follows (spec 32.11); `nameFor(target, name)` and `serverName(id, name)`, which give "Another server" (and so on) in place of the name of something they can't see that sits beside what they can; `reach(kind)`, "all" or the given ids, for filtering in a query; `check(action, target, notFound?)` for a row already loaded: `not_found` (with the caller's message) when it is out of sight, `forbidden` when seen but not allowed. For text written once for every reader (deploy logs, a deployment's error, stored DNS checks, error messages, what the Agent reads and shows): `serverText(id, name, value)` takes one server's name out when the person can't see it, and `serverRedactor()` / `redactServers(value)` take out the name of every server in the workspace they can't see, including names deployments recorded before a rename (`redact.ts`: whole words, case as written, replaced with "another server").
 - Where that redaction applies: `GET /deployments/:id/log` and the live log (`/deployments/:id/events`, its pieces and its end's error), every deployment view's `error`, hostname rows' and the hostname preview's DNS and HTTPS checks, every `AppError` message a workspace request answers with (`http/errors.ts`), and in the Agent every row, status, form, notice and word of a turn, its saved answer, and every action result the model reads (`agent/events.ts`, `agent/turns.ts`).

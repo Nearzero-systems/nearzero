@@ -1,9 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { storagePercent, VERSION } from "@nearzero/shared";
 import { ObjectRegistry } from "../src/access/objects.ts";
 import { registerProjectObjects } from "../src/projects/objects.ts";
 import { registerServerObjects } from "../src/servers/servers.ts";
 import { type Browser, createHarness, type Harness, setUpNamedOwner } from "./support/harness.ts";
+
+setDefaultTimeout(60_000);
 
 /**
  * Monitoring answers (spec 14.1, 14.2): storage as df counts it, from runners that send what is

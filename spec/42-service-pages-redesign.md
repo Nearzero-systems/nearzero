@@ -44,7 +44,7 @@ The summary card becomes the same screenshot card: the screenshot (it opens the 
 
 ## 42.5 The Services page
 
-(The cards' address, commit and running deploy changed on 2026-12-24: [48](48-model-providers-and-console-polish.md) 48.4 wins over the list below.)
+(The cards' address, commit and running deploy changed on 2026-12-24: [48](48-model-providers-and-console-polish.md) 48.4 wins over the list below. Since 1.4.9 Visit is an icon button, the person's own domain is the one shown and more domains are a "+2" beside it: [51](51-visits-one-width-and-own-roles.md) 51.4.)
 
 The services are **cards in a grid** (about 300px each, one column on phones) instead of rows, like a hosting dashboard's projects:
 

@@ -26,6 +26,8 @@ export interface NavLink {
  */
 export interface NavShown {
   analytics: boolean;
+  /** Everyone, unless their role leaves the Agent out (spec 51.9). */
+  agent?: boolean;
   tasks?: boolean;
   projects?: boolean;
   deployments?: boolean;
@@ -39,9 +41,10 @@ export interface NavShown {
  * (spec 32.13); their pages answer the standard no-access page.
  */
 export function navGroups(workspace: string, options: NavShown) {
-  const main: NavLink[] = [
-    { key: "agent", label: "Agent", icon: "agent", href: agentPath(workspace) },
-  ];
+  const main: NavLink[] = [];
+  if (options.agent !== false) {
+    main.push({ key: "agent", label: "Agent", icon: "agent", href: agentPath(workspace) });
+  }
   if (options.projects !== false) {
     main.push({
       key: "projects",

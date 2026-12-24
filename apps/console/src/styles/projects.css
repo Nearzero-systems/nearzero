@@ -49,6 +49,11 @@
     color: var(--nz-warn);
   }
 
+  /* Inside a box it is a fill, not another box (spec 51.5). */
+  :is(.nz-folds, .nz-card, .nz-dialog) :is(.nz-inline-note, .nz-warn-note) {
+    border-color: transparent;
+  }
+
   .nz-code-input {
     font-family: var(--nz-font-code);
     font-size: 12px;
@@ -565,8 +570,7 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding: 14px 16px;
-    border-top: 1px solid var(--nz-line);
+    padding: 2px 16px 14px;
   }
 
   .nz-vars-editor[hidden] {
@@ -771,8 +775,6 @@
 
   .nz-summary-row--below {
     margin-top: 20px;
-    padding-top: 16px;
-    border-top: 1px solid var(--nz-line);
   }
 
   /* An app's Container under its Domain, and its Port from under Status to the end (32.27b). */
@@ -862,8 +864,7 @@
   }
 
   .nz-backups-part {
-    padding: 14px 16px;
-    border-top: 1px solid var(--nz-line);
+    padding: 2px 16px 14px;
   }
 
   .nz-backups-note {
@@ -957,8 +958,6 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 14px 16px;
     margin-top: 15px;
-    padding-top: 14px;
-    border-top: 1px solid var(--nz-line);
   }
 
   .nz-conn-creds .nz-fact {
@@ -1059,10 +1058,6 @@
     transform: rotate(90deg);
   }
 
-  .nz-fold[open] > .nz-fold-head {
-    border-bottom: 1px solid var(--nz-line);
-  }
-
   .nz-fold-title {
     font-size: 12px;
     line-height: 16px;
@@ -1088,8 +1083,9 @@
     margin-left: auto;
   }
 
+  /* No line between an open fold's header and what it holds (spec 51.5). */
   .nz-fold-body {
-    padding: 12px;
+    padding: 4px 12px 12px;
   }
 
   .nz-fold--rows > .nz-fold-body {
@@ -1183,11 +1179,9 @@
     gap: 12px;
     min-width: 0;
     padding: 8px 0;
-    border-top: 1px solid var(--nz-line);
   }
 
   .nz-fold-row:first-child {
-    border-top: 0;
     padding-top: 4px;
   }
 
