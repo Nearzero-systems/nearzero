@@ -25,7 +25,7 @@ import PageHead from "../ui/PageHead.astro";
 /**
  * The frame every Firewall page shares: the title row with the Server dropdown (each server's
  * router checks its own requests) and Strict mode at the right (spec 21.15), with a dot while
- * it is on; the five tabs, and beside them what the server runs ("● Published 3 minutes ago by
+ * it is on (Overview has it in its list, with what it is for, spec 50.12); the five tabs, and beside them what the server runs ("● Published 3 minutes ago by
  * Dana", "Applying…"); the bar with the draft's unpublished changes, Discard and Publish (spec
  * 37.2), which says they aren't live until published; and the Strict mode dialog.
  * Without a server there is nothing to set: it says where servers are added.
@@ -83,7 +83,7 @@ const status = !view
   ? null
   : view.publishedAt
     ? `Published ${relativeTime(new Date(view.publishedAt), now)}${view.publishedBy ? ` by ${view.publishedBy}` : ""}`
-    : "Not published yet: the server runs only the built in rule.";
+    : "Not published yet: only the built in protection runs";
 const applying = view?.applying
   ? view.applyError
     ? `Not applied yet: ${view.applyError}`
@@ -151,7 +151,7 @@ const canManageServers =
               {page.range !== "24h" && <input type="hidden" name="range" value={page.range} />}
             </form>
           )}
-          {server && state && (
+          {server && state && section !== "overview" && (
             <Button
               variant="outline"
               data-dialog-open="nz-fw-strict"
@@ -239,6 +239,7 @@ const canManageServers =
           <Dialog
             id="nz-fw-strict"
             title="Strict mode"
+            info="It applies at once, without Publish. Allowed addresses are left alone. Use it while something floods the server. Its limits are set under Settings and used here once published."
             description={`For a set time, every domain on ${server.name} gets ${plural(strictNow.perSecond, "request", "requests")} a second and ${strictNow.atOnce} at once per address. It turns itself off.`}
           >
             <form class="nz-form" data-scripted data-fw-strict-form novalidate>
@@ -253,11 +254,6 @@ const canManageServers =
                   selected: item.minutes === strictNow.minutes,
                 }))}
               />
-              <p class="nz-hint">
-                It applies at once, without Publish. Allowed addresses are left alone. Use it while
-                something floods the server. Its limits are set under Settings and used here once
-                published.
-              </p>
               <div class="nz-dialog-foot">
                 <Button variant="outline" data-dialog-close>Cancel</Button>
                 <Button variant="primary" type="submit" disabled={!editable} title={editable ? undefined : NO_EDIT}>

@@ -26,7 +26,7 @@ import UploadSourceTab from "./UploadSourceTab.astro";
  * (spec 43; it opens the site) beside Domain, Status, Last deploy and Source (with the source's
  * kind, branch, the container and its port in the Source ⓘ, spec 21.14 and 32.27b), then one box
  * of folds: Source (closed; a tab per kind of source), Build (not for images) and Deployments
- * (open), with the live build log above while a deploy runs. No server: a project's pages never
+ * (closed until opened, spec 50.4), with the live build log above while a deploy runs. No server: a project's pages never
  * name one (where it runs is chosen in Settings and shown under Infrastructure).
  */
 interface Props {

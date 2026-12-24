@@ -1,4 +1,5 @@
-import type { NextStep, OnboardingStep } from "./data/types.ts";
+import { OWNER_SETUP_STEPS, safeLocalPath } from "@nearzero/shared/browser";
+import type { NextStep, OnboardingStep, OwnerSetupStep } from "./data/types.ts";
 import { agentPath } from "./routes.ts";
 
 /**
@@ -9,7 +10,12 @@ import { agentPath } from "./routes.ts";
 
 export const ONBOARDING_PATHS: Record<OnboardingStep, string> = {
   workspace: "/onboarding/workspace",
+  email: "/onboarding/email",
   invite: "/onboarding/team",
+  agent: "/onboarding/agent",
+  protect: "/onboarding/protect",
+  address: "/onboarding/address",
+  ready: "/onboarding/ready",
   name: "/onboarding/welcome",
 };
 
@@ -17,18 +23,18 @@ export function onboardingPath(step: OnboardingStep): string {
   return ONBOARDING_PATHS[step];
 }
 
-/**
- * A path on this console that is safe to send someone to: it starts with one slash, never
- * names another host, and holds only plain path and query characters.
- */
-export function safeLocalPath(value: string | null | undefined): string | null {
-  if (!value || value.length > 600) return null;
-  if (!value.startsWith("/") || value.startsWith("//") || value.includes("\\")) return null;
-  if (!/^\/[\w\-./~%?=&+]*$/.test(value)) return null;
-  // Never back to the forms that sent them here.
-  if (/^\/(sign-in|sign-up|sign-out)(\/|\?|$)/.test(value)) return null;
-  return value;
+/** The page where the setup stands, or the root address once it has ended. */
+export function setupPath(view: { step: OnboardingStep | null }): string {
+  return view.step ? onboardingPath(view.step) : "/";
 }
+
+/** Whether an owner's setup that is at `current` may open `step`: its own, or one it passed. */
+export function setupReached(current: OnboardingStep, step: OwnerSetupStep): boolean {
+  if (current === "name") return false;
+  return OWNER_SETUP_STEPS.indexOf(step) <= OWNER_SETUP_STEPS.indexOf(current);
+}
+
+export { safeLocalPath };
 
 export interface DestinationInput {
   next: NextStep;
@@ -38,6 +44,15 @@ export interface DestinationInput {
   requested?: string | null;
   /** The person arrived through an invitation link that is still pending. */
   invitationLink?: boolean;
+}
+
+/** Where a workspace's sign-in rules are met: two-factor, or its single sign-on (spec 49.3). */
+export const SECURE_ACCOUNT_PATH = "/secure-account";
+
+/** That page, with the page to return to when there is one. */
+export function secureAccountPath(requested?: string | null): string {
+  const safe = safeLocalPath(requested ?? null);
+  return safe ? `${SECURE_ACCOUNT_PATH}?next=${encodeURIComponent(safe)}` : SECURE_ACCOUNT_PATH;
 }
 
 export function destinationAfter(input: DestinationInput): string {

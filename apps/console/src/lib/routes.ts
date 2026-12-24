@@ -43,13 +43,15 @@ export const SETTINGS_ENTRIES = [
   { key: "about", label: "About Nearzero", path: "" },
   { key: "domain", label: "Domain", path: "domain" },
   { key: "members", label: "Members & access", path: "members" },
+  { key: "security", label: "Sign-in & security", path: "security" },
+  { key: "audit-log", label: "Audit log", path: "audit-log" },
   { key: "agent-policies", label: "Agent policies", path: "agent-policies" },
   { key: "api-keys", label: "API keys", path: "api-keys" },
   { key: "git-providers", label: "Git providers", path: "git-providers" },
   { key: "router-files", label: "Traefik", path: "router-files" },
   { key: "backups", label: "Backups", path: "backups" },
   { key: "status-page", label: "Status page", path: "status-page" },
-  { key: "channels", label: "Channels", path: "channels" },
+  { key: "channels", label: "Notifications", path: "channels" },
 ] as const;
 export type SettingsKey = (typeof SETTINGS_ENTRIES)[number]["key"];
 
@@ -155,6 +157,11 @@ export function settingsPath(workspace: string, key: SettingsKey = "about"): str
   return dashboardPath(workspace, `settings${entry?.path ? `/${entry.path}` : ""}`);
 }
 
+/** Where single sign-on is set up and changed (spec 49.4). */
+export function ssoSettingsPath(workspace: string): string {
+  return `${settingsPath(workspace, "security")}/single-sign-on`;
+}
+
 export function isProjectSection(value: string | undefined): value is ProjectSection {
   return (PROJECT_SECTIONS as readonly string[]).includes(value ?? "");
 }
@@ -181,6 +188,9 @@ export interface SettingsAudience {
     channels?: boolean;
     /** Settings → Status page: owners and admins (spec 47.3). */
     statusPage?: boolean;
+    /** Settings → Sign-in & security and Audit log: owners and admins (spec 49). */
+    security?: boolean;
+    audit?: boolean;
   };
   /** The person may use at least one Git account (shared, granted, or their own). */
   usesGitAccounts?: boolean;
@@ -212,6 +222,8 @@ export function settingsVisibility(audience: SettingsAudience): Record<SettingsK
       (holds("backups.manage-destinations") || holds("backups.use-destinations")),
     // The workspace's public status page: owners and admins (spec 47.3).
     "status-page": audience.can.statusPage ?? manager,
+    security: audience.can.security ?? manager,
+    "audit-log": audience.can.audit ?? manager,
     channels: audience.can.channels ?? holds("notifications.manage"),
   };
 }

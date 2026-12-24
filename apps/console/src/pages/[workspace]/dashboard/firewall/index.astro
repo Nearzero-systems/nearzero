@@ -1,18 +1,29 @@
 ---
 import FirewallFrame from "../../../../components/firewall/FirewallFrame.astro";
-import Icon from "../../../../components/ui/Icon.astro";
+import Button from "../../../../components/ui/Button.astro";
+import InfoTip from "../../../../components/ui/InfoTip.astro";
 import StatusPill from "../../../../components/ui/StatusPill.astro";
-import { firewallChecks, listText, shortCount } from "../../../../lib/firewall.ts";
+import {
+  firewallProtections,
+  fullCount,
+  listText,
+  NO_EDIT,
+  plural,
+} from "../../../../lib/firewall.ts";
 import { firewallPage } from "../../../../lib/firewall-page.ts";
+import { calendarTime } from "../../../../lib/time.ts";
 
-// Firewall → Overview (spec 37.2, 44.2): how a request is checked on the chosen server, step by
-// step, each check with its switch state and a link to where it is set (and, once the server
-// counts requests, what it stopped). What the firewall saw over time is on Traffic (44.6).
+// Firewall → Overview (spec 37.2, 50.12): what the chosen server's firewall can do, as a list
+// anyone can read. Each protection says what it is for, whether it is on, and has one button to
+// set it (and, once the server counts requests, how many it stopped). Strict mode is the last
+// row, with what it is for. It shows what the server runs, not the unpublished draft; what the
+// firewall saw over time is on Traffic (44.6).
 const page = await firewallPage(Astro, "overview");
 if (page instanceof Response) return page;
 const { state } = page;
+const editable = page.sample || state?.view?.canEdit === true;
 const counts = state?.counts ?? null;
-const checks = state ? firewallChecks(state) : [];
+const protections = state ? firewallProtections(state, editable) : [];
 const rangeText = { "1h": "the last hour", "24h": "the last 24 hours", "7d": "the last 7 days" }[
   page.range
 ];
@@ -21,64 +32,100 @@ const where =
   page.domains.length > 0
     ? `${listText(page.domains)}${page.domainsInWorkspace ? " in this workspace" : ""}`
     : "this server's apps";
+const reached =
+  counts && counts.total > 0
+    ? Math.round(((counts.total - counts.stopped) / counts.total) * 100)
+    : null;
 const stateLabels = { on: "On", off: "Off", always: "Always on" } as const;
+const now = new Date();
+const strictUntil = state?.view?.strictUntil ? new Date(state.view.strictUntil) : null;
+const strictOn = strictUntil !== null && strictUntil > now;
+// Strict mode is the last row, so it counts too.
+const total = protections.length + 1;
+const on = protections.filter((item) => item.state !== "off").length + (strictOn ? 1 : 0);
+const strict = state ? (state.view?.published?.strict ?? state.strict) : null;
 ---
 
 <FirewallFrame page={page}>
-  {page.server && state && (
+  {page.server && state && strict && (
     <div class="nz-body nz-fw-body">
-      <section class="nz-card nz-fw-path" aria-labelledby="nz-fw-path-title">
-        <div class="nz-fw-card-head">
-          <h2 class="nz-fw-card-title" id="nz-fw-path-title">How requests are checked</h2>
-          <p class="nz-dim">
-            Every request to {where} meets these checks in order. The first one that stops it ends
-            it, so the rest never see it.
-            {counts && (
-              <>
-                {" "}The counts are from {rangeText};{" "}
-                <a class="nz-text-link" href={page.href("traffic", { range: page.range === "24h" ? undefined : page.range })}>Traffic</a> has them over time.
-              </>
-            )}
-          </p>
+      <section class="nz-card nz-fw-overview" aria-labelledby="nz-fw-overview-title">
+        <div class="nz-fw-intro">
+          <span class="nz-with-tip">
+            <h2 class="nz-fw-intro-title" id="nz-fw-overview-title">
+              {on} of {total} protections {on === 1 ? "is" : "are"} on
+            </h2>
+            <InfoTip
+              label="About the firewall"
+              size={12}
+              text={`Every request to ${where} is checked here before it reaches an app. Turn on what you need, then publish.`}
+            />
+          </span>
+          {counts && reached !== null && (
+            <a
+              class="nz-text-link"
+              href={page.href("traffic", { range: page.range === "24h" ? undefined : page.range })}
+              title={`In ${rangeText}`}
+            >
+              {reached}% of requests got through
+            </a>
+          )}
         </div>
-        <ol class="nz-fw-checks" aria-label="Checks, in order">
-          {checks.map((check) => (
-            <li class="nz-fw-check" data-state={check.state}>
-              <div class="nz-fw-check-top">
-                <span class="nz-fw-step" aria-hidden="true">{check.step}</span>
-                {check.state !== "end" && (
-                  <StatusPill kind="text" status={check.state === "off" ? "idle" : "ok"} label={stateLabels[check.state]} />
+        <ul class="nz-fw-protections" aria-label="Protections">
+          {protections.map((item) => (
+            <li class="nz-fw-protection" data-protection={item.key} data-state={item.state}>
+              <div class="nz-fw-protection-text nz-with-tip">
+                <h3 class="nz-fw-protection-name">{item.name}</h3>
+                <InfoTip label={`About ${item.name}`} text={item.what} size={12} />
+              </div>
+              <div class="nz-fw-protection-state">
+                <StatusPill kind="text" status={item.state === "off" ? "idle" : "ok"} label={stateLabels[item.state]} />
+                {item.detail && <span class="nz-dim">{item.detail}</span>}
+                {counts && item.state !== "off" && item.stopped !== null && (
+                  <span class="nz-dim">{fullCount(item.stopped)} stopped</span>
                 )}
               </div>
-              <p class="nz-fw-check-name">
-                {check.section ? (
-                  <a class="nz-fw-check-link" href={page.href(check.section)}>{check.name}</a>
-                ) : (
-                  check.name
+              <div class="nz-fw-protection-action">
+                {item.action && (
+                  <Button variant="outline" href={`${page.href(item.action.section)}${item.action.rule ? `#rule-${item.action.rule}` : ""}`} aria-label={`${item.action.label}: ${item.name}`}>
+                    {item.action.label}
+                  </Button>
                 )}
-              </p>
-              <p class="nz-fw-check-sub">{check.sub}</p>
-              {counts && (
-                <p class="nz-fw-check-value">
-                  <strong>{shortCount(check.value)}</strong> <span class="nz-dim">{check.verb}</span>
-                </p>
-              )}
-              {check.step < 6 && <Icon name="chevron-right" class="nz-fw-check-next" />}
+              </div>
             </li>
           ))}
-        </ol>
-        <p class="nz-fw-source">
-          <Icon name="info" />
-          <span>
-            {state.source.kind === "connection"
-              ? "Addresses come from the connection. If a proxy such as Cloudflare sits in front, pick it in "
-              : `Addresses come from the ${state.source.header} header of the proxy in front. Change it in `}
-            <a class="nz-text-link" href={page.href("settings")}>Settings</a>
-            {state.source.kind === "connection" ? " so limits count each visitor, not the proxy." : "."}
+          <li class="nz-fw-protection" data-protection="strict" data-state={strictOn ? "on" : "off"}>
+            <div class="nz-fw-protection-text nz-with-tip">
+              <h3 class="nz-fw-protection-name">Strict mode</h3>
+              <InfoTip
+                label="About Strict mode"
+                size={12}
+                text={`For when someone floods the server. It limits every visitor to ${plural(strict.perSecond, "request", "requests")} a second for a while, then turns itself off.`}
+              />
+            </div>
+            <div class="nz-fw-protection-state">
+              <StatusPill kind="text" status={strictOn ? "ok" : "idle"} label={strictOn ? "On" : "Off"} />
+              {strictOn && strictUntil && <span class="nz-dim">Until {calendarTime(strictUntil, now)}</span>}
+            </div>
+            <div class="nz-fw-protection-action">
+              <Button variant="outline" data-dialog-open="nz-fw-strict" disabled={!editable} title={editable ? undefined : NO_EDIT}>
+                {strictOn ? "Turn off" : "Turn on"}
+              </Button>
+            </div>
+          </li>
+        </ul>
+        <div class="nz-fw-source">
+          <span class="nz-with-tip">
+            <span>Visitors are recognized by {state.source.kind === "connection" ? "their connection" : state.source.kind === "cloudflare" ? "Cloudflare" : "your proxy"}</span>
+            <InfoTip
+              label="About recognizing visitors"
+              size={12}
+              text="Limits and blocked addresses count by the visitor's address. If visitors reach this server through Cloudflare or another proxy, choose it, or everyone counts as one visitor."
+            />
           </span>
-        </p>
+          <Button variant="outline" href={page.href("settings")} aria-label="Change how visitors are recognized">Change</Button>
+        </div>
       </section>
-
     </div>
   )}
 </FirewallFrame>

@@ -19,9 +19,13 @@ import type { ApiSession } from "./stack.ts";
 
 const ROOT = resolve(import.meta.dir, "..", "test-artifacts", "stack");
 
-/** A fresh handoff folder for one stack (no spaces: the control plane's rule). */
+/**
+ * A fresh handoff folder for one stack (no spaces: the control plane's rule), with a name of its
+ * own even when two stacks start in the same millisecond.
+ */
 export async function handoffFolder(label: string): Promise<string> {
-  const folder = join(ROOT, `handoff-${label}-${Date.now().toString(36)}`);
+  const own = `${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}`;
+  const folder = join(ROOT, `handoff-${label}-${own}`);
   await mkdir(folder, { recursive: true });
   return folder;
 }

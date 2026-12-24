@@ -1,14 +1,16 @@
 import { navigate } from "astro:transitions/client";
 import { ApiError, apiErrorFrom, unreachableError } from "../lib/api-error.ts";
+import { secureAccountPath } from "../lib/next-step.ts";
 import { jsonNumber } from "../lib/number-fields.ts";
+import { isSecret } from "./secret-fields.ts";
 import { showToast } from "./toasts.ts";
 
 /**
  * Browser calls to the Nearzero API through the console's /api/v1 proxy, and forms that send
  * themselves there (spec 04 4.6 to 4.8, 19.9). A form opts in with
  *   data-api="PATCH /me"
- * and its named fields become the JSON body: text as strings, `data-json="bool"` checkboxes as
- * true/false, `data-json="list"` checkboxes as arrays of their ticked values, `data-json="number"`
+ * and its named fields become the JSON body: text as strings, `data-json="bool"` checkboxes (and
+ * hidden "true" or "false") as true/false, `data-json="list"` checkboxes as arrays of their ticked values, `data-json="number"`
  * as numbers (empty as null, and text that isn't a number as typed, for the API to refuse:
  * lib/number-fields.ts), and `data-omit-empty` leaves an empty field out. A refusal puts each
  * field's message under that field (dotted paths match `name`) and anything else in the form's
@@ -52,7 +54,15 @@ export async function callApi<T = unknown>(
       parsed = null;
     }
   }
-  if (!response.ok) throw apiErrorFrom(response.status, parsed);
+  if (!response.ok) {
+    const problem = apiErrorFrom(response.status, parsed);
+    // The workspace started asking for two-factor or single sign-on while this page was open
+    // (spec 49.3): go and do it, then come back here.
+    if (problem.code === "sign_in_step_required") {
+      location.assign(secureAccountPath(location.pathname + location.search));
+    }
+    throw problem;
+  }
   document.dispatchEvent(new CustomEvent("nz:changed"));
   return parsed as T;
 }
@@ -216,11 +226,12 @@ export function formBody(form: HTMLFormElement): Record<string, unknown> {
     }
     if (field instanceof HTMLInputElement && field.type === "file") continue;
     const value =
-      field instanceof HTMLInputElement && field.type === "password"
-        ? field.value
-        : field.value.trim();
+      // As typed: a space at either end can be part of a password.
+      isSecret(field) ? field.value : field.value.trim();
     if (value === "" && field.dataset.omitEmpty !== undefined) continue;
-    if (kind === "number") {
+    if (kind === "bool") {
+      setPath(body, field.name, value === "true");
+    } else if (kind === "number") {
       const unreadable = field instanceof HTMLInputElement && field.validity.badInput;
       setPath(body, field.name, jsonNumber(value, unreadable));
     } else setPath(body, field.name, value);

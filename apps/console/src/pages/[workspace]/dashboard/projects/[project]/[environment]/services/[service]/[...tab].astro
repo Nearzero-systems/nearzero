@@ -180,6 +180,7 @@ const title = tab === "overview" ? service.name : `${SERVICE_TAB_LABELS[tab]} ·
         service={service}
         view={previews}
         workspace={slug}
+        sourceHref={`${servicePath(slug, project.id, environment.id, service.id)}#nz-source-fold-${service.id}`}
         variablesHref={servicePath(slug, project.id, environment.id, service.id, "variables")}
         variables={variableNames}
       />

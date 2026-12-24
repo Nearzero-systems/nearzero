@@ -16,6 +16,7 @@ import CopyButton from "../ui/CopyButton.astro";
 import Dialog from "../ui/Dialog.astro";
 import Field from "../ui/Field.astro";
 import FormError from "../ui/FormError.astro";
+import LabelTip from "../ui/LabelTip.astro";
 import Switch from "../ui/Switch.astro";
 
 /**
@@ -42,7 +43,7 @@ const returnValue = returnTo ?? "";
 <Dialog
   id="nz-git-connect-github"
   title="Connect GitHub"
-  description="Nearzero creates a private GitHub App on your account or organization, then you install it."
+  info="Nearzero creates a private GitHub App on your account or organization, then you install it."
   openOnLoad={openKind === "github"}
 >
   <form class="nz-form" data-git-github-connect data-scripted novalidate>
@@ -50,12 +51,11 @@ const returnValue = returnTo ?? "";
     {
       base ? (
         <div class="nz-stack-sm">
-          <span class="nz-label">Callback address</span>
+          <LabelTip label="Callback address" hint="GitHub sends people and push events back to the console here." />
           <div class="nz-git-callback">
             <code class="nz-code">{base}</code>
             <CopyButton text={base} what="callback address" />
           </div>
-          <p class="nz-hint">GitHub sends people and push events back to the console here.</p>
         </div>
       ) : (
         <p class="nz-inline-note nz-warn-note" data-git-no-https>
@@ -116,7 +116,7 @@ const returnValue = returnTo ?? "";
         <Dialog
           id={`nz-git-connect-${kind}`}
           title={`Connect ${label}`}
-          description={`Create an OAuth application in ${label} with the redirect URI below, then paste its ID and secret.`}
+          info={`Create an OAuth application in ${label} with the redirect URI below, then paste its ID and secret.`}
           openOnLoad={openKind === kind}
           wide
         >
@@ -153,7 +153,7 @@ const returnValue = returnTo ?? "";
               <Field id={`nz-git-${kind}-filter`} name={ids.filter} label={labels.filter} placeholder="Optional" autocomplete="off" spellcheck="false" hint={filterHint} />
             </div>
             <div class="nz-stack-sm" data-git-oauth-fields>
-              <span class="nz-label">Redirect URI</span>
+              <LabelTip label="Redirect URI" hint={`Paste it into the application in ${label}${gitlab ? " and give it the api and read_user scopes" : ""}.`} />
               {redirect ? (
                 <div class="nz-git-callback">
                   <code class="nz-code">{redirect}</code>
@@ -162,7 +162,6 @@ const returnValue = returnTo ?? "";
               ) : (
                 <p class="nz-inline-note nz-warn-note">This server has no console address yet, so there is no redirect URI. Set it in Settings → Domain, or connect with an access token.</p>
               )}
-              <p class="nz-hint">Paste it into the application in {label}{gitlab ? " and give it the api and read_user scopes" : ""}.</p>
               <div class="nz-form-grid-2">
                 <Field id={`nz-git-${kind}-id`} name={ids.id} label={labels.id} autocomplete="off" spellcheck="false" />
                 <Field id={`nz-git-${kind}-secret`} name={ids.secret} label={labels.secret} type="password" autocomplete="off" data-1p-ignore />
@@ -228,7 +227,7 @@ const returnValue = returnTo ?? "";
 <Dialog
   id="nz-git-connect-bitbucket"
   title="Connect Bitbucket"
-  description="Connect with an Atlassian API token. It needs read access to repositories and, for automatic push deploys, webhook access."
+  info="Connect with an Atlassian API token. It needs read access to repositories and, for automatic push deploys, webhook access."
   openOnLoad={openKind === "bitbucket"}
   wide
 >
@@ -272,8 +271,7 @@ const returnValue = returnTo ?? "";
 <Dialog id="nz-git-edit-github" title="Edit GitHub provider">
   <form class="nz-form" data-api="PATCH /git-providers/{providerId}" data-api-then="none" data-git-edit-form="github" data-validate novalidate>
     <input type="hidden" name="providerId" />
-    <Field id="nz-git-edit-github-name" name="name" label="Name" maxlength={100} data-required="Enter a name for this provider." hint="The app's name on GitHub doesn't change." />
-    <p class="nz-hint">Its key and webhook secret came from GitHub when the app was created: Configured.</p>
+    <Field id="nz-git-edit-github-name" name="name" label="Name" maxlength={100} data-required="Enter a name for this provider." hint="The app's name on GitHub doesn't change. Its key and webhook secret came from GitHub when the app was created." />
     <p class="nz-inline-note" data-git-test-result hidden></p>
     <FormError />
     <div class="nz-dialog-foot">

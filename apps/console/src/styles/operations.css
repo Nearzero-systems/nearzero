@@ -830,13 +830,6 @@
     margin: 8px 12px 0;
   }
 
-  /* On a tab whose content is narrower than the page (the Variables card), the banner takes
-     that content's width and left edge, so their edges line up (spec 32.28a). It sits 12px in,
-     as the content does inside the body's padding. Other tabs' content runs the page's width. */
-  .nz-page:has(> .nz-service-body > .nz-vars-card) > .nz-pending {
-    max-width: var(--nz-narrow-w);
-  }
-
   /* ---------- Versions kept for rollback (spec 33.2) ----------
      A settings row like the switches above it: the label and its description at the left, the
      number and Save at the right (wrapping under them on phones), then the field's error and
@@ -1209,17 +1202,71 @@
     font-size: 11px;
   }
 
-  .nz-edit-row--mount {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 24px;
-    align-items: start;
-    gap: 6px;
-    padding: 6px 0;
-    border-top: 1px solid var(--nz-line);
+  .nz-edit-rows:not(:has(*)),
+  .nz-edit-head[hidden],
+  .nz-rows-none[hidden],
+  .nz-rows-foot[hidden] {
+    display: none;
   }
 
-  .nz-edit-rows > .nz-edit-row--mount:first-child {
-    border-top: 0;
+  .nz-edit-head--mounts,
+  .nz-edit-row--mount {
+    display: grid;
+    grid-template-columns: 10rem minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.8fr) 24px;
+    align-items: start;
+    gap: 6px;
+  }
+
+  .nz-edit-row--mount > .nz-badge {
+    justify-self: start;
+    align-self: center;
+  }
+
+  .nz-edit-row--mount > .nz-check {
+    align-self: center;
+  }
+
+  /* Each field keeps its column whatever the mount's type, under its name in the head. */
+  @media (min-width: 640px) {
+    .nz-edit-row--mount > * {
+      grid-row: 1;
+    }
+
+    .nz-edit-row--mount > [name="containerPath"] {
+      grid-column: 3;
+    }
+
+    .nz-edit-row--mount > .nz-check,
+    .nz-edit-row--mount > [name="content"] {
+      grid-column: 4;
+    }
+
+    .nz-edit-row--mount > :last-child {
+      grid-column: 5;
+    }
+  }
+
+  /* With no rows: what they are for and the button that adds the first (spec 50.9). */
+  .nz-panel-empty.nz-rows-none {
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  /* Under the rows: Add at the left, when changes apply, and Save once something changed. */
+  .nz-rows-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+  }
+
+  .nz-rows-foot > [data-rows-save] {
+    margin-left: auto;
+  }
+
+  .nz-rows-foot > [hidden] {
+    display: none;
   }
 
   .nz-edit-row [hidden] {
@@ -1330,16 +1377,6 @@
 
   /* ---------- Domains page (spec 10.3, 21.10) ---------- */
   /* A taller title strip with the description under the title, 16px in. */
-  .nz-strip.nz-domains-head {
-    align-items: flex-start;
-    min-height: 66px;
-    padding: 12px 16px;
-  }
-
-  .nz-domains-head .nz-strip-desc {
-    margin-top: 2px;
-  }
-
   .nz-domains-body {
     display: flex;
     flex-direction: column;
@@ -1711,41 +1748,9 @@
     }
 
     /* The buttons stay beside the title (spec 21.15); the description runs under both. */
-    .nz-strip.nz-domains-head {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      align-items: center;
-      gap: 4px 8px;
-    }
-
-    .nz-domains-head > .min-w-0 {
-      display: contents;
-    }
-
-    .nz-domains-head .nz-title {
-      grid-column: 1;
-      grid-row: 1;
-      min-width: 0;
-    }
-
-    .nz-domains-head .nz-page-actions {
-      grid-column: 2;
-      grid-row: 1;
-    }
-
-    .nz-domains-head .nz-strip-desc {
-      grid-column: 1 / -1;
-      grid-row: 2;
-      margin-top: 0;
-    }
   }
 
   /* ---------- Settings → Domain (spec 32.5): the console's own address ---------- */
-  .nz-console-domain-intro {
-    max-width: 52rem;
-    margin-bottom: 16px;
-  }
-
   .nz-console-domain .nz-about-card + .nz-about-card {
     margin-top: 16px;
   }
@@ -2060,13 +2065,6 @@
     line-height: 18px;
     font-weight: 600;
     color: var(--nz-text);
-  }
-
-  .nz-addr-foot {
-    margin: 0;
-    padding: 12px 16px;
-    font-size: 12px;
-    line-height: 18px;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -2617,7 +2615,7 @@
   .nz-router-file-text {
     width: 100%;
     min-height: 22rem;
-    resize: vertical;
+    resize: none;
     overflow: auto;
   }
 
@@ -2662,6 +2660,12 @@
 
     .nz-edit-row--mount {
       grid-template-columns: minmax(0, 1fr) 24px;
+    }
+
+    .nz-edit-row--mount + .nz-edit-row--mount {
+      margin-top: 6px;
+      padding-top: 12px;
+      border-top: 1px solid var(--nz-line);
     }
 
     .nz-edit-row--mount > :not(:last-child) {

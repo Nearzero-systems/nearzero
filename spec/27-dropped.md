@@ -31,7 +31,7 @@ Things that exist in today's code but that people can't use through the console,
 - **Hidden dialogs on the Servers page**: web server settings, Docker containers, Cluster nodes, Tasks; never opened.
 - **Server alerts with thresholds set only by API**: replaced by the monitoring settings screen in [14](14-monitoring.md).
 - **Managed (hosted-edition) Git connections**: refused in the community edition.
-- **Billing, SSO, audit log viewer, white-labeling**: switched off in the community edition with no screens.
+- **Billing, SSO, audit log viewer, white-labeling**: switched off in the community edition with no screens. (Single sign-on and an audit log page were built anew on 2026-12-24: [49](49-company-sign-in-audit-and-guided-setup.md).)
 - **The update check**: a stub that always says "no update" (decision D4 decides whether 1.0 implements it).
 - **Telemetry**: proposed and declined; none.
 - **Shared edge for the platform domain** (an install setting that sent other servers' apps through the host's router): per-server hostnames replace it.

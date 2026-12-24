@@ -13,6 +13,8 @@ import Dialog from "../ui/Dialog.astro";
 import Field from "../ui/Field.astro";
 import FormError from "../ui/FormError.astro";
 import Icon from "../ui/Icon.astro";
+import InfoTip from "../ui/InfoTip.astro";
+import SecretEye from "../ui/SecretEye.astro";
 import Switch from "../ui/Switch.astro";
 
 /**
@@ -42,7 +44,7 @@ function groups(fields: ChannelField[]): { own: boolean; fields: ChannelField[] 
 }
 ---
 
-<Dialog id="nz-channel" title="Add notification" wide class="nz-channel-dialog">
+<Dialog id="nz-channel" title="Add channel" wide class="nz-channel-dialog">
   <form class="nz-form" novalidate data-scripted data-channel-form>
     <input type="hidden" name="id" value="" />
     <div class="nz-inline-note nz-channel-person" data-channel-person hidden></div>
@@ -108,10 +110,10 @@ function groups(fields: ChannelField[]): { own: boolean; fields: ChannelField[] 
       <legend class="nz-label">Events</legend>
       {events.map((event) => (
         <label class="nz-check-row">
-          <input type="checkbox" name="events" value={event} data-json="list" />
-          <span>
+          <input type="checkbox" name="events" value={event} aria-label={NOTIFICATION_EVENT_INFO[event].label} data-json="list" />
+          <span class="nz-with-tip">
             <span class="nz-switch-label">{NOTIFICATION_EVENT_INFO[event].label}</span>
-            <span class="nz-switch-desc nz-dim">{NOTIFICATION_EVENT_INFO[event].hint}</span>
+            <InfoTip label={`About ${NOTIFICATION_EVENT_INFO[event].label}`} text={NOTIFICATION_EVENT_INFO[event].hint} size={12} />
           </span>
         </label>
       ))}
@@ -160,7 +162,10 @@ function groups(fields: ChannelField[]): { own: boolean; fields: ChannelField[] 
 <template id="nz-header-row">
   <div class="nz-header-row">
     <input class="nz-input" data-header-name placeholder="Header" aria-label="Header name" autocomplete="off" spellcheck="false" />
-    <input class="nz-input" data-header-value type="password" placeholder="Value" aria-label="Header value" autocomplete="off" />
+    <span class="nz-secret">
+      <input class="nz-input" data-header-value type="password" placeholder="Value" aria-label="Header value" autocomplete="off" />
+      <SecretEye />
+    </span>
     <button type="button" class="nz-btn nz-btn--icon" data-header-remove aria-label="Remove header" title="Remove header">×</button>
   </div>
 </template>

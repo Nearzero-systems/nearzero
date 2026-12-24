@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { CAPABILITIES, CAPABILITY_KEYS } from "@nearzero/shared";
-import { $ } from "bun";
+import { $, SQL } from "bun";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
 import { connectFakeHost, type FakeHost, handoffFolder } from "../test-support/fake-runner-link.ts";
 import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
@@ -257,6 +257,14 @@ async function phoneProblems(page: Page, root: string): Promise<string[]> {
   }, root);
 }
 
+/** Puts the owner back at one step of the setup, which the console never does once it has ended. */
+async function backInSetup(step: string): Promise<void> {
+  const db = new SQL(stack.env.DATABASE_URL as string, { max: 1 });
+  await db`update person set onboarding_step = ${step}, onboarding_completed_at = null
+    where email = ${OWNER.email}`;
+  await db.close();
+}
+
 beforeAll(async () => {
   await mkdir(SHOTS, { recursive: true });
   if (process.env.E2E_CONSOLE !== "dev" && process.env.E2E_SKIP_BUILD !== "1") {
@@ -286,7 +294,7 @@ beforeAll(async () => {
     workspaceName: "Acme",
   });
   expect(named.workspace.slug).toBe("acme");
-  await owner.call("POST", "/onboarding/skip-invitations");
+  await owner.call("POST", "/onboarding/finish");
   await owner.call("POST", "/workspace/policies", {
     name: "Developers",
     capabilities: ["projects.create", "services.create"],
@@ -476,26 +484,27 @@ describe("Add user with policies (spec 32.6)", () => {
       const dialog = page.locator("#nz-add-user");
       await dialog.getByRole("radio", { name: "Set a password" }).check();
       const input = dialog.locator("#nz-add-user-password");
-      const show = dialog.locator("[data-password-show]");
+      // The eye is there once something is typed (spec 50.2).
+      const show = dialog.locator("[data-secret-eye]");
+      expect(await show.isVisible()).toBe(false);
       const state = async () => ({
         type: await input.getAttribute("type"),
-        label: (await show.textContent())?.trim(),
-        pressed: await show.getAttribute("aria-pressed"),
+        label: await show.getAttribute("aria-label"),
       });
       await input.fill("a long password 1");
       await show.click();
-      expect(await state()).toEqual({ type: "text", label: "Hide", pressed: "true" });
+      expect(await state()).toEqual({ type: "text", label: "Hide password" });
       await show.click();
-      expect(await state()).toEqual({ type: "password", label: "Show", pressed: "false" });
+      expect(await state()).toEqual({ type: "password", label: "Show password" });
       // Generate shows what it made, and the button says so.
       await dialog.getByRole("button", { name: "Generate" }).click();
-      expect(await state()).toEqual({ type: "text", label: "Hide", pressed: "true" });
+      expect(await state()).toEqual({ type: "text", label: "Hide password" });
       // Opened again, the password is hidden and the button says Show.
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "hidden" });
       await openAddUser(page);
       await dialog.getByRole("radio", { name: "Set a password" }).check();
-      expect(await state()).toEqual({ type: "password", label: "Show", pressed: "false" });
+      expect(await state()).toEqual({ type: "password", label: "Show password" });
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "hidden" });
 
@@ -585,8 +594,9 @@ describe("Resend in API keys (spec 32.7)", () => {
     const card = page.locator('[data-key-card="email"]');
     expect(await card.locator(".nz-key-title").textContent()).toBe("Resend");
     expect(await card.textContent()).toContain(
-      "Sends this workspace's invitation and notification email. Get a key at resend.com.",
+      "Sends this workspace's invitation and notification email.",
     );
+    expect(await card.textContent()).toContain("Get a key at resend.com");
     await card.getByText("Not added", { exact: true }).waitFor();
     // Who may edit it is Members' own rule: owners and admins.
     await card.locator("#nz-key-input-email").fill(RESEND_KEY);
@@ -750,7 +760,11 @@ describe("Settings → Domain and About Nearzero (spec 32.5)", () => {
     expect(await page.locator("#nz-public-email").inputValue()).toBe("ops@acme.test");
     expect(await page.getByRole("button", { name: "Remove", exact: true }).count()).toBe(0);
 
-    // Onboarding's address step: a mistyped hostname is corrected where it was typed.
+    // The setup's address step, for an owner who got that far (it doesn't open once the setup has
+    // ended, spec 49.9): a mistyped hostname is corrected where it was typed.
+    await page.goto(`${stack.consoleUrl}/onboarding/address`);
+    await page.waitForURL(/\/acme\/dashboard\/agent$/);
+    await backInSetup("address");
     await page.goto(`${stack.consoleUrl}/onboarding/address`, { waitUntil: "networkidle" });
     await page.locator("#nz-public-host").fill("consle.acme.test");
     await page.getByRole("button", { name: "Save and request HTTPS" }).click();
@@ -774,6 +788,12 @@ describe("Settings → Domain and About Nearzero (spec 32.5)", () => {
         (host?.runner.routes.get(key) as { hostnames: string[] } | undefined)?.hostnames,
       ).toEqual(["console.acme.test"]);
     }
+    // It doesn't have to be live before the setup moves on; the last page says where it stands.
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("button", { name: "Continue while it's checked" }).click();
+    await page.waitForURL(/\/onboarding\/ready$/);
+    expect(await page.locator(".nz-setup-list").textContent()).toContain("console.acme.test");
+    await owner.call("POST", "/onboarding/finish");
     await owner.call("DELETE", "/about/public-domain");
     expect(host?.runner.routes.has("nearzero-console")).toBe(false);
     // Saved again for the phone width checks below, which show its record.

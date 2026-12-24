@@ -2,6 +2,7 @@ import type { AstroCookies } from "astro";
 import { ApiError } from "../api-error.ts";
 import type { ComposeOverview } from "../compose-rules.ts";
 import { ControlClient } from "../control-client.ts";
+import { peerOf } from "../peer.ts";
 
 /**
  * The Compose page's own reads (spec 07 7.2; docs/api/compose.md). The page loads the stack's
@@ -14,14 +15,6 @@ interface Host {
   request: Request;
   url: URL;
   clientAddress?: string;
-}
-
-function peerOf(host: Host): string | undefined {
-  try {
-    return host.clientAddress;
-  } catch {
-    return undefined;
-  }
 }
 
 /** The stack's summary, or null when it can't be read just now (the page still renders). */

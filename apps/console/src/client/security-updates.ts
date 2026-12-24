@@ -87,7 +87,7 @@ export function renderUpdates(
     toggle.checked = view?.automatic ?? true;
     toggle.disabled = !view || !context?.canManage;
   }
-  const description = q(group, "[data-updates-controls] .nz-switch-desc");
+  const description = q(group, "[data-updates-controls] [data-infotip-bubble]");
   if (description)
     description.textContent = SECURITY_UPDATES_TEXT.description(check?.system ?? null);
 

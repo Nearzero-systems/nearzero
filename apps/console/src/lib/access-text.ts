@@ -93,11 +93,11 @@ export function fromLabel(names: readonly string[]): string {
   return `From ${list.slice(0, 2).join(", ")} and ${list.length - 2} more`;
 }
 
-/** The note under a member's role: "Everything", their policies, or what's granted directly. */
+/** What a member's role opens to: everything, their policies, or what's granted directly. */
 export function accessNote(member: Pick<Member, "role" | "access">): string {
-  if (member.role !== "member" || member.access.everything) return "Everything";
+  if (member.role !== "member" || member.access.everything) return "Reaches everything";
   const names = member.access.policies.map((policy) => policy.name);
-  if (names.length === 0) return "Only what's granted to them";
+  if (names.length === 0) return "Reaches only what's granted to them";
   return member.access.direct ? `${joinNames(names)}, and direct grants` : joinNames(names);
 }
 

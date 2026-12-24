@@ -115,7 +115,7 @@ beforeAll(async () => {
   await stack.createOwner(OWNER.email, OWNER.password);
   owner = await ApiSession.signIn(stack.consoleUrl, OWNER.email, OWNER.password);
   await owner.call("POST", "/onboarding/workspace", { name: "Ana Ortiz", workspaceName: "Acme" });
-  await owner.call("POST", "/onboarding/skip-invitations");
+  await owner.call("POST", "/onboarding/finish");
   workspace = (await owner.call<{ workspace: { slug: string } }>("GET", "/workspace")).workspace
     .slug;
   const pair = await owner.call<{ publicKey: string; privateKey: string }>(

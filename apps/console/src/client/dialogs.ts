@@ -142,7 +142,10 @@ export function openDialog(dialog: HTMLDialogElement, opener?: Element | null): 
   dialog.showModal();
   const first =
     dialog.querySelector<HTMLElement>("[autofocus]") ??
-    tabbables(dialog).find((element) => !element.matches("[data-dialog-close]")) ??
+    // Never an ⓘ: focus would open its bubble over the form (spec 50.16).
+    tabbables(dialog).find(
+      (element) => !element.matches("[data-dialog-close], [data-infotip-button]"),
+    ) ??
     tabbables(dialog)[0];
   focusOnOpen(first);
 }

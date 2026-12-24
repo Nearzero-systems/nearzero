@@ -193,7 +193,7 @@ describe("dry run", () => {
       expect.arrayContaining([
         'Workspace Acme: the Agent policy "Teleport servers" isn\'t in 1.0, so it was left out.',
         "Service web: Replica counts aren't in Nearzero 1.0, so it runs one container.",
-        "Service worker: building on the Nearzero host for another server isn't in 1.0 (spec 27), so it builds on its own server.",
+        "Service worker: building on the Nearzero host for another server isn't in 1.0, so it builds on its own server.",
         "Service worker: Build arguments aren't in Nearzero 1.0; its variables are available while it builds instead.",
         "Service worker: Custom commands aren't in Nearzero 1.0, so it starts with its Start command or its image's own.",
         'Service monitoring: "randomizeNames" isn\'t in 1.0; its containers are named <app name>-<service> on the private network.',
@@ -201,7 +201,7 @@ describe("dry run", () => {
         'Access policy Deployers: the capability "Manage container registries" isn\'t in 1.0, so it was left out.',
         'Notification channel Deploys: the event "Nearzero backup" isn\'t in 1.0, so it was left out.',
         "Hostname api.apps.example.com: rewriting the path to the app isn't in 1.0, so requests reach it with the path they came with.",
-        "bob@example.com also signed in with GitHub. 1.0 signs in with email and password (spec 27), so they use their password.",
+        "bob@example.com also signed in with GitHub. 1.0 signs in with email and password, so they use their password.",
         "web: Its health check isn't carried (29a.7).",
         "Side Projects was allowed on the 0.1.x host. Nothing new deploys on the Nearzero host, so that wasn't carried over.",
       ]),

@@ -115,10 +115,10 @@ describe("policy cards and access notes (spec 04 4.7)", () => {
   test("the note under a role", () => {
     const access = { everything: false, policies: [], direct: false };
     expect(accessNote({ role: "owner", access: { ...access, everything: true } })).toBe(
-      "Everything",
+      "Reaches everything",
     );
-    expect(accessNote({ role: "admin", access })).toBe("Everything");
-    expect(accessNote({ role: "member", access })).toBe("Only what's granted to them");
+    expect(accessNote({ role: "admin", access })).toBe("Reaches everything");
+    expect(accessNote({ role: "member", access })).toBe("Reaches only what's granted to them");
     expect(
       accessNote({ role: "member", access: { ...access, policies: [{ id: "1", name: "Dev" }] } }),
     ).toBe("Dev");
@@ -558,7 +558,7 @@ describe("the hidden settings entries (spec 18.1)", () => {
     expect(shown(visible)).toEqual(["about"]);
   });
 
-  test("an owner who administers the install sees all ten, Domain second (spec 32.5, 48.3)", () => {
+  test("an owner who administers the install sees every entry, Domain second (spec 32.5, 48.3, 49.2)", () => {
     const visible = settingsVisibility({
       role: "owner",
       isInstanceAdmin: true,
@@ -566,11 +566,13 @@ describe("the hidden settings entries (spec 18.1)", () => {
       can: all,
     });
     expect(Object.values(visible).every(Boolean)).toBe(true);
-    expect(Object.keys(visible)).toHaveLength(10);
-    expect(SETTINGS_ENTRIES.map((entry) => entry.label).slice(0, 3)).toEqual([
+    expect(Object.keys(visible)).toHaveLength(SETTINGS_ENTRIES.length);
+    expect(SETTINGS_ENTRIES.map((entry) => entry.label).slice(0, 5)).toEqual([
       "About Nearzero",
       "Domain",
       "Members & access",
+      "Sign-in & security",
+      "Audit log",
     ]);
     expect(settingsPath("acme", "domain")).toBe("/acme/dashboard/settings/domain");
   });
@@ -600,6 +602,14 @@ describe("the hidden settings entries (spec 18.1)", () => {
       can: { ...can, statusPage: true },
     });
     expect(allowed["status-page"]).toBe(true);
+  });
+
+  test("sign-in, security and the audit log are for owners and admins (spec 49.2, 49.7)", () => {
+    const base = { isInstanceAdmin: false, capabilities: [] };
+    const admin = settingsVisibility({ ...base, role: "admin", can: all });
+    expect([admin.security, admin["audit-log"]]).toEqual([true, true]);
+    const member = settingsVisibility({ ...base, role: "member", can });
+    expect([member.security, member["audit-log"]]).toEqual([false, false]);
   });
 
   test("Domain is for instance administrators only, whatever their role here (spec 32.5)", () => {

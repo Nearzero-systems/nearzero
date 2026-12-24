@@ -61,7 +61,7 @@ export async function startAgentStack(options: {
       name: "Maya Lopez",
       workspaceName: "Acme",
     });
-    await owner.call("POST", "/onboarding/skip-invitations");
+    await owner.call("POST", "/onboarding/finish");
     const { workspace } = await owner.call<{ workspace: { slug: string } }>("GET", "/workspace");
     await owner.call("PUT", "/workspace/keys/model", { key: "sk-or-v1-fake-test-key-0123456789" });
     const project = await owner.call<{ project: { id: string }; environmentId: string }>(

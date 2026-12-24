@@ -6,6 +6,7 @@ import {
 } from "@nearzero/shared/browser";
 import {
   type ClipboardEvent,
+  type ComponentProps,
   type KeyboardEvent,
   useEffect,
   useId,
@@ -42,6 +43,32 @@ import { browserCopyEnvironment, copyText } from "../../lib/copy-text.ts";
 import { shellTokens } from "../../lib/shell-tokens.ts";
 import { Icon, useAgent, useStore, workspacePath } from "./context.tsx";
 import { usePresence } from "./motion.tsx";
+
+/** A key field with the eye that shows what was typed; client/secret-fields.ts works the eye. */
+function SecretInput(props: Omit<ComponentProps<"input">, "type" | "className">) {
+  return (
+    <span className="nz-secret">
+      <input
+        autoComplete="off"
+        {...props}
+        className="nz-input"
+        type="password"
+        placeholder={props.placeholder || " "}
+      />
+      <button
+        type="button"
+        className="nz-secret-eye"
+        data-secret-eye=""
+        data-what="what you typed"
+        aria-label="Show what you typed"
+        title="Show what you typed"
+      >
+        <Icon name="eye" />
+        <Icon name="eye-off" />
+      </button>
+    </span>
+  );
+}
 
 /**
  * The secure forms and pickers inside the chat (spec 19.8). Values typed here go straight to
@@ -237,14 +264,16 @@ function VariablesForm({ turn, part, form }: FormProps<"variables">) {
         >
           Add a variable
         </button>
-        <button
-          type="button"
-          className="nz-btn nz-btn--ghost"
-          onClick={() => setShow((value) => !value)}
-          aria-pressed={show}
-        >
-          {show ? "Hide values" : "Show values"}
-        </button>
+        {rows.some((row) => row.value !== "") && (
+          <button
+            type="button"
+            className="nz-btn nz-btn--ghost"
+            onClick={() => setShow((value) => !value)}
+            aria-pressed={show}
+          >
+            {show ? "Hide values" : "Show values"}
+          </button>
+        )}
         <span className="nz-chatvar-counter" aria-live="polite">
           {counterText(rows)}
         </span>
@@ -611,6 +640,7 @@ function TaskScriptForm({ turn, part, form }: FormProps<"task_script">) {
 // ---- Model and research keys
 
 function ModelKeyForm({ turn, part, form }: FormProps<"model_key">) {
+  const keyId = useId();
   const answer = useAnswer(turn, part);
   const workspace = useAgent((state) => state.workspace);
   // The provider that refused its key first; else OpenRouter, which runs every model.
@@ -681,17 +711,17 @@ function ModelKeyForm({ turn, part, form }: FormProps<"model_key">) {
         </a>
         .
       </p>
-      <label className="nz-chatform-field">
-        <span className="nz-label">{info.name} API key</span>
-        <input
-          className="nz-input"
-          type="password"
-          autoComplete="off"
+      <div className="nz-chatform-field">
+        <label className="nz-label" htmlFor={keyId}>
+          {info.name} API key
+        </label>
+        <SecretInput
+          id={keyId}
           placeholder={info.placeholder}
           value={key}
           onChange={(event) => setKey(event.target.value)}
         />
-      </label>
+      </div>
       <FormError message={error} />
       <div className="nz-chatform-actions">
         <button type="submit" className="nz-btn nz-btn--primary" disabled={busy}>
@@ -732,10 +762,7 @@ export function ResearchKeyFields({
         else setKey("");
       }}
     >
-      <input
-        className="nz-input"
-        type="password"
-        autoComplete="off"
+      <SecretInput
         aria-label="Firecrawl API key"
         placeholder="fc-…"
         value={key}

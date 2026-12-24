@@ -1073,7 +1073,22 @@ function readSettings(
   };
 }
 
+/** Overview's "Set up" opens Rules at `#rule-<id>`: that rule is in view, marked, with focus. */
+function showLinkedRule(): void {
+  const id = /^#rule-(.+)$/.exec(location.hash)?.[1];
+  if (!id) return;
+  const name = document.querySelector<HTMLElement>(
+    `[data-fw-rules] [data-fw-edit="${CSS.escape(decodeURIComponent(id))}"]`,
+  );
+  const row = name?.closest<HTMLElement>(".nz-fw-rule");
+  if (!row) return;
+  row.setAttribute("data-found", "");
+  row.scrollIntoView({ block: "nearest" });
+  row.querySelector<HTMLElement>("input:not([disabled]), button")?.focus({ preventScroll: true });
+}
+
 export function initFirewall(): void {
+  document.addEventListener("astro:page-load", showLinkedRule);
   document.addEventListener("click", onClick);
   document.addEventListener("keydown", onKeydown);
   document.addEventListener("change", onChange);

@@ -1,13 +1,12 @@
 ---
 import type { ServiceDetail, ServiceVariablesView } from "../../lib/data/index.ts";
-import Button from "../ui/Button.astro";
 import VariablesPanel from "../variables/VariablesPanel.astro";
 
 /**
- * A service's Variables tab (spec 05 5.5, 21.10; a section on the Compose page): one card, at
- * most about 890px wide, with Show values at the top; its own variables with Edit, a hairline,
- * then the environment's shared ones, read-only, with "(its own wins)" where the service
- * overrides one and "Edit shared" beside their title.
+ * A service's Variables tab (spec 05 5.5, 50.8; a section on the Compose page): its own variables
+ * as one card, then the environment's shared ones as another, read-only, with "(its own wins)"
+ * where the service overrides one and "Edit shared" to change them. One Show values, on the
+ * first card that has any, covers both.
  */
 interface Props {
   service: ServiceDetail;
@@ -36,12 +35,10 @@ const sharedMasked = shared
   : null;
 const ownId = `nz-own-variables-${service.id}`;
 const sharedId = `nz-shared-of-${service.id}`;
-// "Show values" on the card reveals its own values, and the shared ones for people who may
-// edit them.
-const revealIds = [
-  ...(variables.own.unreadable ? [] : [ownId]),
-  ...(sharedMasked && variables.can.editShared ? [sharedId] : []),
-];
+// One "Show values" reveals its own values, and the shared ones for people who may edit them.
+const ownHas = variables.own.count > 0 && !variables.own.unreadable;
+const sharedHas = Boolean(sharedMasked && sharedMasked.count > 0 && variables.can.editShared);
+const revealIds = [...(ownHas ? [ownId] : []), ...(sharedHas ? [sharedId] : [])];
 const overridden = shared
   ? shared.variables
       .filter((variable) => variable.overridden || ownNames.has(variable.name))
@@ -49,30 +46,17 @@ const overridden = shared
   : [];
 ---
 
-<section class="nz-card nz-vars-card" aria-labelledby={`nz-vars-card-${service.id}`}>
-  <div class="nz-vars-card-head">
-    <div class="min-w-0">
-      <h2 class="nz-subtitle" id={`nz-vars-card-${service.id}`}>Variables</h2>
-      <p class="nz-dim">
-        Only for {service.name} in {env}. The same service in another environment has its own.
-      </p>
-    </div>
-    {
-      revealIds.length > 0 && (
-        <Button variant="outline" data-vars-reveal data-vars-for={revealIds.join(" ")} aria-pressed="false">
-          <span data-vars-reveal-label>Show values</span>
-        </Button>
-      )
-    }
-  </div>
+<div class="nz-vars-card">
   <VariablesPanel
     id={ownId}
-    title="Its own"
+    title="Variables"
+    description={`What ${service.name} reads when it starts, like a database address or an API key. Only for ${service.name} in ${env}.`}
     apiPath={`/services/${service.id}/variables`}
     variables={variables.own}
     canEdit={variables.can.edit}
-    emptyTitle="No variables of its own yet."
-    variant="inline"
+    emptyTitle="No variables yet"
+    emptyText="Add them one at a time, or paste a whole .env file."
+    reveals={ownHas ? revealIds : []}
     serviceId={service.id}
     canDeploy={service.can.deploy}
   />
@@ -80,19 +64,23 @@ const overridden = shared
     sharedMasked ? (
       <VariablesPanel
         id={sharedId}
-        title={`Shared in ${env}`}
+        title="Shared variables"
+        description={`Every service in ${env} gets these. If ${service.name} has one with the same name, its own value is used.`}
         apiPath={`/environments/${variables.environment.id}/variables`}
         variables={sharedMasked}
         canEdit={false}
         readOnly
         overridden={overridden}
-        emptyTitle="No shared variables yet."
-        variant="inline"
-        editHref={variables.can.editShared ? sharedHref : undefined}
-        note={`Every service in ${env} gets these. One of its own with the same name wins.`}
+        emptyTitle="No shared variables yet"
+        reveals={ownHas ? [] : revealIds}
+        edit={
+          variables.can.editShared
+            ? { href: sharedHref, label: sharedMasked.count > 0 ? "Edit shared" : "Add shared variables" }
+            : undefined
+        }
       />
     ) : (
-      <p class="nz-inline-note nz-vars-note">You can't see this environment's variables. Ask an owner or admin for access.</p>
+      <p class="nz-dim">You can't see this environment's shared variables. Ask an owner or admin for access.</p>
     )
   }
-</section>
+</div>

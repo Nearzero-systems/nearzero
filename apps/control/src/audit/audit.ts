@@ -3,12 +3,21 @@ import type { AuditActorKind, Database } from "../db/schema.ts";
 import type { Logger } from "../log.ts";
 
 /**
- * The audit record (spec 22.4, rule 8): who did what, when and from where. Kept 90 days, then
- * pruned by the daily identity maintenance job. Secret-looking detail fields are redacted before
- * anything is written.
+ * The audit record (spec 22.4, rule 8): who did what, when and from where. Kept 90 days unless an
+ * administrator chose longer (spec 49.7), then pruned by the daily identity maintenance job.
+ * Secret-looking detail fields are redacted before anything is written.
  */
 
 export const AUDIT_RETENTION_DAYS = 90;
+
+/** How long this install keeps audit events, in days. */
+export async function auditRetentionDays(db: Kysely<Database>): Promise<number> {
+  const row = await db
+    .selectFrom("install_state")
+    .select("audit_retention_days")
+    .executeTakeFirst();
+  return row?.audit_retention_days ?? AUDIT_RETENTION_DAYS;
+}
 
 export interface AuditActor {
   kind: AuditActorKind;

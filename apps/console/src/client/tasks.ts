@@ -175,7 +175,7 @@ function resetForm(target: HTMLFormElement): void {
   const place = field<HTMLSelectElement>(target, "placeKey");
   if (place) place.disabled = false;
   const hint = q<HTMLElement>(target, "[data-task-place-hint]");
-  if (hint) hint.textContent = "Where it runs can't be changed later.";
+  if (hint) hint.hidden = true;
   setValue(target, "cron", "0 0 * * *");
   syncPlace(target);
   syncNext(target);
@@ -239,7 +239,10 @@ async function openEditor(
       place.disabled = true;
     }
     const hint = q<HTMLElement>(target, "[data-task-place-hint]");
-    if (hint) hint.textContent = TASK_MESSAGES.placeFixed;
+    if (hint) {
+      hint.textContent = TASK_MESSAGES.placeFixed;
+      hint.hidden = false;
+    }
     syncPlace(target);
     const inner = field<HTMLSelectElement>(target, "innerService");
     if (inner && task.runsOn.service?.innerService) inner.value = task.runsOn.service.innerService;

@@ -1606,7 +1606,7 @@ export type AutomaticBase =
   | { kind: "none"; message: string };
 
 export const NOTHING_TO_GENERATE =
-  "No domain to generate hostnames under yet — Add a DNS zone under Domains, or use your own domain.";
+  "No domain to generate hostnames under yet. Add a DNS zone under Domains, or use your own domain.";
 
 /**
  * Where a service's automatic hostname goes. `explicit` (Generate a domain, Give N a hostname)

@@ -48,7 +48,7 @@ A page of its own, in Nearzero's look, light or dark as the visitor's device pre
   - A **Label** field, empty for the service's own name.
   - Up and down buttons to reorder, and **Remove**.
   - **Add services** opens a list of the workspace's apps, databases and Compose services, grouped by project and environment, with search. Previews aren't offered.
-  - Changes save at once, with a toast. A label saves when the field is left. Quick changes one after another all count, and what is typed elsewhere on the page and not saved stays.
+  - Changes save at once, with a toast. A label saves when the field is left; the page redrawing itself under someone typing isn't leaving it, and saves nothing. Quick changes one after another all count, and what is typed elsewhere on the page and not saved stays.
   - When someone else changed the list since the page was opened, nothing is saved and the list shows as it is now: "The services on the status page changed since this page was opened. Here they are now: make your change again."
   - No services yet: "No services on the status page yet / Add the services your users rely on. Nearzero checks each one every minute."
 - A service on the page is checked from the moment it is added, published or not, so the page has history when it goes live.

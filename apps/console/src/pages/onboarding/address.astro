@@ -1,6 +1,7 @@
 ---
 import AuthFrame from "../../components/auth/AuthFrame.astro";
 import OnboardingProgress from "../../components/auth/OnboardingProgress.astro";
+import SetupMoveOn from "../../components/auth/SetupMoveOn.astro";
 import Button from "../../components/ui/Button.astro";
 import CopyButton from "../../components/ui/CopyButton.astro";
 import Field from "../../components/ui/Field.astro";
@@ -10,27 +11,18 @@ import FocusLayout from "../../layouts/FocusLayout.astro";
 import { isApiError } from "../../lib/api-error.ts";
 import { consoleDomainView } from "../../lib/console-domain.ts";
 import type { AboutAddress } from "../../lib/data/index.ts";
-import { consoleData } from "../../lib/data/index.ts";
-import { onboardingPath } from "../../lib/next-step.ts";
-import { sessionOrUnavailable } from "../../lib/page.ts";
-import { agentPath, settingsPath } from "../../lib/routes.ts";
+import { continueSetup, setupContext } from "../../lib/page.ts";
 
-// Owner onboarding, step 3 of 3 (spec 45.2): the console's own address, for an instance
-// administrator whose console has no hostname yet. A hostname and the certificate email; then the
-// record to add with Copy, and the three things that happen next (DNS points here, the
-// certificate, ready), checked again every 15 seconds (client/about.ts). Until it has HTTPS, "Use a
-// different hostname" opens the hostname, filled in, to correct it (spec 45.4). "I'll do this
-// later" goes to the Agent; Settings → Domain has the same at any time. Everyone else, and anyone
-// who can't set the address, goes straight on.
-const data = consoleData(Astro);
-const session = await sessionOrUnavailable(Astro);
-if (session instanceof Response) return session;
-if (!session.signedIn) return Astro.redirect("/sign-in");
-const step = session.viewer.onboardingStep;
-if (step) return Astro.redirect(onboardingPath(step));
-const workspace = session.workspace;
-if (!workspace) return Astro.redirect("/");
-const later = agentPath(workspace.slug);
+// The owner's setup, the console's own address (spec 45.2, 49.9), for an instance administrator
+// whose console has no hostname yet. A hostname and the certificate email; then the record to add
+// with Copy, and the three things that happen next (DNS points here, the certificate, ready),
+// checked again every 15 seconds (client/about.ts). Until it has HTTPS, "Use a different hostname"
+// opens the hostname, filled in, to correct it (spec 45.4). Settings → Domain has the same at any
+// time. Anyone who can't set the address goes straight on.
+const ctx = await setupContext(Astro, "address");
+if (ctx instanceof Response) return ctx;
+const { data, viewer, workspace, number, total } = ctx;
+if (Astro.request.method === "POST") return continueSetup(Astro, data, "address");
 
 let about: AboutAddress | null = null;
 try {
@@ -39,7 +31,7 @@ try {
   if (!isApiError(error)) throw error;
   if (error.code === "control_unreachable") return Astro.rewrite("/unavailable");
 }
-if (!about?.publicDomain.canConfigure) return Astro.redirect(later);
+if (!about?.publicDomain.canConfigure) return continueSetup(Astro, data, "address");
 const view = consoleDomainView(about);
 const watching = view.state === "dns" || view.state === "https_pending";
 const stages = [
@@ -75,7 +67,7 @@ const heading =
   description="Give this Nearzero console its own domain, with HTTPS from Let's Encrypt."
 >
   <AuthFrame heading={heading} showcase>
-    <OnboardingProgress slot="top" step={3} total={3} workspace={workspace.name} />
+    <OnboardingProgress slot="top" step={number} {total} workspace={workspace?.name ?? null} />
     <p slot="note">
       {
         view.state === "ready"
@@ -110,13 +102,12 @@ const heading =
               placeholder="you@company.com"
               autocomplete="email"
               inputmode="email"
-              value={about.publicDomain.email ?? session.viewer.email}
+              value={about.publicDomain.email ?? viewer.email}
               hint="Let's Encrypt writes here about certificates."
               data-required="Enter an email for HTTPS certificates."
               data-email="Enter a valid email address, like you@company.com."
             />
             <Button variant="primary" type="submit" block>Save and request HTTPS</Button>
-            <Button variant="ghost" href={later} block>I'll do this later</Button>
           </form>
         ) : (
           <>
@@ -181,7 +172,7 @@ const heading =
                     value={view.hostname}
                     data-required="Enter the console's hostname, like nearzero.example.com."
                   />
-                  <input type="hidden" name="email" value={about.publicDomain.email ?? session.viewer.email} />
+                  <input type="hidden" name="email" value={about.publicDomain.email ?? viewer.email} />
                   <div class="nz-form-actions">
                     <Button variant="primary" type="submit">Save and request HTTPS</Button>
                     <Button variant="ghost" type="button" data-console-domain-edit-cancel>Cancel</Button>
@@ -216,25 +207,21 @@ const heading =
             )}
             {view.state === "ready" && view.url && <UrlRow url={view.url} />}
 
-            <div class="nz-gate-actions nz-gate-actions--block">
-              {view.state === "ready" ? (
-                <Button variant="primary" href={later}>Continue to the Agent</Button>
-              ) : (
-                <>
-                  <Button variant="outline" data-console-domain-check>Check now</Button>
-                  <Button variant="ghost" href={later}>I'll finish this later</Button>
-                </>
-              )}
-            </div>
-            {view.state !== "ready" && (
-              <p class="nz-onboard-later nz-dim">
-                It keeps going without this page. Settings → Domain shows where it stands, and{" "}
-                <a href={settingsPath(workspace.slug, "domain")}>changes the hostname</a>.
-              </p>
+            {view.state === "ready" ? (
+              <SetupMoveOn label="Continue" variant="primary" />
+            ) : (
+              <>
+                <Button variant="outline" data-console-domain-check block>Check now</Button>
+                <SetupMoveOn label="Continue while it's checked" />
+                <p class="nz-onboard-later nz-dim">
+                  It keeps going without this page. Settings → Domain shows where it stands and changes the hostname.
+                </p>
+              </>
             )}
           </>
         )
       }
+      {!view.hostname && <SetupMoveOn />}
     </div>
   </AuthFrame>
 </FocusLayout>

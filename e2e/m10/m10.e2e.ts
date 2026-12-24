@@ -192,7 +192,7 @@ beforeAll(async () => {
   dispatcher = startNotificationDispatcher(harness.services, 1_000);
   owner = await setUpOwner(harness);
   await owner.post("/onboarding/workspace", { name: "Maya Lopez", workspaceName: "Acme" });
-  await owner.post("/onboarding/skip-invitations");
+  await owner.post("/onboarding/finish");
 
   // The Nearzero host's runner: a host join token, as the control plane leaves one at start.
   const hostToken = await createJoinToken(harness.test.db, null, { ttlMs: 60 * 60_000 });

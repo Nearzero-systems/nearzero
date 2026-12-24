@@ -173,7 +173,7 @@ beforeAll(async () => {
   await stack.createOwner(OWNER.email, OWNER.password);
   api = await ApiSession.signIn(stack.consoleUrl, OWNER.email, OWNER.password);
   await api.call("POST", "/onboarding/workspace", { name: "Maya Lopez", workspaceName: "Acme" });
-  await api.call("POST", "/onboarding/skip-invitations");
+  await api.call("POST", "/onboarding/finish");
   server = await addFakeServer(stack.controlUrl, api);
   installFakeCompose(server.runner);
   slug = (await api.call<{ workspace: { slug: string } }>("GET", "/workspace")).workspace.slug;
@@ -404,6 +404,7 @@ describe("row menus (spec 33.2)", () => {
 
   test("the service's Deployments panel has the menu beside the row, and it opens the new deployment", async () => {
     await open(page, servicePath(web.id));
+    await page.locator("details.nz-fold--rows > summary").click({ position: { x: 24, y: 10 } });
     const panel = page.locator(".nz-deploy-rows");
     await panel.waitFor();
     const item = (id: string) => panel.locator(`[data-deploy-item="${id}"]`);
@@ -626,6 +627,7 @@ describe("phone width (spec 21.8, 32.9)", () => {
 
       // The panel's menu, beside its row.
       await open(small, servicePath(web.id));
+      await small.locator("details.nz-fold--rows > summary").click({ position: { x: 24, y: 10 } });
       const item = small.locator(`[data-deploy-item="${web.a}"]`);
       await item.scrollIntoViewIfNeeded();
       await item.locator("[popovertarget]").tap();

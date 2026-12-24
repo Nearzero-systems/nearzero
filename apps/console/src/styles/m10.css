@@ -1493,7 +1493,7 @@
     margin-top: 2px;
   }
 
-  .nz-check-row > span {
+  .nz-check-row > span:not(.nz-with-tip) {
     display: flex;
     flex-direction: column;
   }

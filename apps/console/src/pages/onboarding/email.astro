@@ -1,0 +1,52 @@
+---
+import AuthFrame from "../../components/auth/AuthFrame.astro";
+import OnboardingProgress from "../../components/auth/OnboardingProgress.astro";
+import SetupMoveOn from "../../components/auth/SetupMoveOn.astro";
+import EmailFields from "../../components/members/EmailFields.astro";
+import Button from "../../components/ui/Button.astro";
+import FocusLayout from "../../layouts/FocusLayout.astro";
+import { isApiError } from "../../lib/api-error.ts";
+import type { EmailSettings } from "../../lib/data/index.ts";
+import { continueSetup, setupContext } from "../../lib/page.ts";
+
+// The owner's setup, email (spec 49.9): a Resend key or an SMTP server, saved with a test email,
+// as in Members & access. How the test went shows here (client/setup.ts), with Continue. Not
+// asked on a server that already has email settings.
+const ctx = await setupContext(Astro, "email");
+if (ctx instanceof Response) return ctx;
+const { data, workspace, number, total } = ctx;
+if (Astro.request.method === "POST") return continueSetup(Astro, data, "email");
+
+let settings: EmailSettings;
+try {
+  settings = await data.emailSettings();
+} catch (error) {
+  if (!isApiError(error)) throw error;
+  if (error.code === "control_unreachable") return Astro.rewrite("/unavailable");
+  return continueSetup(Astro, data, "email");
+}
+const on = settings.on && settings.workspace?.secretReadable !== false;
+---
+
+<FocusLayout title="Set up email" description="Choose how this workspace sends invitations and alerts.">
+  <AuthFrame heading="Set up email" showcase>
+    <OnboardingProgress slot="top" step={number} {total} workspace={workspace?.name ?? null} />
+    <p slot="note">Nearzero sends your team's invitations and your alerts from your own address.</p>
+    <div class="nz-setup" data-setup-step>
+      <div data-setup-form hidden={on}>
+        <form method="post" class="nz-form" data-api="PUT /workspace/email" data-api-then="setup" data-email-form data-validate novalidate>
+          <EmailFields {settings} />
+          <Button variant="primary" type="submit" block>Save and send a test</Button>
+        </form>
+        <SetupMoveOn />
+      </div>
+      <div data-setup-done hidden={!on}>
+        <p class="nz-setup-answer" data-setup-answer tabindex="-1" role="status">
+          {on && `Email is on. ${settings.detail}`}
+        </p>
+        <SetupMoveOn label="Continue" variant="primary" />
+        <Button variant="ghost" data-setup-change block>Change it</Button>
+      </div>
+    </div>
+  </AuthFrame>
+</FocusLayout>

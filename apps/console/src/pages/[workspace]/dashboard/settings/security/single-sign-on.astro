@@ -1,0 +1,343 @@
+---
+import { SSO_NAME_MAX } from "@nearzero/shared/browser";
+import LoadFailed from "../../../../../components/settings/LoadFailed.astro";
+import NoAccess from "../../../../../components/settings/NoAccess.astro";
+import Button from "../../../../../components/ui/Button.astro";
+import CopyButton from "../../../../../components/ui/CopyButton.astro";
+import Field from "../../../../../components/ui/Field.astro";
+import FormError from "../../../../../components/ui/FormError.astro";
+import Icon from "../../../../../components/ui/Icon.astro";
+import InfoTip from "../../../../../components/ui/InfoTip.astro";
+import Switch from "../../../../../components/ui/Switch.astro";
+import SettingsLayout from "../../../../../layouts/SettingsLayout.astro";
+import { isApiError } from "../../../../../lib/api-error.ts";
+import type { AccessPolicy, SsoSettings } from "../../../../../lib/data/index.ts";
+import { dashboardContext } from "../../../../../lib/page.ts";
+import { settingsPath, settingsVisibility } from "../../../../../lib/routes.ts";
+import { providerOf, SSO_PROVIDERS } from "../../../../../lib/sso-providers.ts";
+
+// Setting single sign-on up, or changing it (spec 49.4), as four numbered cards: which provider,
+// what to paste there, what it gives back, and who gets in. Only what the chosen provider and
+// protocol need is shown, in the words that provider uses (client/company-sign-in.ts). Saving
+// goes back to Sign-in & security, where the connection is tested and then turned on.
+const ctx = await dashboardContext(Astro);
+if (ctx instanceof Response) return ctx;
+const { workspace } = ctx;
+const back = settingsPath(workspace.slug, "security");
+let sso: SsoSettings | null = null;
+let policies: AccessPolicy[] = [];
+let failure: string | null = null;
+let allowed = settingsVisibility(ctx.access).security;
+if (allowed) {
+  try {
+    [sso, policies] = await Promise.all([ctx.data.ssoSettings(), ctx.data.policies()]);
+    allowed = sso.canChange;
+  } catch (error) {
+    if (!isApiError(error)) throw error;
+    if (error.code === "control_unreachable") return Astro.rewrite("/unavailable");
+    failure = error.message;
+  }
+}
+if (!allowed) Astro.response.status = 403;
+// Without an address of its own there is nothing to give the provider yet.
+if (allowed && sso && !sso.address) return Astro.redirect(back);
+const saved = sso?.connection ?? null;
+const kind = saved?.kind ?? "oidc";
+const provider = saved ? providerOf(saved) : "okta";
+const start = SSO_PROVIDERS.find((item) => item.key === provider);
+const chosenPolicies = new Set(saved?.policies.map((policy) => policy.id));
+const kinds = [
+  {
+    key: "oidc",
+    label: "OpenID Connect",
+    text: "The newer one, and the quicker to set up. Choose it when your provider offers both.",
+  },
+  { key: "saml", label: "SAML 2.0", text: "For providers and policies that ask for SAML." },
+] as const;
+const title = saved ? `Change ${saved.name}` : "Set up single sign-on";
+---
+
+<SettingsLayout
+  ctx={ctx}
+  current="security"
+  title={title}
+  info={sso?.connection
+    ? "Names, domains and access change as soon as you save. Moving to another provider turns single sign-on off until you test the new one."
+    : "It takes about ten minutes, with your identity provider's admin page open beside this one. Nothing changes for anyone until you test it and turn it on."}
+>
+  {!allowed ? (
+    <NoAccess workspace={workspace.slug} />
+  ) : !sso ? (
+    <LoadFailed detail={failure} />
+  ) : (
+    <form
+      method="post"
+      class="nz-sp nz-sso-form"
+      data-api="PUT /workspace/security/sso"
+      data-api-manual
+      data-api-then="none"
+      data-sso-form
+      data-back={back}
+      data-validate
+      novalidate
+    >
+      <section class="nz-card nz-sp-card" aria-labelledby="nz-sso-1">
+        <h2 class="nz-sp-card-title" id="nz-sso-1">1. Where does your company sign in?</h2>
+        <fieldset class="nz-sso-choices">
+          <legend class="nz-visually-hidden">Identity provider</legend>
+          {SSO_PROVIDERS.map((item) => (
+            <label class="nz-choice">
+              <input type="radio" name="provider" value={item.key} checked={item.key === provider} />
+              <span>{item.key === "entra" ? "Microsoft Entra ID" : item.key === "google" ? "Google Workspace" : item.name || "Another provider"}</span>
+            </label>
+          ))}
+        </fieldset>
+        <fieldset class="nz-sso-kinds">
+          <legend class="nz-label">
+            <span class="nz-with-tip">
+              Protocol
+              <InfoTip label="About the protocol" size={12} text={kinds.map((item) => `${item.label}: ${item.text}`).join(" ")} />
+            </span>
+          </legend>
+          {kinds.map((item) => (
+            <label class="nz-choice">
+              <input type="radio" name="kind" value={item.key} checked={item.key === kind} />
+              <span>
+                <span class="font-medium">{item.label}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      </section>
+
+      <section class="nz-card nz-sp-card" aria-labelledby="nz-sso-2">
+        <h2 class="nz-sp-card-title" id="nz-sso-2">2. Tell your provider about Nearzero</h2>
+        {SSO_PROVIDERS.flatMap((item) =>
+          kinds.map((protocol) => (
+            <p
+              class="nz-sso-guide"
+              data-sso-guide={`${item.key}-${protocol.key}`}
+              hidden={item.key !== provider || protocol.key !== kind}
+            >
+              {item[protocol.key]?.where}
+            </p>
+          )),
+        )}
+        <dl class="nz-record-fields nz-sso-values" data-sso-kind="oidc" hidden={kind !== "oidc"}>
+          <div class="nz-record-field">
+            <dt>Redirect address</dt>
+            <dd>
+              <span class="nz-code nz-record-value">{sso.redirectUrl}</span>
+              <CopyButton text={sso.redirectUrl ?? ""} what="redirect address" />
+            </dd>
+          </div>
+        </dl>
+        <dl class="nz-record-fields nz-sso-values" data-sso-kind="saml" hidden={kind !== "saml"}>
+          <div class="nz-record-field">
+            <dt>Answer address (ACS URL)</dt>
+            <dd>
+              <span class="nz-code nz-record-value">{sso.acsUrl}</span>
+              <CopyButton text={sso.acsUrl ?? ""} what="answer address" />
+            </dd>
+          </div>
+          <div class="nz-record-field">
+            <dt>Entity ID, also the metadata address</dt>
+            <dd>
+              <span class="nz-code nz-record-value">{sso.entityId}</span>
+              <CopyButton text={sso.entityId ?? ""} what="entity ID" />
+            </dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="nz-card nz-sp-card" aria-labelledby="nz-sso-3">
+        <h2 class="nz-sp-card-title" id="nz-sso-3">3. Paste what your provider gives you</h2>
+        {SSO_PROVIDERS.flatMap((item) =>
+          kinds.map((protocol) => (
+            <p
+              class="nz-sso-guide"
+              data-sso-guide={`${item.key}-${protocol.key}`}
+              hidden={item.key !== provider || protocol.key !== kind}
+            >
+              {item[protocol.key]?.hint}
+            </p>
+          )),
+        )}
+        <div class="nz-form nz-sp-form" data-sso-kind="oidc" hidden={kind !== "oidc"}>
+          <Field
+            id="nz-sso-issuer"
+            name="issuer"
+            type="url"
+            label="Issuer"
+            value={saved?.issuer ?? (provider === "google" ? "https://accounts.google.com" : "")}
+            placeholder={start?.oidc?.issuer}
+            autocomplete="off"
+            spellcheck="false"
+            data-required="Enter the issuer's https address."
+          />
+          <Field
+            id="nz-sso-client-id"
+            name="clientId"
+            label="Client ID"
+            value={saved?.clientId ?? ""}
+            autocomplete="off"
+            spellcheck="false"
+            data-required="Enter the client ID."
+          />
+          <Field
+            id="nz-sso-client-secret"
+            name="clientSecret"
+            type="password"
+            label="Client secret"
+            autocomplete="off"
+            hint={saved?.kind === "oidc" ? "Leave it empty to keep the saved one. It is stored encrypted and never shown." : "Stored encrypted, and never shown again."}
+            data-omit-empty
+          />
+        </div>
+        <div class="nz-form nz-sp-form" data-sso-kind="saml" hidden={kind !== "saml"}>
+          {saved?.kind === "saml" && (
+            <p class="nz-inline-note">
+              Connected to {saved.idpEntityId}. Leave this part empty to keep it as it is.
+            </p>
+          )}
+          <div data-sso-metadata>
+            <Field
+              id="nz-sso-metadata"
+              name="metadata"
+              as="textarea"
+              rows={6}
+              label="Metadata XML"
+              class="nz-code-input"
+              placeholder="<EntityDescriptor …"
+              spellcheck="false"
+              data-required={saved?.kind === "saml" ? undefined : "Paste the metadata, choose the file, or type the values below."}
+              data-omit-empty
+            />
+            <label class="nz-btn nz-btn--outline nz-sso-file">
+              Choose a file
+              <input type="file" accept=".xml,application/xml,text/xml" class="nz-visually-hidden" data-sso-file />
+            </label>
+          </div>
+          <details class="nz-sso-typed" data-sso-typed>
+            <summary><Icon name="chevron-right" size={14} />No metadata? Type the three values instead</summary>
+            <div class="nz-form nz-sp-form" data-sso-typed-fields hidden>
+              <Field
+                id="nz-sso-entity"
+                name="entityId"
+                label="Your provider's entity ID (issuer)"
+                data-required="Enter your provider's entity ID."
+                autocomplete="off"
+                spellcheck="false"
+                data-omit-empty
+              />
+              <Field
+                id="nz-sso-url"
+                name="signInUrl"
+                type="url"
+                label="Sign-in address (single sign-on URL)"
+                data-required="Enter your provider's sign-in address."
+                autocomplete="off"
+                spellcheck="false"
+                data-omit-empty
+              />
+              <Field
+                id="nz-sso-certificates"
+                name="certificates"
+                as="textarea"
+                rows={5}
+                label="Signing certificate"
+                data-required="Paste the signing certificate."
+                class="nz-code-input"
+                placeholder="-----BEGIN CERTIFICATE-----"
+                hint="Two are fine, one after the other, while your provider moves to a new one."
+                spellcheck="false"
+                data-omit-empty
+              />
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="nz-card nz-sp-card" aria-labelledby="nz-sso-4">
+        <h2 class="nz-sp-card-title" id="nz-sso-4">4. Who gets in</h2>
+        <div class="nz-form nz-sp-form">
+          <Field
+            id="nz-sso-domains"
+            name="domains"
+            label="Your company's email domains"
+            value={saved?.domains.join(", ") ?? ""}
+            placeholder="example.com"
+            autocomplete="off"
+            spellcheck="false"
+            hint="Only addresses at these domains can sign in this way. Separate several with commas."
+            data-required="Enter at least one email domain."
+          />
+          <Field
+            id="nz-sso-name"
+            name="name"
+            label="Name on the sign-in button"
+            value={saved?.name ?? start?.name ?? ""}
+            maxlength={SSO_NAME_MAX}
+            autocomplete="off"
+            hint="People see: Continue with this name."
+            data-required="Enter a name, like Okta."
+          />
+          <Switch
+            id="nz-sso-add"
+            name="addPeople"
+            label="Add people the first time they sign in"
+            description="Off, only people you added or invited get in."
+            checked={saved?.addPeople ?? true}
+          />
+          <fieldset class="nz-choice-list" data-sso-role hidden={saved?.addPeople === false}>
+            <legend class="nz-label">
+              <span class="nz-with-tip">
+                New people start as
+                <InfoTip label="About roles" size={12} text="Members reach only what you give them. Admins reach everything and can manage people, and here that is everyone your provider lets in." />
+              </span>
+            </legend>
+            <label class="nz-choice">
+              <input type="radio" name="newRole" value="member" checked={saved?.newRole !== "admin"} />
+              <span>
+                <span class="font-medium">Member</span>
+              </span>
+            </label>
+            <label class="nz-choice">
+              <input type="radio" name="newRole" value="admin" checked={saved?.newRole === "admin"} />
+              <span>
+                <span class="font-medium">Admin</span>
+              </span>
+            </label>
+          </fieldset>
+          <fieldset
+            class="nz-choice-list"
+            data-sso-policies
+            hidden={saved?.addPeople === false || saved?.newRole === "admin"}
+          >
+            <legend class="nz-label">With these access policies</legend>
+            {policies.length === 0 ? (
+              <p class="nz-dim">
+                No access policies yet, so new members see nothing until you give them access.
+              </p>
+            ) : (
+              <div class="nz-option-list">
+                {policies.map((policy) => (
+                  <label class="nz-check">
+                    <input type="checkbox" name="policyIds" value={policy.id} data-json="list" checked={chosenPolicies.has(policy.id)} />
+                    <span>{policy.name}</span>
+                  </label>
+                ))}
+              </div>
+            )}
+          </fieldset>
+        </div>
+      </section>
+
+      <FormError />
+      <div class="nz-form-actions nz-sso-save">
+        <Button variant="outline" href={back}>Cancel</Button>
+        <Button variant="primary" type="submit">{saved ? "Save" : "Save and go on to the test"}</Button>
+      </div>
+    </form>
+  )}
+</SettingsLayout>

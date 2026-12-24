@@ -11,6 +11,8 @@ export const ERROR_STATUS = {
   invalid_request: 400,
   unauthenticated: 401,
   forbidden: 403,
+  /** The workspace asks for two-factor or single sign-on first (spec 49.3); the console opens /secure-account. */
+  sign_in_step_required: 403,
   not_found: 404,
   method_not_allowed: 405,
   conflict: 409,

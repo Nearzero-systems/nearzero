@@ -28,7 +28,7 @@ One card, **Agent model**, replaces the OpenRouter card. Owners and admins only,
 
 ## 48.3 The status page moves to Settings
 
-- The main menu no longer has **Status page**. It is **Settings → Status page**, between Backups and Channels, for owners and admins (and anyone with the status page permission). The old address `/dashboard/status-page` redirects to `/dashboard/settings/status-page`, and notification links point to the new one.
+- The main menu no longer has **Status page**. It is **Settings → Status page**, between Backups and Notifications, for owners and admins (and anyone with the status page permission). The old address `/dashboard/status-page` redirects to `/dashboard/settings/status-page`, and notification links point to the new one.
 - The page opens with an **overview** card: on the left a small preview of the public page (an address bar, the title, which follows the Title field as it is typed, the overall state with its coloured dot, and up to five services with their uptime or state, then "N more services"); on the right four facts: Visibility (Published or Not published, with "Its address shows nothing until you publish it."), Address (a link with Copy), Your own domain, and Services ("N services, each checked every minute"). **Open** sits in the title row once it is published.
 - The groups under it (the page, your own domain, services) keep 47.3's content, stacked.
 

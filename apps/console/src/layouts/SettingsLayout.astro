@@ -1,4 +1,5 @@
 ---
+import InfoTip from "../components/ui/InfoTip.astro";
 import { usesGitAccounts } from "../lib/git-providers.ts";
 import type { DashboardContext } from "../lib/page.ts";
 import {
@@ -21,11 +22,13 @@ interface Props {
   current: SettingsKey | null;
   /** A page title other than the entry's label (Backups is titled "Backup destinations"). */
   title?: string;
+  /** What the page is for, behind an ⓘ beside its title (spec 50.16). */
+  info?: string;
   /** The sidebar item to highlight (Settings, or nothing for Profile). */
   active?: "settings" | "profile";
 }
 
-const { ctx, current, title, active = "settings" } = Astro.props;
+const { ctx, current, title, info, active = "settings" } = Astro.props;
 // Entries are hidden when the person can't use them (spec 18.1). Members who can't connect Git
 // accounts still see Git providers when one is shared with them (spec 16.1).
 const allowed = settingsVisibility({ ...ctx.access, usesGitAccounts: await usesGitAccounts(ctx) });
@@ -56,7 +59,16 @@ const heading = title ?? entry?.label ?? "Settings";
     </nav>
     <div class="nz-settings-main">
       <div class="nz-strip nz-strip--settings nz-strip--title">
-        <h1 class="nz-title">{heading}</h1>
+        {
+          info ? (
+            <span class="nz-with-tip">
+              <h1 class="nz-title">{heading}</h1>
+              <InfoTip label={`About ${heading}`} text={info} />
+            </span>
+          ) : (
+            <h1 class="nz-title">{heading}</h1>
+          )
+        }
         <slot name="actions" />
       </div>
       <div class="nz-settings-body">

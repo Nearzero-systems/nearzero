@@ -107,22 +107,14 @@
 
   .nz-gate-title {
     margin: 0;
-    font-family: var(--nz-font-grotesk);
+    font-family: var(--nz-font-title);
     font-size: 28px;
     line-height: 36px;
     font-weight: 600;
-    letter-spacing: -0.56px;
+    letter-spacing: -0.98px;
     text-align: center;
     color: var(--nz-text);
     overflow-wrap: anywhere;
-  }
-
-  :root[data-theme="dusk"] .nz-gate-title {
-    font-family: var(--nz-font-title);
-    font-size: 34px;
-    line-height: 38px;
-    font-weight: 400;
-    letter-spacing: -0.34px;
   }
 
   .nz-gate-row--note {
@@ -228,7 +220,10 @@
 
   .nz-gate .nz-form > .nz-btn,
   .nz-gate-actions > .nz-btn,
-  .nz-gate-actions > form > .nz-btn {
+  .nz-gate-actions > form > .nz-btn,
+  .nz-setup-on > .nz-btn,
+  .nz-setup-end > .nz-btn,
+  .nz-setup [data-setup-done] > .nz-btn {
     font-size: 14px;
     line-height: 20px;
   }
@@ -303,12 +298,7 @@
   .nz-gate-title {
     font-size: 24px;
     line-height: 32px;
-    letter-spacing: -0.48px;
-  }
-
-  :root[data-theme="dusk"] .nz-gate-title {
-    font-size: 30px;
-    line-height: 34px;
+    letter-spacing: -0.84px;
   }
 
   .nz-gate-row--note {
@@ -549,7 +539,7 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-family: var(--nz-font-grotesk);
+    font-family: var(--nz-font-brand);
     font-size: 14px;
     line-height: 20px;
     font-weight: 600;
@@ -768,11 +758,11 @@
 
   .nz-show-greeting {
     margin-bottom: 30px;
-    font-family: var(--nz-font-grotesk);
+    font-family: var(--nz-font-title);
     font-size: 34px;
     line-height: 40px;
-    font-weight: 500;
-    letter-spacing: -0.88px;
+    font-weight: 600;
+    letter-spacing: -1.36px;
   }
 
   .nz-show-greeting span {
@@ -1031,16 +1021,6 @@
 
   .nz-show-mark i:nth-child(3n) {
     animation-delay: 0.4s;
-  }
-
-  .nz-show-status[data-state="working"] .nz-show-status-label {
-    background:
-      linear-gradient(90deg, #a1a1aa 0%, #a1a1aa 35%, #fafafa 50%, #a1a1aa 65%, #a1a1aa 100%) 0 0 /
-      250% 100%;
-    -webkit-background-clip: text;
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
-    animation: nz-status-shine 2.2s linear infinite;
   }
 
   .nz-show-status-dots {
@@ -1372,6 +1352,61 @@
     overflow-wrap: anywhere;
   }
 
+  /* The setup's steps (spec 49.9): a form, then "Skip for now" as close under it as a second
+     button; or how it went, with Continue. */
+  .nz-setup [data-setup-form]:not([hidden]),
+  .nz-setup [data-setup-done]:not([hidden]) {
+    display: grid;
+    gap: 8px;
+  }
+
+  .nz-gate .nz-form + .nz-setup-on,
+  .nz-gate .nz-2fa-page + .nz-setup-on {
+    margin-top: 8px;
+  }
+
+  .nz-setup [data-setup-form] > .nz-setup-on {
+    margin-top: 0;
+  }
+
+  .nz-setup-answer {
+    margin: 0 0 8px;
+    color: var(--nz-text);
+    font-size: 14px;
+    line-height: 20px;
+    overflow-wrap: anywhere;
+    outline: none;
+  }
+
+  /* With the backup codes on show, "Continue" is the way on. */
+  .nz-2fa-page:has([data-2fa-step="codes"]:not([hidden])) + .nz-setup-on {
+    display: none;
+  }
+
+  .nz-onboard-stages.nz-setup-list li {
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+    align-items: center;
+  }
+
+  .nz-setup-list .nz-onboard-stage-mark {
+    align-self: start;
+  }
+
+  /* Skipped, not locked: it can be set up right here. */
+  .nz-onboard-stages.nz-setup-list li[data-stage="next"] .nz-onboard-stage-label {
+    color: var(--nz-text);
+  }
+
+  .nz-onboard-address > .nz-setup-on:not(:first-child) {
+    margin-top: -6px;
+  }
+
+  .nz-setup-end {
+    display: grid;
+    gap: 8px;
+    margin-top: 16px;
+  }
+
   .nz-onboard-checked {
     display: flex;
     flex-wrap: wrap;
@@ -1441,5 +1476,135 @@
       animation: none;
       border-color: var(--nz-primary);
     }
+  }
+}
+
+/* ---------- Single sign-on and /secure-account (spec 49.3, 49.4) ---------- */
+@layer components {
+  .nz-gate-sso .nz-btn {
+    font-size: 14px;
+    line-height: 20px;
+  }
+
+  .nz-gate-sso .nz-or {
+    font-size: 13px;
+    letter-spacing: normal;
+  }
+
+  .nz-2fa-page .nz-btn--block {
+    font-size: 14px;
+    line-height: 20px;
+  }
+
+  .nz-2fa-page .nz-dim {
+    margin: 2px 0 0;
+    font-size: 13px;
+    line-height: 18px;
+  }
+
+  /* One thing at a time, numbered down the left. */
+  .nz-2fa-steps {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    counter-reset: nz-2fa;
+  }
+
+  .nz-2fa-steps > li {
+    position: relative;
+    margin: 0;
+    padding: 0 0 0 32px;
+    counter-increment: nz-2fa;
+  }
+
+  .nz-2fa-steps > li::before {
+    content: counter(nz-2fa);
+    position: absolute;
+    top: -1px;
+    left: 0;
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border: 1px solid var(--nz-line-strong);
+    border-radius: 50%;
+    color: var(--nz-text);
+    font-size: 12px;
+    line-height: 1;
+  }
+
+  .nz-2fa-steps .nz-qr {
+    width: max-content;
+    margin-top: 8px;
+  }
+
+  .nz-2fa-manual {
+    margin-top: 8px;
+    font-size: 13px;
+    line-height: 18px;
+  }
+
+  .nz-2fa-manual > summary {
+    width: max-content;
+    max-width: 100%;
+    color: var(--nz-text-dim);
+    cursor: pointer;
+  }
+
+  .nz-2fa-manual > summary:hover {
+    color: var(--nz-text);
+  }
+
+  .nz-2fa-manual .nz-url {
+    margin-top: 6px;
+  }
+
+  .nz-2fa-manual .nz-url-text {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .nz-2fa-keep {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0 0 16px;
+  }
+
+  .nz-secure-foot {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin-top: 28px;
+    padding-top: 16px;
+    border-top: 1px solid var(--nz-line);
+    font-size: 13px;
+    line-height: 18px;
+  }
+
+  .nz-secure-others p {
+    margin: 0 0 8px;
+  }
+
+  .nz-secure-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .nz-secure-out {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 12px;
+  }
+
+  .nz-secure-out > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 }

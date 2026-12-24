@@ -262,7 +262,8 @@ export function initAbout(): void {
     void callApi("PUT", `/host/allowed-workspaces/${encodeURIComponent(workspaceId)}`, { allowed })
       .then(() => {
         const name =
-          input.closest("label")?.querySelector(".nz-switch-label")?.textContent ?? "The workspace";
+          input.closest(".nz-switch-row")?.querySelector(".nz-switch-label")?.textContent ??
+          "The workspace";
         showToast(
           allowed
             ? `${name} may deploy to the Nearzero host`

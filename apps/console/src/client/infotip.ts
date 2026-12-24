@@ -1,6 +1,7 @@
 /**
  * The ⓘ bubbles (components/ui/InfoTip.astro, spec 21.14). A bubble opens while the pointer rests
- * on its ⓘ or the ⓘ has keyboard focus, and closes when both leave. A tap or a click pins it open
+ * on its ⓘ or after the Tab key moved to it, and closes when both leave. Focus that a script or an
+ * opening dialog puts on an ⓘ opens nothing. A tap or a click pins it open
  * (touch screens have no hover) until the next tap on the ⓘ, a tap elsewhere or Escape. One bubble
  * is open at a time. The click never reaches the row or the fold around the ⓘ, so opening details
  * doesn't also open a request drawer or fold a section.
@@ -18,6 +19,8 @@ let open: HTMLElement | null = null;
 let pinned = false;
 let openTimer = 0;
 let closeTimer = 0;
+/** Whether the last key or press was Tab: only then does focus open a bubble. */
+let tabbing = false;
 
 function partsOf(
   element: Element | null,
@@ -115,12 +118,26 @@ export function initInfoTips(): void {
     hideSoon();
   });
 
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      tabbing = event.key === "Tab";
+    },
+    true,
+  );
+  document.addEventListener(
+    "pointerdown",
+    () => {
+      tabbing = false;
+    },
+    true,
+  );
+
   document.addEventListener("focusin", (event) => {
     const target = event.target as Element | null;
-    if (!target?.matches?.("[data-infotip-button]")) return;
+    if (!tabbing || !target?.matches?.("[data-infotip-button]")) return;
     const parts = partsOf(target);
-    // Focus that follows a click: the click decides (it pins the bubble).
-    if (parts && !target.matches(":active")) show(parts.button, parts.bubble);
+    if (parts) show(parts.button, parts.bubble);
   });
 
   document.addEventListener("focusout", (event) => {

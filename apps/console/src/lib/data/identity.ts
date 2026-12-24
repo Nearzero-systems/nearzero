@@ -1,5 +1,5 @@
 import { type ModelSetupResponse, SESSION_COOKIE } from "@nearzero/shared";
-import { ApiError } from "../api-error.ts";
+import { ApiError, isApiError } from "../api-error.ts";
 import { ControlClient } from "../control-client.ts";
 import type {
   AccessPolicy,
@@ -19,12 +19,17 @@ import type {
   PendingInvitation,
   ProjectTree,
   ScopeThings,
+  SecurityStep,
   SessionInfo,
+  SignedInSession,
   SignInOutcome,
+  SsoChoice,
+  SsoSettings,
   StoppedNotice,
   Viewer,
   WorkspaceAccess,
   WorkspaceInvitation,
+  WorkspaceSecurity,
   WorkspaceSummary,
 } from "./types.ts";
 
@@ -46,13 +51,22 @@ interface ApiMe {
   hasRealName: boolean;
   avatar: Avatar;
   twoFactor: { enabled: boolean; backupCodesLeft: number };
+  hasPassword?: boolean;
+  ssoNames?: string[];
+  twoFactorRequiredBy?: string[];
   isInstanceAdmin: boolean;
   onboarding: { step: OnboardingStep | null };
 }
 
 type ApiSession =
   | { signedIn: false; setup: { hasOwner: boolean } }
-  | { signedIn: true; person: ApiMe; workspace: WorkspaceSummary | null; next: NextStep };
+  | {
+      signedIn: true;
+      person: ApiMe;
+      workspace: WorkspaceSummary | null;
+      next: NextStep;
+      securityStep?: SecurityStep | null;
+    };
 
 export function viewerFrom(me: ApiMe): Viewer {
   return {
@@ -68,6 +82,10 @@ export function viewerFrom(me: ApiMe): Viewer {
     hasRealName: me.hasRealName,
     avatar: me.avatar,
     twoFactor: me.twoFactor,
+    // An older control plane knows only passwords (an update restarts it after the console).
+    hasPassword: me.hasPassword ?? true,
+    ssoNames: me.ssoNames ?? [],
+    twoFactorRequiredBy: me.twoFactorRequiredBy ?? [],
     isInstanceAdmin: me.isInstanceAdmin,
     onboardingStep: me.onboarding.step,
   };
@@ -91,6 +109,7 @@ export function identityData(ctx: DataContext): IdentityData {
       viewer: viewerFrom(raw.person),
       workspace: raw.workspace,
       next: raw.next,
+      securityStep: raw.securityStep ?? null,
     };
   };
 
@@ -196,22 +215,27 @@ export function identityData(ctx: DataContext): IdentityData {
       return api.get<OnboardingView>("/onboarding");
     },
     async saveOnboardingWorkspace(input) {
-      const result = await api.post<{ workspace: { id: string; name: string; slug: string } }>(
-        "/onboarding/workspace",
-        input,
+      const result = await api.post<{ onboarding: OnboardingView }>("/onboarding/workspace", input);
+      fresh();
+      return result.onboarding;
+    },
+    async sendOnboardingInvites(emails) {
+      const result = await api.post<{ results: InviteResult[]; onboarding: OnboardingView }>(
+        "/onboarding/invitations",
+        { emails },
       );
       fresh();
       return result;
     },
-    async sendOnboardingInvites(emails) {
-      const result = await api.post<{ results: InviteResult[] }>("/onboarding/invitations", {
-        emails,
+    async continueOnboarding(step) {
+      const result = await api.post<{ onboarding: OnboardingView }>("/onboarding/continue", {
+        step,
       });
       fresh();
-      return result.results;
+      return result.onboarding;
     },
-    async skipOnboardingInvites() {
-      await api.post("/onboarding/skip-invitations");
+    async finishOnboarding() {
+      await api.post("/onboarding/finish");
       fresh();
     },
     async saveOnboardingName(name) {
@@ -224,10 +248,42 @@ export function identityData(ctx: DataContext): IdentityData {
     },
 
     async members() {
-      const result = await api.get<{ members: Member[]; canSetEmail?: boolean }>(
-        "/workspace/members",
-      );
-      return { list: result.members, canSetEmail: result.canSetEmail === true };
+      const result = await api.get<{
+        members: Member[];
+        canSetEmail?: boolean;
+        canResetTwoFactor?: boolean;
+      }>("/workspace/members");
+      return {
+        list: result.members,
+        canSetEmail: result.canSetEmail === true,
+        canResetTwoFactor: result.canResetTwoFactor === true,
+      };
+    },
+    workspaceSecurity() {
+      return api.get<WorkspaceSecurity>("/workspace/security");
+    },
+    ssoSettings() {
+      return api.get<SsoSettings>("/workspace/security/sso");
+    },
+    async ssoChoice() {
+      try {
+        return await api.get<SsoChoice>("/sso/options");
+      } catch (error) {
+        // The password form still works without this answer.
+        if (isApiError(error)) return { choice: "none" };
+        throw error;
+      }
+    },
+    async findSso(email) {
+      try {
+        return await api.post<{ name: string; url: string }>("/sso/find", { email });
+      } catch (error) {
+        if (isApiError(error) && error.code === "not_found") return null;
+        throw error;
+      }
+    },
+    async signedInSessions() {
+      return (await api.get<{ sessions: SignedInSession[] }>("/me/sessions")).sessions;
     },
     async workspaceInvitations() {
       return (await api.get<{ invitations: WorkspaceInvitation[] }>("/workspace/invitations"))

@@ -1,3 +1,4 @@
+import { peerOf } from "../peer.ts";
 import { agentData } from "./agent.ts";
 import { backupsData } from "./backups.ts";
 import { gitData } from "./git.ts";
@@ -21,14 +22,6 @@ interface Host {
   locals: App.Locals;
   /** Astro throws when the adapter can't tell the peer; read it lazily and safely. */
   clientAddress?: string;
-}
-
-function peerOf(host: Host): string | undefined {
-  try {
-    return host.clientAddress;
-  } catch {
-    return undefined;
-  }
 }
 
 /**

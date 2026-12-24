@@ -43,9 +43,7 @@
   }
 
   .nz-git-empty {
-    padding: 222px 16px 80px;
     color: var(--nz-text-dim);
-    text-align: center;
   }
 
   @media (max-width: 639.98px) {

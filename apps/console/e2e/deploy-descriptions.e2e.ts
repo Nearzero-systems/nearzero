@@ -200,23 +200,17 @@ interface LineMeasure {
 }
 
 /** How a description line draws: cut, on one line, its commit and trigger whole and inside. */
-/** The bell's row for the active deployment, found by the commit in the row's title. */
-function bellRow(page: Page) {
-  return page.evaluate(() => {
-    const lines = [...document.querySelectorAll<HTMLElement>("#nz-bell-panel [data-deploy-desc]")];
-    const index = lines.findIndex(
-      (line) => line.closest<HTMLElement>(".nz-bell-card")?.title.includes("e7a3c0e") ?? false,
-    );
-    const line = lines[index];
-    const card = line?.closest<HTMLElement>(".nz-bell-card");
-    return {
-      index,
-      cardTitle: card?.title ?? "",
-      meta: line?.querySelectorAll(".nz-deploy-desc-meta").length ?? -1,
-      timeFormat: card?.querySelector("time.nz-bell-card-time")?.getAttribute("data-time-format"),
-      time: card?.querySelector("time.nz-bell-card-time")?.textContent ?? "",
-    };
-  });
+/** What each of the bell's rows says, with its time (spec 50.5). */
+function bellRows(page: Page) {
+  return page.locator("#nz-bell-panel .nz-bell-row").evaluateAll((rows) =>
+    rows.map((row) => ({
+      text: (row.querySelector(".nz-bell-text")?.textContent ?? "").replace(/\s+/g, " ").trim(),
+      when: (row.querySelector("time")?.textContent ?? "").trim(),
+      title: row.querySelector("time")?.getAttribute("title") ?? "",
+      mark: (row.querySelector(".nz-bell-mark") as HTMLElement | null)?.dataset.status ?? "",
+      drawn: row.querySelector(".nz-bell-mark svg, .nz-bell-mark .nz-spinner") !== null,
+    })),
+  );
 }
 
 async function measureLine(page: Page, selector: string, index = 0): Promise<LineMeasure> {
@@ -542,12 +536,16 @@ describe("the Deployments page (spec 32.18)", () => {
     expect(shown.whole).toBe(true);
     expect(shown.lines).toBeGreaterThan(24);
     await page.screenshot({ path: resolve(SHOTS, "deployments-focus-light-1280.png") });
-    // The failed row: why it failed shows whole, wrapped, when its ⓘ has keyboard focus
-    // (spec 21.14); Escape puts it away and keeps the focus there.
+    // The failed row: why it failed shows whole, wrapped, when Tab reaches its ⓘ (spec 21.14);
+    // Escape puts it away and keeps the focus there.
     const failed = '[data-deployment-row][data-status="failed"]';
-    await page.keyboard.press("Shift");
     const failedMore = page.locator(`${failed} td.nz-deploy-col-more [data-infotip-button]`);
-    await failedMore.focus();
+    let reached = false;
+    for (let step = 0; step < 60 && !reached; step++) {
+      await page.keyboard.press("Tab");
+      reached = await failedMore.evaluate((element) => element === document.activeElement);
+    }
+    expect(reached).toBe(true);
     const bubble = page.locator(`${failed} td.nz-deploy-col-more [data-infotip-bubble]`);
     await bubble.waitFor({ state: "visible" });
     const error = await page.locator(`${failed} [data-deploy-error]`).evaluate((element) => ({
@@ -796,6 +794,10 @@ describe("the same rule everywhere (spec 32.18)", () => {
         );
         const where = `${width}px ${theme}`;
         expect(await pageOverflow(page), where).toBeLessThanOrEqual(0);
+        // Closed until someone opens it (spec 50.4).
+        await page.locator("details.nz-fold--rows > summary").click({ position: { x: 24, y: 10 } });
+        await page.locator(".nz-deploy-row").first().waitFor({ state: "visible" });
+        await page.waitForTimeout(300);
         const count = await page.locator(".nz-deploy-row [data-deploy-desc]").count();
         expect(count).toBe(4);
         const line = await measureLine(page, ".nz-deploy-row [data-deploy-desc]", 0);
@@ -819,19 +821,22 @@ describe("the same rule everywhere (spec 32.18)", () => {
       const { context, page } = await newPage(375, theme);
       await open(page, `/${agent.workspace}/dashboard/deployments`);
       await page.locator("[data-bell-button]").click();
-      await page.locator("#nz-bell-panel .nz-bell-card").first().waitFor();
-      // The row shows the message alone; the commit and how it started are in the row's own
-      // title (spec 21.15), which also finds it.
-      const row = await bellRow(page);
-      expect(row.index).toBeGreaterThanOrEqual(0);
-      expect(row.cardTitle).toMatch(/ in .+ \/ production · e7a3c0e · push$/);
-      expect(row.meta).toBe(0);
-      expect(row.timeFormat).toBe("calendar");
-      const index = row.index;
-      const line = await measureLine(page, "#nz-bell-panel [data-deploy-desc]", index);
-      expect(line, theme).toMatchObject({ cut: true, shows: true, oneLine: true });
-      expect(line.title).toBe(LONG);
-      expect(line.text).toBe(LONG);
+      await page.locator("#nz-bell-panel .nz-bell-row").first().waitFor();
+      // A row says what happened to which service and when; the commit's message is on the
+      // Deployments page (spec 50.5).
+      const rows = await bellRows(page);
+      expect(rows.length).toBeGreaterThan(0);
+      expect(rows.length).toBeLessThanOrEqual(5);
+      for (const row of rows) {
+        expect(row.text, theme).toMatch(
+          /^\S+.* (was deployed|failed to deploy|is deploying|is waiting to deploy|deploy was cancelled)$/,
+        );
+        expect(row.when).not.toBe("");
+        expect(row.title).not.toBe("");
+        expect(row.drawn).toBe(true);
+      }
+      expect(await page.locator("#nz-bell-panel").textContent()).not.toContain(LONG.slice(0, 30));
+      expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
       await page.waitForFunction(
         () => getComputedStyle(document.querySelector("#nz-bell-panel") as Element).opacity === "1",
       );
@@ -846,11 +851,10 @@ describe("the same rule everywhere (spec 32.18)", () => {
         await page.locator("[data-bell-button]").click();
         await reloaded;
         await page.waitForTimeout(300);
-        expect(await bellRow(page)).toEqual(row);
-        const redrawn = await measureLine(page, "#nz-bell-panel [data-deploy-desc]", index);
-        expect(redrawn).toMatchObject({ cut: true, shows: true, oneLine: true });
-        expect(redrawn.title).toBe(LONG);
-        expect(redrawn.text).toBe(line.text);
+        const redrawn = await bellRows(page);
+        expect(redrawn.map(({ when: _, ...row }) => row)).toEqual(
+          rows.map(({ when: _, ...row }) => row),
+        );
       }
       await context.close();
     }

@@ -2,6 +2,7 @@
 import { ONBOARDING_INVITE_MAX } from "@nearzero/shared";
 import AuthFrame from "../../components/auth/AuthFrame.astro";
 import OnboardingProgress from "../../components/auth/OnboardingProgress.astro";
+import SetupMoveOn from "../../components/auth/SetupMoveOn.astro";
 import Button from "../../components/ui/Button.astro";
 import CopyButton from "../../components/ui/CopyButton.astro";
 import Field from "../../components/ui/Field.astro";
@@ -9,36 +10,31 @@ import FocusLayout from "../../layouts/FocusLayout.astro";
 import { isApiError } from "../../lib/api-error.ts";
 import type { InviteResult } from "../../lib/data/index.ts";
 import { setFlash } from "../../lib/flash.ts";
-import { formText, onboardingContext } from "../../lib/page.ts";
+import { setupPath } from "../../lib/next-step.ts";
+import { continueSetup, formText, readForm, setupContext } from "../../lib/page.ts";
 
-// Owner onboarding, step 2 (spec 4.3): invite up to 10 teammates, or skip. Invitations that
-// couldn't be emailed show their links to share. Then the console's address when it still needs
-// one (step 3, spec 45.2), else the Agent.
-const ctx = await onboardingContext(Astro, "invite");
+// The owner's setup, the team (spec 4.3, 49.9): invite up to 10 teammates, or skip. Invitations
+// that couldn't be emailed show their links to share.
+const ctx = await setupContext(Astro, "invite");
 if (ctx instanceof Response) return ctx;
-const { data, workspace } = ctx;
-const addressStep = await data
-  .onboarding()
-  .then((view) => view.addressStep === true)
-  .catch(() => false);
-const steps = addressStep ? 3 : 2;
-const after = addressStep ? "/onboarding/address" : "/";
+const { data, workspace, view, number, total } = ctx;
+const emailOn = view.done?.email === true;
+let after = setupPath(view);
 
 let value = "";
 let error: string | null = null;
 let results: InviteResult[] | null = null;
 if (Astro.request.method === "POST") {
-  const form = await Astro.request.formData();
+  const form = await readForm(Astro.request);
   try {
-    if (formText(form, "intent") === "skip") {
-      await data.skipOnboardingInvites();
-      return Astro.redirect(after, 303);
-    }
+    if (formText(form, "intent") === "continue") return continueSetup(Astro, data, "invite");
     value = formText(form, "emails", 10_000);
     if (!value.trim()) {
       error = "Enter at least one email address, or skip for now.";
     } else {
-      results = await data.sendOnboardingInvites(value);
+      const answer = await data.sendOnboardingInvites(value);
+      results = answer.results;
+      after = setupPath(answer.onboarding);
       if (results.every((result) => result.emailed)) {
         setFlash(
           Astro,
@@ -60,12 +56,21 @@ if (Astro.request.method === "POST") {
   description="Invite the people you work with to your Nearzero workspace."
 >
   <AuthFrame heading={results ? "Your team is invited" : "Invite your team"} showcase>
-    <OnboardingProgress slot="top" step={2} total={steps} workspace={workspace?.name ?? null} />
+    <OnboardingProgress slot="top" step={number} {total} workspace={workspace?.name ?? null} />
     {
       results ? (
         <p slot="note">Invitations that couldn't be emailed have a link to send yourself.</p>
       ) : (
-        <p slot="note">They get an email with a link that works for 7 days. You can invite more people later.</p>
+        <p slot="note">
+          {emailOn ? (
+            "They get an email with a link that works for 7 days. You can invite more people later."
+          ) : (
+            <>
+              Email isn't set up, so you get a link for each person to send yourself.{" "}
+              <a class="nz-text-link" href="/onboarding/email">Set up email</a>
+            </>
+          )}
+        </p>
       )
     }
     {
@@ -106,12 +111,10 @@ if (Astro.request.method === "POST") {
               autofocus
             />
             <Button variant="primary" type="submit" name="intent" value="send" block>
-              {addressStep ? "Send invites and continue" : "Send invites and finish"}
-            </Button>
-            <Button variant="ghost" type="submit" name="intent" value="skip" formnovalidate block>
-              Skip for now
+              {emailOn ? "Send invitations" : "Make invitation links"}
             </Button>
           </form>
+          <SetupMoveOn />
         </>
       )
     }

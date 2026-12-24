@@ -34,7 +34,7 @@ function render(
     ...paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`),
     ...(link
       ? [
-          `<p><a href="${escapeHtml(link.url)}" style="display:inline-block;padding:8px 14px;border-radius:6px;background:#6d4aff;color:#ffffff;text-decoration:none">${escapeHtml(link.label)}</a></p>`,
+          `<p><a href="${escapeHtml(link.url)}" style="display:inline-block;padding:8px 14px;border:1px solid #2c46a6;border-radius:6px;background:#3e64e6;background-image:linear-gradient(180deg,#6b8dff,#3e64e6);color:#ffffff;text-decoration:none">${escapeHtml(link.label)}</a></p>`,
           `<p style="font-size:13px;color:#5b5870">Or open this address: ${escapeHtml(link.url)}</p>`,
         ]
       : []),
@@ -98,6 +98,15 @@ export function emailChangedNotice(input: { to: string; newEmail: string }): Out
   return render(input.to, "Your Nearzero email address was changed", [
     `The email address of your Nearzero account was changed to ${input.newEmail}.`,
     "If you didn't make this change, ask your Nearzero administrator to reset your account's password right away.",
+  ]);
+}
+
+/** After an administrator turned someone's two-factor sign-in off (spec 49.3). */
+export function twoFactorResetNotice(input: { to: string; by: string }): OutgoingEmail {
+  return render(input.to, "Your Nearzero two-factor sign-in was reset", [
+    `${input.by}, a Nearzero administrator, turned off two-factor sign-in for your account and signed you out everywhere.`,
+    "Sign in with your password, then turn two-factor on again in Profile.",
+    "If you didn't ask for this, tell your Nearzero administrator right away.",
   ]);
 }
 

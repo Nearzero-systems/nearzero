@@ -1,12 +1,12 @@
 import { sql } from "kysely";
-import { AUDIT_RETENTION_DAYS, redact } from "../audit/audit.ts";
+import { auditRetentionDays, redact } from "../audit/audit.ts";
 import type { ControlServices } from "../services.ts";
 import type { CliIo } from "./commands.ts";
 
 /**
  * `nearzero-control audit [--since DATE] [--until DATE]` (spec 22.4 rule 8, 30d R4-16): the audit
  * record as JSON lines, oldest first, for `sudo nearzero audit`. A date is YYYY-MM-DD (a whole day
- * in UTC) or a full ISO time; without --since, everything kept (90 days). Secret-looking detail
+ * in UTC) or a full ISO time; without --since, everything kept (90 days, or what an administrator chose). Secret-looking detail
  * fields are redacted again on the way out, whatever was stored.
  */
 
@@ -118,7 +118,7 @@ export async function exportAudit(
     io.err(
       oldest?.oldest
         ? "No audit events in that range."
-        : `No audit events yet. Events are kept for ${AUDIT_RETENTION_DAYS} days.`,
+        : `No audit events yet. Events are kept for ${await auditRetentionDays(services.db)} days.`,
     );
   }
   return 0;

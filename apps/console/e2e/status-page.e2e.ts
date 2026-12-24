@@ -169,7 +169,7 @@ beforeAll(async () => {
   await stack.createOwner(OWNER.email, OWNER.password);
   api = await ApiSession.signIn(stack.consoleUrl, OWNER.email, OWNER.password);
   await api.call("POST", "/onboarding/workspace", { name: "Maya Lopez", workspaceName: "Acme" });
-  await api.call("POST", "/onboarding/skip-invitations");
+  await api.call("POST", "/onboarding/finish");
   workspace = (await api.call<{ workspace: { slug: string } }>("GET", "/workspace")).workspace.slug;
   server = await addFakeServer(stack.controlUrl, api, { name: "web-1" });
   const project = await api.call<{ project: { id: string }; environmentId: string }>(
@@ -301,7 +301,9 @@ describe("the status page (spec 47)", () => {
       expect(
         (
           await page
-            .locator(`[data-sp-service="${services.website}"] .nz-sp-row-checks`)
+            .locator(
+              `[data-sp-service="${services.website}"] .nz-sp-row-main [data-infotip-bubble]`,
+            )
             .textContent()
         )?.trim(),
       ).toBe("Checks that its containers run");
@@ -352,8 +354,13 @@ describe("the status page (spec 47)", () => {
       // Another label is typed while the first is being saved: it stays, with the cursor.
       await row("checkout-api").locator("[data-sp-label-input]").fill("API");
       await row("checkout-api").locator("[data-sp-label-input]").press("Enter");
-      await row("website").locator("[data-sp-label-input]").focus();
-      await page.keyboard.press("End");
+      // Not with the End key: on a Mac that scrolls the page and leaves the cursor.
+      await row("website")
+        .locator("[data-sp-label-input]")
+        .evaluate((input: HTMLInputElement) => {
+          input.focus();
+          input.setSelectionRange(input.value.length, input.value.length);
+        });
       await page.keyboard.type(" and shop", { delay: 60 });
       await page
         .locator(`[data-sp-service="${services["checkout-api"]}"][data-sp-label="API"]`)
@@ -364,6 +371,12 @@ describe("the status page (spec 47)", () => {
       expect(
         await page.evaluate(() => (document.activeElement as HTMLElement | null)?.id ?? ""),
       ).toBe(`nz-sp-label-${services.website}`);
+      // The page redrew itself under the typing, and that saved nothing: the field wasn't left.
+      const [website] = await sql(
+        (db) =>
+          db`select label from status_page_service where service_id = ${services.website ?? ""}`,
+      );
+      expect(website?.label).toBe("Website");
       await page.keyboard.press("Escape");
       // A page opened before someone else's change can't undo it: it says so and shows the list.
       await api.call("PUT", "/status-page/services", {

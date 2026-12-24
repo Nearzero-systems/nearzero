@@ -16,7 +16,7 @@ import AppShell from "../../../../layouts/AppShell.astro";
 import { isApiError } from "../../../../lib/api-error.ts";
 import { deploymentPill, deploymentPillLabel } from "../../../../lib/deploys.ts";
 import { setFlash } from "../../../../lib/flash.ts";
-import { dashboardContext, formText } from "../../../../lib/page.ts";
+import { dashboardContext, formText, readForm } from "../../../../lib/page.ts";
 import {
   agoText,
   productionDeployments,
@@ -48,7 +48,7 @@ let createValues = { name: "", description: "" };
 let updateError: { projectId: string; name: string; description: string; message: string } | null =
   null;
 if (Astro.request.method === "POST") {
-  const form = await Astro.request.formData();
+  const form = await readForm(Astro.request);
   const intent = formText(form, "intent");
   const name = formText(form, "name", PROJECT_NAME_MAX + 50);
   const description = formText(form, "description", DESCRIPTION_MAX + 50);
@@ -259,7 +259,7 @@ const previewLabel = (status: PreviewStatus) => PREVIEW_LABELS[status];
   <Fragment slot="dialogs">
     {
       canCreate && (
-        <Dialog id="nz-create-project" title="Add a project" openOnLoad={createError !== null}>
+        <Dialog id="nz-create-project" title="Create project" openOnLoad={createError !== null}>
           <form method="post" class="nz-form" data-validate novalidate>
             <input type="hidden" name="intent" value="create" />
             <Field

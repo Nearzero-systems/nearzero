@@ -1,11 +1,6 @@
-import {
-  bellDeployments,
-  bellRowTitle,
-  bellStatus,
-  bellTime,
-  deployDescription,
-} from "../lib/deploys.ts";
-import { calendarTime, fullDate } from "../lib/time.ts";
+import { BELL_ICONS, bellDeployments, bellProject, bellStatus, bellTime } from "../lib/deploys.ts";
+import { iconSvg } from "../lib/icons.ts";
+import { fullDate, shortPastTime } from "../lib/time.ts";
 
 /**
  * The notifications bell's badge (spec 11.5): pending invitations plus failed deployments since
@@ -133,7 +128,7 @@ function update(bell: HTMLElement, dots = true): void {
     return;
   }
   paint(bell, badgeCount(invitations, failures, seen, now));
-  // The list holds the newest 8; older failures since the last look come from the API.
+  // The list holds the newest 5; older failures since the last look come from the API.
   void failuresSince(seen).then((count) => {
     if (count !== null) paint(bell, invitations + count);
   });
@@ -166,16 +161,6 @@ function element<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-/** A row's message alone, as DeployDescription.astro draws it with no commit or trigger. */
-function descriptionElement(item: RecentAnswer["deployments"][number]): HTMLElement {
-  const text = deployDescription(item.title, null, null);
-  const line = element("span", "nz-deploy-desc nz-bell-card-title");
-  line.title = text.full;
-  line.dataset.deployDesc = "";
-  line.append(element("span", "nz-deploy-desc-text", text.message));
-  return line;
-}
-
 /** Draws the deployments part of the panel as Bell.astro does. */
 function drawDeployments(bell: HTMLElement, answer: RecentAnswer | null): void {
   const slot = bell.querySelector<HTMLElement>("[data-bell-deployments]");
@@ -202,34 +187,39 @@ function drawDeployments(bell: HTMLElement, answer: RecentAnswer | null): void {
     }
     return;
   }
+  const base = `/${encodeURIComponent(workspace)}/dashboard/deployments`;
+  const now = new Date();
   const wrap = element("div", "nz-bell-list");
-  wrap.append(element("p", "nz-bell-eyebrow", "Recent deployments"));
   for (const item of list) {
     const at = bellTime(item);
     const status = bellStatus(item.status);
-    const card = element("a", "nz-bell-card");
-    card.href = `/${encodeURIComponent(workspace)}/dashboard/deployments/${encodeURIComponent(item.id)}`;
-    card.title = bellRowTitle(item);
-    if (item.status === "failed") card.dataset.bellFailure = String(at.getTime());
-    const dot = element("span", "nz-bell-unread");
-    dot.setAttribute("aria-label", "Unread");
-    dot.hidden = true;
-    const name = element("span", "nz-bell-card-name nz-truncate", item.service.name);
-    name.append(element("span", "nz-bell-card-project", ` · ${item.project.name}`));
-    const state = element("span", "nz-bell-card-state", status.label);
-    state.dataset.status = status.pill;
-    const top = element("span", "nz-bell-card-top");
-    top.append(name, state);
-    const time = element("time", "nz-bell-card-time", calendarTime(at));
+    const project = bellProject(item, list);
+    const row = element("a", "nz-bell-row");
+    row.href = `${base}/${encodeURIComponent(item.id)}`;
+    if (item.status === "failed") row.dataset.bellFailure = String(at.getTime());
+    const mark = element("span", "nz-bell-mark");
+    mark.dataset.status = status.pill;
+    mark.setAttribute("aria-hidden", "true");
+    if (status.pill === "run") mark.append(element("span", "nz-spinner"));
+    else mark.innerHTML = iconSvg(BELL_ICONS[status.pill]);
+    const text = element("span", "nz-bell-text");
+    text.append(
+      element("strong", "", item.service.name),
+      `${project ? ` in ${project}` : ""} ${status.text}`,
+    );
+    const time = element("time", "nz-bell-time", shortPastTime(at, now));
     time.dateTime = at.toISOString();
-    time.dataset.timeFormat = "calendar";
     time.title = fullDate(at);
-    const bottom = element("span", "nz-bell-card-bottom");
-    bottom.append(descriptionElement(item), time);
-    card.append(dot, top, bottom);
-    wrap.append(card);
+    const dot = element("span", "nz-bell-unread");
+    dot.setAttribute("role", "img");
+    dot.setAttribute("aria-label", "New");
+    dot.hidden = true;
+    row.append(mark, text, time, dot);
+    wrap.append(row);
   }
-  slot.replaceChildren(wrap);
+  const all = element("a", "nz-bell-all", "View all deployments");
+  all.href = base;
+  slot.replaceChildren(wrap, all);
 }
 
 const loading = new WeakMap<HTMLElement, Promise<void>>();

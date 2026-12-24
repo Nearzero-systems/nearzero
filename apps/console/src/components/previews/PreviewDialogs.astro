@@ -42,7 +42,7 @@ const choices = [...names, ...paths];
 <Dialog
   id="nz-preview-settings"
   title="Preview settings"
-  description={`Each pull request to ${branchList(view.branches)} gets its own deploy of ${appName}, with its variables and none of its data.`}
+  info={`Each pull request to ${branchList(view.branches)} gets its own deploy of ${appName}, with its variables and none of its data.`}
 >
   <form
     class="nz-stack nz-pv-settings"

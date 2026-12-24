@@ -354,7 +354,7 @@ describe("an interactive install without a domain", () => {
         JSON.stringify({ name: "Maya Lopez", workspaceName: "Install Check" }),
       ),
     ) as { workspace: { slug: string } };
-    await api("onboarding/skip-invitations", "{}");
+    await api("onboarding/finish", "{}");
     const root = await mustInHost(
       `curl -sS -b ${jar} -o /dev/null -w '%{http_code} %{redirect_url}' http://127.0.0.1:4321/`,
     );

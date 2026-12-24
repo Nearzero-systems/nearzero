@@ -3,7 +3,11 @@ import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { AGENT_UPLOAD_PATH, agentRoutes } from "./agent/routes.ts";
 import { analyticsRoutes } from "./analytics/routes.ts";
+import { auditRoutes } from "./audit/routes.ts";
 import { backupRoutes } from "./backups/routes.ts";
+import { companySignInRoutes } from "./company-sign-in/routes.ts";
+import { scimRoutes } from "./company-sign-in/scim/routes.ts";
+import { ssoRoutes } from "./company-sign-in/sso/routes.ts";
 import { composeRoutes } from "./compose-runtime/routes.ts";
 import { type Db, databaseIsReachable } from "./db/database.ts";
 import { deployAreaRoutes } from "./deploys/area.ts";
@@ -107,6 +111,12 @@ export function createApp({ db, log, services, options }: AppDependencies): Hono
   api.route("/", workspaceRoutes(shared));
   api.route("/", memberRoutes(shared));
   api.route("/", settingsRoutes(shared));
+  // The audit log and its export (spec 49.7).
+  api.route("/", auditRoutes(shared));
+  // Sign-in & security: two-factor, sessions and the access report (spec 49.2).
+  api.route("/", companySignInRoutes(shared));
+  api.route("/", ssoRoutes(shared));
+  api.route("/", scimRoutes(shared));
   api.route("/", projectAreaRoutes(shared));
   api.route("/", runnerGatewayRoutes(shared));
   api.route("/", serverRoutes(shared));

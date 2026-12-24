@@ -18,6 +18,7 @@ import Dialog from "../ui/Dialog.astro";
 import Field from "../ui/Field.astro";
 import FormError from "../ui/FormError.astro";
 import Icon from "../ui/Icon.astro";
+import InfoTip from "../ui/InfoTip.astro";
 import Menu from "../ui/Menu.astro";
 import MenuItem from "../ui/MenuItem.astro";
 import Tabs from "../ui/Tabs.astro";
@@ -122,7 +123,6 @@ const innerServices = overview?.services ?? [];
   <header class="nz-cs-section-head nz-service-head">
     <div class="min-w-0">
       <h1 class="nz-cs-title" id="nz-compose-title">{service.name}</h1>
-      <p class="nz-cs-desc">Deploy Settings. Create a compose file to deploy your compose</p>
     </div>
     <span class="nz-badge nz-cs-pill" title={`${service.name} in ${environment}`}>
       {format === "stack" ? "Stack" : "Compose"}
@@ -311,10 +311,10 @@ const innerServices = overview?.services ?? [];
     data-can-act={service.can.deploy ? "true" : "false"}
   >
     <div class="nz-cs-section-head">
-      <div class="min-w-0">
+      <span class="nz-with-tip">
         <h2 class="nz-cs-title" id="nz-compose-containers-title">Containers</h2>
-        <p class="nz-cs-desc">Inspect each container in this compose and run basic lifecycle actions.</p>
-      </div>
+        <InfoTip label="About containers" size={12} text="Inspect each container in this compose and run basic lifecycle actions." />
+      </span>
       <Button variant="outline" data-compose-refresh disabled={idle}>Refresh</Button>
     </div>
     <div class="nz-cs-body">
@@ -360,20 +360,13 @@ const innerServices = overview?.services ?? [];
     )
   }
 
-  <section class="nz-cs-section" id="nz-compose-deployments" aria-labelledby="nz-compose-deployments-title">
-    <div class="nz-cs-section-head">
-      <div class="min-w-0">
-        <h2 class="nz-cs-title" id="nz-compose-deployments-title">Deployments</h2>
-        <p class="nz-cs-desc">Every deploy of this compose, newest first, with its status and log.</p>
-      </div>
-    </div>
+  <section class="nz-cs-section" id="nz-compose-deployments" aria-label="Deployments">
     <div class="nz-cs-body">
       <div class="nz-folds">
         <DeploymentsPanel
           serviceName={service.name}
           deployments={deployments}
           deploymentsBase={`${dashboardPath(workspace, "deployments")}/`}
-          open
         />
       </div>
     </div>
@@ -381,10 +374,10 @@ const innerServices = overview?.services ?? [];
 
   <section class="nz-cs-section" id="nz-compose-domains" aria-labelledby="nz-compose-domains-title">
     <div class="nz-cs-section-head">
-      <div class="min-w-0">
+      <span class="nz-with-tip">
         <h2 class="nz-cs-title" id="nz-compose-domains-title">Domains</h2>
-        <p class="nz-cs-desc">Each hostname routes to one service inside the Compose file, picked in Add domain.</p>
-      </div>
+        <InfoTip label="About domains" size={12} text="Each hostname routes to one service inside the Compose file, picked in Add domain." />
+      </span>
       {
         (hostnames?.canAdd ?? service.can.deploy) && (
           <Button
@@ -406,10 +399,10 @@ const innerServices = overview?.services ?? [];
     fromRepository && webhook && (
       <section class="nz-cs-section" id="nz-compose-webhook" aria-labelledby="nz-compose-webhook-title">
         <div class="nz-cs-section-head">
-          <div class="min-w-0">
+          <span class="nz-with-tip">
             <h2 class="nz-cs-title" id="nz-compose-webhook-title">Deploy webhook</h2>
-            <p class="nz-cs-desc">For GitLab, Bitbucket and Gitea, add this URL as a push webhook at your Git host.</p>
-          </div>
+            <InfoTip label="About deploy webhook" size={12} text="For GitLab, Bitbucket and Gitea, add this URL as a push webhook at your Git host. GitHub repositories connected through the GitHub App deploy on push without this." />
+          </span>
         </div>
         <div class="nz-cs-body">
           <div class="nz-webhook" data-webhook data-service-id={service.id}>
@@ -436,7 +429,6 @@ const innerServices = overview?.services ?? [];
                     </Button>
                   </div>
                 )}
-                <p class="nz-hint">GitHub repositories connected through the GitHub App deploy on push without this.</p>
               </>
             ) : (
               <p class="nz-dim">{webhook.message}</p>
@@ -460,7 +452,7 @@ const innerServices = overview?.services ?? [];
   }
 </div>
 
-<Dialog id="nz-compose-preview" title="Preview Compose" description="The files Nearzero runs: yours as it is, and Nearzero's additions merged on top." wide>
+<Dialog id="nz-compose-preview" title="Preview Compose" info="The files Nearzero runs: yours as it is, and Nearzero's additions merged on top." wide>
   <div class="nz-compose-preview" data-compose-preview-body aria-live="polite">
     <p class="nz-dim" data-compose-preview-status>Reading the Compose file…</p>
     <div class="nz-stack-sm" data-compose-preview-alerts></div>

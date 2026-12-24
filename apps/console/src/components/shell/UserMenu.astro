@@ -1,7 +1,6 @@
 ---
-import { VERSION } from "@nearzero/shared/browser";
 import type { Viewer, WorkspaceSummary } from "../../lib/data/index.ts";
-import { DOCS_URL, dashboardPath, SUPPORT_URL, settingsPath, sourceUrl } from "../../lib/routes.ts";
+import { DOCS_URL, dashboardPath, SUPPORT_URL, settingsPath } from "../../lib/routes.ts";
 import Avatar from "../ui/Avatar.astro";
 import Icon from "../ui/Icon.astro";
 import Menu from "../ui/Menu.astro";
@@ -11,8 +10,8 @@ import ThemePicker from "./ThemePicker.astro";
 /**
  * The user button at the bottom of the sidebar and its menu, opening upward (spec 21.6, 21.10):
  * "My Account" with the email (it opens Profile), the theme picker, Settings, Documentation,
- * Support, Source code (this release's source, AGPL 3.0 section 13, spec 41) and Log out in
- * red. The menu is as wide as the sidebar's items.
+ * Support and Log out in red. The menu is as wide as the sidebar's items. The release's source
+ * (AGPL 3.0 section 13, spec 41) is linked from Settings → About (spec 50.6).
  */
 interface Props {
   viewer: Viewer;
@@ -54,7 +53,6 @@ const displayName = realName ? viewer.name : viewer.email;
     <MenuItem href={settingsPath(workspace.slug)}>Settings</MenuItem>
     <MenuItem href={DOCS_URL} target="_blank">Documentation</MenuItem>
     <MenuItem href={SUPPORT_URL}>Support</MenuItem>
-    <MenuItem href={sourceUrl(VERSION)} target="_blank">Source code</MenuItem>
   </div>
   <hr class="nz-menu-sep" />
   <form method="post" action="/sign-out" class="nz-user-menu-items" data-astro-reload>

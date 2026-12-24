@@ -267,6 +267,27 @@ export interface VouchedEmailResult {
   sessionsEnded: number;
 }
 
+/** Gives an account an address that counts as confirmed; a new one ends its sessions. */
+export async function replaceEmail(
+  trx: Db,
+  personId: string,
+  email: string,
+  changed: boolean,
+): Promise<number> {
+  await trx
+    .updateTable("person")
+    .set({ email, email_verified_at: sql<Date>`now()`, updated_at: new Date() })
+    .where("id", "=", personId)
+    .execute();
+  await trx.deleteFrom("email_confirmation").where("person_id", "=", personId).execute();
+  if (!changed) return 0;
+  const ended = await trx
+    .deleteFrom("person_session")
+    .where("person_id", "=", personId)
+    .executeTakeFirst();
+  return Number(ended.numDeletedRows);
+}
+
 /**
  * Sets an account's address on someone's word (G1-02 and the decision in spec 31): an instance
  * administrator in Members, on a server that can't send email, or the server's root through
@@ -298,20 +319,9 @@ export async function setVouchedEmail(
   }
   let sessionsEnded = 0;
   try {
-    sessionsEnded = await db.transaction().execute(async (trx) => {
-      await trx
-        .updateTable("person")
-        .set({ email, email_verified_at: sql<Date>`now()`, updated_at: new Date() })
-        .where("id", "=", personId)
-        .execute();
-      await trx.deleteFrom("email_confirmation").where("person_id", "=", personId).execute();
-      if (!changed) return 0;
-      const ended = await trx
-        .deleteFrom("person_session")
-        .where("person_id", "=", personId)
-        .executeTakeFirst();
-      return Number(ended.numDeletedRows);
-    });
+    sessionsEnded = await db
+      .transaction()
+      .execute((trx) => replaceEmail(trx, personId, email, changed));
   } catch (error) {
     if ((error as { code?: string }).code === "23505") {
       throw new AppError("conflict", ADDRESS_IN_USE, {

@@ -1,5 +1,6 @@
 import type { AstroCookies } from "astro";
 import { connectionOf } from "./control-api.ts";
+import { peerOf } from "./peer.ts";
 
 /**
  * Cookies the console sets itself (an invitation link, the "already shown this invitation" mark,
@@ -10,15 +11,10 @@ import { connectionOf } from "./control-api.ts";
 export interface CookieContext {
   cookies: AstroCookies;
   request: Request;
+  /** Read through `peerOf`: Astro throws when it can't tell. */
+  readonly clientAddress?: string;
 }
 
 export function isSecureRequest(context: CookieContext): boolean {
-  let peer: string | undefined;
-  try {
-    // Astro throws when the adapter can't tell the peer.
-    peer = (context as { clientAddress?: string }).clientAddress;
-  } catch {
-    peer = undefined;
-  }
-  return connectionOf(context.request, peer).scheme === "https";
+  return connectionOf(context.request, peerOf(context)).scheme === "https";
 }

@@ -2,10 +2,13 @@ import { AppError, type Role } from "@nearzero/shared";
 import type { Context } from "hono";
 import { loadGrants, WorkspaceAccess } from "../access/grants.ts";
 import type { AuditActor } from "../audit/audit.ts";
-import { requireSession } from "../identity/sessions.ts";
+import { requireSession, type SessionContext } from "../identity/sessions.ts";
+import { missingSecurityStep, requireSignInRules } from "../identity/sign-in-rules.ts";
 import type { ControlServices } from "../services.ts";
 import {
+  firstWorkspaceId,
   isInstanceAdmin,
+  membershipRole,
   resolveActiveWorkspace,
   type WorkspaceSummary,
   workspaceMayUseHost,
@@ -75,8 +78,10 @@ export async function workspaceActorFor(
       "You don't belong to any workspace. Ask a workspace owner to invite you.",
     );
   }
+  // Two-factor and single sign-on, where the workspace asks for them (spec 49.3).
+  await requireSignInRules(services.db, workspace, session);
   const [instanceAdmin, hostAllowed] = await Promise.all([
-    isInstanceAdmin(services.db, actor.personId),
+    administersInstall(services, session, workspace),
     workspaceMayUseHost(services.db, workspace.id),
   ]);
   const grants = await loadGrants(services.db, {
@@ -96,6 +101,25 @@ export async function workspaceActorFor(
     isInstanceAdmin: instanceAdmin,
     access,
   };
+}
+
+/**
+ * Whether the person administers the install in this request. That comes from their role in the
+ * first workspace, so its sign-in rules hold for it in every other workspace too: switching to a
+ * workspace that asks for less never keeps the server's controls (spec 49.3).
+ */
+async function administersInstall(
+  services: ControlServices,
+  session: SessionContext,
+  workspace: WorkspaceSummary,
+): Promise<boolean> {
+  const { db } = services;
+  if (!(await isInstanceAdmin(db, session.personId))) return false;
+  if (workspace.first) return true;
+  const first = await firstWorkspaceId(db);
+  const role = first ? await membershipRole(db, first, session.personId) : null;
+  if (!first || !role) return true;
+  return (await missingSecurityStep(db, { id: first, name: "", role }, session)) === null;
 }
 
 export function auditActor(actor: Actor): AuditActor {

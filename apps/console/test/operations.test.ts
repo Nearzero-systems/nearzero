@@ -265,14 +265,15 @@ describe("deployments (spec 11)", () => {
     expect(durationLabel(null, false)).toBe("—");
   });
 
-  test("pills: Failed everywhere, and the bell's four words", () => {
+  test("pills: Failed everywhere, and what the bell says after a service's name", () => {
     expect(deploymentPill("failed")).toBe("fail");
     expect(deploymentPill("active")).toBe("ok");
     expect(deploymentPill("building")).toBe("run");
-    expect(bellStatus("failed")).toEqual({ pill: "fail", label: "Failed" });
-    expect(bellStatus("building").label).toBe("Running");
-    expect(bellStatus("previous").label).toBe("Deployed");
-    expect(bellStatus("cancelled").label).toBe("Cancelled");
+    expect(bellStatus("failed")).toEqual({ pill: "fail", text: "failed to deploy" });
+    expect(bellStatus("queued").text).toBe("is waiting to deploy");
+    expect(bellStatus("building")).toEqual({ pill: "run", text: "is deploying" });
+    expect(bellStatus("previous")).toEqual({ pill: "ok", text: "was deployed" });
+    expect(bellStatus("cancelled")).toEqual({ pill: "idle", text: "deploy was cancelled" });
   });
 
   test("the address keeps the filters, leaving defaults out", () => {

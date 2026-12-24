@@ -1,0 +1,515 @@
+---
+import { SESSION_LENGTH_CHOICES } from "@nearzero/shared/browser";
+import LoadFailed from "../../../../components/settings/LoadFailed.astro";
+import NoAccess from "../../../../components/settings/NoAccess.astro";
+import SecurityFact from "../../../../components/settings/SecurityFact.astro";
+import Button from "../../../../components/ui/Button.astro";
+import CardHead from "../../../../components/ui/CardHead.astro";
+import CopyButton from "../../../../components/ui/CopyButton.astro";
+import Dialog from "../../../../components/ui/Dialog.astro";
+import Field from "../../../../components/ui/Field.astro";
+import FormError from "../../../../components/ui/FormError.astro";
+import InfoTip from "../../../../components/ui/InfoTip.astro";
+import StatusPill from "../../../../components/ui/StatusPill.astro";
+import Time from "../../../../components/ui/Time.astro";
+import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
+import { isApiError } from "../../../../lib/api-error.ts";
+import {
+  certificateNote,
+  nextSsoStep,
+  peopleText,
+  providerKindLabel,
+  signInPlace,
+} from "../../../../lib/company-sign-in.ts";
+import type { SsoSettings, WorkspaceSecurity } from "../../../../lib/data/index.ts";
+import { dashboardContext } from "../../../../lib/page.ts";
+import { consoleOrigin } from "../../../../lib/page-meta.ts";
+import { peerOf } from "../../../../lib/peer.ts";
+import { settingsPath, settingsVisibility, ssoSettingsPath } from "../../../../lib/routes.ts";
+
+// Settings → Sign-in & security (spec 49.2): two-factor for everyone, single sign-on and SCIM
+// provisioning, how long people stay signed in, and the files an access review or an audit asks
+// for. Each part says how things stand and has the one button that changes it, one line each;
+// what a status means opens on the status (50.16). Whatever affects other people asks first and
+// names them. Owners and admins see it; single sign-on and session
+// length change only in the hands of this server's administrators.
+const ctx = await dashboardContext(Astro);
+if (ctx instanceof Response) return ctx;
+const { workspace } = ctx;
+const allowed = settingsVisibility(ctx.access).security;
+if (!allowed) Astro.response.status = 403;
+let security: WorkspaceSecurity | null = null;
+let sso: SsoSettings | null = null;
+let failure: string | null = null;
+if (allowed) {
+  try {
+    [security, sso] = await Promise.all([ctx.data.workspaceSecurity(), ctx.data.ssoSettings()]);
+  } catch (error) {
+    if (!isApiError(error)) throw error;
+    if (error.code === "control_unreachable") return Astro.rewrite("/unavailable");
+    failure = error.message;
+  }
+}
+const now = new Date();
+const twoFactor = security?.twoFactor;
+const connection = sso?.connection ?? null;
+const canChange = sso?.canChange === true;
+const place = signInPlace(
+  sso?.address ?? null,
+  consoleOrigin(Astro.request, peerOf(Astro), Astro.url),
+);
+const setupPath = ssoSettingsPath(workspace.slug);
+const here = settingsPath(workspace.slug, "security");
+const next = connection && canChange ? nextSsoStep(connection) : null;
+const certificates = connection ? certificateNote(connection.certificates, now) : null;
+const waiting = twoFactor?.without.filter((person) => !person.isYou) ?? [];
+---
+
+<SettingsLayout ctx={ctx} current="security">
+  {!allowed ? (
+    <NoAccess workspace={workspace.slug} />
+  ) : !security || !sso || !twoFactor ? (
+    <LoadFailed detail={failure} />
+  ) : (
+    <div class="nz-sp nz-sec" data-company-sign-in>
+      <section class="nz-card nz-sp-card" aria-labelledby="nz-sec-2fa">
+        <CardHead
+          title="Two-factor sign-in"
+          id="nz-sec-2fa"
+          info="A second step after the password: a code from an app on the person's phone."
+        />
+        <dl class="nz-sec-facts">
+          <SecurityFact label={`Everyone in ${workspace.name}`}>
+            <InfoTip
+              text={twoFactor.required
+                ? "Nobody opens the workspace without it."
+                : "Each person decides for themselves, in Profile."}
+            >
+              <StatusPill slot="trigger" status={twoFactor.required ? "ok" : "idle"} label={twoFactor.required ? "Required" : "Optional"} />
+            </InfoTip>
+            <Fragment slot="action">
+              {twoFactor.required ? (
+                <Button variant="outline" data-dialog-open="nz-sec-2fa-optional">Make it optional</Button>
+              ) : twoFactor.youAreCovered ? (
+                <Button variant="outline" data-dialog-open="nz-sec-2fa-require">Require it</Button>
+              ) : null}
+            </Fragment>
+          </SecurityFact>
+          <SecurityFact label="Turned on by">
+            {twoFactor.without.length === 0 ? (
+              <span>{twoFactor.covered} of {peopleText(twoFactor.total)}</span>
+            ) : (
+              <InfoTip text={`Not yet: ${twoFactor.without.map((person) => person.isYou ? "you" : person.name).join(", ")}`}>
+                <span slot="trigger">{twoFactor.covered} of {peopleText(twoFactor.total)}</span>
+              </InfoTip>
+            )}
+          </SecurityFact>
+        </dl>
+        {!twoFactor.required && !twoFactor.youAreCovered && (
+          <p class="nz-inline-note">
+            To require it, turn it on for yourself first, in{" "}
+            <a class="nz-text-link" href={`/${workspace.slug}/dashboard/profile`}>Profile</a>.
+          </p>
+        )}
+      </section>
+
+      <section class="nz-card nz-sp-card" aria-labelledby="nz-sec-sso" id="single-sign-on">
+        <CardHead
+          title="Single sign-on"
+          id="nz-sec-sso"
+          info="People sign in with the account your company already gave them, through Okta, Microsoft Entra ID, Google Workspace or any other provider that speaks OpenID Connect or SAML."
+        />
+        {!connection ? (
+          !canChange ? (
+            <p class="nz-inline-note">Not set up. Only this server's administrators can change single sign-on.</p>
+          ) : !sso.address ? (
+            <>
+              <p class="nz-inline-note">
+                Nearzero needs its own https address first.
+              </p>
+              <div class="nz-form-actions nz-sec-start">
+                <Button variant="outline" href={settingsPath(workspace.slug, "domain")}>Set the address in Domain</Button>
+              </div>
+            </>
+          ) : (
+            <div class="nz-form-actions nz-sec-start">
+              <Button variant="primary" href={setupPath}>Set up single sign-on</Button>
+            </div>
+          )
+        ) : (
+          <>
+            <dl class="nz-sec-facts">
+              <SecurityFact label={connection.name}>
+                <InfoTip
+                  text={`${providerKindLabel(connection.kind)}, for addresses at ${connection.domains.join(", ")}. ${
+                    connection.enabled
+                      ? `The sign-in page shows "Continue with ${connection.name}".`
+                      : `The sign-in page shows no button for ${connection.name} until you turn it on.`
+                  }`}
+                >
+                  <StatusPill slot="trigger" status={connection.enabled ? "ok" : "idle"} label={connection.enabled ? "On" : "Off"} />
+                </InfoTip>
+                <Fragment slot="action">
+                  {canChange && (
+                    <>
+                      <Button variant="ghost" data-dialog-open="nz-sec-sso-remove">Remove</Button>
+                      <Button variant="outline" href={setupPath}>Edit</Button>
+                      {connection.enabled ? (
+                        <Button variant="outline" data-dialog-open="nz-sec-sso-off">Turn off</Button>
+                      ) : (
+                        <form method="post" data-api="PUT /workspace/security/sso/enabled">
+                          <input type="hidden" name="enabled" value="true" data-json="bool" />
+                          <Button variant={next === "turn-on" ? "primary" : "outline"} type="submit">Turn on</Button>
+                        </form>
+                      )}
+                    </>
+                  )}
+                </Fragment>
+              </SecurityFact>
+              {connection.enabled && (
+                <SecurityFact label={`Everyone in ${workspace.name}`}>
+                  <InfoTip
+                    text={sso.required
+                      ? `Members and admins open it only through ${connection.name}. The owner can still use a password.`
+                      : "People may use a password instead."}
+                  >
+                    <StatusPill slot="trigger" status={sso.required ? "ok" : "idle"} label={sso.required ? "Required" : "Optional"} />
+                  </InfoTip>
+                  <Fragment slot="action">
+                    {canChange && (sso.required ? (
+                      <Button variant="outline" data-dialog-open="nz-sec-sso-optional">Make it optional</Button>
+                    ) : sso.youCameThroughIt ? (
+                      <Button variant="outline" data-dialog-open="nz-sec-sso-require">Require it</Button>
+                    ) : null)}
+                  </Fragment>
+                </SecurityFact>
+              )}
+              <SecurityFact label="Used by">
+                <InfoTip
+                  text={connection.addPeople
+                    ? `New people join as ${connection.newRole === "admin" ? "admins" : "members"} the first time they sign in${connection.policies.length > 0 ? `, with ${connection.policies.map((policy) => policy.name).join(", ")}` : ""}.`
+                    : "Only people who were added or invited get in."}
+                >
+                  <span slot="trigger">{connection.people === 0 ? "Nobody yet" : peopleText(connection.people)}</span>
+                </InfoTip>
+              </SecurityFact>
+              <SecurityFact label="Last test">
+                {!connection.lastTest ? (
+                  <InfoTip text={`You sign in at ${connection.name} once and come back here. Nobody else notices anything.`}>
+                    <span slot="trigger" class="nz-dim">Not tested yet</span>
+                  </InfoTip>
+                ) : connection.lastTest.ok ? (
+                  <>
+                    <InfoTip text={`Signed in as ${connection.lastTest.message}`}>
+                      <StatusPill slot="trigger" status="ok" label="Worked" />
+                    </InfoTip>
+                    <Time date={connection.lastTest.at} now={now} class="nz-dim" />
+                  </>
+                ) : (
+                  <>
+                    <StatusPill status="fail" label="Failed" />
+                    <Time date={connection.lastTest.at} now={now} class="nz-dim" />
+                    <span class="nz-dim">{connection.lastTest.message}</span>
+                  </>
+                )}
+                <Fragment slot="action">
+                  {canChange && place.here && (
+                    <Button variant={next === "test" ? "primary" : "outline"} data-sso-test>Test sign-in</Button>
+                  )}
+                </Fragment>
+              </SecurityFact>
+              {certificates && (
+                <SecurityFact label="Certificate">
+                  {certificates.status === "ok" ? (
+                    <InfoTip text={certificates.text}>
+                      <StatusPill slot="trigger" status="ok" label={certificates.label} />
+                    </InfoTip>
+                  ) : (
+                    <>
+                      <StatusPill status={certificates.status} label={certificates.label} />
+                      <span class="nz-dim">{certificates.text}</span>
+                    </>
+                  )}
+                </SecurityFact>
+              )}
+              {connection.lastProblem && (
+                <SecurityFact label="Last problem">
+                  <span>{connection.lastProblem.message}</span>
+                  <span class="nz-dim"><Time date={connection.lastProblem.at} now={now} /></span>
+                </SecurityFact>
+              )}
+            </dl>
+            {canChange && !place.here && sso.address && (
+              <p class="nz-inline-note">
+                To test or require it, open Nearzero at{" "}
+                <a class="nz-text-link" href={`${sso.address}${here}`}>{sso.address}</a>.
+              </p>
+            )}
+            {canChange && place.here && connection.enabled && !sso.required && !sso.youCameThroughIt && (
+              <p class="nz-inline-note">
+                To require it, log out and sign in with {connection.name} yourself first.
+              </p>
+            )}
+            {!canChange && <p class="nz-hint">Only this server's administrators can change single sign-on.</p>}
+          </>
+        )}
+      </section>
+
+      {connection && (
+        <section class="nz-card nz-sp-card" aria-labelledby="nz-sec-scim">
+          <CardHead
+            title="Automatic user provisioning (SCIM)"
+            id="nz-sec-scim"
+            info={`${connection.name} adds people to ${workspace.name} when they join your company, and removes them within moments when they leave.`}
+          />
+          <dl class="nz-sec-facts">
+            <SecurityFact label="Provisioning">
+              {!connection.scim.on ? (
+                <InfoTip text="People are added here by hand, or when they first sign in.">
+                  <StatusPill slot="trigger" status="idle" label="Off" />
+                </InfoTip>
+              ) : connection.scim.lastUsedAt ? (
+                <InfoTip>
+                  <StatusPill slot="trigger" status="ok" label="On" />
+                  Manages {peopleText(connection.scim.people)}. Last heard from <Time date={connection.scim.lastUsedAt} now={now} />.
+                </InfoTip>
+              ) : (
+                <>
+                  <StatusPill status="ok" label="On" />
+                  <span class="nz-dim">Waiting for {connection.name}</span>
+                </>
+              )}
+              <Fragment slot="action">
+                {canChange && sso.address && (connection.scim.on ? (
+                  <>
+                    <Button variant="ghost" data-dialog-open="nz-sec-scim-off">Turn off</Button>
+                    <Button variant="outline" data-dialog-open="nz-sec-scim-new">New token</Button>
+                  </>
+                ) : (
+                  <Button variant="outline" data-scim-token>Turn on</Button>
+                ))}
+              </Fragment>
+            </SecurityFact>
+            {connection.scim.on && sso.scimUrl && (
+              <SecurityFact label="Address">
+                <span class="nz-code nz-sp-glance-url">{sso.scimUrl}</span>
+                <CopyButton text={sso.scimUrl} what="SCIM address" />
+              </SecurityFact>
+            )}
+          </dl>
+        </section>
+      )}
+
+      {security.sessions.canChange && (
+        <section class="nz-card nz-sp-card" aria-labelledby="nz-sec-sessions">
+          <CardHead
+            title="Staying signed in"
+            id="nz-sec-sessions"
+            info="How long a browser stays signed in without being used. It applies to every workspace on this server, and at once."
+          />
+          <form class="nz-form nz-sp-form" data-api="PUT /workspace/security/sessions" data-validate novalidate>
+            <FormError />
+            <Field
+              id="nz-sec-hours"
+              as="select"
+              name="hours"
+              label="Sign people out after"
+              wrapClass="nz-sec-narrow"
+              data-json="number"
+              options={SESSION_LENGTH_CHOICES.map((choice) => ({
+                value: String(choice.hours),
+                label: `${choice.label} without activity`,
+                selected: choice.hours === security.sessions.hours,
+              }))}
+            />
+            <div class="nz-form-actions">
+              <Button variant="primary" type="submit">Save</Button>
+            </div>
+          </form>
+        </section>
+      )}
+
+      <section class="nz-card nz-sp-card" aria-labelledby="nz-sec-audits">
+        <CardHead
+          title="For audits and access reviews"
+          id="nz-sec-audits"
+          info="What an auditor asks for in a SOC 2 or ISO 27001 audit, or a customer in a security review. The report itself always comes from the auditor; these files are the evidence."
+        />
+        <dl class="nz-sec-facts">
+          <SecurityFact label="Access report">
+            <InfoTip text={`Everyone who can open ${workspace.name}: role, access, how they sign in, two-factor and when they were last here.`}>
+              <span slot="trigger" class="nz-dim">CSV</span>
+            </InfoTip>
+            <Fragment slot="action">
+              <Button variant="outline" href="/api/v1/workspace/security/access-report" download>Download</Button>
+            </Fragment>
+          </SecurityFact>
+          <SecurityFact label="Audit log">
+            <InfoTip text="Who did what, when and from where.">
+              <span slot="trigger" class="nz-dim">CSV or JSON Lines</span>
+            </InfoTip>
+            <Fragment slot="action">
+              <Button variant="outline" href={settingsPath(workspace.slug, "audit-log")}>Open</Button>
+            </Fragment>
+          </SecurityFact>
+        </dl>
+      </section>
+    </div>
+  )}
+
+  <Fragment slot="dialogs">
+    {twoFactor && (
+      <>
+        <Dialog id="nz-sec-2fa-require" title="Require two-factor sign-in">
+          <form method="post" class="nz-form" data-api="PUT /workspace/security/two-factor">
+            <FormError />
+            <input type="hidden" name="required" value="true" data-json="bool" />
+            {waiting.length === 0 ? (
+              <p>Everyone in {workspace.name} already uses it. People who join later set it up before they get in.</p>
+            ) : (
+              <>
+                <p>
+                  {waiting.length === 1
+                    ? `One person doesn't use it yet. The next time they open ${workspace.name}, they set it up first. It takes about a minute.`
+                    : `${waiting.length} people don't use it yet. The next time they open ${workspace.name}, they set it up first. It takes about a minute.`}
+                </p>
+                <ul class="nz-sec-names">
+                  {waiting.map((person) => <li>{person.name}</li>)}
+                </ul>
+              </>
+            )}
+            <div class="nz-dialog-foot">
+              <Button variant="outline" data-dialog-close>Cancel</Button>
+              <Button variant="primary" type="submit">Require it</Button>
+            </div>
+          </form>
+        </Dialog>
+        <Dialog id="nz-sec-2fa-optional" title="Make two-factor optional">
+          <form method="post" class="nz-form" data-api="PUT /workspace/security/two-factor">
+            <FormError />
+            <input type="hidden" name="required" value="false" data-json="bool" />
+            <p>People who use two-factor keep it. They may turn it off, and new people get in without it.</p>
+            <div class="nz-dialog-foot">
+              <Button variant="outline" data-dialog-close>Cancel</Button>
+              <Button variant="primary" type="submit">Make it optional</Button>
+            </div>
+          </form>
+        </Dialog>
+      </>
+    )}
+    {connection && canChange && (
+      <>
+        <Dialog id="nz-sec-sso-off" title={`Turn off ${connection.name}`}>
+          <form method="post" class="nz-form" data-api="PUT /workspace/security/sso/enabled">
+            <FormError />
+            <input type="hidden" name="enabled" value="false" data-json="bool" />
+            <p>
+              The sign-in page loses its button, and everyone signed in through {connection.name} has to sign in again with a password.
+            </p>
+            {connection.withoutPassword > 0 && (
+              <p class="nz-inline-note">
+                {connection.withoutPassword === 1
+                  ? "One person has no password and can't sign in until you turn it back on."
+                  : `${connection.withoutPassword} people have no password and can't sign in until you turn it back on.`}
+              </p>
+            )}
+            <div class="nz-dialog-foot">
+              <Button variant="outline" data-dialog-close>Cancel</Button>
+              <Button variant="danger" type="submit">Turn off</Button>
+            </div>
+          </form>
+        </Dialog>
+        <Dialog id="nz-sec-sso-require" title="Require single sign-on">
+          <form method="post" class="nz-form" data-api="PUT /workspace/security/sso/required">
+            <FormError />
+            <input type="hidden" name="required" value="true" data-json="bool" />
+            <p>
+              Members and admins open {workspace.name} only through {connection.name}. Anyone signed in with a password is asked to sign in again the next time they open it.
+            </p>
+            <p class="nz-dim">The owner can always use a password, so a problem at {connection.name} never locks your company out.</p>
+            <div class="nz-dialog-foot">
+              <Button variant="outline" data-dialog-close>Cancel</Button>
+              <Button variant="primary" type="submit">Require it</Button>
+            </div>
+          </form>
+        </Dialog>
+        <Dialog id="nz-sec-sso-optional" title="Make single sign-on optional">
+          <form method="post" class="nz-form" data-api="PUT /workspace/security/sso/required">
+            <FormError />
+            <input type="hidden" name="required" value="false" data-json="bool" />
+            <p>{connection.name} keeps working, and people with a password may use that instead.</p>
+            <div class="nz-dialog-foot">
+              <Button variant="outline" data-dialog-close>Cancel</Button>
+              <Button variant="primary" type="submit">Make it optional</Button>
+            </div>
+          </form>
+        </Dialog>
+        <Dialog id="nz-sec-sso-remove" title={`Remove ${connection.name}`}>
+          <form method="post" class="nz-form" data-api="DELETE /workspace/security/sso">
+            <FormError />
+            <p>
+              This deletes the connection{connection.scim.on ? ", its SCIM token" : ""} and the link between {connection.name}'s people and their accounts here. Everyone stays in {workspace.name}.
+            </p>
+            {connection.withoutPassword > 0 && (
+              <p class="nz-inline-note">
+                {connection.withoutPassword === 1
+                  ? "One person has no password, so they can't sign in after this."
+                  : `${connection.withoutPassword} people have no password, so they can't sign in after this.`}
+              </p>
+            )}
+            <div class="nz-dialog-foot">
+              <Button variant="outline" data-dialog-close>Cancel</Button>
+              <Button variant="danger" type="submit">Remove</Button>
+            </div>
+          </form>
+        </Dialog>
+        <Dialog id="nz-sec-scim-new" title="Make a new SCIM token">
+          <div class="nz-form">
+            <p>The token {connection.name} uses now stops working at once. Paste the new one there straight away.</p>
+            <div class="nz-dialog-foot">
+              <Button variant="outline" data-dialog-close>Cancel</Button>
+              <Button variant="primary" data-scim-token>Make a new token</Button>
+            </div>
+          </div>
+        </Dialog>
+        <Dialog id="nz-sec-scim-off" title="Turn off SCIM provisioning">
+          <form method="post" class="nz-form" data-api="DELETE /workspace/security/scim">
+            <FormError />
+            <p>
+              The token stops working. Everyone stays in {workspace.name}, but {connection.name} no longer removes them when they leave your company: you do that in Members & access.
+            </p>
+            <div class="nz-dialog-foot">
+              <Button variant="outline" data-dialog-close>Cancel</Button>
+              <Button variant="danger" type="submit">Turn off</Button>
+            </div>
+          </form>
+        </Dialog>
+        <Dialog id="nz-sec-scim-token" title={`Paste these into ${connection.name}`} wide>
+          <div class="nz-form" data-scim-result>
+            <p class="nz-dim">The token is shown once. If you lose it, make a new one here.</p>
+            <div>
+              <p class="nz-label">SCIM address (also called base URL or tenant URL)</p>
+              <div class="nz-url nz-url--boxed">
+                <code class="nz-url-text" data-scim-url></code>
+                <Button variant="outline" data-copy="" data-scim-copy-url>Copy</Button>
+              </div>
+            </div>
+            <div>
+              <p class="nz-label">Token (bearer token)</p>
+              <div class="nz-url nz-url--boxed">
+                <code class="nz-url-text" data-scim-secret></code>
+                <Button variant="outline" data-copy="" data-scim-copy-token>Copy</Button>
+              </div>
+            </div>
+            <p class="nz-hint">
+              In {connection.name}, use the email address as the user name, and turn on creating, updating and deactivating users.
+            </p>
+            <div class="nz-dialog-foot">
+              <Button variant="primary" data-dialog-close>Done</Button>
+            </div>
+          </div>
+        </Dialog>
+      </>
+    )}
+  </Fragment>
+</SettingsLayout>

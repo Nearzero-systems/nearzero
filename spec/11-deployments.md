@@ -34,9 +34,9 @@ Who may see a deployment's log follows who owns it: the service (people with acc
 
 ## 11.5 The notifications bell
 
-In the header, for everyone. Panel "Notifications" with a "Channels" link (21.15 drops the line under the title).
+In the header, for everyone. Panel "Notifications" with a button to Settings → Notifications (21.15 drops the line under the title).
 - Invitations: workspace, "Role: …", "Expires: <date and time>" in the viewer's time zone, in the deployment rows' format ("Dec 21, 8:55 PM"; 31a G1-09, 21.15), "Accept invitation" (confirm "Join this workspace?").
-- Recent deployments: the latest 8 the person can see, each linking to its detail; statuses Deployed, Failed, Running, Cancelled. Empty: "You're all caught up. Deployments will show up here." / "No recent deployments." Error: "Recent deployments are not available right now."
+- Recent deployments: the latest 5 the person can see, one line each (50.5), linking to its detail; "was deployed", "failed to deploy", "is deploying", "is waiting to deploy", "deploy was cancelled". Empty: "You're all caught up. Deployments will show up here." / "No recent deployments." Error: "Recent deployments are not available right now."
 - Badge: pending invitations plus failed deployments since the person last opened the bell (on a first visit, failures from the last 24 hours), at most "9+". What was seen is remembered per browser and workspace.
 
 **Acceptance**

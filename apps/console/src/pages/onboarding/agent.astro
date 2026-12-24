@@ -1,0 +1,94 @@
+---
+import { MODEL_PROVIDERS } from "@nearzero/shared";
+import AuthFrame from "../../components/auth/AuthFrame.astro";
+import OnboardingProgress from "../../components/auth/OnboardingProgress.astro";
+import SetupMoveOn from "../../components/auth/SetupMoveOn.astro";
+import Button from "../../components/ui/Button.astro";
+import Field from "../../components/ui/Field.astro";
+import FormError from "../../components/ui/FormError.astro";
+import FocusLayout from "../../layouts/FocusLayout.astro";
+import { continueSetup, setupContext } from "../../lib/page.ts";
+
+// The owner's setup, the Agent (spec 49.9): the AI provider and its key, checked with the provider
+// when it is saved, as in Settings → API keys, where the model is chosen (spec 19.10).
+const ctx = await setupContext(Astro, "agent");
+if (ctx instanceof Response) return ctx;
+const { data, workspace, view, number, total } = ctx;
+if (Astro.request.method === "POST") return continueSetup(Astro, data, "agent");
+const runsOn = view.done?.agent ?? null;
+const first = MODEL_PROVIDERS[0];
+---
+
+<FocusLayout title="Connect the Agent" description="Give Nearzero's Agent an AI provider to run on.">
+  <AuthFrame heading="Connect the Agent" showcase>
+    <OnboardingProgress slot="top" step={number} {total} workspace={workspace?.name ?? null} />
+    <p slot="note">
+      The Agent deploys apps, reads logs and fixes failed deploys, on your own AI provider's key. Everything else works
+      without one.
+    </p>
+    <div class="nz-setup" data-setup-step>
+      <div data-setup-form hidden={runsOn !== null}>
+        <form
+          method="post"
+          class="nz-form"
+          data-api="PUT /workspace/model-providers/{provider}"
+          data-api-then="setup"
+          data-model-key-form
+          data-validate
+          novalidate
+        >
+          <FormError />
+          <Field
+            as="select"
+            id="nz-setup-provider"
+            name="provider"
+            label="AI provider"
+            options={MODEL_PROVIDERS.map((provider) => ({
+              value: provider.id,
+              label: provider.name,
+              selected: provider === first,
+            }))}
+            data-model-provider
+          />
+          <Field
+            id="nz-setup-model-key"
+            name="key"
+            type="password"
+            label="API key"
+            placeholder={first?.placeholder}
+            autocomplete="off"
+            maxlength={512}
+            hint="Stored encrypted and never shown again."
+            data-required="Paste the whole key."
+            data-minlength="8"
+            data-minlength-message="Paste the whole key."
+          />
+          {MODEL_PROVIDERS.map((provider) => (
+            <p
+              class="nz-hint"
+              data-provider-help={provider.id}
+              data-placeholder={provider.placeholder}
+              data-name={provider.name}
+              hidden={provider !== first}
+            >
+              {provider.keyHelp} Get a key at{" "}
+              <a class="nz-text-link" href={provider.keysUrl} target="_blank" rel="noopener noreferrer">
+                {provider.keysLabel}
+              </a>
+              .
+            </p>
+          ))}
+          <Button variant="primary" type="submit" block>Save key</Button>
+        </form>
+        <SetupMoveOn />
+      </div>
+      <div data-setup-done hidden={runsOn === null}>
+        <p class="nz-setup-answer" data-setup-answer tabindex="-1" role="status">
+          {runsOn && `The Agent runs on ${runsOn}. Choose its model in Settings → API keys.`}
+        </p>
+        <SetupMoveOn label="Continue" variant="primary" />
+        <Button variant="ghost" data-setup-change block>Change it</Button>
+      </div>
+    </div>
+  </AuthFrame>
+</FocusLayout>

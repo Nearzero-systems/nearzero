@@ -17,7 +17,7 @@ Opened from **Settings** in the user menu. `/dashboard/settings` opens About Nea
 | 5 | Git providers | Owners, admins, and people who may connect or use Git accounts | [16](16-git-providers.md) |
 | 6 | Router files | Instance administrators, and people with "See Traefik files" for servers they manage | 18.3 |
 | 7 | Backups | People with destination rights | [17](17-backup-destinations.md) |
-| 8 | Channels | People with channel rights | [15](15-notifications.md) |
+| 8 | Notifications | People with channel rights | [15](15-notifications.md) |
 
 Profile is in the user menu, not in this list ([04](04-identity-and-access.md) 4.6).
 

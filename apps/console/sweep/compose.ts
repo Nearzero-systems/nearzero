@@ -357,7 +357,7 @@ async function main(): Promise<void> {
       name: "Maya Lopez",
       workspaceName: "Acme",
     });
-    await owner.call("POST", "/onboarding/skip-invitations");
+    await owner.call("POST", "/onboarding/finish");
     host = await connectFakeHost(stack.controlUrl, handoff);
     server = await addFakeServer(stack.controlUrl, owner);
     const seed = await seedCompose(stack, owner, server);

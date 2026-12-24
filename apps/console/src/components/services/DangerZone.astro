@@ -21,7 +21,7 @@ const { service, afterDelete, open = false } = Astro.props;
   service.can.delete && (
     <Fold
       title="Danger zone"
-      info={`Delete ${service.name} and everything it keeps on its server.`}
+      info={`Deleting removes ${service.name} and everything it keeps on its server.${service.kind === "compose" ? ` ${COMPOSE_VOLUMES_NOTE}` : ""}`}
       danger
       open={open}
       id="nz-danger"
@@ -29,10 +29,6 @@ const { service, afterDelete, open = false } = Astro.props;
       <div class="nz-fold-row">
         <div class="nz-fold-row-text">
           <span class="nz-fold-row-label">Delete service</span>
-          <span class="nz-fold-row-value">
-            Removes {service.name} and everything it keeps on its server.
-            {service.kind === "compose" && ` ${COMPOSE_VOLUMES_NOTE}`}
-          </span>
         </div>
         <Button
           variant="danger"

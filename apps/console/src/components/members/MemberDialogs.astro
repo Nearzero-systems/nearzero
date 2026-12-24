@@ -5,6 +5,9 @@ import Button from "../ui/Button.astro";
 import Dialog from "../ui/Dialog.astro";
 import Field from "../ui/Field.astro";
 import FormError from "../ui/FormError.astro";
+import InfoTip from "../ui/InfoTip.astro";
+import LabelTip from "../ui/LabelTip.astro";
+import SecretEye from "../ui/SecretEye.astro";
 import AccessEditor from "./AccessEditor.astro";
 import CapabilityGroups from "./CapabilityGroups.astro";
 
@@ -32,6 +35,9 @@ interface Props {
   canManagePolicies?: boolean;
   /** An instance administrator on a server that can't send email sets addresses (31a G1-02). */
   canSetEmail?: boolean;
+  /** Resetting someone's two-factor asks for the viewer's own password, when they have one. */
+  canResetTwoFactor?: boolean;
+  viewerHasPassword?: boolean;
 }
 
 const {
@@ -44,6 +50,8 @@ const {
   canAddWithPassword,
   canManagePolicies = false,
   canSetEmail = false,
+  canResetTwoFactor = false,
+  viewerHasPassword = true,
 } = Astro.props;
 const inviteLabel = emailOn ? "Send invitation" : "Create invitation";
 const POLICY_FORM = "nz-add-user-policy-form";
@@ -89,23 +97,27 @@ const POLICY_FORM = "nz-add-user-policy-form";
       <fieldset class="nz-choice-list">
         <legend class="nz-label">Role</legend>
         <label class="nz-choice">
-          <input type="radio" name="role" value="member" checked data-add-role />
-          <span>
+          <input type="radio" name="role" value="member" checked aria-label="Member" data-add-role />
+          <span class="nz-with-tip">
             <span class="font-medium">Member</span>
-            <span class="nz-dim">Members reach only what you give them.</span>
+            <InfoTip label="About Member" size={12} text="Members reach only what you give them." />
           </span>
         </label>
         <label class="nz-choice">
-          <input type="radio" name="role" value="admin" data-add-role />
-          <span>
+          <input type="radio" name="role" value="admin" aria-label="Admin" data-add-role />
+          <span class="nz-with-tip">
             <span class="font-medium">Admin</span>
-            <span class="nz-dim">Admins reach everything and can manage people.</span>
+            <InfoTip label="About Admin" size={12} text="Admins reach everything and can manage people." />
           </span>
         </label>
       </fieldset>
       <fieldset class="nz-choice-list nz-add-policies" data-add-policies>
-        <legend class="nz-label">Access policies</legend>
-        <p class="nz-hint nz-add-policies-hint">Choose as many as they need. They get everything their policies give.</p>
+        <legend class="nz-label">
+          <span class="nz-with-tip">
+            Access policies
+            <InfoTip label="About access policies" size={12} text="Choose as many as they need. They get everything their policies give." />
+          </span>
+        </legend>
         <div class="nz-option-list" data-add-policy-list>
           {
             policies.map((policy) => (
@@ -119,7 +131,7 @@ const POLICY_FORM = "nz-add-user-policy-form";
         <p class="nz-dim" data-add-policy-empty hidden={policies.length > 0}>
           {
             canManagePolicies
-              ? "No access policies yet. Make one with New policy, or give access later."
+              ? "No access policies yet"
               : "No access policies yet. People who manage access policies make them in the Access policies tab."
           }
         </p>
@@ -141,7 +153,7 @@ const POLICY_FORM = "nz-add-user-policy-form";
               >
                 <p class="nz-subtitle" id="nz-add-user-policy-title">New policy</p>
                 <div data-field>
-                  <label for="nz-add-user-policy-name" class="nz-label">Name</label>
+                  <LabelTip for="nz-add-user-policy-name" hintId="nz-add-user-policy-name-hint" label="Name" hint={`Up to ${POLICY_LIMITS.nameMax} characters.`} />
                   <input
                     id="nz-add-user-policy-name"
                     class="nz-input"
@@ -153,17 +165,19 @@ const POLICY_FORM = "nz-add-user-policy-form";
                     aria-describedby="nz-add-user-policy-name-hint nz-add-user-policy-name-error"
                     data-inline-policy-name
                   />
-                  <p id="nz-add-user-policy-name-hint" class="nz-hint">Up to {POLICY_LIMITS.nameMax} characters.</p>
                   <p id="nz-add-user-policy-name-error" class="nz-field-error" data-field-error hidden></p>
                 </div>
                 <div class="nz-inline-policy-caps" role="group" aria-labelledby="nz-add-user-policy-caps">
-                  <p class="nz-label" id="nz-add-user-policy-caps">What it allows</p>
-                  <p class="nz-dim">{CAPABILITIES_INTRO.member}</p>
+                  <span class="nz-with-tip nz-label-line">
+                    <span class="nz-label" id="nz-add-user-policy-caps">What it allows</span>
+                    <InfoTip
+                      label="About what it allows"
+                      size={12}
+                      text={`${CAPABILITIES_INTRO.member} It reaches no projects, servers or Git accounts until you choose them in Access policies.`}
+                    />
+                  </span>
                   <CapabilityGroups fold form={POLICY_FORM} />
                 </div>
-                <p class="nz-hint">
-                  It reaches no projects, servers or Git accounts until you choose them in Access policies.
-                </p>
                 <p class="nz-inline-error" role="alert" data-inline-policy-error hidden></p>
                 <div class="nz-inline-policy-foot">
                   <Button variant="outline" data-inline-policy-cancel>Cancel</Button>
@@ -178,28 +192,31 @@ const POLICY_FORM = "nz-add-user-policy-form";
         canAddWithPassword && (
           <div class="nz-form" data-add-password hidden>
             <div data-field>
-              <label for="nz-add-user-password" class="nz-label">Password</label>
+              <LabelTip
+                for="nz-add-user-password"
+                hintId="nz-add-user-password-hint"
+                label="Password"
+                hint={`${PASSWORD_MIN} to ${PASSWORD_MAX} characters, no spaces at the start or end. They finish their profile when they first sign in.`}
+              />
               <div class="nz-input-row">
-                <input
-                  id="nz-add-user-password"
-                  name="password"
-                  type="password"
-                  class="nz-input"
-                  autocomplete="new-password"
-                  maxlength={PASSWORD_MAX}
-                  aria-describedby="nz-add-user-password-hint nz-add-user-password-error"
-                  data-required="New password is required"
-                  data-minlength={String(PASSWORD_MIN)}
-                  data-minlength-message={`Use ${PASSWORD_MIN} to ${PASSWORD_MAX} characters.`}
-                />
-                <Button variant="outline" icon="eye" data-password-show aria-pressed="false">
-                  <span data-password-show-label>Show</span>
-                </Button>
+                <span class="nz-secret">
+                  <input
+                    id="nz-add-user-password"
+                    name="password"
+                    type="password"
+                    class="nz-input"
+                    placeholder=" "
+                    autocomplete="new-password"
+                    maxlength={PASSWORD_MAX}
+                    aria-describedby="nz-add-user-password-hint nz-add-user-password-error"
+                    data-required="New password is required"
+                    data-minlength={String(PASSWORD_MIN)}
+                    data-minlength-message={`Use ${PASSWORD_MIN} to ${PASSWORD_MAX} characters.`}
+                  />
+                  <SecretEye for="nz-add-user-password" what="password" />
+                </span>
                 <Button variant="outline" icon="key" data-password-generate>Generate</Button>
               </div>
-              <p id="nz-add-user-password-hint" class="nz-hint">
-                {PASSWORD_MIN} to {PASSWORD_MAX} characters, no spaces at the start or end. They finish their profile when they first sign in.
-              </p>
               <p id="nz-add-user-password-error" class="nz-field-error" data-field-error hidden></p>
             </div>
           </div>
@@ -223,7 +240,7 @@ const POLICY_FORM = "nz-add-user-policy-form";
   </div>
 </Dialog>
 
-<Dialog id="nz-member-role" title="Change role">
+<Dialog id="nz-member-role" title="Change role" info="The owner role can't be given away.">
   <form method="post" class="nz-form" data-api="PATCH /workspace/members/{personId}" data-api-toast="Role updated" data-validate novalidate>
     <FormError />
     <input type="hidden" name="personId" value="" />
@@ -231,21 +248,26 @@ const POLICY_FORM = "nz-add-user-policy-form";
     <fieldset class="nz-choice-list">
       <legend class="nz-visually-hidden">Role</legend>
       <label class="nz-choice">
-        <input type="radio" name="role" value="admin" />
+        <input type="radio" name="role" value="admin" aria-label="Admin" aria-describedby="nz-member-role-admin" />
         <span>
-          <span class="font-medium">Admin</span>
-          <span class="nz-dim">Reaches everything and can manage people. Their policies and direct grants are removed; they no longer need them.</span>
+          <span class="nz-with-tip">
+            <span class="font-medium">Admin</span>
+            <InfoTip label="About Admin" size={12} text="Reaches everything and can manage people, so access policies aren't needed any more." />
+          </span>
+          <span class="nz-dim" id="nz-member-role-admin">Their policies and direct access are removed.</span>
         </span>
       </label>
       <label class="nz-choice">
-        <input type="radio" name="role" value="member" />
+        <input type="radio" name="role" value="member" aria-label="Member" aria-describedby="nz-member-role-member" />
         <span>
-          <span class="font-medium">Member</span>
-          <span class="nz-dim">Reaches only what you give them, starting with nothing.</span>
+          <span class="nz-with-tip">
+            <span class="font-medium">Member</span>
+            <InfoTip label="About Member" size={12} text="Reaches only what you give them." />
+          </span>
+          <span class="nz-dim" id="nz-member-role-member">They start with no access.</span>
         </span>
       </label>
     </fieldset>
-    <p class="nz-hint">The owner role can't be given away.</p>
     <div class="nz-dialog-foot">
       <Button variant="outline" data-dialog-close>Cancel</Button>
       <Button variant="primary" type="submit">Update role</Button>
@@ -274,6 +296,35 @@ const POLICY_FORM = "nz-add-user-policy-form";
         <div class="nz-dialog-foot">
           <Button variant="outline" data-dialog-close>Cancel</Button>
           <Button variant="primary" type="submit">Save email</Button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}
+
+{
+  canResetTwoFactor && (
+    <Dialog id="nz-member-2fa" title="Reset two-factor">
+      <form method="post" class="nz-form" data-api="POST /workspace/members/{personId}/reset-two-factor" data-validate novalidate>
+        <FormError />
+        <input type="hidden" name="personId" value="" />
+        <p>
+          For someone who lost their phone and their backup codes. It turns two-factor sign-in off for <strong data-fill-text="name"></strong>, signs them out everywhere, and tells them by email if this server can send it.
+        </p>
+        <p class="nz-dim">Make sure it's really them who asked. If the workspace requires two-factor, they set it up again when they next sign in.</p>
+        {viewerHasPassword && (
+          <Field
+            id="nz-member-2fa-password"
+            name="password"
+            type="password"
+            label="Your password"
+            autocomplete="current-password"
+            data-required="Enter your password."
+          />
+        )}
+        <div class="nz-dialog-foot">
+          <Button variant="outline" data-dialog-close>Cancel</Button>
+          <Button variant="danger" type="submit">Reset two-factor</Button>
         </div>
       </form>
     </Dialog>
@@ -321,7 +372,12 @@ const POLICY_FORM = "nz-add-user-policy-form";
   </div>
 </Dialog>
 
-<Dialog id="nz-member-access" title="Access" wide>
+<Dialog
+  id="nz-member-access"
+  title="Access"
+  info="Their access is everything their policies give plus what you tick here. &quot;From&quot; marks what a policy already gives."
+  wide
+>
   <form method="post" class="nz-form" data-member-access-form data-api="PUT /workspace/members/{personId}/access" data-api-manual>
     <input type="hidden" name="personId" value="" />
     <FormError />
@@ -354,7 +410,6 @@ const POLICY_FORM = "nz-add-user-policy-form";
         capabilitiesTitle="What they can do"
         holder="member"
       />
-      <p class="nz-hint">Their access is everything their policies give plus what you tick here. "From" marks what a policy already gives.</p>
     </div>
     <div class="nz-dialog-foot">
       <Button variant="outline" data-dialog-close>Cancel</Button>

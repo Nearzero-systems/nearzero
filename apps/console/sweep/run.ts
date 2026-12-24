@@ -100,11 +100,6 @@ interface Route {
   shot?: string;
   /** The page keeps a live stream open (logs, deploys), so it never goes network-idle. */
   live?: boolean;
-  /**
-   * Loads the 500 page: the address is requested as a POST whose form body can't be read, so
-   * the page fails on the server (the console's way to show its 500 page without a fault).
-   */
-  crash?: boolean;
   /** The page must show the owner's mark (the 404 and 500 pages, spec 21.9b). */
   mark?: boolean;
 }
@@ -182,11 +177,17 @@ function mainRoutes(people: People): Route[] {
     { path: `${W}/settings/channels`, as: "owner" },
     { path: `${W}/settings/git-providers`, as: "owner" },
     { path: `${W}/settings/router-files`, as: "owner" },
+    { path: `${W}/settings/security`, as: "owner", shot: "security/sign-in-and-security" },
+    { path: `${W}/settings/security/single-sign-on`, as: "owner", shot: "security/sso" },
+    { path: `${W}/settings/audit-log`, as: "owner", shot: "security/audit-log" },
+    { path: `${W}/settings/audit-log?area=people`, as: "owner" },
+    { path: `${W}/settings/status-page`, as: "owner" },
     { path: `${W}/no-such-page`, as: "owner", status: 404 },
     { path: "/no-such-page", as: "owner", status: 404, mark: true },
     { path: "/no-such-page", as: "anon", status: 404, mark: true },
-    { path: "/sign-in?fail=1", as: "anon", status: 500, crash: true, mark: true },
-    { path: "/sign-in?fail=1", as: "owner", status: 500, crash: true, mark: true },
+    // The page shown when a page fails on the server, at its own address.
+    { path: "/500", as: "anon", status: 500, mark: true },
+    { path: "/500", as: "owner", status: 500, mark: true },
     { path: "/dev/components", as: "owner" },
     { path: `${W}/agent`, as: "member" },
     { path: `${W}/projects`, as: "member" },
@@ -199,6 +200,8 @@ function mainRoutes(people: People): Route[] {
     { path: `${W}/settings/agent-policies`, as: "member", status: 403 },
     { path: `${W}/settings/api-keys`, as: "member", status: 403 },
     { path: `${W}/settings/backups`, as: "member", status: 403 },
+    { path: `${W}/settings/security`, as: "member", status: 403 },
+    { path: `${W}/settings/audit-log`, as: "member", status: 403 },
     { path: service(ids.database, "backups"), as: "member" },
     { path: `${W}/settings/router-files`, as: "member", status: 403 },
     {
@@ -412,23 +415,12 @@ async function newContext(
   return context;
 }
 
-/** A form body the server can't read, which makes a page fail (see Route.crash). */
-const BROKEN_FORM = {
-  // Same-site, as a browser says for the console's own forms (Astro refuses cross-site ones).
-  headers: {
-    "content-type": "multipart/form-data; boundary=nz-sweep",
-    "sec-fetch-site": "same-origin",
-  },
-  body: "not a form",
-};
-
 /** The HTML exactly as the server sent it, to check the theme is in the first byte. */
-async function serverHtml(path: string, cookie: string, crash = false): Promise<string> {
+async function serverHtml(path: string, cookie: string): Promise<string> {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const response = await fetch(`${BASE}${path}`, {
-        ...(crash ? { method: "POST", body: BROKEN_FORM.body } : {}),
-        headers: { cookie, ...(crash ? BROKEN_FORM.headers : {}) },
+        headers: { cookie },
         signal: AbortSignal.timeout(15_000),
       });
       return await response.text();
@@ -488,7 +480,7 @@ async function sweepCombination(
     fontRequests.length === 0 &&
     routes.length > 5
   ) {
-    notes.push("Dusk at 1440px did not download Geist Mono or Instrument Serif (expected it to).");
+    notes.push("Dusk at 1440px did not download Geist Mono (expected it to).");
   }
 }
 
@@ -507,11 +499,10 @@ async function sweepRoute(
   page.on("request", (request) => {
     // Font files only: the stylesheets that declare them are fine to load everywhere.
     const url = request.url();
-    if (/(geist-mono|instrument-serif)[^/]*\.(woff2?|ttf|otf)(\?|$)/i.test(url)) {
+    if (/geist-mono[^/]*\.(woff2?|ttf|otf)(\?|$)/i.test(url)) {
       fontRequests.push(`${route.path}: ${url}`);
     }
   });
-  if (route.crash) await crashOnLoad(page, route.path);
   const response = await page.goto(`${BASE}${route.path}`, {
     waitUntil: route.live ? "load" : "networkidle",
   });
@@ -522,7 +513,7 @@ async function sweepRoute(
   const cookie = Object.entries({ nz_theme: theme, ...extra })
     .map(([name, value]) => `${name}=${value}`)
     .join("; ");
-  const html = PHONE_ONLY ? null : await serverHtml(route.path, cookie, route.crash);
+  const html = PHONE_ONLY ? null : await serverHtml(route.path, cookie);
   const expected = theme;
   if (html === null) {
     // SWEEP_PHONE: the first paint's theme isn't checked.
@@ -546,7 +537,7 @@ async function sweepRoute(
     await fits.check(page, `${route.path} as ${route.as}`, `${theme} ${viewport.width}`);
   }
   if (PHONE_ONLY) {
-    if (viewport.width < 1024 && !route.crash && route.status === undefined) {
+    if (viewport.width < 1024 && route.status === undefined) {
       for (const problem of await phonePageProblems(page)) fail(where, problem);
       for (const problem of await menuProblems(page)) fail(where, problem);
     }
@@ -607,7 +598,7 @@ async function sweepRoute(
   // Phone and tablet widths (spec 21.8, 32.9): clipped text, covered controls, and every dialog
   // and menu fitting the window with its buttons in reach (see phone.ts), with the page back at
   // the top. Last, after the screenshot, since it opens and closes things.
-  if (viewport.width < 1024 && !route.crash && route.status === undefined) {
+  if (viewport.width < 1024 && route.status === undefined) {
     for (const problem of await phonePageProblems(page)) fail(where, problem);
     for (const problem of await menuProblems(page)) fail(where, problem);
   }
@@ -617,23 +608,6 @@ async function sweepRoute(
 /** The console's home: the Agent's page, titled "Nearzero" alone (spec 21.9b). */
 function isHome(path: string): boolean {
   return /^\/[^/]+\/dashboard\/agent(\?|$)/.test(path);
-}
-
-/** Makes the page's first load of `path` the broken POST of Route.crash. */
-async function crashOnLoad(page: Page, path: string): Promise<void> {
-  const target = `${BASE}${path}`;
-  let done = false;
-  await page.route(
-    (url) => !done && url.toString() === target,
-    async (request) => {
-      done = true;
-      await request.continue({
-        method: "POST",
-        postData: BROKEN_FORM.body,
-        headers: { ...request.request().headers(), ...BROKEN_FORM.headers },
-      });
-    },
-  );
 }
 
 async function sweepAll(browser: Browser, routes: Route[]): Promise<void> {
@@ -1072,8 +1046,7 @@ async function behaviors(browser: Browser, people: People): Promise<void> {
         "the 404 page's way back isn't the projects",
       );
       await signedIn.page.screenshot({ path: resolve(ARTIFACTS, `brand/404-${theme}.png`) });
-      await crashOnLoad(signedIn.page, "/sign-in?fail=1");
-      await signedIn.page.goto(`${BASE}/sign-in?fail=1`, { waitUntil: "networkidle" });
+      await signedIn.page.goto(`${BASE}/500`, { waitUntil: "networkidle" });
       expect(
         (await signedIn.page.locator("h1").textContent())?.trim() === "Something went wrong",
         "the 500 page didn't show",
@@ -1496,7 +1469,7 @@ async function behaviors(browser: Browser, people: People): Promise<void> {
           });
 
           await page.goto(`${BASE}${dev}/overview`, { waitUntil: "networkidle" });
-          await page.getByRole("button", { name: "Add New" }).click();
+          await page.getByRole("button", { name: "Add new" }).click();
           await page.getByRole("menuitem", { name: "Database" }).click();
           await page.waitForTimeout(200);
           await fits(page, "#nz-database-create");
@@ -1600,7 +1573,7 @@ async function behaviors(browser: Browser, people: People): Promise<void> {
             expect(overflow <= 1, `${selector} scrolls sideways by ${overflow}px`);
           };
           const { context, page } = await open(theme, width, `${W}/settings/backups`);
-          await page.getByRole("button", { name: "Add destination" }).click();
+          await page.getByRole("button", { name: "Add destination", exact: true }).click();
           await page.locator("#nz-destination").waitFor({ state: "visible" });
           await page.locator("#nz-destination-provider").selectOption("cloudflare-r2");
           expect(
@@ -1626,7 +1599,7 @@ async function behaviors(browser: Browser, people: People): Promise<void> {
           await page.goto(`${BASE}${dev}/services/${ids.database}/backups`, {
             waitUntil: "networkidle",
           });
-          await page.getByRole("button", { name: "Add backup" }).click();
+          await page.getByRole("button", { name: "Add backup", exact: true }).click();
           await page.locator("#nz-schedule").waitFor({ state: "visible" });
           await page.locator("#nz-schedule-preset").selectOption("custom");
           expect(
@@ -1701,12 +1674,17 @@ async function main(): Promise<void> {
       await warm(browser, stepOne);
       await sweepAll(browser, stepOne);
     }
-    // Step 2 for the owner, and a member added with a password on the name step.
-    const second = await seeder.ownerOnInviteStepAndMemberOnName();
+    // The rest of the owner's setup, and a member added with a password on the name step.
+    const second = await seeder.ownerOnReadyStepAndMemberOnName();
     sessions.owner = second.owner;
     sessions.member = second.member;
     const stepTwo: Route[] = [
+      { path: "/onboarding/email", as: "owner", shot: "setup/email" },
       { path: "/onboarding/team", as: "owner", shot: "m2b/onboarding-team" },
+      { path: "/onboarding/agent", as: "owner", shot: "setup/agent" },
+      { path: "/onboarding/protect", as: "owner", shot: "setup/protect" },
+      { path: "/onboarding/address", as: "owner", shot: "setup/address" },
+      { path: "/onboarding/ready", as: "owner", shot: "setup/ready" },
       { path: "/onboarding/welcome", as: "member" },
     ];
     if (only !== "behaviors") {

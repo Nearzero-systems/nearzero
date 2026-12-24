@@ -158,7 +158,7 @@ beforeAll(async () => {
   mark("host runner connected");
   api = await ApiSession.signIn(stack.consoleUrl, OWNER.email, OWNER.password);
   await api.call("POST", "/onboarding/workspace", { name: "Maya Lopez", workspaceName: "Acme" });
-  await api.call("POST", "/onboarding/skip-invitations");
+  await api.call("POST", "/onboarding/finish");
   const pair = await api.call<{ publicKey: string; privateKey: string }>(
     "POST",
     "/ssh-keys/generate",
@@ -826,7 +826,7 @@ describe("spec 32.26: Domains → Hostnames in two parts", () => {
       "No custom domains yet. Use Add domain to connect one you own.",
     );
     // Its Add domain opens the wizard.
-    await part("custom").getByRole("button", { name: "Add domain" }).click();
+    await part("custom").getByRole("button", { name: "Add domain", exact: true }).click();
     await page.locator("#nz-domain-wizard").waitFor({ state: "visible" });
     await page.keyboard.press("Escape");
     await page.locator("#nz-domain-wizard").waitFor({ state: "hidden" });
@@ -963,6 +963,7 @@ describe("spec 32.35: Add domain checks a domain of one's own by itself", () => 
     // Edge is set up, so the app can go there; its address is what the record points at.
     const address = SERVERS.edge.address;
     await page.goto(settings);
+    await page.locator("#nz-domains-settings > summary").click();
     await page.locator('[data-dialog-open="nz-add-domain"]').first().click();
     const dialog = page.locator("#nz-add-domain");
     await dialog.locator("label", { hasText: "Use my own domain" }).click();
@@ -1058,6 +1059,7 @@ describe("spec 32.35: Add domain checks a domain of one's own by itself", () => 
         watch(target);
         try {
           await target.goto(settings);
+          await target.locator("#nz-domains-settings > summary").click();
           await target.locator('[data-dialog-open="nz-add-domain"]').first().click();
           const sheet = target.locator("#nz-add-domain");
           await sheet.locator("label", { hasText: "Use my own domain" }).click();
@@ -1181,7 +1183,7 @@ describe("spec 32.1, 32.2, 32.3 and 32.9 at 375px in Light, Dark and Dusk", () =
         await sheet.waitFor({ state: "hidden" });
 
         // Add server works fully: every field reachable, nothing clipped.
-        await target.getByRole("button", { name: "Add Server" }).first().click();
+        await target.getByRole("button", { name: "Add server", exact: true }).first().click();
         const add = target.locator("#nz-server-add");
         await add.waitFor({ state: "visible" });
         await target.waitForTimeout(250);
@@ -1190,7 +1192,9 @@ describe("spec 32.1, 32.2, 32.3 and 32.9 at 375px in Light, Dark and Dusk", () =
         await add.locator("#nz-server-add-key").selectOption({ label: "deploy" });
         await add.locator("#nz-server-add-address").fill("198.51.100.99");
         await add.locator("#nz-server-add-user").fill("ubuntu");
-        expect(await add.getByRole("button", { name: "Create" }).isEnabled()).toBe(true);
+        expect(await add.getByRole("button", { name: "Add server", exact: true }).isEnabled()).toBe(
+          true,
+        );
         await add.getByRole("button", { name: "Cancel" }).click();
 
         // The SSH keys tab.

@@ -381,15 +381,15 @@
     margin-top: 12px;
   }
 
-  /* Light and Dark: Space Grotesk 500 34px/40px, left-aligned, the second line grey. Dusk has
-     the landing's headline below (spec 40). */
+  /* The landing's headline font (spec 50.17). Light and Dark: 34px/40px, left-aligned, the second
+     line grey. Dusk has the landing's headline below (spec 40). */
   .nz-greeting {
     margin: 0 0 30px;
-    font-family: var(--nz-font-grotesk);
+    font-family: var(--nz-font-title);
     font-size: 34px;
     line-height: 40px;
-    font-weight: 500;
-    letter-spacing: -0.88px;
+    font-weight: 600;
+    letter-spacing: -1.36px;
     text-align: left;
     color: var(--nz-text);
     overflow-wrap: anywhere;
@@ -403,14 +403,12 @@
     color: var(--nz-text-dim);
   }
 
-  /* Dusk: the landing's headline (nearzero.dev): Bricolage Grotesque 600, tight, centred, the
-     second line in the landing's soft blue, upright (spec 40). */
+  /* Dusk: the landing's headline (nearzero.dev): tight, centred, the second line in the landing's
+     soft blue, upright (spec 40). */
   :root[data-theme="dusk"] .nz-greeting {
     margin-bottom: 28px;
-    font-family: var(--nz-font-display);
     font-size: clamp(30px, 5.8cqi, 46px);
     line-height: 1;
-    font-weight: 600;
     letter-spacing: -0.045em;
     text-align: center;
     text-wrap: balance;
@@ -1029,7 +1027,7 @@
     margin-bottom: 28px;
     font-size: 26px;
     line-height: 31px;
-    letter-spacing: -0.6px;
+    letter-spacing: -1.04px;
   }
 
   /* On phones the greeting is left-aligned in every theme, Dusk's headline included, with the box
@@ -1076,6 +1074,7 @@
 /* Nothing to send yet: a quiet grey square in Light and Dark; Dusk keeps it blue, dimmed. */
 :root:not([data-theme="dusk"]) .nz-send:disabled {
   opacity: 1;
+  border-color: transparent;
   background: var(--nz-hover);
   color: var(--nz-text-faint);
 }
@@ -1940,35 +1939,6 @@
     color: var(--nz-text-dim);
   }
 
-  .nz-status[data-state="working"] .nz-status-label {
-    background:
-      linear-gradient(
-        90deg,
-        var(--nz-text-dim) 0%,
-        var(--nz-text-dim) 35%,
-        var(--nz-text) 50%,
-        var(--nz-text-dim) 65%,
-        var(--nz-text-dim) 100%
-      )
-      0 0 / 250% 100%;
-    -webkit-background-clip: text;
-    background-clip: text;
-    /* The shine fills the letters; their color stays the dim text's, its darkest point, so
-       contrast is read from what the letters are at their faintest. */
-    color: var(--nz-text-dim);
-    -webkit-text-fill-color: transparent;
-    animation: nz-status-shine 2.2s linear infinite;
-  }
-
-  @keyframes nz-status-shine {
-    from {
-      background-position: 100% 0;
-    }
-    to {
-      background-position: 0% 0;
-    }
-  }
-
   .nz-status-dots {
     display: inline-flex;
     gap: 2px;
@@ -2017,14 +1987,8 @@
 
   @media (prefers-reduced-motion: reduce) {
     .nz-status[data-state="working"] .nz-mark i,
-    .nz-status-dots i,
-    .nz-status[data-state="working"] .nz-status-label {
+    .nz-status-dots i {
       animation: none;
-    }
-
-    .nz-status[data-state="working"] .nz-status-label {
-      background: none;
-      color: var(--nz-text);
     }
   }
 

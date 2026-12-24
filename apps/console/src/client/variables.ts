@@ -301,7 +301,7 @@ async function reveal(root: HTMLElement): Promise<RevealedVariables> {
   return callApi<RevealedVariables>("POST", `${root.dataset.apiPath ?? ""}/reveal`);
 }
 
-async function openEditor(root: HTMLElement, addRow: boolean): Promise<void> {
+async function openEditor(root: HTMLElement, addRow: boolean, asText = false): Promise<void> {
   const host = root.querySelector<HTMLElement>("[data-vars-editor]");
   const view = root.querySelector<HTMLElement>("[data-vars-view]");
   const actions = root.querySelector<HTMLElement>("[data-vars-actions]");
@@ -318,7 +318,8 @@ async function openEditor(root: HTMLElement, addRow: boolean): Promise<void> {
   const editor: Editor = {
     root,
     host,
-    mode: start.mode,
+    // "Paste a .env file" opens the text box, whatever the form could hold.
+    mode: asText ? "text" : start.mode,
     base: revealed.text,
     rows: start.rows,
     text: revealed.text,
@@ -517,7 +518,13 @@ export function initVariables(): void {
     const editButton = target?.closest<HTMLElement>("[data-vars-edit]");
     if (editButton) {
       const root = editButton.closest<HTMLElement>("[data-vars]");
-      if (root) void openEditor(root, editButton.hasAttribute("data-vars-add"));
+      if (root) {
+        void openEditor(
+          root,
+          editButton.hasAttribute("data-vars-add"),
+          editButton.hasAttribute("data-vars-env"),
+        );
+      }
       return;
     }
     const revealButton = target?.closest<HTMLElement>("[data-vars-reveal]");

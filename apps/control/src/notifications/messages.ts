@@ -553,7 +553,7 @@ export const TONE_COLORS: Record<MessageTone, number> = {
   success: 0x16a34a,
   failure: 0xdc2626,
   warning: 0xd97706,
-  info: 0x7c3aed,
+  info: 0x3e64e6,
 };
 
 /** The same colors as #rrggbb (Slack attachments, the email template). */

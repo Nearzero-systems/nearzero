@@ -1,4 +1,9 @@
-import { isCrossSiteRequest, normalizeOrigin, parseOriginList } from "@nearzero/shared";
+import {
+  isCrossSiteRequest,
+  normalizeOrigin,
+  parseOriginList,
+  SAML_ANSWER_PATH,
+} from "@nearzero/shared";
 import { consoleOrigin } from "./page-meta.ts";
 
 /**
@@ -20,12 +25,22 @@ export function ownOrigins(request: Request, peer: string | undefined): string[]
   return origins;
 }
 
-/** True when the request comes from a page on another site and must not reach the API. */
+/**
+ * True when the request comes from a page on another site and must not reach the API. An identity
+ * provider's SAML answer is the one exception (spec 49.4).
+ */
 export function refusedAsCrossSite(
   request: Request,
   peer: string | undefined,
   upgrade = false,
 ): boolean {
+  if (
+    !upgrade &&
+    request.method === "POST" &&
+    SAML_ANSWER_PATH.test(new URL(request.url).pathname)
+  ) {
+    return false;
+  }
   return isCrossSiteRequest({
     method: request.method,
     upgrade,

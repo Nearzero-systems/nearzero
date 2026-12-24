@@ -345,7 +345,7 @@ describe("installing, with a server that still has 0.1.x (spec 32.10)", () => {
     password = await install("1-install");
     await must("POST", "/auth/sign-in", { email: OWNER, password });
     await must("POST", "/onboarding/workspace", { name: "Maya Lopez", workspaceName: "Acme" });
-    await must("POST", "/onboarding/skip-invitations", {});
+    await must("POST", "/onboarding/finish", {});
   }, 1_800_000);
 
   test("the server: 0.1.x's leftovers beside the person's own things", async () => {
@@ -743,7 +743,7 @@ describe("one uninstall on the host (spec 32.10)", () => {
 describe("uninstalling with the control plane down (spec 32.23b)", () => {
   test("a server whose setup stopped early is one Nearzero manages", async () => {
     await must("POST", "/onboarding/workspace", { name: "Maya Lopez", workspaceName: "Acme" });
-    await must("POST", "/onboarding/skip-invitations", {});
+    await must("POST", "/onboarding/finish", {});
     // The person's own container holds port 80, so setup stops at step 3 (after its first step
     // made /var/lib/nearzero); the person's own firewall is gone by now.
     await mustOnServer(

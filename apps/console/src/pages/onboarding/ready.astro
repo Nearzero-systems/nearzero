@@ -1,0 +1,72 @@
+---
+import AuthFrame from "../../components/auth/AuthFrame.astro";
+import OnboardingProgress from "../../components/auth/OnboardingProgress.astro";
+import Button from "../../components/ui/Button.astro";
+import FocusLayout from "../../layouts/FocusLayout.astro";
+import { isApiError } from "../../lib/api-error.ts";
+import { onboardingPath } from "../../lib/next-step.ts";
+import { formText, readForm, setupContext } from "../../lib/page.ts";
+import { agentPath, dashboardPath } from "../../lib/routes.ts";
+import { setupSummary } from "../../lib/setup-summary.ts";
+
+// The end of the owner's setup (spec 49.9): what is set up and what was skipped, each with the way
+// to do it now, then the first server or straight into the console.
+const ctx = await setupContext(Astro, "ready");
+if (ctx instanceof Response) return ctx;
+const { data, workspace, view, number, total } = ctx;
+if (!workspace) return Astro.redirect("/");
+if (Astro.request.method === "POST") {
+  const server = formText(await readForm(Astro.request), "intent") === "server";
+  try {
+    await data.finishOnboarding();
+  } catch (error) {
+    if (!isApiError(error)) throw error;
+    if (error.code === "control_unreachable") return Astro.rewrite("/unavailable");
+    // Ended in another tab: the console is open either way.
+  }
+  return Astro.redirect(
+    server ? dashboardPath(workspace.slug, "servers") : agentPath(workspace.slug),
+    303,
+  );
+}
+const items = setupSummary(view, workspace.name);
+const skipped = items.some((item) => !item.done);
+---
+
+<FocusLayout title="Nearzero is ready" description="What is set up, and what you can still do.">
+  <AuthFrame heading="Nearzero is ready" showcase>
+    <OnboardingProgress slot="top" step={number} {total} workspace={workspace.name} />
+    <p slot="note">
+      {
+        skipped
+          ? "Set up what you skipped now, or any time in Settings. Next, connect the server your apps will run on."
+          : "Everything is set up. Next, connect the server your apps will run on."
+      }
+    </p>
+    <div class="nz-setup">
+      <ul class="nz-onboard-stages nz-setup-list">
+        {
+          items.map((item) => (
+            <li data-stage={item.done ? "done" : "next"}>
+              <span class="nz-onboard-stage-mark" aria-hidden="true" />
+              <span class="nz-onboard-stage-text">
+                <span class="nz-onboard-stage-label">
+                  {item.label}
+                  <span class="nz-visually-hidden">{item.done ? ", done" : ", not set up"}</span>
+                </span>
+                <span class="nz-onboard-stage-detail">{item.detail}</span>
+              </span>
+              {!item.done && (
+                <Button variant="outline" href={onboardingPath(item.step)} label={`Set up: ${item.label}`}>Set up</Button>
+              )}
+            </li>
+          ))
+        }
+      </ul>
+      <form method="post" class="nz-setup-end" data-astro-reload>
+        <Button variant="primary" type="submit" name="intent" value="server" block>Add your first server</Button>
+        <Button variant="ghost" type="submit" name="intent" value="open" block>Open Nearzero</Button>
+      </form>
+    </div>
+  </AuthFrame>
+</FocusLayout>

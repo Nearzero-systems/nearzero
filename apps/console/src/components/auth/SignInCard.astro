@@ -4,6 +4,7 @@ import Field from "../ui/Field.astro";
 import Icon from "../ui/Icon.astro";
 import ShellCode from "../ui/ShellCode.astro";
 import AuthFrame from "./AuthFrame.astro";
+import SsoButton from "./SsoButton.astro";
 
 /**
  * The sign-in page's frame and form (spec 4.1, 21.10): "Sign in to Nearzero", the line about
@@ -11,7 +12,8 @@ import AuthFrame from "./AuthFrame.astro";
  * the browser first, and switches to the authentication code step when the account has
  * two-factor sign-in; that step keeps the email on screen, read-only, with the hint (30a R1-07). The code step's challenge rides in an HttpOnly cookie the API set, never
  * in the page. The first field takes focus without a ring until the person uses the keyboard or
- * the pointer (data-quiet-focus, spec 21.10).
+ * the pointer (data-quiet-focus, spec 21.10). With single sign-on turned on, its button stands
+ * under the form; the "sso" step asks for the work email that decides the connection (spec 49.4).
  */
 export type SignInFooter =
   | { kind: "no-owner" }
@@ -20,7 +22,11 @@ export type SignInFooter =
   | { kind: "existing"; workspace: string; email: string };
 
 interface Props {
-  step?: "password" | "code";
+  step?: "password" | "code" | "sso";
+  /** Single sign-on's button: its name (null when the address decides) and where it goes. */
+  sso?: { name: string | null; href: string } | null;
+  /** Where "Use a password instead" goes from the "sso" step. */
+  passwordHref?: string;
   footer: SignInFooter;
   email?: string;
   error?: string | null;
@@ -34,6 +40,8 @@ interface Props {
 
 const {
   step = "password",
+  sso = null,
+  passwordHref = "/sign-in",
   footer,
   email = "",
   error,
@@ -106,6 +114,27 @@ const prefilled = footer.kind === "existing" ? footer.email : email;
           />
           <Button variant="primary" type="submit" block>Sign in</Button>
         </>
+      ) : step === "sso" ? (
+        <>
+          <input type="hidden" name="step" value="sso" />
+          <Field
+            id={`${idPrefix}-email`}
+            name="email"
+            type="email"
+            label="Work email"
+            value={email}
+            placeholder="you@company.com"
+            autocomplete="username"
+            inputmode="email"
+            hint="It decides which company's sign-in opens."
+            data-required="Enter your work email."
+            data-email="Use a valid email address."
+            autofocus={focus}
+            data-quiet-focus={focus ? "" : undefined}
+          />
+          <Button variant="primary" type="submit" block>Continue</Button>
+          <Button variant="ghost" href={passwordHref} block>Use a password instead</Button>
+        </>
       ) : (
         <>
           <input type="hidden" name="step" value="code" />
@@ -137,4 +166,5 @@ const prefilled = footer.kind === "existing" ? footer.email : email;
       )
     }
   </form>
+  {step === "password" && sso && <SsoButton name={sso.name} href={sso.href} />}
 </AuthFrame>

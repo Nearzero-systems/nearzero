@@ -16,7 +16,8 @@ import Time from "../ui/Time.astro";
 import DeployDescription from "./DeployDescription.astro";
 
 /**
- * A service's Deployments list (spec 6.3, 8.2, 21.10), a fold of the service page's box. Each row
+ * A service's Deployments list (spec 6.3, 8.2, 21.10), a fold of the service page's box, closed
+ * until someone opens it (spec 50.4). Each row
  * has two lines and a round status pill at the right: first the title (the commit subject), the
  * short commit when there is one and what started it (Push, Tag, Webhook, Agent, Redeploy), cut
  * with an ellipsis (spec 32.18); under it, in grey, the calendar time and, once it has finished,
@@ -36,7 +37,7 @@ interface Props {
   deploymentsBase?: string;
 }
 
-const { serviceName, deployments, open = true, deploymentsBase } = Astro.props;
+const { serviceName, deployments, open = false, deploymentsBase } = Astro.props;
 const now = new Date();
 const menus = deployments.some((item) => item.can.rollback);
 ---

@@ -48,6 +48,7 @@ const registry = image?.registry ?? null;
       id="nz-src-registry"
       name="registry.address"
       label="Registry address"
+      hint="Leave the registry empty for public images. The password is stored encrypted and never shown again."
       value={registry?.address ?? ""}
       placeholder="ghcr.io"
       autocomplete="off"
@@ -74,7 +75,6 @@ const registry = image?.registry ?? null;
       data-1p-ignore
     />
   </div>
-  <p class="nz-hint">Leave the registry empty for public images. The password is stored encrypted and never shown again.</p>
   <FormError />
   {
     service.can.configure && (

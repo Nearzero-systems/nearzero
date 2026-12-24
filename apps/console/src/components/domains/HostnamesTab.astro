@@ -40,6 +40,8 @@ interface Props {
   /** The part the address names, kept by the filter form; null when the address names none. */
   keptView?: HostnameViewId | null;
   card?: AutomaticCardData | null;
+  /** The page already says there is no domain and how to add one: no second empty box (50.13). */
+  told?: boolean;
 }
 
 const {
@@ -52,6 +54,7 @@ const {
   counts = null,
   keptView = null,
   card = null,
+  told = false,
 } = Astro.props;
 const filtered = q !== "" || show !== "all";
 const total = counts ? counts.custom + counts.automatic : list.hostnames.length;
@@ -133,7 +136,7 @@ const switcher = "nz-hostname-views";
             <div class="nz-hostnames-empty">
               <EmptyState title="No hostnames match" text="Try another search or Show filter." />
             </div>
-          ) : (
+          ) : told ? null : (
             <div class="nz-hostnames-empty">
               <EmptyState
                 title="No hostnames yet"

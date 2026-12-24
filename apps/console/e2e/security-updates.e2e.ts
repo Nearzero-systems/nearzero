@@ -167,7 +167,7 @@ beforeAll(async () => {
   await stack.createOwner(OWNER.email, OWNER.password);
   api = await ApiSession.signIn(stack.consoleUrl, OWNER.email, OWNER.password);
   await api.call("POST", "/onboarding/workspace", { name: "Maya Lopez", workspaceName: "Acme" });
-  await api.call("POST", "/onboarding/skip-invitations");
+  await api.call("POST", "/onboarding/finish");
   workspace = (await api.call<{ workspace: { slug: string } }>("GET", "/workspace")).workspace.slug;
   server = await addFakeServer(stack.controlUrl, api, { name: "web-1" });
   server.runner.extraHandlers.set("task.run", async (params, write) => {
@@ -202,7 +202,9 @@ describe("a server's security updates (spec 46.3)", () => {
       expect(await dialog.locator("[data-updates-switch]").isChecked()).toBe(true);
       expect(await dialog.locator("[data-updates-switch]").isDisabled()).toBe(false);
       expect(
-        (await dialog.locator("[data-updates-controls] .nz-switch-desc").textContent())?.trim(),
+        (
+          await dialog.locator("[data-updates-controls] [data-infotip-bubble]").textContent()
+        )?.trim(),
       ).toBe(SECURITY_UPDATES_TEXT.description(SYSTEM));
       expect((await dialog.locator("[data-updates-checked]").textContent())?.trim()).toMatch(
         /^Checked (just now|1 minute ago)$/,

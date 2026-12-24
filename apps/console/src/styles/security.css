@@ -1,0 +1,334 @@
+/* ---------- Settings: Audit log, Sign-in & security (spec 49) ---------- */
+@layer components {
+  /* A word in a sentence that acts like a link but opens a dialog. */
+  .nz-text-button {
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .nz-audit {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .nz-audit-kept {
+    margin: 0;
+  }
+
+  .nz-audit-days {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .nz-audit-card {
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .nz-audit-events {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .nz-audit-events > li + li {
+    border-top: 1px solid var(--nz-line);
+  }
+
+  .nz-audit-row > summary {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 9px 12px;
+    font-size: 12px;
+    line-height: 16px;
+    list-style: none;
+    cursor: pointer;
+  }
+
+  .nz-audit-row > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .nz-audit-row > summary:hover,
+  .nz-audit-row[open] > summary {
+    background: var(--nz-hover);
+  }
+
+  .nz-audit-chevron {
+    flex: none;
+    margin-top: 1px;
+    color: var(--nz-text-dim);
+    transition: transform 160ms var(--nz-ease-settle);
+  }
+
+  .nz-audit-row[open] .nz-audit-chevron {
+    transform: rotate(90deg);
+  }
+
+  .nz-audit-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-audit-who,
+  .nz-audit-time {
+    color: var(--nz-text-dim);
+  }
+
+  .nz-audit-from {
+    margin-left: 4px;
+  }
+
+  .nz-audit-time {
+    flex: none;
+    text-align: right;
+  }
+
+  /* The recorded facts, lined up under the event's words. */
+  .nz-audit-facts {
+    display: grid;
+    gap: 6px;
+    margin: 0;
+    padding: 10px 12px 12px 34px;
+    border-top: 1px solid var(--nz-line);
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .nz-audit-facts > div {
+    display: grid;
+    grid-template-columns: 9rem minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .nz-audit-facts dt {
+    color: var(--nz-text-dim);
+  }
+
+  .nz-audit-facts dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+  }
+
+  .nz-audit-warning {
+    margin-top: 8px;
+  }
+}
+
+@media (max-width: 639.98px) {
+  .nz-audit-row > summary {
+    flex-wrap: wrap;
+  }
+
+  /* The time goes under the event's words, in line with them. */
+  .nz-audit-text {
+    flex-basis: calc(100% - 22px);
+  }
+
+  .nz-audit-time {
+    margin-left: 22px;
+    text-align: left;
+  }
+
+  .nz-audit-facts {
+    padding-left: 12px;
+  }
+
+  .nz-audit-facts > div {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}
+
+/* ---------- Sign-in & security: how each thing stands, and the button that changes it ---------- */
+@layer components {
+  .nz-sec-facts {
+    margin: 0;
+    border: 1px solid var(--nz-line);
+    border-radius: 6px;
+  }
+
+  .nz-sec-fact {
+    display: grid;
+    grid-template-columns: 11rem minmax(0, 1fr);
+    gap: 4px 16px;
+    align-items: center;
+    padding: 8px 12px;
+    min-height: 44px;
+  }
+
+  .nz-sec-fact + .nz-sec-fact {
+    border-top: 1px solid var(--nz-line);
+  }
+
+  .nz-sec-fact dt {
+    color: var(--nz-text-dim);
+    overflow-wrap: anywhere;
+  }
+
+  .nz-sec-fact dd {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    min-width: 0;
+    margin: 0;
+  }
+
+  .nz-sec-value {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-sec-value > .nz-pill {
+    flex: none;
+  }
+
+  .nz-sec-action {
+    display: flex;
+    flex: none;
+    gap: 6px;
+  }
+
+  .nz-sec-start {
+    justify-content: flex-start;
+  }
+
+  .nz-sec-narrow {
+    max-width: 20rem;
+  }
+
+  .nz-sec-names {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .nz-sec-names > li {
+    margin: 0;
+    padding: 2px 8px;
+    border: 1px solid var(--nz-line);
+    border-radius: 6px;
+  }
+
+  /* Two classes deep, so it holds whichever page's styles loaded last. */
+  .nz-sec .nz-sp-card .nz-sp-form,
+  .nz-sso-form .nz-sp-card .nz-sp-form {
+    margin-top: 0;
+  }
+
+  /* ---------- The single sign-on form ---------- */
+  .nz-sso-form {
+    max-width: 48rem;
+  }
+
+  .nz-sso-guide {
+    margin: 0;
+  }
+
+  .nz-sso-choices,
+  .nz-sso-kinds {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .nz-sso-choices {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .nz-sso-kinds {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .nz-sso-kinds > legend {
+    padding: 0;
+  }
+
+  /* The addresses are long, so each has a line of its own. */
+  .nz-sso-form .nz-sso-values {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .nz-sso-form .nz-record-field + .nz-record-field {
+    border-top: 1px solid var(--nz-line);
+    border-left: 0;
+  }
+
+  .nz-sso-values[hidden],
+  .nz-sso-form [hidden] {
+    display: none;
+  }
+
+  .nz-sso-file {
+    width: max-content;
+    margin-top: 8px;
+  }
+
+  .nz-sso-typed > summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: max-content;
+    max-width: 100%;
+    color: var(--nz-text-dim);
+    list-style: none;
+    cursor: pointer;
+  }
+
+  .nz-sso-typed > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .nz-sso-typed > summary:hover {
+    color: var(--nz-text);
+  }
+
+  .nz-sso-typed[open] > summary > svg {
+    transform: rotate(90deg);
+  }
+
+  .nz-sso-typed > .nz-form {
+    margin-top: 12px;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .nz-sec-fact {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .nz-sec-fact dd {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .nz-sso-choices {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .nz-sso-kinds {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -3,6 +3,7 @@ import FirewallFrame from "../../../../components/firewall/FirewallFrame.astro";
 import RuleEditor from "../../../../components/firewall/RuleEditor.astro";
 import Button from "../../../../components/ui/Button.astro";
 import Fold from "../../../../components/ui/Fold.astro";
+import InfoTip from "../../../../components/ui/InfoTip.astro";
 import {
   type FirewallClientData,
   inRunOrder,
@@ -71,12 +72,12 @@ const json = data ? JSON.stringify(data).replaceAll("<", "\\u003c") : "";
         <div class="nz-fw-rules-main">
           <section class="nz-card nz-fw-rules" aria-labelledby="nz-fw-rules-title">
             <div class="nz-fw-card-head nz-fw-card-head--row">
-              <div class="min-w-0">
+              <span class="nz-with-tip">
                 <h2 class="nz-fw-card-title" id="nz-fw-rules-title">
                   Rules <span class="nz-count" data-fw-rule-count>{state.draft.length}</span>
                 </h2>
-                <p class="nz-dim">Checked top to bottom. The first rule that stops a request ends it, so the rest never see it.</p>
-              </div>
+                <InfoTip label="About the order of rules" size={12} text="Checked top to bottom. The first rule that stops a request ends it, so the rest never see it." />
+              </span>
               <Button variant="outline" data-fw-new disabled={!editable} title={editable ? undefined : NO_EDIT}>New rule</Button>
             </div>
             <ol class="nz-fw-rule-list" data-fw-rows aria-label="Rules, in the order they run" set:html={rows} />

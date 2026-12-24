@@ -1,0 +1,23 @@
+---
+import InfoTip from "./InfoTip.astro";
+
+/**
+ * A card's title, with what the card is for behind an ⓘ beside it (spec 50.16). Buttons in the
+ * default slot sit at the right.
+ */
+interface Props {
+  title: string;
+  id?: string;
+  info?: string;
+}
+
+const { title, id, info } = Astro.props;
+---
+
+<header class="nz-card-head">
+  <span class="nz-with-tip">
+    <h2 class="nz-sp-card-title" id={id}>{title}</h2>
+    {info && <InfoTip label={`About ${title}`} text={info} size={12} />}
+  </span>
+  <slot />
+</header>

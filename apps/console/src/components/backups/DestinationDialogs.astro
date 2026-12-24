@@ -18,7 +18,7 @@ const providers = BACKUP_PROVIDERS.map((key) => ({
 }));
 ---
 
-<Dialog id="nz-destination" title="Add destination" description="An S3-compatible bucket that backups go to.">
+<Dialog id="nz-destination" title="Add destination" info="An S3-compatible bucket that backups go to.">
   <form
     method="post"
     class="nz-form"
@@ -74,10 +74,10 @@ const providers = BACKUP_PROVIDERS.map((key) => ({
       type="password"
       autocomplete="new-password"
       spellcheck="false"
+      hint={DESTINATION_MESSAGES.keysHint}
       data-destination-key
       data-required="Paste the secret access key."
     />
-    <p class="nz-hint">{DESTINATION_MESSAGES.keysHint}</p>
     <p class="nz-inline-note nz-wrap-any" data-destination-check aria-live="polite" hidden></p>
     <div class="nz-dialog-foot">
       <Button variant="ghost" class="mr-auto" data-destination-check-run>Test connection</Button>

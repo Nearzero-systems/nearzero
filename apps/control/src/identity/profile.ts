@@ -3,9 +3,11 @@ import {
   AVATAR_IMAGE_MAX_BYTES,
   type AvatarColor,
   type AvatarKind,
+  type OnboardingStep,
 } from "@nearzero/shared";
 import { sql } from "kysely";
 import { recordAudit } from "../audit/audit.ts";
+import { signInAddress, startUrl } from "../company-sign-in/sso/connections.ts";
 import type { Db } from "../db/database.ts";
 import { addressMailRoute } from "../email/transport.ts";
 import { type Actor, auditActor } from "../http/actor.ts";
@@ -16,7 +18,8 @@ import { claimAttempts, PASSWORD_CHECK_LIMIT, releaseAttempts } from "./attempts
 import { pendingEmailOf, startEmailChange } from "./email-confirmation.ts";
 import { displayName } from "./names.ts";
 import { type AvatarView, avatarImageIds, avatarOf, getPerson, hasRealName } from "./people.ts";
-import { endOtherSessions } from "./sessions.ts";
+import { endOtherSessions, type SessionContext } from "./sessions.ts";
+import { missingSecurityStep, workspacesRequiringTwoFactor } from "./sign-in-rules.ts";
 import { twoFactorStatus } from "./two-factor.ts";
 
 /** The signed-in person's own account (spec 04 4.6). */
@@ -39,19 +42,27 @@ export interface MeView {
   hasRealName: boolean;
   avatar: AvatarView;
   twoFactor: { enabled: boolean; backupCodesLeft: number };
+  /** False for an account made by single sign-on: it has no password to type or change. */
+  hasPassword: boolean;
+  /** The single sign-on connections this account signs in with, by name (spec 49.4). */
+  ssoNames: string[];
+  /** Workspaces that require two-factor, so it can't be turned off (spec 49.3). */
+  twoFactorRequiredBy: string[];
   isInstanceAdmin: boolean;
-  onboarding: { step: "workspace" | "invite" | "name" | null };
+  onboarding: { step: OnboardingStep | null };
   createdAt: string;
 }
 
 export async function meView(services: ControlServices, personId: string): Promise<MeView> {
   const { db } = services;
   const person = await getPerson(db, personId);
-  const [images, twoFactor, instanceAdmin, pendingEmail] = await Promise.all([
+  const [images, twoFactor, instanceAdmin, pendingEmail, ssoNames, requiredBy] = await Promise.all([
     avatarImageIds(db, [personId]),
     twoFactorStatus(db, personId),
     isInstanceAdmin(db, personId),
     pendingEmailOf(db, personId),
+    ssoNamesOf(db, personId),
+    workspacesRequiringTwoFactor(db, personId),
   ]);
   return {
     id: person.id,
@@ -65,15 +76,29 @@ export async function meView(services: ControlServices, personId: string): Promi
     hasRealName: hasRealName(person),
     avatar: avatarOf(person, images.has(personId)),
     twoFactor,
+    hasPassword: person.password_hash !== null,
+    ssoNames,
+    twoFactorRequiredBy: requiredBy,
     isInstanceAdmin: instanceAdmin,
     onboarding: { step: person.onboarding_step },
     createdAt: person.created_at.toISOString(),
   };
 }
 
+async function ssoNamesOf(db: Db, personId: string): Promise<string[]> {
+  const rows = await db
+    .selectFrom("sso_identity as i")
+    .innerJoin("sso_connection as c", "c.id", "i.connection_id")
+    .select("c.name")
+    .where("i.person_id", "=", personId)
+    .orderBy("c.name")
+    .execute();
+  return rows.map((row) => row.name);
+}
+
 export type NextStep =
   | { kind: "invitation"; invitationId: string; workspaceName: string }
-  | { kind: "onboarding"; step: "workspace" | "invite" | "name" }
+  | { kind: "onboarding"; step: OnboardingStep }
   | { kind: "home" };
 
 /**
@@ -97,17 +122,56 @@ export async function nextStepFor(db: Db, personId: string): Promise<NextStep> {
   return { kind: "home" };
 }
 
-export async function sessionView(
-  services: ControlServices,
-  session: { id: string; personId: string; activeWorkspaceId: string | null },
-) {
+export async function sessionView(services: ControlServices, session: SessionContext) {
   const { db } = services;
   const [me, workspace, next] = await Promise.all([
     meView(services, session.personId),
     resolveActiveWorkspace(db, session),
     nextStepFor(db, session.personId),
   ]);
-  return { signedIn: true as const, person: me, workspace, next };
+  const step = workspace ? await missingSecurityStep(db, workspace, session) : null;
+  const address = step?.kind === "sso" ? await signInAddress(services) : null;
+  return {
+    signedIn: true as const,
+    person: me,
+    workspace,
+    next,
+    signedInWith: session.signedInWith,
+    // What the workspace asks for before it opens; the console shows /secure-account (spec 49.3).
+    // For single sign-on, `url` starts it at the console's own address, where the provider
+    // sends people back.
+    securityStep:
+      step?.kind === "sso"
+        ? { ...step, url: address ? startUrl(address, step.connection.id) : null }
+        : step,
+  };
+}
+
+/** Why an account made by single sign-on has nothing to do with a password. */
+async function noPasswordMessage(db: Db, personId: string): Promise<string> {
+  const [name] = await ssoNamesOf(db, personId);
+  return name
+    ? `You sign in with ${name}, so this account has no password here.`
+    : "This account has no password. Ask a Nearzero administrator to run: sudo nearzero reset-password";
+}
+
+/**
+ * Asks an administrator for their own password before they change someone else's account. An
+ * account that signs in only through single sign-on has none, and its session already proves it.
+ */
+export async function confirmOwnPassword(
+  services: ControlServices,
+  personId: string,
+  password: string | undefined,
+): Promise<void> {
+  const person = await getPerson(services.db, personId);
+  if (person.password_hash === null) return;
+  if (!password) {
+    throw new AppError("invalid_request", "Enter your password.", {
+      fields: { password: "Enter your password." },
+    });
+  }
+  await checkOwnPassword(services, personId, password, "password");
 }
 
 export const WRONG_CURRENT_PASSWORD = "Current password is incorrect";
@@ -133,6 +197,10 @@ export async function checkOwnPassword(
     .select("password_hash")
     .where("id", "=", personId)
     .executeTakeFirstOrThrow();
+  if (person.password_hash === null) {
+    await releaseAttempts(db, claimed);
+    throw new AppError("conflict", await noPasswordMessage(db, personId));
+  }
   if (!(await services.passwords.verify(password, person.password_hash))) {
     throw new AppError("invalid_request", WRONG_CURRENT_PASSWORD, {
       fields: { [field]: WRONG_CURRENT_PASSWORD },

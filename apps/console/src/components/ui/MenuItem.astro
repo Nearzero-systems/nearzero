@@ -6,6 +6,8 @@ import Icon from "./Icon.astro";
 type Props = Omit<HTMLAttributes<"button">, "type"> & {
   href?: string;
   target?: string;
+  /** Saves what the link answers instead of opening it. */
+  download?: boolean;
   icon?: IconName;
   danger?: boolean;
   /** Grey text, for secondary actions under a list (Add organization). */

@@ -10,6 +10,7 @@ import {
 import type { AccessPolicy } from "../../lib/data/index.ts";
 import Button from "../ui/Button.astro";
 import EmptyState from "../ui/EmptyState.astro";
+import InfoTip from "../ui/InfoTip.astro";
 
 /**
  * Members & access → Access policies (spec 04 4.7): what policies are, New policy, and one card
@@ -30,18 +31,25 @@ const deleteText = (policy: AccessPolicy) => {
 ---
 
 <div data-policies>
-  <div class="nz-policies-intro">
-    <p class="nz-dim">
-      A policy is a set of permissions you define once and give to as many members as you like. A
-      member gets everything their policies grant, plus anything you give them directly. Owners and
-      admins don't need policies; they reach everything.
-    </p>
-    {
-      canManage && policies.length > 0 && (
-        <Button variant="primary" data-policy-new>New policy</Button>
-      )
-    }
-  </div>
+  {
+    policies.length > 0 && (
+      <div class="nz-policies-intro">
+        <span class="nz-with-tip">
+          <h2 class="nz-subtitle">Access policies <span class="nz-count">{policies.length}</span></h2>
+          <InfoTip
+            label="About access policies"
+            size={12}
+            text="A policy is a set of permissions you define once and give to as many members as you like. A member gets everything their policies grant, plus anything you give them directly. Owners and admins don't need policies; they reach everything."
+          />
+        </span>
+        {
+          canManage && (
+            <Button variant="primary" data-policy-new>New policy</Button>
+          )
+        }
+      </div>
+    )
+  }
   {
     policies.length === 0 ? (
       <EmptyState

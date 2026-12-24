@@ -108,7 +108,7 @@ async function importPerson(run: ImportRun, record: BundleRecord<"people">): Pro
     run.dropped(
       "people",
       email,
-      `${email} also signed in with ${others.join(", ")}. 1.0 signs in with email and password (spec 27), so they use their password.`,
+      `${email} also signed in with ${others.join(", ")}. 1.0 signs in with email and password, so they use their password.`,
     );
   }
 

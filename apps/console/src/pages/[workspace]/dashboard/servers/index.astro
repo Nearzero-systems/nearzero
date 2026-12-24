@@ -96,10 +96,10 @@ const tabs = [
   <div class="nz-fill" data-servers-page>
     <PageHead title={title}>
       {tab === "servers" && canManageServers && !problem && (
-        <Button variant="primary" data-dialog-open="nz-server-add">Add Server</Button>
+        <Button variant="primary" data-dialog-open="nz-server-add">Add server</Button>
       )}
       {tab === "ssh-keys" && canManageKeys && (
-        <Button variant="primary" data-dialog-open="nz-ssh-key-add">Add SSH Key</Button>
+        <Button variant="primary" data-dialog-open="nz-ssh-key-add">Add SSH key</Button>
       )}
     </PageHead>
     <div class="nz-strip nz-strip--tabs nz-servers-tools">
@@ -132,12 +132,12 @@ const tabs = [
               filtered ? (
                 <EmptyState title="No servers match your filters" text="Try adjusting your search or status filter." />
               ) : keys.length === 0 && canSeeKeys ? (
-                <EmptyState title="No SSH keys yet" text="Add an SSH key first, then connect a server for Nearzero to set up automatically.">
-                  {canManageKeys && <Button variant="primary" href={`${base}?tab=ssh-keys`}>Add SSH Key</Button>}
+                <EmptyState title="No servers yet" text="Nearzero connects to your servers over SSH. Add an SSH key first, then add a server and Nearzero sets it up.">
+                  {canManageKeys && <Button variant="primary" href={`${base}?tab=ssh-keys`}>Add an SSH key</Button>}
                 </EmptyState>
               ) : (
-                <EmptyState title="No servers yet" text="Add a server to deploy applications on it.">
-                  {canManageServers && <Button variant="primary" data-dialog-open="nz-server-add">Add Server</Button>}
+                <EmptyState title="No servers yet" text="Add a server and Nearzero sets it up, then deploy your apps on it.">
+                  {canManageServers && <Button variant="primary" data-dialog-open="nz-server-add">Add server</Button>}
                 </EmptyState>
               )
             ) : (

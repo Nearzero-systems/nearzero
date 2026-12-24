@@ -4,12 +4,14 @@ import { initAgentHome } from "./agent.ts";
 import { initAnalytics } from "./analytics.ts";
 import { initApiForms } from "./api.ts";
 import { initAppAddress } from "./app-address.ts";
+import { initAuditLog } from "./audit-log.ts";
 import { initAuthShowcase } from "./auth-showcase.ts";
 import { initBackups } from "./backups.ts";
 import { initBell } from "./bell.ts";
 import { initCanvas } from "./canvas.ts";
 import { initChannels } from "./channels.ts";
 import { initCharts } from "./charts.ts";
+import { initCompanySignIn } from "./company-sign-in.ts";
 import { initCompose } from "./compose.ts";
 import { initConnectionCards } from "./connection.ts";
 import { initCopyButtons } from "./copy.ts";
@@ -41,11 +43,13 @@ import { initProfile } from "./profile.ts";
 import { initProjectsList } from "./projects.ts";
 import { initReveal } from "./reveal.ts";
 import { initRouterFiles } from "./router-files.ts";
+import { initSecretFields } from "./secret-fields.ts";
 import { initServerDialog } from "./server-dialog.ts";
 import { watchServersOnPage } from "./server-state.ts";
 import { initServiceDelete } from "./service-delete.ts";
 import { initServicesList } from "./services-list.ts";
 import { initSettingsPages } from "./settings-pages.ts";
+import { initSetup } from "./setup.ts";
 import { initShots } from "./shots.ts";
 import { initSidebarToggle } from "./sidebar.ts";
 import { initStatusPageSettings } from "./status-page-settings.ts";
@@ -106,6 +110,7 @@ function boot(): void {
   initMenus();
   initForms();
   initCopyButtons();
+  initSecretFields();
   initInfoTips();
   initHoverTips();
   initTabs();
@@ -158,6 +163,10 @@ function boot(): void {
   initFirewall();
   // Infrastructure → Status page: its services save at once (spec 47.3).
   initStatusPageSettings();
+  initAuditLog();
+  // Settings → Sign-in & security: the connection's form, its test and the SCIM token (spec 49).
+  initCompanySignIn();
+  initSetup();
 
   const routed = document.querySelector('meta[name="astro-view-transitions-enabled"]') !== null;
   if (routed) {

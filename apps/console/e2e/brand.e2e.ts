@@ -90,19 +90,12 @@ async function page(
   return { status: response.status, html, head: headTags(html) };
 }
 
-/** A POST whose form body can't be read: the page fails on the server and the 500 page shows. */
+/** The page shown when a page fails on the server, which has an address of its own. */
 async function failingPage(options: { theme: ThemeName; session: boolean }) {
   const cookies = [`nz_theme=${options.theme}`];
   if (options.session) cookies.push(`nz_session=${owner.sessionToken()}`);
-  const response = await fetch(`${stack.consoleUrl}/sign-in`, {
-    method: "POST",
-    headers: {
-      cookie: cookies.join("; "),
-      // Same-site, as a browser says for the console's own forms (Astro refuses cross-site ones).
-      "sec-fetch-site": "same-origin",
-      "content-type": "multipart/form-data; boundary=nz-e2e",
-    },
-    body: "not a form",
+  const response = await fetch(`${stack.consoleUrl}/500`, {
+    headers: { cookie: cookies.join("; ") },
     redirect: "manual",
   });
   const html = await response.text();
@@ -110,7 +103,7 @@ async function failingPage(options: { theme: ThemeName; session: boolean }) {
 }
 
 beforeAll(async () => {
-  if (!dev) await $`bun run build`.cwd(CONSOLE_ROOT).quiet();
+  if (!dev && process.env.E2E_SKIP_BUILD !== "1") await $`bun run build`.cwd(CONSOLE_ROOT).quiet();
   stack = await startStack({
     console: dev ? "dev" : "built",
     label: "e2e",
@@ -121,7 +114,7 @@ beforeAll(async () => {
   await stack.createOwner(OWNER.email, OWNER.password);
   owner = await ApiSession.signIn(stack.consoleUrl, OWNER.email, OWNER.password);
   await owner.call("POST", "/onboarding/workspace", { name: "Maya Lopez", workspaceName: "Acme" });
-  await owner.call("POST", "/onboarding/skip-invitations");
+  await owner.call("POST", "/onboarding/finish");
   const invited = await owner.call<{ delivery: { link: string } }>(
     "POST",
     "/workspace/invitations",
@@ -250,12 +243,28 @@ describe("brand files and page metadata (spec 21.9b)", () => {
     expect(signedOut.head.metas.get("robots")).toBe("noindex, nofollow");
     expect(signedOut.html).toContain('src="/icon.svg"');
     expect(signedOut.html).toMatch(/href="\/sign-in"[^>]*>\s*Sign in\s*</);
-    expect(signedOut.html).not.toContain("not a form");
 
     const signedIn = await failingPage({ theme: "light", session: true });
     expect(signedIn.status).toBe(500);
     expect(signedIn.html).toMatch(/<html[^>]*data-theme="light"/);
     expect(signedIn.html).toMatch(/href="\/dashboard\/projects"[^>]*>\s*Go to your projects\s*</);
+  });
+
+  test("a form that arrives broken gets its page again, not an error", async () => {
+    const response = await fetch(`${stack.consoleUrl}/sign-in`, {
+      method: "POST",
+      headers: {
+        // Same-site, as a browser says for the console's own forms.
+        "sec-fetch-site": "same-origin",
+        "content-type": "multipart/form-data; boundary=nz-e2e",
+      },
+      body: "not a form",
+      redirect: "manual",
+    });
+    const html = await response.text();
+    expect(response.status).toBe(200);
+    expect(html).toContain('type="password"');
+    expect(html).not.toContain("not a form");
   });
 
   test("in a browser, theme-color follows the theme picker and in-app navigation, and the mark shows", async () => {

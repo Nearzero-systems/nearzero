@@ -1,6 +1,7 @@
 ---
 import { PASSWORD_MAX, PASSWORD_MIN } from "@nearzero/shared";
 import AuthFrame from "../components/auth/AuthFrame.astro";
+import SsoButton from "../components/auth/SsoButton.astro";
 import Button from "../components/ui/Button.astro";
 import Field from "../components/ui/Field.astro";
 import Icon from "../components/ui/Icon.astro";
@@ -10,7 +11,7 @@ import { consoleData, type InvitationInspection } from "../lib/data/index.ts";
 import { setFlash } from "../lib/flash.ts";
 import { forgetInvitationLink, readInvitationLink } from "../lib/invitation-cookie.ts";
 import { destinationAfter } from "../lib/next-step.ts";
-import { formSecret, sessionOrUnavailable } from "../lib/page.ts";
+import { formSecret, readForm, sessionOrUnavailable } from "../lib/page.ts";
 
 // Sign-up exists only through an invitation, with the email locked to the invited address
 // (spec 4.2). The link's token and proof come from the invitation page's cookie; a link that
@@ -46,7 +47,7 @@ const pending = inspection && inspection.state === "pending" && !problem ? inspe
 let formError: string | null = null;
 let passwordError: string | null = null;
 if (Astro.request.method === "POST" && pending) {
-  const form = await Astro.request.formData();
+  const form = await readForm(Astro.request);
   try {
     const next = await data.register({
       token: link.token,
@@ -71,6 +72,9 @@ if (Astro.request.method === "POST" && pending) {
     formError = passwordError ? null : error.message;
   }
 }
+// A company address signs in with the company's own sign-in, which accepts the invitation too
+// (spec 49.4); a password stays possible.
+const sso = pending?.signOn ?? null;
 const title = pending
   ? `Join ${pending.workspaceName}`
   : inspection && inspection.state !== "not_found"
@@ -91,6 +95,7 @@ const title = pending
           <Button variant="outline" href="/sign-in" block>Go to sign in</Button>
         </div>
       ) : (
+        <>
         <form method="post" class="nz-form" data-validate novalidate data-astro-reload>
           {formError && (
             <p class="nz-inline-error" role="alert">
@@ -125,6 +130,8 @@ const title = pending
           />
           <Button variant="primary" type="submit" block>Create an account</Button>
         </form>
+        {sso && <SsoButton name={sso.name} href={sso.url} />}
+        </>
       )
     }
   </AuthFrame>

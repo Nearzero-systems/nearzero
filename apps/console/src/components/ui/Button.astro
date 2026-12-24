@@ -18,6 +18,8 @@ type Props = Omit<HTMLAttributes<"button">, "type"> & {
   href?: string;
   target?: string;
   rel?: string;
+  /** For a link that saves a file instead of opening it. */
+  download?: boolean;
   type?: "button" | "submit" | "reset";
   icon?: IconName;
   iconEnd?: IconName;
@@ -31,6 +33,7 @@ const {
   href,
   target,
   rel,
+  download,
   type = "button",
   icon,
   iconEnd,
@@ -56,6 +59,7 @@ const trailing = iconEnd === "chevron-down" || iconEnd === "chevron-up" ? iconEn
       href={disabled ? undefined : href}
       target={target}
       rel={rel ?? (target === "_blank" ? "noopener noreferrer" : undefined)}
+      download={download}
       class={classes}
       aria-label={label}
       aria-disabled={disabled ? "true" : undefined}

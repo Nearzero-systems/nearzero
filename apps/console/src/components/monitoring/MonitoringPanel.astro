@@ -7,6 +7,7 @@ import {
 } from "@nearzero/shared/browser";
 import Button from "../ui/Button.astro";
 import Icon from "../ui/Icon.astro";
+import InfoTip from "../ui/InfoTip.astro";
 
 /**
  * One server's monitoring (spec 14.2, 14.3, 24 P2/P3): cards for uptime, CPU, RAM and storage,
@@ -21,17 +22,15 @@ import Icon from "../ui/Icon.astro";
 interface Props {
   /** "host", a server id, or nothing (set later by the event). */
   target?: string;
-  intro: string;
   /** Unique within the page, for field ids. */
   idPrefix: string;
 }
-const { target = "", intro, idPrefix } = Astro.props;
+const { target = "", idPrefix } = Astro.props;
 const id = (name: string) => `${idPrefix}-${name}`;
 ---
 
 <div class="nz-monitoring" data-monitoring data-target={target}>
   <div class="nz-monitoring-head">
-    <p class="nz-dim min-w-0">{intro}</p>
     <div class="nz-monitoring-controls">
       <label class="nz-select-wrap">
         <span class="nz-visually-hidden">Data points</span>
@@ -95,7 +94,10 @@ const id = (name: string) => `${idPrefix}-${name}`;
     </section>
   </div>
   <form class="nz-form nz-monitoring-alerts" novalidate data-scripted data-monitoring-alerts hidden>
-    <h3 class="nz-setup-heading">Alerts</h3>
+    <span class="nz-with-tip">
+      <h3 class="nz-setup-heading">Alerts</h3>
+      <InfoTip label="About alerts" size={12} text={MONITORING_MESSAGES.thresholdHint} />
+    </span>
     <div class="nz-monitoring-alert-fields">
       <div data-field>
         <label class="nz-label" for={id("cpu")}>{MONITORING_MESSAGES.cpuLabel}</label>
@@ -108,7 +110,7 @@ const id = (name: string) => `${idPrefix}-${name}`;
         <p class="nz-field-error" data-field-error hidden></p>
       </div>
     </div>
-    <p class="nz-hint">{MONITORING_MESSAGES.thresholdHint} <span data-monitoring-channels></span></p>
+    <p class="nz-hint" data-monitoring-channels></p>
     <p class="nz-small nz-inline-error" data-form-error hidden><span data-form-error-text></span></p>
     <div class="nz-monitoring-alert-actions">
       <Button variant="primary" type="submit">Save alerts</Button>

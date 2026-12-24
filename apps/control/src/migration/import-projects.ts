@@ -362,7 +362,7 @@ function mapBuilder(raw: unknown, label: string, note: Note, drop: Note): Settin
   if (!isObject(raw)) return { type: "automatic" };
   if (text(raw.runsOn) === "Nearzero host") {
     drop(
-      `${label}: building on the Nearzero host for another server isn't in 1.0 (spec 27), so it builds on its own server.`,
+      `${label}: building on the Nearzero host for another server isn't in 1.0, so it builds on its own server.`,
     );
   }
   for (const [field, setting] of [

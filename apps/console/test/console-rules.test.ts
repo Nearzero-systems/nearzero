@@ -6,7 +6,7 @@ import { badgeCount, bellRefreshDue } from "../src/client/bell.ts";
 import { isEmail, splitEmailList } from "../src/client/forms.ts";
 import { userButtonText } from "../src/client/user-button.ts";
 import type { ProjectView } from "../src/lib/data/index.ts";
-import { bellDeployments, bellRowTitle } from "../src/lib/deploys.ts";
+import { BELL_ROWS, bellDeployments, bellProject } from "../src/lib/deploys.ts";
 import { greetingLines, greetingName, looksEmailDerived } from "../src/lib/names.ts";
 import {
   countLabel,
@@ -99,21 +99,17 @@ describe("the bell's badge (spec 11.5)", () => {
       createdAt: at(1, 59 - index),
       finishedAt: null,
     }));
-    expect(bellDeployments(many)).toHaveLength(8);
+    expect(bellDeployments(many)).toHaveLength(BELL_ROWS);
+    expect(BELL_ROWS).toBe(5);
   });
 
-  test("a row's hover title holds what its two lines leave out (spec 21.15)", () => {
-    const item = {
-      shortCommit: "2b7e0d1",
-      trigger: "push",
-      service: { name: "site" },
-      project: { name: "Blog" },
-      environment: { name: "production" },
-    };
-    expect(bellRowTitle(item)).toBe("site in Blog / production · 2b7e0d1 · push");
-    expect(bellRowTitle({ ...item, shortCommit: null, trigger: "manual" })).toBe(
-      "site in Blog / production",
-    );
+  test("a row names its project only when two listed services share a name (spec 50.5)", () => {
+    const row = (service: string, project: string) => ({
+      service: { name: service },
+      project: { name: project },
+    });
+    const list = [row("web", "Shop"), row("web", "Blog"), row("api", "Shop"), row("api", "Shop")];
+    expect(list.map((item) => bellProject(item, list))).toEqual(["Shop", "Blog", null, null]);
   });
 });
 

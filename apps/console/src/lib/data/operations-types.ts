@@ -654,6 +654,37 @@ export interface OperationsData {
   health(): Promise<{ version: string } | null>;
   /** The status page's settings (spec 47.3). Throws the API's refusal. */
   statusPage(): Promise<StatusPageView>;
+  /** One page of the audit log (spec 49.7), with the query as the page's address holds it. */
+  auditLog(query: string): Promise<AuditLogView>;
+}
+
+/** GET /audit-events (spec 49.7). */
+export interface AuditLogView {
+  events: AuditEntry[];
+  older: string | null;
+  newer: string | null;
+  people: { id: string; name: string; email: string }[];
+  areas: { key: string; label: string }[];
+  retention: { days: number; canChange: boolean };
+}
+
+export interface AuditEntry {
+  id: string;
+  at: string;
+  action: string;
+  title: string;
+  summary: string;
+  area: string;
+  areaLabel: string;
+  actor: {
+    kind: "person" | "agent" | "command" | "system";
+    personId: string | null;
+    name: string;
+    email: string | null;
+  };
+  target: { kind: string; id: string; name: string | null } | null;
+  address: string | null;
+  details: { label: string; value: string }[];
 }
 
 /** GET /status-page (spec 47.3). */

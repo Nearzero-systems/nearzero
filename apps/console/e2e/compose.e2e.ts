@@ -9,7 +9,7 @@ import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
 
 /**
  * A Compose stack end to end through the console (spec 07 7.1, 7.2): the owner pastes a
- * three-service Compose file in Add New → Compose, lands on its Compose page, deploys it from
+ * three-service Compose file in Add new → Compose, lands on its Compose page, deploys it from
  * the header and follows the live deploy log to "Deployment complete", sees the three
  * containers in the Containers table, opens a container's logs from its row menu, and opens
  * Preview Compose to see their file and Nearzero's additions. The stack goes on a server, as new
@@ -55,7 +55,7 @@ async function toast(text: string | RegExp): Promise<string> {
 
 beforeAll(async () => {
   await mkdir(SHOTS, { recursive: true });
-  if (process.env.E2E_CONSOLE !== "dev") {
+  if (process.env.E2E_CONSOLE !== "dev" && process.env.E2E_SKIP_BUILD !== "1") {
     await $`bun run build`.cwd(CONSOLE_ROOT).quiet();
   }
   stack = await startStack({
@@ -69,7 +69,7 @@ beforeAll(async () => {
   await stack.createOwner(OWNER.email, OWNER.password);
   api = await ApiSession.signIn(stack.consoleUrl, OWNER.email, OWNER.password);
   await api.call("POST", "/onboarding/workspace", { name: "Maya Lopez", workspaceName: "Acme" });
-  await api.call("POST", "/onboarding/skip-invitations");
+  await api.call("POST", "/onboarding/finish");
   // The server the Compose dialog offers, chosen by default.
   server = await addFakeServer(stack.controlUrl, api);
   compose = installFakeCompose(server.runner);
@@ -102,7 +102,7 @@ afterAll(async () => {
 });
 
 describe("a pasted Compose stack through the console", () => {
-  test("Add New → Compose, then Deploy, follows the live log to the running containers", async () => {
+  test("Add new → Compose, then Deploy, follows the live log to the running containers", async () => {
     await page.goto(`${stack.consoleUrl}${envPath}/overview`, {
       waitUntil: "load",
       timeout: 120_000,
@@ -184,7 +184,8 @@ describe("a pasted Compose stack through the console", () => {
     expect(await page.locator("#nz-compose-logs [data-logs-tools]").isVisible()).toBe(true);
     await page.locator("#nz-compose-logs").screenshot({ path: resolve(SHOTS, "e2e-logs.png") });
 
-    // A deployment row opens its log.
+    // A deployment row opens its log, once the closed Deployments section is opened (spec 50.4).
+    await page.locator("details.nz-fold--rows > summary").click({ position: { x: 24, y: 10 } });
     await page.locator("[data-deployment-log-open]").first().click();
     await page
       .locator("#nz-deployment-log[open] [data-log-lines]", { hasText: "Deployment complete" })

@@ -628,6 +628,35 @@ export function requireUsable(record: InvitationRecord | null): InvitationRecord
 }
 
 /**
+ * Puts someone in a workspace, unless they are in it already (false). Run inside a transaction.
+ * Refused at 100 members.
+ */
+export async function addMembership(
+  db: Db,
+  workspaceId: string,
+  personId: string,
+  role: "admin" | "member",
+): Promise<boolean> {
+  const existing = await db
+    .selectFrom("membership")
+    .select("role")
+    .where("workspace_id", "=", workspaceId)
+    .where("person_id", "=", personId)
+    .executeTakeFirst();
+  if (existing) return false;
+  // Lock the workspace row so two people can't both take the last place.
+  await db.selectFrom("workspace").select("id").where("id", "=", workspaceId).forUpdate().execute();
+  if ((await memberCount(db, workspaceId)) >= MEMBER_LIMIT) {
+    throw new AppError("conflict", MEMBER_LIMIT_REACHED);
+  }
+  await db
+    .insertInto("membership")
+    .values({ workspace_id: workspaceId, person_id: personId, role })
+    .execute();
+  return true;
+}
+
+/**
  * Adds the person to the invitation's workspace with its role and policies and marks it
  * accepted. Run inside a transaction. Refused at 100 members.
  */
@@ -646,28 +675,7 @@ export async function joinFromInvitation(
   if (Number(claimed.numUpdatedRows) !== 1) {
     throw new AppError("conflict", "This invitation was already accepted");
   }
-  const existing = await db
-    .selectFrom("membership")
-    .select("role")
-    .where("workspace_id", "=", record.workspaceId)
-    .where("person_id", "=", personId)
-    .executeTakeFirst();
-  if (existing) return;
-
-  // Lock the workspace row so two acceptances can't both take the last place.
-  await db
-    .selectFrom("workspace")
-    .select("id")
-    .where("id", "=", record.workspaceId)
-    .forUpdate()
-    .execute();
-  if ((await memberCount(db, record.workspaceId)) >= MEMBER_LIMIT) {
-    throw new AppError("conflict", MEMBER_LIMIT_REACHED);
-  }
-  await db
-    .insertInto("membership")
-    .values({ workspace_id: record.workspaceId, person_id: personId, role: record.role })
-    .execute();
+  if (!(await addMembership(db, record.workspaceId, personId, record.role))) return;
   if (record.role === "member") {
     await sql`
       insert into policy_attachment (policy_id, workspace_id, person_id, attached_by)

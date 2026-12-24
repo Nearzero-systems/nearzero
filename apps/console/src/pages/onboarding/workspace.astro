@@ -7,36 +7,32 @@ import Field from "../../components/ui/Field.astro";
 import Icon from "../../components/ui/Icon.astro";
 import FocusLayout from "../../layouts/FocusLayout.astro";
 import { isApiError } from "../../lib/api-error.ts";
-import { formText, onboardingContext } from "../../lib/page.ts";
+import { setupPath } from "../../lib/next-step.ts";
+import { formText, readForm, setupContext } from "../../lib/page.ts";
 
-// Owner onboarding, step 1 (spec 4.3): name the person and the workspace. Saving gives the
-// workspace a matching web address. Two steps, or three when the console still needs its own
-// address (spec 45.2).
-const ctx = await onboardingContext(Astro, "workspace");
+// The owner's setup, first step (spec 4.3, 49.9): name the person and the workspace. Saving gives
+// the workspace a matching web address.
+const ctx = await setupContext(Astro, "workspace");
 if (ctx instanceof Response) return ctx;
-const { data, viewer } = ctx;
+const { data, viewer, workspace, view, number, total } = ctx;
 
 let name = viewer.hasRealName ? viewer.name : "";
-let workspaceName = "";
-let steps = 2;
-try {
-  const onboarding = await data.onboarding();
-  workspaceName = onboarding.suggestedWorkspaceName ?? "";
-  if (onboarding.addressStep) steps = 3;
-} catch {
-  // The suggestion is a convenience; the field just starts empty.
-}
+// Opened again later, it shows the name the workspace already has.
+let workspaceName =
+  (view.step === "workspace" ? view.suggestedWorkspaceName : workspace?.name) ?? "";
 const errors: { name?: string; workspaceName?: string; form?: string } = {};
 if (Astro.request.method === "POST") {
-  const form = await Astro.request.formData();
+  const form = await readForm(Astro.request);
   name = formText(form, "name", 200);
   workspaceName = formText(form, "workspaceName", 200);
   if (!name) errors.name = "Enter your name.";
   if (!workspaceName) errors.workspaceName = "Enter a workspace name.";
   if (!errors.name && !errors.workspaceName) {
     try {
-      await data.saveOnboardingWorkspace({ name, workspaceName });
-      return Astro.redirect("/onboarding/team", 303);
+      return Astro.redirect(
+        setupPath(await data.saveOnboardingWorkspace({ name, workspaceName })),
+        303,
+      );
     } catch (error) {
       if (!isApiError(error)) throw error;
       if (error.code === "control_unreachable") return Astro.rewrite("/unavailable");
@@ -53,7 +49,7 @@ if (Astro.request.method === "POST") {
   description="Name yourself and your workspace to start using Nearzero."
 >
   <AuthFrame heading="Set up your workspace" showcase>
-    <OnboardingProgress slot="top" step={1} total={steps} />
+    <OnboardingProgress slot="top" step={number} {total} />
     <p slot="note">Tell us what to call you, and name the workspace everyone you invite will join.</p>
     <form method="post" class="nz-form" data-validate novalidate data-astro-reload>
       {

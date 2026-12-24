@@ -28,10 +28,13 @@ export interface WorkspaceSurfaces {
   domains: boolean;
   /** Settings → Backups: a destination they were given, or "Add and remove backup destinations". */
   backups: boolean;
-  /** Settings → Channels: "Manage notification channels" (they add channels there). */
+  /** Settings → Notifications: "Manage notification channels" (they add channels there). */
   channels: boolean;
   /** Status page: owners and admins (spec 47.3). */
   statusPage: boolean;
+  /** Settings → Sign-in & security and Audit log: owners and admins (spec 49). */
+  security: boolean;
+  audit: boolean;
 }
 
 export async function workspaceSurfaces(
@@ -50,6 +53,8 @@ export async function workspaceSurfaces(
       backups: true,
       channels: true,
       statusPage: true,
+      security: true,
+      audit: true,
     };
   }
   const access = actor.access;
@@ -106,5 +111,7 @@ export async function workspaceSurfaces(
         )),
     channels: access.can("notifications.manage"),
     statusPage: access.can("status-page.manage"),
+    security: access.can("security.manage"),
+    audit: access.can("audit.see"),
   };
 }

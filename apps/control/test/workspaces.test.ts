@@ -35,14 +35,20 @@ beforeEach(async () => {
 });
 
 describe("onboarding (spec 04 4.3)", () => {
-  test("a fresh owner completes both steps and has a real first name", async () => {
+  test("a fresh owner goes through the setup and has a real first name", async () => {
     const owner = await setUpOwner(h);
     expect((await owner.get("/onboarding")).body).toEqual({
       step: "workspace",
+      // This server has email settings, so email isn't asked; the console has no hostname yet,
+      // and the owner is an instance administrator, so its address is.
+      steps: ["workspace", "invite", "agent", "protect", "address", "ready"],
       suggestedWorkspaceName: null,
-      // The console has no hostname yet, and the owner is an instance administrator.
-      addressStep: true,
+      done: null,
     });
+    // The first step can't be skipped, and no later one can be sent before it.
+    expect((await owner.post("/onboarding/continue", { step: "workspace" })).status).toBe(409);
+    expect((await owner.post("/onboarding/continue", { step: "invite" })).status).toBe(409);
+    expect((await owner.post("/onboarding/finish")).status).toBe(409);
     const missing = await owner.post("/onboarding/workspace", { name: " ", workspaceName: "" });
     expect(missing.body.error.fields).toEqual({
       name: "Enter your name.",
@@ -57,7 +63,9 @@ describe("onboarding (spec 04 4.3)", () => {
     expect(named.body.workspace).toMatchObject({ name: "Acme Inc.", slug: "acme-inc" });
     expect(named.body.onboarding).toEqual({
       step: "invite",
+      steps: ["workspace", "invite", "agent", "protect", "address", "ready"],
       suggestedWorkspaceName: "Olivia's workspace",
+      done: { email: true, team: 0, agent: null, twoFactor: false, address: null },
     });
 
     const invalid = await owner.post("/onboarding/invitations", {
@@ -75,28 +83,62 @@ describe("onboarding (spec 04 4.3)", () => {
       { email: "dev@example.com", emailed: true },
       { email: "ops@example.com", emailed: true },
     ]);
-    expect(sent.body.onboarding.step).toBeNull();
+    expect(sent.body.onboarding.step).toBe("agent");
+    expect(sent.body.onboarding.done.team).toBe(2);
+    const steps = async () => (await owner.get("/onboarding")).body.steps;
 
     // A console the install gave an https:// address has one already (spec 45.2).
-    expect((await owner.get("/onboarding")).body.addressStep).toBe(true);
     const consoleUrl = h.services.consoleUrl;
     h.services.consoleUrl = () => "https://console.example.com";
     try {
-      expect((await owner.get("/onboarding")).body.addressStep).toBe(false);
+      expect(await steps()).not.toContain("address");
     } finally {
       h.services.consoleUrl = consoleUrl;
     }
-
-    // Once the console has its own hostname, the address step (spec 45.2) is done.
-    await h.services.db
-      .insertInto("address_setting")
-      .values({ key: "console_hostname", value: "console.example.com" })
-      .execute();
-    expect((await owner.get("/onboarding")).body.addressStep).toBe(false);
+    // So has one with its own hostname.
+    const hostname = { key: "console_hostname" as const, value: "console.example.com" };
+    await h.services.db.insertInto("address_setting").values(hostname).execute();
+    expect(await steps()).not.toContain("address");
     await h.services.db
       .deleteFrom("address_setting")
       .where("key", "=", "console_hostname")
       .execute();
+
+    const move = async (step: string) =>
+      (await owner.post("/onboarding/continue", { step })).body.onboarding.step;
+    expect(await move("agent")).toBe("protect");
+    // A step passed before can be sent again (a second click, the browser's back button); it
+    // moves nothing.
+    expect(await move("agent")).toBe("protect");
+    expect(await move("protect")).toBe("address");
+    // Naming the workspace again doesn't go back to the start.
+    const again = await owner.post("/onboarding/workspace", {
+      name: "Olivia Owner",
+      workspaceName: "Acme Inc.",
+    });
+    expect(again.body.onboarding.step).toBe("address");
+    // Saved during the setup, the address keeps its place in the count.
+    await h.services.db.insertInto("address_setting").values(hostname).execute();
+    expect(await steps()).toContain("address");
+    expect(await move("address")).toBe("ready");
+    expect((await owner.get("/onboarding")).body).toMatchObject({
+      steps: ["workspace", "invite", "agent", "protect", "address", "ready"],
+      done: { email: true, team: 2, agent: null, twoFactor: false, address: hostname.value },
+    });
+    await h.services.db
+      .deleteFrom("address_setting")
+      .where("key", "=", "console_hostname")
+      .execute();
+    expect((await owner.get("/auth/session")).body.next).toEqual({
+      kind: "onboarding",
+      step: "ready",
+    });
+    expect((await owner.post("/onboarding/continue", { step: "ready" })).body.onboarding).toEqual({
+      step: null,
+      steps: [],
+      suggestedWorkspaceName: "Olivia's workspace",
+      done: null,
+    });
 
     const session = await owner.get("/auth/session");
     expect(session.body.person).toMatchObject({ firstName: "Olivia", hasRealName: true });
@@ -108,15 +150,49 @@ describe("onboarding (spec 04 4.3)", () => {
     expect(session.body.next).toEqual({ kind: "home" });
   });
 
-  test("invites are capped at 10 and the step can be skipped", async () => {
+  test("asks for email on a server without it, and every step but the first can be skipped", async () => {
+    const instanceEmail = h.services.instanceEmail;
+    h.services.instanceEmail = null;
+    try {
+      const owner = await setUpOwner(h);
+      const named = await owner.post("/onboarding/workspace", {
+        name: "Olivia",
+        workspaceName: "Acme",
+      });
+      expect(named.body.onboarding.step).toBe("email");
+      expect(named.body.onboarding.done.email).toBe(false);
+      const saved = await owner.put("/workspace/email", {
+        provider: "resend",
+        apiKey: "re_test_1234567890",
+        from: "team@example.com",
+      });
+      expect(saved.status).toBe(200);
+      // Saving it stays on the step, which shows how the test went.
+      expect((await owner.get("/onboarding")).body).toMatchObject({
+        step: "email",
+        steps: ["workspace", "email", "invite", "agent", "protect", "address", "ready"],
+        done: { email: true },
+      });
+      for (const step of ["email", "invite", "agent", "protect", "address", "ready"]) {
+        expect((await owner.get("/onboarding")).body.step).toBe(step);
+        expect((await owner.post("/onboarding/continue", { step })).status).toBe(200);
+      }
+      expect((await owner.get("/auth/session")).body.next).toEqual({ kind: "home" });
+    } finally {
+      h.services.instanceEmail = instanceEmail;
+    }
+  });
+
+  test("invites are capped at 10, and the setup can be ended early, once", async () => {
     const owner = await setUpOwner(h);
     await owner.post("/onboarding/workspace", { name: "Olivia", workspaceName: "Acme" });
     const many = Array.from({ length: 11 }, (_, i) => `p${i}@example.com`);
     const tooMany = await owner.post("/onboarding/invitations", { emails: many });
     expect(tooMany.status).toBe(400);
     expect(tooMany.body.error.message).toStartWith("Invite up to 10 people here.");
-    expect((await owner.post("/onboarding/skip-invitations")).body.onboarding.step).toBeNull();
-    expect((await owner.post("/onboarding/skip-invitations")).status).toBe(409);
+    expect((await owner.post("/onboarding/finish")).body.onboarding.step).toBeNull();
+    expect((await owner.post("/onboarding/finish")).status).toBe(409);
+    expect((await owner.post("/onboarding/continue", { step: "invite" })).status).toBe(409);
   });
 
   test("an invited member gives their name; an existing real name skips the step", async () => {

@@ -2,9 +2,9 @@
 
 Notification **channels** send messages about events to chat apps, email or webhooks. Channels belong to a workspace. The header bell is separate ([11-deployments.md](11-deployments.md) 11.5).
 
-## 15.1 Channels page
+## 15.1 Notifications page
 
-Settings → **Channels** (page title "Notifications"), for people who can see channels (owners and admins, or "Manage notification channels").
+Settings → **Notifications** (50.13; "Channels" until 1.4.7), for people who can see channels (owners and admins, or "Manage notification channels").
 - Table: Name, Type, Events (short labels: Deploys, Failed deploys, Database backups, Volume backups, Docker cleanup, Server alerts, Nearzero restarts, or "No events"), Edit, Delete; "N total".
 - **Add notification** (create rights), Edit (update rights), Delete (delete rights: "Delete X? It stops getting notifications. This can't be undone.").
 - Empty: "To send notifications, add at least one channel."

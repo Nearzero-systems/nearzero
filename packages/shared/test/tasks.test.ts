@@ -299,8 +299,8 @@ describe("the create request (spec 12.2, 20.12)", () => {
 describe("the Tasks list's empty state (R3-32)", () => {
   test("a search or filter that matches nothing says to change them, and offers no Add task", () => {
     expect(taskListEmptyState({ search: "", status: "all", place: "all" })).toEqual({
-      title: "No tasks found",
-      text: "Create your first scheduled task to automate workflows.",
+      title: "No tasks yet",
+      text: "A task runs a command on a schedule, like a nightly cleanup or a report.",
       filtered: false,
     });
     for (const query of [
@@ -309,7 +309,7 @@ describe("the Tasks list's empty state (R3-32)", () => {
       { search: "", status: "all", place: "host" },
     ]) {
       expect(taskListEmptyState(query)).toEqual({
-        title: "No tasks found",
+        title: "No tasks match",
         text: "Try adjusting your search or filters.",
         filtered: true,
       });

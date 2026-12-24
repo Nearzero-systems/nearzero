@@ -104,7 +104,8 @@ export async function startStack(options: StackOptions): Promise<Stack> {
     options.databasePrefix ??
     "nz_m2c";
   const databaseName = `${prefix}_${options.label}_${randomHex(4)}`;
-  const admin = new SQL(ADMIN_URL);
+  // One connection, not a pool: suites run side by side on one PostgreSQL.
+  const admin = new SQL(ADMIN_URL, { max: 1 });
   await admin.unsafe(`create database "${databaseName}"`);
   const databaseUrl = (() => {
     const url = new URL(ADMIN_URL);

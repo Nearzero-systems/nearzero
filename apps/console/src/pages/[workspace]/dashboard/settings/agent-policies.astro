@@ -13,13 +13,13 @@ import Button from "../../../../components/ui/Button.astro";
 import Dialog from "../../../../components/ui/Dialog.astro";
 import Field from "../../../../components/ui/Field.astro";
 import FormError from "../../../../components/ui/FormError.astro";
+import InfoTip from "../../../../components/ui/InfoTip.astro";
 import Switch from "../../../../components/ui/Switch.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
 import { policyName } from "../../../../lib/agent-policy-rules.ts";
 import { isApiError } from "../../../../lib/api-error.ts";
 import type { AgentPolicySettings } from "../../../../lib/data/index.ts";
 import { dashboardContext } from "../../../../lib/page.ts";
-import { settingsPath } from "../../../../lib/routes.ts";
 import { fullDate, relativeTime } from "../../../../lib/time.ts";
 
 // Settings → Agent policies (spec 19.9, 21.10): what the Agent may change in this workspace, by
@@ -50,7 +50,7 @@ const switches = settings?.switches;
 const now = new Date();
 ---
 
-<SettingsLayout ctx={ctx} current="agent-policies">
+<SettingsLayout ctx={ctx} current="agent-policies" info="What the Agent may change here. Reading projects, servers, deployments and logs is always allowed. Every change is checked against these policies and against the role of the person asking, so the Agent can never do more than that person could in the console.">
   {
     !allowed ? (
       <NoAccess workspace={ctx.workspace.slug} />
@@ -58,12 +58,6 @@ const now = new Date();
       <LoadFailed detail={failure} />
     ) : (
       <form method="post" class="nz-agent-policies" data-agent-policies data-api="PUT /workspace/agent-policies" data-api-manual data-saved={JSON.stringify(settings.switches)} novalidate>
-        <p class="nz-dim nz-agent-intro">
-          What the Agent may change in this organization. Reading projects, servers, deployments and
-          logs is always allowed. Every change is checked on the server against these policies and
-          against the role of the person asking, so the Agent can never do more than that person could
-          in the console. Its keys are under <a class="nz-text-link" href={settingsPath(ctx.workspace.slug, "api-keys")}>API keys</a>.
-        </p>
         {!settings.usingDefaults && settings.savedAt && (
           <p class="nz-dim nz-agent-saved">
             <span title={fullDate(new Date(settings.savedAt))}>
@@ -75,8 +69,10 @@ const now = new Date();
         <FormError class="mt-3" />
         {groups.map(({ group, keys }) => (
           <section class="nz-card nz-agent-group" aria-label={group}>
-            <h2 class="nz-agent-group-title">{group}</h2>
-            {group === "SSH keys" && <p class="nz-dim nz-agent-group-intro">{AGENT_POLICY_SSH_KEYS_INTRO}</p>}
+            <span class="nz-with-tip">
+              <h2 class="nz-agent-group-title">{group}</h2>
+              {group === "SSH keys" && <InfoTip label="About SSH keys" size={12} text={AGENT_POLICY_SSH_KEYS_INTRO} />}
+            </span>
             <div class="nz-switch-list">
               {keys.map((key) => (
                 <Switch

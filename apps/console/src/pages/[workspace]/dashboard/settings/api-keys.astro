@@ -11,13 +11,13 @@ import NoAccess from "../../../../components/settings/NoAccess.astro";
 import Button from "../../../../components/ui/Button.astro";
 import Field from "../../../../components/ui/Field.astro";
 import FormError from "../../../../components/ui/FormError.astro";
+import InfoTip from "../../../../components/ui/InfoTip.astro";
 import StatusPill from "../../../../components/ui/StatusPill.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
 import { isApiError } from "../../../../lib/api-error.ts";
 import type { EmailSettings, KeyView } from "../../../../lib/data/index.ts";
 import { dashboardContext } from "../../../../lib/page.ts";
 import { RESEND_CARD, resendCardView } from "../../../../lib/resend-card.ts";
-import { settingsPath } from "../../../../lib/routes.ts";
 import { fullDate } from "../../../../lib/time.ts";
 
 // Settings → API keys (spec 04 4.8, 19.10, 32.7): the Agent's model (one model provider at a time:
@@ -57,7 +57,6 @@ if (allowed) {
   }
 }
 const resend = email ? resendCardView(email) : null;
-const membersPath = settingsPath(ctx.workspace.slug, "members");
 const addedOn = (iso: string) =>
   new Date(iso).toLocaleDateString("en-US", {
     year: "numeric",
@@ -70,7 +69,7 @@ const cards = {
   research: {
     title: "Firecrawl",
     need: "Optional",
-    text: "Lets the Agent search the web and read documentation when research is on. Without it, research stays off. Get a key at",
+    text: "Lets the Agent search the web and read documentation when research is on. Without it, research stays off.",
     placeholder: "fc-…",
     link: { href: "https://www.firecrawl.dev", label: "firecrawl.dev" },
     warning: "Removing it turns web research off until a key is added again.",
@@ -136,7 +135,7 @@ const modelOptions = modelChoice
 const fetchedOn = models?.modelsFetchedAt ? addedOn(models.modelsFetchedAt) : null;
 ---
 
-<SettingsLayout ctx={ctx} current="api-keys">
+<SettingsLayout ctx={ctx} current="api-keys" info="Your own keys, for the Agent and for email. Nearzero ships none. They are stored encrypted, only owners and admins can see or change them, and the full key is never shown again.">
   {
     !allowed ? (
       <NoAccess workspace={ctx.workspace.slug} reason="Only owners and admins can see the workspace's API keys." />
@@ -144,22 +143,13 @@ const fetchedOn = models?.modelsFetchedAt ? addedOn(models.modelsFetchedAt) : nu
       <LoadFailed detail={failure} />
     ) : (
       <div class="nz-keys">
-        <p class="nz-dim nz-keys-intro">
-          Keys your organization brings for the Agent and for its own email. Nearzero ships no keys of its own and never
-          reads one from the server's environment. Keys are stored encrypted, and only owners and admins can see or change them; the full
-          key is never shown again after you save it.
-        </p>
         <section class="nz-card nz-key-card" aria-labelledby="nz-key-model" data-key-card="model">
           <div class="nz-key-head">
             <h2 id="nz-key-model" class="nz-key-title">Agent model</h2>
+            <InfoTip label="About the Agent's model" size={12} text="The Agent runs on your own API key, from one model provider at a time. Without a key it can't answer, and an owner or admin is asked for one in the chat. Only API keys work: a chat subscription such as ChatGPT Plus or Claude Pro can't be used." />
             <span class="nz-pill">Required</span>
             <StatusPill status={modelState.status} label={modelState.label} />
           </div>
-          <p class="nz-dim">
-            The Agent runs on your organization's own API key, from one model provider at a time. Without a key it can't
-            answer, and an owner or admin is asked for one in the chat. Only API keys work: a chat subscription such as
-            ChatGPT Plus or Claude Pro can't be used.
-          </p>
           {modelKey && (
             <form class="nz-form nz-model-saved" data-model-saved={modelKey.provider} data-scripted>
               <FormError />
@@ -249,11 +239,10 @@ const fetchedOn = models?.modelsFetchedAt ? addedOn(models.modelsFetchedAt) : nu
                 data-name={provider.name}
                 hidden={provider.id !== selectedProvider}
               >
-                {provider.keyHelp} Get a key at{" "}
-                <a class="nz-text-link" href={provider.keysUrl} target="_blank" rel="noopener noreferrer">
+                Get a key at{" "}
+                <a class="nz-text-link" href={provider.keysUrl} target="_blank" rel="noopener noreferrer" title={provider.keyHelp}>
                   {provider.keysLabel}
                 </a>
-                .
               </p>
             ))}
             <p class="nz-inline-note nz-warn-note" data-model-replace hidden>
@@ -285,7 +274,7 @@ const fetchedOn = models?.modelsFetchedAt ? addedOn(models.modelsFetchedAt) : nu
               </div>
               <p class="nz-hint" data-model-list>
                 {models?.models
-                  ? `${listedModels.length} ${listedModels.length === 1 ? "model" : "models"} from ${modelKey.providerName} that can take actions, fetched ${fetchedOn}. Check fetches the list again.`
+                  ? `${listedModels.length} ${listedModels.length === 1 ? "model" : "models"}, fetched ${fetchedOn}. Check fetches the list again.`
                   : `${modelKey.providerName}'s model list couldn't be fetched yet. Check fetches it again.`}
               </p>
               {modelChoice.choiceGone && (
@@ -320,21 +309,18 @@ const fetchedOn = models?.modelsFetchedAt ? addedOn(models.modelsFetchedAt) : nu
             <section class="nz-card nz-key-card" aria-labelledby={`nz-key-${key.kind}`} data-key-card={key.kind}>
               <div class="nz-key-head">
                 <h2 id={`nz-key-${key.kind}`} class="nz-key-title">{card.title}</h2>
+                <InfoTip label={`About ${card.title}`} size={12} text={card.text} />
                 <span class="nz-pill">{card.need}</span>
                 <StatusPill status={state.status} label={state.label} />
               </div>
-              <p class="nz-dim">
-                {card.text}
-                {card.link && (
-                  <>
-                    {" "}
-                    <a class="nz-text-link" href={card.link.href} target="_blank" rel="noopener noreferrer">
-                      {card.link.label}
-                    </a>
-                    .
-                  </>
-                )}
-              </p>
+              {card.link && !has && (
+                <p class="nz-dim">
+                  Get a key at{" "}
+                  <a class="nz-text-link" href={card.link.href} target="_blank" rel="noopener noreferrer">
+                    {card.link.label}
+                  </a>
+                </p>
+              )}
               {has && (
                 <p class="nz-key-saved">
                   {key.masked && <code class="nz-code">{key.masked}</code>}
@@ -384,16 +370,18 @@ const fetchedOn = models?.modelsFetchedAt ? addedOn(models.modelsFetchedAt) : nu
         <section class="nz-card nz-key-card" aria-labelledby="nz-key-email" data-key-card="email">
           <div class="nz-key-head">
             <h2 id="nz-key-email" class="nz-key-title">{RESEND_CARD.title}</h2>
+            <InfoTip label={`About ${RESEND_CARD.title}`} size={12} text={`${RESEND_CARD.text} ${resend?.note ? `${resend.note} ` : ""}It's the same setting as invitation emails in Members & access.`} />
             <span class="nz-pill">{RESEND_CARD.need}</span>
             {resend && <StatusPill status={badge[resend.status].status} label={badge[resend.status].label} />}
           </div>
-          <p class="nz-dim">
-            {RESEND_CARD.text}{" "}
-            <a class="nz-text-link" href={RESEND_CARD.link.href} target="_blank" rel="noopener noreferrer">
-              {RESEND_CARD.link.label}
-            </a>
-            . It's the same setting as invitation emails in <a class="nz-text-link" href={membersPath}>Members &amp; access</a>.
-          </p>
+          {(!resend || resend.status === "not_added") && (
+            <p class="nz-dim">
+              Get a key at{" "}
+              <a class="nz-text-link" href={RESEND_CARD.link.href} target="_blank" rel="noopener noreferrer">
+                {RESEND_CARD.link.label}
+              </a>
+            </p>
+          )}
           {
             !resend ? (
               <p class="nz-inline-error mt-2" role="alert">
@@ -418,7 +406,6 @@ const fetchedOn = models?.modelsFetchedAt ? addedOn(models.modelsFetchedAt) : nu
                     The saved key can't be read on this server anymore. Paste it again.
                   </p>
                 )}
-                {resend.note && <p class="nz-dim" data-resend-note>{resend.note}</p>}
                 {resend.canManage ? (
                   <form
                     method="post"
@@ -437,6 +424,9 @@ const fetchedOn = models?.modelsFetchedAt ? addedOn(models.modelsFetchedAt) : nu
                         name="apiKey"
                         type="password"
                         label={resend.status === "added" ? "New key" : "API key"}
+                        hint={resend.status === "added"
+                          ? "Leave the key empty to keep the saved one. Saving sends you a test email."
+                          : "Saving sends you a test email. The key is stored encrypted and never shown again."}
                         placeholder={RESEND_CARD.placeholder}
                         autocomplete="off"
                         maxlength={512}
@@ -475,11 +465,6 @@ const fetchedOn = models?.modelsFetchedAt ? addedOn(models.modelsFetchedAt) : nu
                         )}
                       </div>
                     </div>
-                    <p class="nz-hint">
-                      {resend.status === "added"
-                        ? "Leave the key empty to keep the saved one. Saving sends you a test email."
-                        : "Saving sends you a test email. The key is stored encrypted and never shown again."}
-                    </p>
                     <p class="nz-hint" data-key-warning-text hidden></p>
                   </form>
                 ) : (

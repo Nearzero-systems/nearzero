@@ -5,6 +5,7 @@ import {
   isCrossSiteRequest,
   normalizeOrigin,
   ORIGIN_CHECKED_HEADER,
+  SAML_ANSWER_PATH,
 } from "@nearzero/shared";
 import type { MiddlewareHandler } from "hono";
 import { consoleHostnames } from "../domains/addresses.ts";
@@ -21,7 +22,8 @@ import type { AppEnv } from "./context.ts";
  * request's own address and the console's configured addresses count as this site.
  *
  * Git hosts' webhooks and runners call their own paths without a browser session and are left
- * alone.
+ * alone. So is an identity provider's SAML answer, which a browser posts from the provider's
+ * site: that path never reads the session (company-sign-in/sso/routes.ts).
  */
 
 const MACHINE_PATHS = [`${API_PREFIX}/webhooks/`, `${API_PREFIX}/runner/`];
@@ -29,6 +31,7 @@ const MACHINE_PATHS = [`${API_PREFIX}/webhooks/`, `${API_PREFIX}/runner/`];
 export function originGuard(services: ControlServices): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     if (MACHINE_PATHS.some((prefix) => c.req.path.startsWith(prefix))) return next();
+    if (SAML_ANSWER_PATH.test(c.req.path)) return next();
     const upgrade = c.req.header("upgrade")?.toLowerCase() === "websocket";
     const peer = c.env?.peerAddress;
     const checkedByConsole =

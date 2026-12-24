@@ -41,7 +41,7 @@ try {
   await stack.createOwner(EMAIL, PASSWORD);
   const owner = await ApiSession.signIn(stack.consoleUrl, EMAIL, PASSWORD);
   await owner.call("POST", "/onboarding/workspace", { name: "Maya Lopez", workspaceName: "Acme" });
-  await owner.call("POST", "/onboarding/skip-invitations").catch(() => {});
+  await owner.call("POST", "/onboarding/finish").catch(() => {});
   const pair = await owner.call<{ publicKey: string; privateKey: string }>(
     "POST",
     "/ssh-keys/generate",

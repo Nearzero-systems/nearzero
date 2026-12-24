@@ -349,7 +349,15 @@ export function burstOf(rule: Pick<FirewallRule, "perSecond" | "burst">): number
   return Math.max(rule.burst, rule.perSecond);
 }
 
-/** The line under a rule's name. */
+/** The line under a rule's name on the Rules page: its numbers or list, and where it applies. */
+export function ruleLine(rule: FirewallRule, blocked: readonly FirewallAddress[]): string {
+  const summary = ruleSummary(rule, blocked);
+  return NEW_RULE_KINDS.includes(rule.kind) || rule.kind === "scanner-paths"
+    ? `${summary}, ${appliesTo(rule)[0]?.toLowerCase() ?? ""}${appliesTo(rule).slice(1)}`
+    : summary;
+}
+
+/** A rule's settings in a few words. */
 export function ruleSummary(rule: FirewallRule, blocked: readonly FirewallAddress[]): string {
   switch (rule.kind) {
     case "blocked-addresses":
@@ -426,7 +434,7 @@ function scope(rule: FirewallRule): string {
 }
 
 /**
- * What a rule does, in one plain sentence (the Rules page's line under each name): who it stops,
+ * What a rule does, in one plain sentence (behind the ⓘ beside each name): who it stops,
  * on which domains, and what they get.
  */
 export function ruleSentence(
@@ -617,6 +625,102 @@ export function firewallChecks(state: FirewallState, now = new Date()): Firewall
       verb: "reached them",
       state: "end",
       section: null,
+    },
+  ];
+}
+
+export interface FirewallProtection {
+  key: "ip-address" | "blocked-addresses" | "scanner-paths" | "allow-only" | "rate-limit";
+  /** Its name on the Rules tab. */
+  name: string;
+  /** What it is for, in one plain sentence. */
+  what: string;
+  /** What it is set to while it is on ("14 addresses"); empty while it is off. */
+  detail: string;
+  state: "on" | "off" | "always";
+  /** What it stopped in the chosen range; null when the server doesn't count. */
+  stopped: number | null;
+  /** The button that sets it: null for the built in one. */
+  action: { label: string; section: "rules" | "addresses"; rule: string | null } | null;
+}
+
+/**
+ * The Overview's list (spec 50.12): what the server's firewall can do, whether each part is on
+ * and where to change it, in words that need no knowledge of routers. An empty block list stops
+ * nobody, so it reads as off here, though its rule is on. Blocked countries isn't listed: it
+ * isn't available yet.
+ */
+export function firewallProtections(
+  state: FirewallState,
+  editable: boolean,
+  now = new Date(),
+): FirewallProtection[] {
+  const checks = new Map(firewallChecks(state, now).map((check) => [check.name, check]));
+  const blocked = (state.view?.published?.blocked ?? state.blocked).length;
+  const strict = state.view?.strictUntil
+    ? Date.parse(state.view.strictUntil) > now.getTime()
+    : false;
+  // The rule people edit is the draft's; what is on is what the server runs.
+  const ruleOf = (kind: RuleKind) => state.draft.find((item) => item.kind === kind)?.id ?? null;
+  const isOn = (kind: RuleKind) => state.published.some((item) => item.kind === kind && item.on);
+  const setIn = (on: boolean, rule: string | null) => ({
+    label: !editable ? "View" : on ? "Edit" : "Set up",
+    section: "rules" as const,
+    rule,
+  });
+  const scanner = isOn("scanner-paths");
+  const allow = checks.get("Allow lists");
+  const limits = isOn("rate-limit") || isOn("at-once");
+  const limit = checks.get("Rate limit");
+  return [
+    {
+      key: "ip-address",
+      name: "Requests to the IP address",
+      what: "Turns away visitors who use the server's IP address instead of a domain. Most of them are bots.",
+      detail: "",
+      state: "always",
+      stopped: checks.get("IP address requests")?.value ?? null,
+      action: null,
+    },
+    {
+      key: "blocked-addresses",
+      name: "Blocked addresses",
+      what: "Turns away the IP addresses on your block list.",
+      detail: blocked > 0 ? plural(blocked, "address", "addresses") : "",
+      state: blocked > 0 && isOn("blocked-addresses") ? "on" : "off",
+      stopped: checks.get("Blocked addresses")?.value ?? null,
+      action: {
+        label: !editable ? "View" : blocked > 0 ? "Edit" : "Add addresses",
+        section: "addresses",
+        rule: null,
+      },
+    },
+    {
+      key: "scanner-paths",
+      name: "Scanner paths",
+      what: "Hides the pages bots try when they look for weak spots, such as /.env and /wp-login.php.",
+      detail: scanner ? (checks.get("Scanner paths")?.sub ?? "") : "",
+      state: scanner ? "on" : "off",
+      stopped: checks.get("Scanner paths")?.value ?? null,
+      action: setIn(scanner, ruleOf("scanner-paths")),
+    },
+    {
+      key: "allow-only",
+      name: "Allow only some addresses",
+      what: "Keeps a domain private, such as an admin panel. Only the IP addresses you choose can open it.",
+      detail: allow?.state === "on" ? allow.sub : "",
+      state: allow?.state === "on" ? "on" : "off",
+      stopped: allow?.value ?? null,
+      action: setIn(allow?.state === "on", ruleOf("allow-only")),
+    },
+    {
+      key: "rate-limit",
+      name: "Rate limit",
+      what: "Stops one visitor from sending so many requests that your apps slow down for everyone.",
+      detail: limits && !strict ? (limit?.sub ?? "") : "",
+      state: limits ? "on" : "off",
+      stopped: limit?.value ?? null,
+      action: setIn(limits, ruleOf("rate-limit")),
     },
   ];
 }
@@ -837,6 +941,11 @@ export function escapeHtml(text: string): string {
     .replaceAll("'", "&#39;");
 }
 
+/** InfoTip.astro's markup, for rows drawn as text (the same bubble, the same script). */
+function infoTipHtml(label: string, text: string, id: string): string {
+  return `<span class="nz-infotip" data-infotip><button type="button" class="nz-infotip-button" aria-label="${escapeHtml(label)}" aria-describedby="${escapeHtml(id)}" aria-expanded="false" data-infotip-button>${iconSvg("info").replace('width="16" height="16"', 'width="12" height="12"')}</button><span class="nz-infotip-bubble" id="${escapeHtml(id)}" role="tooltip" popover="manual" data-infotip-bubble>${escapeHtml(text)}</span></span>`;
+}
+
 function warnLabel(text: string): string {
   return `<span class="nz-pill" data-status="warn" data-kind="label">${escapeHtml(text)}</span>`;
 }
@@ -923,8 +1032,8 @@ export function ruleRowHtml(rule: FirewallRule, order: number, options: RowOptio
   return [
     `<li class="nz-fw-rule${options.counted ? " nz-fw-rule--counted" : ""}" data-fw-rule="${id}" data-on="${rule.on ? "true" : "false"}"${options.change ? ` data-change="${options.change}"` : ""}>`,
     `<span class="nz-fw-rule-order" aria-hidden="true">${order}</span>`,
-    `<div class="nz-fw-rule-main"><p class="nz-fw-rule-title">${title}${label}</p>`,
-    `<p class="nz-fw-rule-text">${escapeHtml(ruleSentence(rule, options.blocked, options.serverAddress))}</p></div>`,
+    `<div class="nz-fw-rule-main"><div class="nz-fw-rule-title">${title}${infoTipHtml(`About ${rule.name}`, ruleSentence(rule, options.blocked, options.serverAddress), `nz-fw-tip-${id}`)}${label}</div>`,
+    `<p class="nz-fw-rule-text">${escapeHtml(ruleLine(rule, options.blocked))}</p></div>`,
     `<div class="nz-fw-rule-side">${count}<span class="nz-fw-code" data-code="${code}" title="${escapeHtml(whatHappens(rule))}">${code}</span></div>`,
     `<span class="nz-fw-rule-switch">${toggle}</span>`,
     `<span class="nz-fw-rule-menu">${menu}</span>`,

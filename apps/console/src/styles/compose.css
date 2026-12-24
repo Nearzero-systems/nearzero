@@ -172,7 +172,7 @@
   /* Section headings: system UI 600 20px with -0.5px tracking (spec 21.10, as corrected after
      the first capture); "Deploy Settings" sits on a 20px line, the others on 28px. */
   .nz-cs-title {
-    font-family: var(--nz-font-system);
+    font-family: var(--nz-font-title);
     font-size: 20px;
     line-height: 28px;
     font-weight: 600;
@@ -228,12 +228,12 @@
 
   .nz-cs-actions > .nz-btn--danger {
     border-color: #dc2626;
-    background: #dc2626;
+    background-color: #dc2626;
   }
 
   .nz-cs-actions > .nz-btn--danger:hover {
     border-color: #b91c1c;
-    background: #b91c1c;
+    background-color: #b91c1c;
   }
 
   .nz-cs-check {
@@ -472,24 +472,11 @@
   .nz-logs-latest {
     flex: none;
     align-self: flex-end;
-    height: 26px;
     margin-top: 6px;
-    padding: 0 10px;
-    border: 1px solid var(--nz-line-strong);
-    border-radius: 6px;
-    background: var(--nz-surface);
-    color: var(--nz-text);
-    font-size: 12px;
-    font-weight: 500;
-    cursor: pointer;
   }
 
   .nz-cs-term .nz-logs-latest {
     margin: 0 10px 8px;
-  }
-
-  .nz-logs-latest:hover {
-    background: var(--nz-hover);
   }
 
   .nz-logs-latest[hidden] {
@@ -517,11 +504,75 @@
     margin-top: 6px;
   }
 
-  /* Taller than before: most of the window, between 20rem and 44rem. */
-  .nz-fold .nz-terminal {
-    height: min(70vh, 44rem);
-    min-height: 20rem;
-    margin-top: 10px;
+  /* A service's Logs fill the window (spec 50.10): everything around the card stretches, the
+     lines scroll inside it and the page doesn't. A window too short for 16rem of lines scrolls. */
+  .nz-main:has([data-logs-fill]) {
+    height: calc(100dvh - var(--nz-header-h));
+  }
+
+  .nz-page:has([data-logs-fill]),
+  .nz-page :has([data-logs-fill]) {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .nz-logs-panel {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    justify-content: center;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .nz-logs-panel > .nz-logs-tools {
+    flex: none;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--nz-line);
+  }
+
+  .nz-logs-panel > .nz-logs-frame {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 16rem;
+    background: var(--nz-code);
+  }
+
+  .nz-logs-panel .nz-terminal {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 0;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .nz-logs-panel .nz-logs-status {
+    flex: none;
+    margin: 0;
+    padding: 8px 12px;
+    border-top: 1px solid var(--nz-line);
+    line-height: 18px;
+  }
+
+  /* No lines yet: the reason stands in the middle of the empty box. */
+  .nz-logs-panel .nz-terminal:empty:not([data-empty]) + .nz-logs-status:not(:empty) {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    padding: 24px;
+    border: 0;
+    text-align: center;
+    text-wrap: balance;
+    pointer-events: none;
+  }
+
+  .nz-logs-panel .nz-logs-latest {
+    margin: 8px 12px;
   }
 
   /* The Variables card sits flush with the column's left edge, as in the original. */
@@ -531,10 +582,6 @@
   .nz-cs-backups {
     min-width: 0;
     padding: 0 24px;
-  }
-
-  .nz-cs-vars .nz-vars-card {
-    max-width: none;
   }
 
   /* Containers: the table right under the hairline, a 48px white header, the empty line in
@@ -567,30 +614,6 @@
 
   .nz-cs-table-empty:empty {
     display: none;
-  }
-
-  /* Volume backups: its own padded card with text buttons and the dashed box inside. */
-  .nz-cs-backups .nz-backups-panel {
-    padding: 24px 24px 25px;
-    border-radius: 8px;
-  }
-
-  .nz-cs-backups .nz-backups-head {
-    margin: 0;
-  }
-
-  .nz-cs-backups .nz-backups-actions .nz-btn--outline {
-    border-color: transparent;
-    background-image: none;
-  }
-
-  .nz-cs-backups .nz-backups-body {
-    margin: 13px 0 0;
-  }
-
-  .nz-cs-backups .nz-backups-body > :not(.nz-backups-empty, .nz-table-wrap) {
-    margin-left: 0;
-    margin-right: 0;
   }
 
   /* Phones: 26px action buttons wrapping 16px apart; the tabs wrap too (spec 21.10). */

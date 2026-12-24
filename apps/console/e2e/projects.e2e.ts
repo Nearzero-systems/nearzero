@@ -91,7 +91,7 @@ async function paste(selector: string, text: string): Promise<void> {
 }
 
 beforeAll(async () => {
-  if (process.env.E2E_CONSOLE !== "dev") {
+  if (process.env.E2E_CONSOLE !== "dev" && process.env.E2E_SKIP_BUILD !== "1") {
     await $`bun run build`.cwd(CONSOLE_ROOT).quiet();
   }
   stack = await startStack({
@@ -102,7 +102,7 @@ beforeAll(async () => {
   // Onboarding is the people flow's business (people.e2e.ts); here it is done through the API.
   api = await ApiSession.signIn(stack.consoleUrl, OWNER.email, OWNER.password);
   await api.call("POST", "/onboarding/workspace", { name: "Maya Lopez", workspaceName: "Acme" });
-  await api.call("POST", "/onboarding/skip-invitations");
+  await api.call("POST", "/onboarding/finish");
   // The server the create dialogs offer, chosen by default. A database on it has a public URL
   // at the server's address (8.2).
   server = await addFakeServer(stack.controlUrl, api);
@@ -141,7 +141,7 @@ describe("projects, environments, services and variables, end to end", () => {
     expect(await toast("Project created")).toContain("Project created");
     ({ project, environment: development } = idsOf(page.url()));
     expect(await page.locator(".nz-crumb", { hasText: "development" }).count()).toBe(1);
-    await page.locator("text=No active services").waitFor();
+    await page.locator("text=No services yet").waitFor();
   }, 90_000);
 
   test("a public repository whose branch can't be looked up continues with main (B3-29, spec 6.1)", async () => {
@@ -232,7 +232,7 @@ describe("projects, environments, services and variables, end to end", () => {
   let developmentPassword = "";
 
   test("a Postgres database is added, says where else it went, and its page opens", async () => {
-    await page.getByRole("button", { name: "Add New" }).click();
+    await page.getByRole("button", { name: "Add new" }).click();
     await page.getByRole("menuitem", { name: "Database" }).click();
     const dialog = page.locator("#nz-database-create");
     expect(await dialog.locator('input[name="kind"][value="postgres"]').isChecked()).toBe(true);
@@ -351,7 +351,7 @@ describe("projects, environments, services and variables, end to end", () => {
       `${stack.consoleUrl}/acme/dashboard/projects/${project}/${development}/services/${database}/variables`,
     );
     const own = page.locator(`#nz-own-variables-${database}`);
-    await own.locator("text=No variables of its own yet.").waitFor();
+    await own.locator("text=No variables yet").waitFor();
     await own.getByRole("button", { name: "Add variable" }).click();
     await own.locator("[data-row-name]").first().waitFor();
     // Pasting an env file into a box fills the rows.
@@ -403,6 +403,8 @@ describe("projects, environments, services and variables, end to end", () => {
     await page.goto(
       `${stack.consoleUrl}/acme/dashboard/projects/${project}/${development}/variables`,
     );
+    // What the page is for is behind the ⓘ beside its title (spec 50.16).
+    await page.getByRole("button", { name: "About Shared variables" }).hover();
     await page
       .locator("text=Every service in development gets these on each deploy.")
       .first()
@@ -573,14 +575,14 @@ describe("projects, environments, services and variables, end to end", () => {
     );
     // Delete service sits in the Danger zone, the last fold of Settings, closed (spec 21.10).
     await page.locator("#nz-danger > summary").click();
-    await page.getByRole("button", { name: "Delete service" }).click();
+    await page.getByRole("button", { name: "Delete service", exact: true }).click();
     const dialog = page.locator("#nz-service-delete");
     await dialog.locator("text=The same service in other environments").waitFor();
     const copy = dialog.locator("label", { hasText: "production (db)" }).locator("input");
     expect(await copy.isChecked()).toBe(false);
     await copy.check();
     await dialog.locator("#nz-sd-confirm").fill("db");
-    await dialog.getByRole("button", { name: "Delete service" }).click();
+    await dialog.getByRole("button", { name: "Delete service", exact: true }).click();
     expect(await toast(/services? removed/)).toMatch(/2 services removed|Service removed/);
     await page.waitForURL(/\/services$/);
     await page.locator("text=No services yet").waitFor();
@@ -633,6 +635,7 @@ describe("projects, environments, services and variables, end to end", () => {
     expect(await open()).toBe(true);
     // A fold the person closed stays closed too.
     const domains = page.locator("#nz-domains-settings");
+    await domains.locator("summary").click();
     await domains.locator("summary").click();
     await fold.getByRole("button", { name: "Replace URL" }).click();
     await dialog.getByRole("button", { name: "Replace URL" }).click();
@@ -786,11 +789,13 @@ describe("projects, environments, services and variables, end to end", () => {
     const input = page.locator("#nz-service-port");
     expect(await input.inputValue()).toBe("8080");
     expect((await page.locator("#nz-service-port-hint").textContent())?.trim()).toBe(
-      "Leave it empty to use your PORT variable, or the port the image declares.",
+      "Traffic is routed to container port 8080. Leave it empty to use your PORT variable, or the port the image declares.",
     );
     expect(await input.getAttribute("aria-describedby")).toBe("nz-service-port-hint");
     // A mistyped port is refused under the field and isn't saved (spec 32.29d): it used to be
     // sent as null, which means "automatic", with "Service port saved".
+    // Domains, where the port is, starts closed (spec 50.4).
+    await page.locator("#nz-domains-settings > summary").click();
     const portForm = page.locator(".nz-port-form");
     for (const typed of ["8O80", "80a", "70000"]) {
       await input.fill(typed);
@@ -945,7 +950,7 @@ describe("projects, environments, services and variables, end to end", () => {
     const variables = `${stack.consoleUrl}/acme/dashboard/projects/${project}/${development}/services/${id}/variables`;
     await page.goto(variables);
     const own = page.locator(`#nz-own-variables-${id}`);
-    await own.locator("text=No variables of its own yet.").waitFor();
+    await own.locator("text=No variables yet").waitFor();
     expect(await page.locator("[data-pending-changes]").count()).toBe(0);
     expect(await page.locator("[data-changes-waiting]").count()).toBe(0);
     await own.getByRole("button", { name: "Add variable" }).click();
@@ -977,10 +982,9 @@ describe("projects, environments, services and variables, end to end", () => {
     expect(await header.locator(".nz-menu-dot").count()).toBe(1);
     expect(await page.locator(".nz-service-actions .nz-head-menu-dot").count()).toBe(1);
 
-    // The banner lines up with the Variables card under it, which is narrower than the page
-    // (spec 32.28a): the same left and right edges at 1280px, and at 375px, where both run the
-    // width, in Light and Dark. On Overview, whose content runs the page's width, so does the
-    // banner, as before. Its own browser context, so this page keeps its toast.
+    // The banner lines up with the Variables cards under it, which run the page's width like
+    // every other tab (spec 50.8): the same left and right edges at 1280px and at 375px, in Light
+    // and Dark, and on Overview. Its own browser context, so this page keeps its toast.
     await mkdir(SHOTS, { recursive: true });
     const edges = (target: Page, below: string) =>
       target.evaluate((selector) => {
@@ -1015,13 +1019,6 @@ describe("projects, environments, services and variables, end to end", () => {
           const lined = await edges(target, ".nz-service-body > .nz-vars-card");
           expect(lined.banner).not.toBeNull();
           expect(lined.banner).toEqual(lined.below);
-          if (width === 1280) {
-            // The card is narrower than the page there, so the banner is too.
-            const bodyRight = await target.evaluate(
-              () => document.querySelector(".nz-service-body")?.getBoundingClientRect().right ?? 0,
-            );
-            expect(lined.banner?.right ?? 0).toBeLessThan(bodyRight - 12);
-          }
           await target.screenshot({
             path: join(SHOTS, `variables-banner-${width}-${theme}.png`),
             fullPage: true,

@@ -7,6 +7,7 @@ import Button from "../ui/Button.astro";
 import Dialog from "../ui/Dialog.astro";
 import Fold from "../ui/Fold.astro";
 import FormError from "../ui/FormError.astro";
+import InfoTip from "../ui/InfoTip.astro";
 import Switch from "../ui/Switch.astro";
 import DangerZone from "./DangerZone.astro";
 import HostnameRows from "./HostnameRows.astro";
@@ -16,9 +17,8 @@ import KeepVersionsField from "./KeepVersionsField.astro";
  * An application's Settings tab (spec 06 6.6, 6.9, 21.10), one box of folds: Deployment settings
  * (closed: Autodeploy and the deploy webhook for Git and image sources, Clean cache; upload
  * sources have no webhook, 30b R2-03; Versions kept for rollback with the disk space they
- * use, 33.2), Domains (open: the
- * service port, each hostname with Copy, Visit and Manage, Add domain, the workspace's Domains),
- * and the Danger zone (closed). Switches save at once (PATCH …/deploy-settings); the webhook is
+ * use, 33.2), Domains (each hostname with Copy, Visit and Manage, Add domain, the service port,
+ * the workspace's Domains) and the Danger zone, all closed until opened (spec 50.4). Switches save at once (PATCH …/deploy-settings); the webhook is
  * shown, copied and replaced by client/service-page.ts.
  */
 interface Props {
@@ -87,7 +87,16 @@ const domainsHref = dashboardPath(workspace, "domains");
     {
       hooks && webhook && (
         <div class="nz-webhook" data-webhook data-service-id={service.id}>
-          <p class="font-medium">Deploy webhook</p>
+          <span class="nz-with-tip">
+            <span class="font-medium">Deploy webhook</span>
+            <InfoTip
+              label="About the deploy webhook"
+              size={12}
+              text={image
+                ? "Add this URL as a webhook at your registry (a Docker Hub repository's webhooks, or a GitHub package's \"Registry packages\" event) to redeploy when the image is pushed. Calls for another image or tag deploy nothing."
+                : "GitHub repositories connected through the GitHub App deploy on push without this. For GitLab, Bitbucket and Gitea, add this URL as a push webhook at your Git host."}
+            />
+          </span>
           {webhook.visible ? (
             <>
               {webhook.url ? (
@@ -115,17 +124,6 @@ const domainsHref = dashboardPath(workspace, "domains");
                   </Button>
                 </div>
               )}
-              {image ? (
-                <p class="nz-hint">
-                  Add this URL as a webhook at your registry (a Docker Hub repository's webhooks, or a GitHub package's
-                  "Registry packages" event) to redeploy when the image is pushed. Calls for another image or tag deploy nothing.
-                </p>
-              ) : (
-                <p class="nz-hint">
-                  GitHub repositories connected through the GitHub App deploy on push without this. For GitLab, Bitbucket and
-                  Gitea, add this URL as a push webhook at your Git host.
-                </p>
-              )}
             </>
           ) : (
             <p class="nz-dim">{webhook.message}</p>
@@ -139,9 +137,42 @@ const domainsHref = dashboardPath(workspace, "domains");
     title="Domains"
     info="The port traffic goes to, this service's hostnames and the workspace's domains."
     id="nz-domains-settings"
-    open
   >
     <div class="nz-fold-rows">
+      {
+        list.length === 0 ? (
+          <div class="nz-fold-row">
+            <div class="nz-fold-row-text">
+              <span class="nz-fold-row-label">No domain yet</span>
+            </div>
+            {hostnames?.canAdd && (
+              <Button
+                variant="outline"
+                data-dialog-open="nz-add-domain"
+                data-dialog-fill={JSON.stringify({ serviceId: service.id, mode: "generate" })}
+              >
+                Add domain
+              </Button>
+            )}
+          </div>
+        ) : (
+          <div class="nz-fold-row nz-fold-row--block">
+            <div class="nz-fold-row-head">
+              <span class="nz-fold-row-label">Hostnames</span>
+              {hostnames?.canAdd && (
+                <Button
+                  variant="outline"
+                  data-dialog-open="nz-add-domain"
+                  data-dialog-fill={JSON.stringify({ serviceId: service.id, mode: "generate" })}
+                >
+                  Add domain
+                </Button>
+              )}
+            </div>
+            <HostnameRows hostnames={list} domainsHref={domainsHref} serviceName={service.name} />
+          </div>
+        )
+      }
       <form
         class="nz-fold-row nz-port-form"
         data-api="PATCH /services/{serviceId}"
@@ -152,9 +183,15 @@ const domainsHref = dashboardPath(workspace, "domains");
       >
         <input type="hidden" name="serviceId" value={service.id} />
         <div class="nz-fold-row-text">
-          <label class="nz-fold-row-label" for="nz-service-port">Service port</label>
-          <span class="nz-fold-row-value">Traffic is routed to container port {port}.</span>
-          <span id="nz-service-port-hint" class="nz-fold-row-value nz-dim">{SERVICE_PORT_HINT}</span>
+          <span class="nz-with-tip">
+            <label class="nz-fold-row-label" for="nz-service-port">Service port</label>
+            <InfoTip
+              id="nz-service-port-hint"
+              label="About the service port"
+              size={12}
+              text={`Traffic is routed to container port ${port}. ${SERVICE_PORT_HINT}`}
+            />
+          </span>
           <p class="nz-field-error" data-field-error hidden></p>
           <FormError />
         </div>
@@ -180,52 +217,14 @@ const domainsHref = dashboardPath(workspace, "domains");
           />
         </span>
       </form>
-      {
-        list.length === 0 ? (
-          <div class="nz-fold-row">
-            <div class="nz-fold-row-text">
-              <span class="nz-fold-row-label">No hostname yet</span>
-              <span class="nz-fold-row-value">
-                Add a DNS domain under Domains and this service gets a hostname on it.
-              </span>
-            </div>
-            <span class="nz-fold-row-tools">
-              {hostnames?.canAdd && (
-                <Button
-                  variant="outline"
-                  data-dialog-open="nz-add-domain"
-                  data-dialog-fill={JSON.stringify({ serviceId: service.id, mode: "generate" })}
-                >
-                  Add domain
-                </Button>
-              )}
-              <Button variant="outline" href={domainsHref}>Open Domains</Button>
-            </span>
-          </div>
-        ) : (
-          <div class="nz-fold-row nz-fold-row--block">
-            <div class="nz-fold-row-head">
-              <span class="nz-fold-row-label">Hostnames</span>
-              {hostnames?.canAdd && (
-                <Button
-                  variant="outline"
-                  data-dialog-open="nz-add-domain"
-                  data-dialog-fill={JSON.stringify({ serviceId: service.id, mode: "generate" })}
-                >
-                  Add domain
-                </Button>
-              )}
-            </div>
-            <HostnameRows hostnames={list} domainsHref={domainsHref} serviceName={service.name} />
-          </div>
-        )
-      }
       <div class="nz-fold-row">
         <div class="nz-fold-row-text">
-          <span class="nz-fold-row-label">Organization domains</span>
-          <span class="nz-fold-row-value">Hostnames, DNS zones, environment bindings, and certificates.</span>
+          <span class="nz-with-tip">
+            <span class="nz-fold-row-label">All domains</span>
+            <InfoTip label="About all domains" size={12} text="Every domain, DNS record and certificate in this workspace." />
+          </span>
         </div>
-        <Button variant="outline" href={domainsHref}>Open Domains hub</Button>
+        <Button variant="outline" href={domainsHref}>Open Domains</Button>
       </div>
     </div>
   </Fold>

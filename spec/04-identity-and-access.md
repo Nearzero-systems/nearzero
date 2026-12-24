@@ -4,6 +4,8 @@ Terminology: today's screens say both "organization" and "workspace" for the sam
 
 ## 4.1 Sign-in
 
+Since 2026-12-24 a workspace can also sign its people in with its own identity provider, and require it or two-factor: [49](49-company-sign-in-audit-and-guided-setup.md).
+
 **Page** (in the saved theme, as 21.2 decides for public pages): "Sign in to Nearzero", Email, Password (at least 8 characters), Sign in. The line under the form depends on the install:
 - No admin yet: "No admin account yet. On the server, run `sudo nearzero create-owner`, then sign in here."
 - Otherwise: "New accounts are by invitation. Ask a workspace owner to invite you."
@@ -45,6 +47,8 @@ Terminology: today's screens say both "organization" and "workspace" for the sam
 - The install setting for registration mode stays, but "open" is not offered for self-hosted installs (it already behaves as "bootstrap").
 
 ## 4.3 Onboarding
+
+Since 2026-12-24 the owner's steps are the guided setup in [49](49-company-sign-in-audit-and-guided-setup.md) 49.9; the workspace and team steps below are two of them.
 
 **Owner** (first sign-in of the installer-created account, which has no name yet):
 1. "Set up your workspace": Your name and Workspace name (prefilled with "<First>'s workspace" when a real first name is known; placeholder "Acme Inc."). Errors: "Enter your name." / "Enter a workspace name." Saving names the workspace and gives it a matching web address.
@@ -118,12 +122,12 @@ Reached from **Profile** in the user menu (1.0 adds this link; today the page ha
 
 **People tab**
 - "Filter by name or email" ("No one matches this filter.") and **Add user**.
-- Members table: Name (initials avatar, name, email, "You" on your row), Role (Owner, Admin, Member), Joined. Owners and admins see an access note under each role: "Everything" for owners and admins, otherwise the member's policy names or "Only what's granted to them".
+- Members table: Name (initials avatar, name, email, "You" on your row), Role (Owner, Admin, Member), Joined. Hovering, focusing or tapping a role says what it reaches: "Reaches everything" for owners and admins, otherwise the member's policy names or "Reaches only what's granted to them", and whether two-factor sign-in is on (50.16).
 - Row menu:
   - **Change role**: never for the owner or yourself. Owners can change anyone else; admins only members. Choices Admin or Member; "The owner role can't be given away"; "Update role". Server refusals: "You cannot change your own role", "The owner role is nontransferable", "Only the workspace owner can change admin roles…".
   - **Access**: only for members (not owners or admins) and not yourself. Refusals: "You can't change your own access. Ask another owner or admin." / "Owners and admins already reach everything. Change their role to Member…".
   - **Remove from workspace**: "X will lose access to this workspace. Their account isn't deleted." Owners and admins only; nobody removes the owner; admins cannot remove themselves or other admins.
-- Invitations table: Email, Role, Status ("Sent <time>", policy names, Pending or Expired with "Expires in …" / "Expired … ago"). Actions: "Copy link", "Resend" ("Send again" when expired), "Cancel" ("The invitation link for X will stop working.").
+- Invitations table: Email, Role, Status ("Sent <time>", policy names, Pending or Expired with "Expires in …" / "Expired … ago"). A ⋯ menu per row, on every width: "Copy link", "Resend" ("Send again" when expired), "Cancel invitation" ("The invitation link for X will stop working.").
 
 **Add user** dialog
 - A switch "Send invitation" / "Set a password" (the second only where allowed).

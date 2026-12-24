@@ -3,7 +3,8 @@ import { asApiError, callApi, clearErrors, refreshPage, showErrors } from "./api
 import { showToast } from "./toasts.ts";
 
 /**
- * The Enable and Manage two-factor dialogs (spec 4.6). The password typed in the first step is
+ * The Enable and Manage two-factor dialogs (spec 4.6), and the same setup as a page
+ * (TwoFactorSetup.astro, spec 49.3). The password typed in the first step is
  * kept only in memory while the dialog is open, and forgotten when it closes. QR code images
  * come from the server as SVG (no crypto or QR code library in the browser, spec 21.9).
  */
@@ -113,6 +114,11 @@ async function onSubmit(form: HTMLFormElement): Promise<void> {
       const answer = await callApi<{ message?: string }>("POST", "/me/two-factor/enable", {
         code: String(data.get("code") ?? "").trim(),
       });
+      // On a page of its own the backup codes come last, with the way on (spec 49.3).
+      if (root.matches("[data-2fa-page]")) {
+        step(root, "codes");
+        return;
+      }
       showToast(answer.message ?? "2FA configured successfully", { tone: "success" });
       root.closest("dialog")?.close();
       await refreshPage();
@@ -179,7 +185,11 @@ async function manageAction(button: HTMLElement): Promise<void> {
 export function initTwoFactor(): void {
   document.addEventListener("submit", (event) => {
     const form = event.target;
-    if (!(form instanceof HTMLFormElement) || !form.closest("[data-2fa-enable], [data-2fa-manage]"))
+    // Only the steps' own forms: the setup's "Continue" beside the backup codes is the page's.
+    if (
+      !(form instanceof HTMLFormElement) ||
+      !form.matches("[data-2fa-step], [data-2fa-step-form]")
+    )
       return;
     event.preventDefault();
     void onSubmit(form);

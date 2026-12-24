@@ -2,6 +2,7 @@ import { navigate } from "astro:transitions/client";
 import { DELETE_SHARED_NOTE, SECRET_KEEP_PLACEHOLDER } from "@nearzero/shared/browser";
 import { asApiError, callApi, clearErrors, formBody, refreshPage, showFormError } from "./api.ts";
 import { openDialog } from "./dialogs.ts";
+import { isSecret } from "./secret-fields.ts";
 import { showToast } from "./toasts.ts";
 
 /**
@@ -96,9 +97,9 @@ function fillEdit(dialog: HTMLDialogElement, fill: EditFill): void {
   for (const field of form.querySelectorAll<HTMLInputElement>("input[name]")) {
     if (field.type === "checkbox") continue;
     const value = fill[field.name];
-    field.value = field.type === "password" ? "" : typeof value === "string" ? value : "";
+    field.value = isSecret(field) ? "" : typeof value === "string" ? value : "";
     if (field.dataset.secretOf) {
-      field.placeholder = fill.configured?.[field.dataset.secretOf] ? SECRET_KEEP_PLACEHOLDER : "";
+      field.placeholder = fill.configured?.[field.dataset.secretOf] ? SECRET_KEEP_PLACEHOLDER : " ";
     }
   }
   const toggle = form.querySelector<HTMLInputElement>("[data-git-token-toggle]");

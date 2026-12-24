@@ -13,6 +13,7 @@ import Button from "../ui/Button.astro";
 import CopyButton from "../ui/CopyButton.astro";
 import Field from "../ui/Field.astro";
 import FormError from "../ui/FormError.astro";
+import LabelTip from "../ui/LabelTip.astro";
 import Switch from "../ui/Switch.astro";
 
 /**
@@ -173,7 +174,11 @@ const push = source ? view?.push : null;
         <datalist id={`${prefix}-repos`} data-git-source-repos></datalist>
         <datalist id={`${prefix}-branches`} data-git-source-branches></datalist>
         <div data-field data-git-watch>
-          <label class="nz-label" for={`${prefix}-watch`}>Watch paths</label>
+          <LabelTip
+            for={`${prefix}-watch`}
+            label="Watch paths"
+            hint="With watch paths, a push deploys only when a changed file matches one; start one with ! to leave files out. Leave empty to deploy every push."
+          />
           <div class="nz-git-chiplist" data-git-watch-list>
             {
               (source?.watchPaths ?? []).map((path) => (
@@ -200,7 +205,6 @@ const push = source ? view?.push : null;
               />
             )
           }
-          <p class="nz-hint">With watch paths, a push deploys only when a changed file matches one; start one with ! to leave files out. Leave empty to deploy every push.</p>
           <p class="nz-field-error" data-field-error hidden></p>
         </div>
         <div class="nz-switch-list">

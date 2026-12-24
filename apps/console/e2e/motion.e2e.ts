@@ -7,6 +7,7 @@ import { type AgentStack, startAgentStack } from "../test-support/agent-stack.ts
 import {
   finiteAnimations,
   freezeAt as freeze,
+  pausedFadingOut,
   settled as settle,
   shadowedElements as shadows,
   thawAll as thaw,
@@ -291,7 +292,7 @@ async function sendAndWait(text: string): Promise<string> {
 beforeAll(async () => {
   await mkdir(FRAMES, { recursive: true });
   const dev = process.env.E2E_CONSOLE === "dev";
-  if (!dev) await $`bun run build`.cwd(CONSOLE_ROOT).quiet();
+  if (!dev && process.env.E2E_SKIP_BUILD !== "1") await $`bun run build`.cwd(CONSOLE_ROOT).quiet();
   agent = await startAgentStack({ console: dev ? "dev" : "built", label: "motion" });
   base = agent.stack.consoleUrl;
   agentPath = `/${agent.workspace}/dashboard/agent`;
@@ -761,10 +762,7 @@ describe("interface motion (spec 21.7)", () => {
     expect(await trigger.evaluate((element) => element === document.activeElement)).toBe(true);
     await thaw(page);
     // Reopened while it fades out, it turns back from where it is.
-    await page.waitForFunction(() => {
-      const element = document.querySelector("#nz-workspace-menu");
-      return element && Number(getComputedStyle(element).opacity) < 0.9;
-    });
+    await pausedFadingOut(page, "#nz-workspace-menu");
     await freeze(page, 0.5);
     const fading = await opacity();
     expect(fading).toBeGreaterThan(0);
@@ -797,10 +795,7 @@ describe("interface motion (spec 21.7)", () => {
     expect(await trigger.evaluate((element) => element === document.activeElement)).toBe(true);
     await thaw(page);
     // Reopened while it fades out: no jump back to nothing.
-    await page.waitForFunction(() => {
-      const element = document.querySelector("#nz-rename-workspace");
-      return element && Number(getComputedStyle(element).opacity) < 0.9;
-    });
+    await pausedFadingOut(page, "#nz-rename-workspace");
     await freeze(page, 0.5);
     const closing = await dialog.evaluate((element) => Number(getComputedStyle(element).opacity));
     await page.evaluate(() =>

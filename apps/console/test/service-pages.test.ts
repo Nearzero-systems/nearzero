@@ -82,7 +82,9 @@ describe("the Previews tab (spec 42.2)", () => {
     const bar = between(panel, 'class="nz-card nz-pv-bar"', "</section>");
     expect(bar).toContain("slots in use");
     expect(bar).toContain('data-dialog-open="nz-preview-settings"');
-    expect(panel).toContain('class="nz-pv-steps"');
+    // Off, or without a connected repository, the tab explains itself with one intro (spec 50.7).
+    expect(panel).toContain("<PreviewsIntro");
+    expect(read("components/previews/PreviewsIntro.astro")).toContain('class="nz-pv-steps"');
   });
 });
 
@@ -99,25 +101,28 @@ describe("the Services page (spec 42.5)", () => {
     expect(pages).toMatch(/\.nz-services--page > \.nz-service-list \{[^}]*display: grid;/);
   });
 
-  test("a card's status sits beside its name, the branch beside the source", () => {
+  test("a card's status sits beside its name; its facts share one grid under it (spec 50.14)", () => {
     expect(pages).toMatch(
       /\.nz-service-card-head \{[^}]*grid-template-columns: 32px minmax\(0, 1fr\) auto auto;/,
     );
-    expect(pages).toMatch(/"tile name status menu"\s*"tile kind kind kind"/);
+    expect(pages).toMatch(/\.nz-service-fact \{[^}]*grid-template-columns: 32px minmax\(0, 1fr\);/);
     const head = between(list, '<div class="nz-service-card-head">', "{menu}");
     expect(head).toContain("nz-service-dot");
-    const line = between(list, '<div class="nz-service-card-line">', "</div>");
-    expect(line).toContain("nz-service-source");
-    expect(line).toContain("nz-service-branch");
-    expect(line).not.toContain("nz-service-dot");
+    const facts = between(list, '<div class="nz-service-facts">', "{pick}");
+    expect(facts).toContain('{source?.text ?? ""}');
+    // The branch is on the source's own line, which is cut with "…" and whole on hover.
+    expect(facts.indexOf("nz-service-branch")).toBeLessThan(facts.indexOf("nz-service-visit"));
+    expect(facts).toContain("title={source?.text}");
+    expect(facts).not.toContain("nz-service-dot");
   });
 
-  test("a card shows no commit: its failure and time sit under its message (spec 48.4)", () => {
+  test("a card shows no commit: its time is under its message, a failure at the right (spec 50.14)", () => {
     expect(list).not.toContain("shortCommit");
     expect(list).not.toContain("nz-service-deploy-commit");
-    const when = between(list, "{(failed || last.finishedAt) && (", "</span>\n");
-    expect(when).toContain('<span class="nz-service-failed">{last.statusLabel}</span>');
+    const when = between(list, "{last.finishedAt && (", ")}\n");
+    expect(when).toContain("{!failed && <span>Deployed</span>}");
     expect(when).toContain("<Time date={last.finishedAt}");
+    expect(list).toContain('{failed && <StatusPill status="fail" label="Deploy failed" />}');
   });
 
   test("a running deploy is named once: its message, then where it is and since when (spec 48.4)", () => {
@@ -141,14 +146,14 @@ describe("the Services page (spec 42.5)", () => {
 });
 
 describe("Source code (spec 42.6)", () => {
-  test("the account menu and Settings link the release's source", () => {
+  test("Settings links the release's source; the account menu doesn't (spec 50.6)", () => {
     expect(read("lib/routes.ts")).toContain(
       "https://github.com/Nearzero-systems/nearzero/tree/v${encodeURIComponent(version)}",
     );
-    expect(read("components/shell/UserMenu.astro")).toContain(
-      '<MenuItem href={sourceUrl(VERSION)} target="_blank">Source code</MenuItem>',
-    );
-    expect(read("pages/[workspace]/dashboard/settings/index.astro")).toContain("AGPL 3.0");
+    expect(read("components/shell/UserMenu.astro")).not.toContain("sourceUrl");
+    const about = read("pages/[workspace]/dashboard/settings/index.astro");
+    expect(about).toContain("AGPL 3.0");
+    expect(about).toContain("sourceUrl(");
   });
 });
 
@@ -191,9 +196,10 @@ describe("nothing pushes a page sideways or hides what it says (review fixes, sp
   });
 
   test("a card names the branch its last deploy came from, and a failure even without a time", () => {
+    // The failure is its own label at the right, so it never depends on a finish time.
     expect(list).toContain("const branch = last ? (last.branch ?? null) : branchOf(service);");
-    expect(list).toContain("(failed || last.finishedAt) && (");
-    expect(list).toContain("{(source || branch || visit) && (");
+    expect(list).toContain('{failed && <StatusPill status="fail" label="Deploy failed" />}');
+    expect(list).toContain("{branch && (");
     expect(read("../../control/src/deploys/records.ts")).toContain(
       "branch: branchOfSource(row.source),",
     );

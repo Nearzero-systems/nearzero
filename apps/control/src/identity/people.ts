@@ -12,7 +12,8 @@ export type PersonRow = Selectable<PersonTable>;
 
 export interface NewPerson {
   email: string;
-  passwordHash: string;
+  /** Null for an account that signs in at an identity provider (spec 49.4). */
+  passwordHash: string | null;
   /** Whether the person proved they receive mail at this address (or an administrator vouched). */
   emailVerified: boolean;
   firstName?: string | null;
@@ -34,7 +35,7 @@ export async function createPerson(
       email: input.email,
       email_verified_at: input.emailVerified ? new Date() : null,
       password_hash: input.passwordHash,
-      password_changed_at: new Date(),
+      password_changed_at: input.passwordHash === null ? null : new Date(),
       first_name: input.firstName ?? null,
       last_name: input.lastName ?? null,
       onboarding_step: input.onboardingStep,

@@ -1,12 +1,12 @@
 import { addFloating } from "./layers.ts";
 
 /**
- * The Dusk pixel glow (spec 21.5). While the pointer is over a primary or outlined button (never
+ * The buttons' pixel glow (spec 21.5, 21.16), in every theme. While the pointer is over a primary or outlined button (never
  * an icon button, which has no fill to light, spec 21.13), the dots of its 3px texture within
  * 30px of the pointer light up; a click sends a ripple out from the click point over 650ms.
  * Everything is drawn on one canvas floating above the page (and inside the topmost open
- * dialog), so the buttons' own markup never changes. It only runs in Dusk, never under reduced
- * motion, and draws nothing while nothing is hovered or rippling.
+ * dialog), so the buttons' own markup never changes. It never runs under reduced motion, and draws
+ * nothing while nothing is hovered or rippling.
  */
 
 const SELECTOR = ".nz-btn--primary, .nz-btn--outline:not(.nz-btn--icon)";
@@ -33,7 +33,7 @@ let frame = 0;
 let painted = false;
 
 function active(): boolean {
-  return document.documentElement.getAttribute("data-theme") === "dusk" && !reducedMotion.matches;
+  return !reducedMotion.matches;
 }
 
 function ensureCanvas(): CanvasRenderingContext2D | null {
@@ -103,7 +103,8 @@ function lightDots(
 }
 
 function colorFor(button: HTMLElement): string {
-  return button.classList.contains("nz-btn--primary") ? "#ffffff" : "#a9beff";
+  if (button.classList.contains("nz-btn--primary")) return "#ffffff";
+  return document.documentElement.getAttribute("data-tone") === "dark" ? "#a9beff" : "#3e64e6";
 }
 
 function draw(now: number): void {

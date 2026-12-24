@@ -1,0 +1,66 @@
+---
+import type { SignedInSession } from "../../lib/data/index.ts";
+import Button from "../ui/Button.astro";
+import InfoTip from "../ui/InfoTip.astro";
+import Time from "../ui/Time.astro";
+
+/**
+ * Profile's "Where you're signed in" (spec 49.3): each browser with its address, how it signed in
+ * and when it was last used, and a button that logs it out. This one is named and stays.
+ */
+interface Props {
+  sessions: SignedInSession[];
+  /** Where the password is kept when it isn't here: the company's sign-in, by name. */
+  passwordAt?: string | null;
+}
+
+const { sessions, passwordAt = null } = Astro.props;
+const now = new Date();
+---
+
+<section class="nz-signed-in" aria-labelledby="nz-signed-in-title">
+  <div class="nz-signed-in-head">
+    <span class="nz-with-tip">
+      <h2 class="nz-subtitle" id="nz-signed-in-title">Where you're signed in</h2>
+      <InfoTip
+        label="About where you're signed in"
+        size={12}
+        text={`Log out anything you don't recognize, then change your password${passwordAt ? ` at ${passwordAt}` : ""}.`}
+      />
+    </span>
+    {
+      sessions.length > 1 && (
+        <form method="post" data-api="POST /me/sessions/end-others">
+          <Button variant="outline" type="submit">Log out everywhere else</Button>
+        </form>
+      )
+    }
+  </div>
+  <ul class="nz-signed-in-list">
+    {
+      sessions.map((session) => (
+        <li>
+          <div class="nz-signed-in-what">
+            <p class="nz-with-tip">
+              <span>{session.device}</span>
+              {session.current && <span class="nz-pill nz-you">This browser</span>}
+              <InfoTip
+                label={`About ${session.device}`}
+                size={12}
+                text={`Signed in with ${session.signedInWith === "Password" ? "a password" : session.signedInWith}${session.address ? ` from ${session.address}` : ""}.`}
+              />
+            </p>
+            <p class="nz-dim">
+              Last used <Time date={session.lastUsedAt} now={now} />
+            </p>
+          </div>
+          {!session.current && (
+            <form method="post" data-api={`DELETE /me/sessions/${session.id}`}>
+              <Button variant="ghost" type="submit" aria-label={`Log out ${session.device}`}>Log out</Button>
+            </form>
+          )}
+        </li>
+      ))
+    }
+  </ul>
+</section>

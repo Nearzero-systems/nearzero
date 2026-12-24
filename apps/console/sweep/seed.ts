@@ -71,7 +71,7 @@ export class Seeder {
   }
 
   /** The owner is on step 2 and Sam, just added with a password, on the member name step. */
-  async ownerOnInviteStepAndMemberOnName(): Promise<{ owner: string; member: string }> {
+  async ownerOnReadyStepAndMemberOnName(): Promise<{ owner: string; member: string }> {
     await this.owner.call("POST", "/onboarding/workspace", {
       name: "Maya Lopez",
       workspaceName: "Acme",
@@ -82,13 +82,17 @@ export class Seeder {
       password: PASSWORD,
     });
     this.sam = await ApiSession.signIn(this.base, "sam@example.com", PASSWORD);
+    // The last step opens every one before it (spec 49.9).
+    for (const step of ["email", "invite", "agent", "protect", "address"]) {
+      await this.owner.call("POST", "/onboarding/continue", { step });
+    }
     return { owner: this.owner.sessionToken(), member: this.sam.sessionToken() };
   }
 
   /** Everyone finished onboarding, with policies, invitations and a second workspace. */
   async everyone(): Promise<People> {
     const owner = this.owner;
-    await owner.call("POST", "/onboarding/skip-invitations");
+    await owner.call("POST", "/onboarding/finish");
     await this.sam.call("POST", "/onboarding/name", { name: "Sam Rivera" });
 
     // Real projects, environments, services and variables (spec 05).

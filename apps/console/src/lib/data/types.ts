@@ -5,6 +5,8 @@ import type {
   Capability,
   InvitableRole,
   ModelSetupResponse,
+  OnboardingStep,
+  OwnerSetupStep,
   PendingChanges,
   PreviewsResponse,
   Role,
@@ -43,7 +45,7 @@ export interface Avatar {
   imageUrl: string | null;
 }
 
-export type OnboardingStep = "workspace" | "invite" | "name";
+export type { OnboardingStep, OwnerSetupStep };
 
 export interface Viewer {
   id: string;
@@ -62,6 +64,12 @@ export interface Viewer {
   hasRealName: boolean;
   avatar: Avatar;
   twoFactor: { enabled: boolean; backupCodesLeft: number };
+  /** False for an account made by single sign-on: it has no password (spec 49.4). */
+  hasPassword: boolean;
+  /** The single sign-on connections the account signs in with, by name. */
+  ssoNames: string[];
+  /** Workspaces that require two-factor, so it can't be turned off (spec 49.3). */
+  twoFactorRequiredBy: string[];
   /** Owner or admin of the first workspace (spec 22.1). */
   isInstanceAdmin: boolean;
   onboardingStep: OnboardingStep | null;
@@ -100,6 +108,9 @@ export interface WorkspaceRights {
   channels: boolean;
   /** Status page: owners and admins (spec 47.3). */
   statusPage: boolean;
+  /** Settings → Sign-in & security and Audit log: owners and admins (spec 49). */
+  security: boolean;
+  audit: boolean;
 }
 
 export interface WorkspaceAccess {
@@ -117,7 +128,97 @@ export type NextStep =
 
 export type SessionInfo =
   | { signedIn: false; hasOwner: boolean }
-  | { signedIn: true; viewer: Viewer; workspace: WorkspaceSummary | null; next: NextStep };
+  | {
+      signedIn: true;
+      viewer: Viewer;
+      workspace: WorkspaceSummary | null;
+      next: NextStep;
+      /** What the workspace asks for before it opens (spec 49.3), or null. */
+      securityStep: SecurityStep | null;
+    };
+
+/** Two-factor for the account, or signing in again through the workspace's single sign-on. */
+export type SecurityStep =
+  | { kind: "two-factor"; workspaceId: string; workspaceName: string }
+  | {
+      kind: "sso";
+      workspaceId: string;
+      workspaceName: string;
+      connection: { id: string; name: string };
+      /** Starts it at the console's own address; null while the console has none. */
+      url: string | null;
+    };
+
+/** One browser the account is signed in with (Profile, spec 49.3). */
+export interface SignedInSession {
+  id: string;
+  current: boolean;
+  device: string;
+  address: string | null;
+  signedInWith: string;
+  createdAt: string;
+  lastUsedAt: string;
+}
+
+/** What the sign-in page offers beside the password (spec 49.4). */
+export type SsoChoice =
+  | { choice: "none" }
+  | { choice: "by-email" }
+  | { choice: "one"; name: string; url: string };
+
+/** Settings → Sign-in & security (spec 49.2). */
+export interface WorkspaceSecurity {
+  twoFactor: {
+    required: boolean;
+    covered: number;
+    total: number;
+    without: { id: string; name: string; email: string; isYou: boolean }[];
+    youAreCovered: boolean;
+  };
+  sessions: { hours: number; canChange: boolean };
+}
+
+export interface SsoCertificate {
+  subject: string;
+  validTo: string;
+  expired: boolean;
+  fingerprint: string;
+}
+
+export interface SsoConnection {
+  id: string;
+  kind: "oidc" | "saml";
+  name: string;
+  enabled: boolean;
+  domains: string[];
+  issuer: string | null;
+  clientId: string | null;
+  idpEntityId: string | null;
+  signInUrl: string | null;
+  certificates: SsoCertificate[];
+  addPeople: boolean;
+  newRole: InvitableRole;
+  policies: { id: string; name: string }[];
+  lastTest: { ok: boolean; at: string; message: string } | null;
+  lastProblem: { message: string; at: string } | null;
+  people: number;
+  withoutPassword: number;
+  scim: { on: boolean; createdAt: string | null; lastUsedAt: string | null; people: number };
+}
+
+/** The workspace's single sign-on and SCIM settings (spec 49.4, 49.6). */
+export interface SsoSettings {
+  canChange: boolean;
+  /** Null until the console has an address identity providers accept. */
+  address: string | null;
+  redirectUrl: string | null;
+  acsUrl: string | null;
+  entityId: string | null;
+  scimUrl: string | null;
+  required: boolean;
+  youCameThroughIt: boolean;
+  connection: SsoConnection | null;
+}
 
 /** A channel or schedule that stopped because its person left (the bell, spec 32.28f). */
 export interface StoppedNotice extends StoppedThing {
@@ -144,6 +245,8 @@ export type InvitationInspection =
       role: Role;
       email: string;
       accountExists?: boolean;
+      /** The workspace's single sign-on, when it is on for the invited address (spec 49.4). */
+      signOn?: { name: string; url: string } | null;
       signedInEmail: string | null;
       forAnotherEmail: boolean;
       /** Who sent it, by their real name, or null (30a R1-09). */
@@ -162,9 +265,22 @@ export interface JoinedWorkspace {
 
 export interface OnboardingView {
   step: OnboardingStep | null;
+  /** The owner's steps on this server, in order (spec 49.9); empty for everyone else. */
+  steps: OwnerSetupStep[];
   suggestedWorkspaceName: string | null;
-  /** The owner's third step, the console's own address (spec 45.2), still to do. */
-  addressStep?: boolean;
+  /** What is set up so far, once the owner's workspace has its name. */
+  done: SetupDone | null;
+}
+
+export interface SetupDone {
+  email: boolean;
+  /** People besides the owner, and invitations still open. */
+  team: number;
+  /** The Agent's model provider, by name. */
+  agent: string | null;
+  twoFactor: boolean;
+  /** The console's own hostname. */
+  address: string | null;
 }
 
 export interface InviteResult {
@@ -192,6 +308,8 @@ export interface Member {
   isYou: boolean;
   /** Whether their address is confirmed (spec 04 4.6). */
   emailConfirmed: boolean;
+  /** Whether the account uses two-factor; null when the viewer may not see it (spec 49.3). */
+  twoFactor?: boolean | null;
   access: { everything: boolean; policies: { id: string; name: string }[]; direct: boolean };
   /**
    * The channels and shared-volume schedules that run for them and stop if they're removed
@@ -204,6 +322,8 @@ export interface Member {
 export interface MemberList {
   list: Member[];
   canSetEmail: boolean;
+  /** An instance administrator can reset a member's two-factor sign-in (spec 49.3). */
+  canResetTwoFactor: boolean;
 }
 
 export interface WorkspaceInvitation {
@@ -591,16 +711,27 @@ export interface IdentityData {
   declineInvitation(ref: { token: string } | { id: string }): Promise<{ signedOut: boolean }>;
 
   onboarding(): Promise<OnboardingView>;
-  saveOnboardingWorkspace(input: {
-    name: string;
-    workspaceName: string;
-  }): Promise<{ workspace: { id: string; name: string; slug: string } }>;
-  sendOnboardingInvites(emails: string): Promise<InviteResult[]>;
-  skipOnboardingInvites(): Promise<void>;
+  saveOnboardingWorkspace(input: { name: string; workspaceName: string }): Promise<OnboardingView>;
+  sendOnboardingInvites(emails: string): Promise<{
+    results: InviteResult[];
+    onboarding: OnboardingView;
+  }>;
+  /** Done with an owner's step, or skipping it; answers with where the setup stands. */
+  continueOnboarding(step: OwnerSetupStep): Promise<OnboardingView>;
+  finishOnboarding(): Promise<void>;
   saveOnboardingName(name: string): Promise<void>;
   updateFirstName(firstName: string): Promise<void>;
 
   members(): Promise<MemberList>;
+  /** Settings → Sign-in & security (spec 49.2). */
+  workspaceSecurity(): Promise<WorkspaceSecurity>;
+  ssoSettings(): Promise<SsoSettings>;
+  /** What the sign-in page offers beside the password; "none" when it can't be read. */
+  ssoChoice(): Promise<SsoChoice>;
+  /** The single sign-on an address uses, by its domain; null when there is none for it. */
+  findSso(email: string): Promise<{ name: string; url: string } | null>;
+  /** Where the account is signed in (Profile). */
+  signedInSessions(): Promise<SignedInSession[]>;
   workspaceInvitations(): Promise<WorkspaceInvitation[]>;
   policies(): Promise<AccessPolicy[]>;
   emailSettings(): Promise<EmailSettings>;

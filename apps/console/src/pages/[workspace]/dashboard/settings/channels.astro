@@ -17,7 +17,7 @@ import type { ChannelList } from "../../../../lib/data/index.ts";
 import { dashboardContext } from "../../../../lib/page.ts";
 import { settingsVisibility } from "../../../../lib/routes.ts";
 
-// Settings → Channels, titled "Notifications" (spec 15.1): the workspace's notification
+// Settings → Notifications (spec 15.1): the workspace's notification
 // channels, for owners and admins or people with "Manage notification channels". Add
 // Notification sits in the title strip (spec 32.26). Secrets are never shown; client/channels.ts
 // runs the dialogs and Test notification. A channel whose person left says it stopped, with Take
@@ -44,9 +44,9 @@ const can = list?.can ?? { create: false, update: false, delete: false };
 <SettingsLayout ctx={ctx} current="channels" title={NOTIFICATION_MESSAGES.pageTitle}>
   <Fragment slot="actions">
     {
-      can.create && (
+      can.create && (list?.channels.length ?? 0) > 0 && (
         <Button variant="primary" data-channel-open="add">
-          Add Notification
+          {NOTIFICATION_MESSAGES.add}
         </Button>
       )
     }
@@ -59,7 +59,13 @@ const can = list?.can ?? { create: false, update: false, delete: false };
     ) : (
       <div class="nz-channels-page" data-channels>
         {list.channels.length === 0 ? (
-          <EmptyState title="No channels yet" text={NOTIFICATION_MESSAGES.empty} />
+          <EmptyState title="No channels yet" text={NOTIFICATION_MESSAGES.empty}>
+            {can.create && (
+              <Button variant="primary" data-channel-open="add">
+                {NOTIFICATION_MESSAGES.add}
+              </Button>
+            )}
+          </EmptyState>
         ) : (
           <>
             <TableWrap label="Notification channels" class="nz-settings-table">

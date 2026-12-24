@@ -22,6 +22,13 @@ export const CROSS_SITE_REFUSAL =
  */
 export const ORIGIN_CHECKED_HEADER = "x-nearzero-origin-checked";
 
+/**
+ * Where an identity provider's page posts a SAML answer (spec 49.4): the one change another site
+ * may send. It signs nobody in by itself: the control plane checks the provider's signature,
+ * reads no cookie there, and leaves a one-time ticket for the browser that started.
+ */
+export const SAML_ANSWER_PATH = /^\/api\/v1\/sso\/saml\/[0-9a-f-]{36}\/acs$/;
+
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /** "https://Console.Example.com:443" and "https://console.example.com" are one origin. */

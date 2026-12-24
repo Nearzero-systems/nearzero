@@ -53,7 +53,14 @@ const savedOn = (iso: string) =>
   });
 ---
 
-<SettingsLayout ctx={ctx} current="backups" title="Backup destinations">
+<SettingsLayout ctx={ctx} current="backups" title="Backup destinations" info="Backups are written to these buckets. Schedule them from an app's or a database's Backups tab.">
+  <Fragment slot="actions">
+    {
+      list?.can.manage && list.destinations.length > 0 && (
+        <Button variant="primary" data-destination-open="add">Add destination</Button>
+      )
+    }
+  </Fragment>
   {
     !allowed ? (
       <NoAccess workspace={ctx.workspace.slug} />
@@ -61,14 +68,6 @@ const savedOn = (iso: string) =>
       <LoadFailed detail={failure} />
     ) : (
       <div class="nz-backups-page" data-destinations>
-        <div class="nz-settings-intro">
-          <p class="nz-dim min-w-0">Backups are written to these buckets. Schedule them from a database's Backups tab.</p>
-          {can.manage && (
-            <Button variant="primary" data-destination-open="add">
-              Add destination
-            </Button>
-          )}
-        </div>
         {list.destinations.length === 0 ? (
           <EmptyState
             title="No destinations yet"
@@ -77,7 +76,9 @@ const savedOn = (iso: string) =>
                 ? "Add an S3-compatible bucket (Amazon S3, Cloudflare R2, MinIO and others) to back up databases and volumes."
                 : "Ask an owner or admin to add a backup destination."
             }
-          />
+          >
+            {can.manage && <Button variant="primary" data-destination-open="add">Add destination</Button>}
+          </EmptyState>
         ) : (
           <TableWrap label="Backup destinations" class="nz-settings-table">
             <thead>

@@ -1,0 +1,47 @@
+---
+import AuthFrame from "../../components/auth/AuthFrame.astro";
+import OnboardingProgress from "../../components/auth/OnboardingProgress.astro";
+import SetupMoveOn from "../../components/auth/SetupMoveOn.astro";
+import TwoFactorSetup from "../../components/profile/TwoFactorSetup.astro";
+import FocusLayout from "../../layouts/FocusLayout.astro";
+import { continueSetup, setupContext } from "../../lib/page.ts";
+
+// The owner's setup, their own account (spec 49.9): two-factor sign-in, step by step, as on the
+// page a workspace that requires it shows (spec 49.3).
+const ctx = await setupContext(Astro, "protect");
+if (ctx instanceof Response) return ctx;
+const { data, viewer, workspace, number, total } = ctx;
+if (Astro.request.method === "POST") return continueSetup(Astro, data, "protect");
+const on = viewer.twoFactor.enabled;
+---
+
+<FocusLayout title="Protect your account" description="Turn on two-factor sign-in for your account.">
+  <AuthFrame heading="Protect your account" showcase>
+    <OnboardingProgress slot="top" step={number} {total} workspace={workspace?.name ?? null} />
+    <p slot="note">
+      Your account controls every server you connect. Two-factor sign-in asks for your password, then a code from your
+      phone. It takes about a minute.
+    </p>
+    <div class="nz-setup">
+      {
+        on || !viewer.hasPassword ? (
+          <div>
+            <p class="nz-setup-answer">
+              {on
+                ? "Two-factor sign-in is on. Your backup codes are in Profile."
+                : "You sign in through your company, so two-factor is set up there."}
+            </p>
+            <SetupMoveOn label="Continue" variant="primary" />
+          </div>
+        ) : (
+          <>
+            <TwoFactorSetup email={viewer.email}>
+              <SetupMoveOn slot="done" label="Continue" variant="primary" />
+            </TwoFactorSetup>
+            <SetupMoveOn />
+          </>
+        )
+      }
+    </div>
+  </AuthFrame>
+</FocusLayout>

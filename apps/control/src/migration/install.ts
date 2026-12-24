@@ -48,7 +48,7 @@ export async function importInstallSettings(
       kind: "install",
       name: "install",
       message:
-        "The shared edge for the platform domain isn't in 1.0 (spec 27): each server serves its own apps under its own label.",
+        "The shared edge for the platform domain isn't in 1.0: each server serves its own apps under its own label.",
     });
   }
   if (install.consoleHostname && !same(install.consoleHostname, domains.managementHostname)) {
@@ -68,9 +68,7 @@ export async function importInstallSettings(
     );
   }
   if (registrationModeNamed(install.registrationMode) === "open") {
-    say(
-      "Open sign-up isn't offered for self-hosted installs; people join by invitation (spec 04 4.2).",
-    );
+    say("Open sign-up isn't offered for self-hosted installs; people join by invitation.");
   }
   if (install.publicIp) {
     const row = await db

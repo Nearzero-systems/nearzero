@@ -6,6 +6,7 @@ import {
   changePasswordRequestSchema,
   emailConfirmationRequestSchema,
   invitationTokenSchema,
+  onboardingContinueRequestSchema,
   onboardingInvitesRequestSchema,
   onboardingNameRequestSchema,
   onboardingWorkspaceRequestSchema,
@@ -21,7 +22,7 @@ import {
 import { type Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { recordAudit } from "../audit/audit.ts";
-import { consoleHostname } from "../domains/addresses.ts";
+import { signOnFor } from "../company-sign-in/sso/connections.ts";
 import { actorFor, auditActor, workspaceActorFor } from "../http/actor.ts";
 import { clientInfo } from "../http/client.ts";
 import type { AppEnv } from "../http/context.ts";
@@ -36,15 +37,16 @@ import {
   stateOf,
 } from "../members/invitations.ts";
 import type { ControlServices } from "../services.ts";
-import { firstWorkspaceId, isInstanceAdmin } from "../workspaces/workspaces.ts";
+import { firstWorkspaceId } from "../workspaces/workspaces.ts";
 import { httpsConsoleAddress } from "./console-address.ts";
 import { cancelEmailChange, confirmEmail, resendConfirmation } from "./email-confirmation.ts";
 import {
+  continueSetup,
+  finishSetup,
   onboardingView,
   saveMemberName,
   saveOwnerWorkspace,
   sendOnboardingInvites,
-  skipOnboardingInvites,
 } from "./onboarding.ts";
 import { findPersonByEmail } from "./people.ts";
 import {
@@ -60,8 +62,10 @@ import {
   updateProfile,
 } from "./profile.ts";
 import { registerFromInvitation } from "./registration.ts";
+import { endOwnOtherSessions, endOwnSession, listSessions } from "./session-list.ts";
 import { clearSessionCookie, endSession, requireSession, setSessionCookie } from "./sessions.ts";
 import { CHALLENGE_SECONDS, completeTwoFactor, signIn } from "./sign-in.ts";
+import { workspacesRequiringTwoFactor } from "./sign-in-rules.ts";
 import {
   confirmSetup,
   disableTwoFactor,
@@ -124,7 +128,7 @@ export function identityRoutes(services: ControlServices): Hono<AppEnv> {
       return c.json({ status: "two_factor_required", expiresInSeconds: CHALLENGE_SECONDS });
     }
     await replaceSession(c);
-    setSessionCookie(c, outcome.token, context.client.secure);
+    await setSessionCookie(c, db, outcome.token, context.client.secure);
     return c.json({ status: "signed_in", next: await nextStepFor(db, outcome.personId) });
   });
 
@@ -141,7 +145,7 @@ export function identityRoutes(services: ControlServices): Hono<AppEnv> {
     const result = await completeTwoFactor(services, challenge, input.code, context);
     deleteCookie(c, CHALLENGE_COOKIE, { path: "/", secure: context.client.secure });
     await replaceSession(c);
-    setSessionCookie(c, result.token, context.client.secure);
+    await setSessionCookie(c, db, result.token, context.client.secure);
     return c.json({ status: "signed_in", next: await nextStepFor(db, result.personId) });
   });
 
@@ -168,7 +172,7 @@ export function identityRoutes(services: ControlServices): Hono<AppEnv> {
     const context = requestContext(c);
     const result = await registerFromInvitation(services, input, context);
     await replaceSession(c);
-    setSessionCookie(c, result.token, context.client.secure);
+    await setSessionCookie(c, db, result.token, context.client.secure);
     return c.json({ status: "signed_in", next: await nextStepFor(db, result.personId) }, 201);
   });
 
@@ -199,7 +203,11 @@ export function identityRoutes(services: ControlServices): Hono<AppEnv> {
       // Only a holder of a live link learns whether the invited address has an account, which
       // decides between the sign-in and sign-up pages.
       ...(state === "pending"
-        ? { accountExists: (await findPersonByEmail(db, record.email)) !== undefined }
+        ? {
+            accountExists: (await findPersonByEmail(db, record.email)) !== undefined,
+            // The workspace's single sign-on accepts the invitation too (spec 49.4).
+            signOn: await signOnFor(services, record.workspaceId, record.email),
+          }
         : {}),
       signedInEmail,
       forAnotherEmail: signedInEmail !== null && signedInEmail !== record.email,
@@ -369,6 +377,28 @@ export function identityRoutes(services: ControlServices): Hono<AppEnv> {
     });
   });
 
+  // ---- Where you're signed in (spec 49.3)
+
+  app.get("/me/sessions", async (c) => {
+    const actor = await actorFor(c, services);
+    return c.json({ sessions: await listSessions(db, actor) });
+  });
+
+  app.delete("/me/sessions/:sessionId", async (c) => {
+    const actor = await actorFor(c, services);
+    await endOwnSession(services, actor, c.req.param("sessionId"));
+    return c.json({ ended: true, message: "Logged out there" });
+  });
+
+  app.post("/me/sessions/end-others", async (c) => {
+    const actor = await actorFor(c, services);
+    const ended = await endOwnOtherSessions(services, actor);
+    return c.json({
+      ended,
+      message: ended === 0 ? "You aren't signed in anywhere else" : "Logged out everywhere else",
+    });
+  });
+
   // ---- Two-factor (spec 04 4.6, spec 24 G12)
 
   app.get("/me/two-factor", async (c) => {
@@ -425,6 +455,13 @@ export function identityRoutes(services: ControlServices): Hono<AppEnv> {
   app.post("/me/two-factor/disable", async (c) => {
     const actor = await actorFor(c, services);
     const input = await readBody(c, passwordConfirmationSchema);
+    const [requiredBy] = await workspacesRequiringTwoFactor(db, actor.personId);
+    if (requiredBy) {
+      throw new AppError(
+        "conflict",
+        `${requiredBy} requires two-factor sign-in, so it can't be turned off.`,
+      );
+    }
     await checkOwnPassword(services, actor.personId, input.password, "password");
     const wasOn = await disableTwoFactor(db, actor.personId);
     if (wasOn) {
@@ -438,45 +475,44 @@ export function identityRoutes(services: ControlServices): Hono<AppEnv> {
 
   // ---- Onboarding (spec 04 4.3)
 
-  // `addressStep`: the owner's third step, the console's own address (spec 45.2), for an
-  // instance administrator when the console has no hostname and no https:// address yet.
-  app.get("/onboarding", async (c) => {
-    const actor = await actorFor(c, services);
-    const [view, admin, hostname] = await Promise.all([
-      onboardingView(db, actor.personId),
-      isInstanceAdmin(db, actor.personId),
-      consoleHostname(services),
-    ]);
-    // A console the install gave an https:// address already has one (NEARZERO_CONSOLE_URL).
-    const httpsAlready = services.consoleUrl()?.startsWith("https:") === true;
-    return c.json({ ...view, addressStep: admin && hostname === null && !httpsAlready });
-  });
+  const onboarding = (c: Context<AppEnv>) =>
+    actorFor(c, services).then((actor) => onboardingView(services, actor));
+
+  app.get("/onboarding", async (c) => c.json(await onboarding(c)));
 
   app.post("/onboarding/workspace", async (c) => {
     const actor = await actorFor(c, services);
     const input = await readBody(c, onboardingWorkspaceRequestSchema);
     const result = await saveOwnerWorkspace(services, actor, input);
-    return c.json({ ...result, onboarding: await onboardingView(db, actor.personId) });
+    return c.json({ ...result, onboarding: await onboarding(c) });
   });
 
   app.post("/onboarding/invitations", async (c) => {
     const actor = await workspaceActorFor(c, services);
     const input = await readBody(c, onboardingInvitesRequestSchema);
     const results = await sendOnboardingInvites(services, actor, splitEmailList(input.emails));
-    return c.json({ results, onboarding: await onboardingView(db, actor.personId) });
+    return c.json({ results, onboarding: await onboarding(c) });
   });
 
-  app.post("/onboarding/skip-invitations", async (c) => {
+  /** Done with an owner's step, or skipping it (spec 49.9). */
+  app.post("/onboarding/continue", async (c) => {
     const actor = await actorFor(c, services);
-    await skipOnboardingInvites(services, actor);
-    return c.json({ onboarding: await onboardingView(db, actor.personId) });
+    const { step } = await readBody(c, onboardingContinueRequestSchema);
+    await continueSetup(services, actor, step);
+    return c.json({ onboarding: await onboarding(c) });
+  });
+
+  app.post("/onboarding/finish", async (c) => {
+    const actor = await actorFor(c, services);
+    await finishSetup(services, actor);
+    return c.json({ onboarding: await onboarding(c) });
   });
 
   app.post("/onboarding/name", async (c) => {
     const actor = await actorFor(c, services);
     const input = await readBody(c, onboardingNameRequestSchema);
     await saveMemberName(services, actor, input.name);
-    return c.json({ onboarding: await onboardingView(db, actor.personId) });
+    return c.json({ onboarding: await onboarding(c) });
   });
 
   return app;

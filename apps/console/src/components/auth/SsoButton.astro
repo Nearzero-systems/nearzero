@@ -1,0 +1,21 @@
+---
+import Button from "../ui/Button.astro";
+
+/**
+ * "Continue with Okta" under a form that asks for a password (spec 49.4), with "or" between the
+ * two. One connection on the server has its own button; with several, the button asks for the
+ * work email first, which decides the connection.
+ */
+interface Props {
+  /** The connection's name, or null when the address decides it. */
+  name: string | null;
+  href: string;
+}
+
+const { name, href } = Astro.props;
+---
+
+<div class="nz-gate-sso">
+  <p class="nz-or" aria-hidden="true"><span>or</span></p>
+  <Button variant="outline" href={href} block>Continue with {name ?? "single sign-on"}</Button>
+</div>

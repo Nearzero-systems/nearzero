@@ -6,7 +6,7 @@ import VisitButton from "../ui/VisitButton.astro";
 
 /**
  * The Overview's Domain fact (spec 6.3, 21.10): the first hostname with "+N" more, Copy and Visit;
- * or the suggested hostname a Create URL would give; or "Add a DNS domain" as an underlined grey
+ * or the suggested hostname a Create URL would give; or "Add a domain" as an underlined grey
  * link that opens Add domain.
  */
 interface Props {
@@ -48,7 +48,7 @@ const canAdd = hostnames?.canAdd ?? false;
           data-dialog-open="nz-add-domain"
           data-dialog-fill={JSON.stringify({ serviceId: service.id, mode: "generate" })}
         >
-          Add a DNS domain
+          Add a domain
         </button>
       </span>
     ) : (

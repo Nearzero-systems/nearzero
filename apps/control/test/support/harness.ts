@@ -46,8 +46,13 @@ export class Outside {
   firecrawlCalls = 0;
   smtpResult: { sent: true } | { sent: false; reason: string } = { sent: true };
 
+  /** Other servers a test runs, by host name (an identity provider). */
+  readonly servers = new Map<string, HttpFetch>();
+
   readonly http: HttpFetch = async (input, init) => {
     const url = String(input);
+    const server = this.servers.get(new URL(url).hostname);
+    if (server) return server(input, init);
     if (url === "https://api.resend.com/emails") {
       const body = JSON.parse(String(init?.body)) as {
         from: string;
@@ -294,7 +299,7 @@ export class Browser {
       else this.cookies.set(name.trim(), value);
     }
     const type = response.headers.get("content-type") ?? "";
-    const parsed = type.includes("json") ? await response.json() : await response.arrayBuffer();
+    const parsed = /[/+]json\b/.test(type) ? await response.json() : await response.arrayBuffer();
     return { status: response.status, body: parsed, headers: response.headers, setCookies };
   }
 
@@ -362,7 +367,7 @@ export async function setUpNamedOwner(
   const owner = await setUpOwner(harness, email);
   const named = await owner.post("/onboarding/workspace", { name: "Olivia Owner", workspaceName });
   if (named.status !== 200) throw new Error(JSON.stringify(named.body));
-  await owner.post("/onboarding/skip-invitations");
+  await owner.post("/onboarding/finish");
   return owner;
 }
 

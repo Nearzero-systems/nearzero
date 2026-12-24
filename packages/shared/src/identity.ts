@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { CAPABILITY_KEYS, type Capability, INVITABLE_ROLES, POLICY_LIMITS } from "./access.ts";
 import { EMAIL_MAX, isEmailAddress, normalizeEmail } from "./email-address.ts";
+import { OWNER_SETUP_STEPS } from "./setup-steps.ts";
 
 export { EMAIL_MAX, isEmailAddress, normalizeEmail };
 
@@ -15,6 +16,7 @@ export const PASSWORD_MAX = 128;
 export const NAME_MAX = 100;
 export const WORKSPACE_NAME_MAX = 100;
 export const SLUG_MAX = 48;
+/** How long a session lasts without activity until an administrator chooses otherwise (spec 49.2). */
 export const SESSION_DAYS = 7;
 export const INVITATION_DAYS = 7;
 export const ONBOARDING_INVITE_MAX = 10;
@@ -26,6 +28,10 @@ export const SENDER_MAX = 320;
 /** The session cookie and the short-lived cookie that carries a two-factor challenge. */
 export const SESSION_COOKIE = "nz_session";
 export const CHALLENGE_COOKIE = "nz_challenge";
+/** Ties a single sign-on to the browser that began it (spec 49.4). */
+export const SSO_COOKIE = "nz_sso";
+/** What the sign-in page says after a single sign-on that didn't work; read once. */
+export const SSO_NOTE_COOKIE = "nz_sso_note";
 
 export const AVATAR_KINDS = ["initials", "image", "gravatar"] as const;
 export type AvatarKind = (typeof AVATAR_KINDS)[number];
@@ -216,6 +222,11 @@ export const passwordConfirmationSchema = z.object({
   password: currentPasswordField,
 });
 
+/** Resetting someone's two-factor; an account without a password sends none (spec 49.3). */
+export const resetTwoFactorRequestSchema = z.object({
+  password: z.string().max(1024, "That password is too long.").optional(),
+});
+
 export const twoFactorSetupRequestSchema = passwordConfirmationSchema.extend({
   issuer: z.string().trim().max(60, "Use an issuer label of at most 60 characters.").optional(),
 });
@@ -227,7 +238,10 @@ export const twoFactorEnableRequestSchema = z.object({
     .pipe(z.string().regex(/^\d{6}$/, "Enter the 6-digit code from your authenticator app.")),
 });
 
-// ---- Onboarding (spec 04 4.3)
+// ---- Onboarding (spec 04 4.3, 49.9)
+
+/** The step someone is done with, or skips. */
+export const onboardingContinueRequestSchema = z.object({ step: z.enum(OWNER_SETUP_STEPS) });
 
 export const onboardingWorkspaceRequestSchema = z.object({
   name: nameField("Enter your name."),

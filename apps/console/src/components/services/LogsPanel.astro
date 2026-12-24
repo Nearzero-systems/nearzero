@@ -1,6 +1,6 @@
 ---
 import type { ServiceView } from "../../lib/data/index.ts";
-import Fold from "../ui/Fold.astro";
+import EmptyState from "../ui/EmptyState.astro";
 import Icon from "../ui/Icon.astro";
 import LogsToolbar from "./LogsToolbar.astro";
 
@@ -10,17 +10,19 @@ import LogsToolbar from "./LogsToolbar.astro";
  * The toolbar (LogsToolbar.astro, spec 38.3) is the same everywhere: search, Show, the level
  * filter, whether it is live, Copy and Download. Lines are drawn readable (32.32) and a
  * structured logger's JSON lines as rows (38). Scrolled up, "Jump to latest" brings the newest
- * lines back. On a service page it is one open fold; on the Compose page (`containers`) it is a
+ * lines back. On a service page it is one card that fills the window (spec 50.10), so the page
+ * itself never scrolls: the toolbar, then the lines, which scroll on their own. Before there are
+ * any, what is going on stands in their place. On the Compose page (`containers`) it is a
  * section with "Container", a full-width picker reading "Select a container", and the box saying
  * so until one is picked, with the toolbar along the top of the box. A project's Logs page (App
- * output) titles the fold with the service and keeps its status lines free of server words
- * (`plain`), as project pages name no servers.
+ * output) keeps its status lines free of server words (`plain`), as project pages name no
+ * servers.
  */
 interface Props {
   service: Pick<ServiceView, "id" | "name" | "appName" | "status">;
   /** Compose: the section, whose picker lists the stack's containers. */
   containers?: boolean;
-  /** The fold's title (default "Logs"). */
+  /** The Compose section's title (default "Logs"). */
   title?: string;
   /** Status lines without server words. */
   plain?: boolean;
@@ -46,7 +48,6 @@ const emptyText = `${service.name} hasn't been deployed, so it has no output. It
       <div class="nz-cs-section-head">
         <div class="min-w-0">
           <h2 class="nz-cs-title" id={`nz-logs-${id}`}>{title}</h2>
-          <p class="nz-cs-desc">Watch the logs of the application in real time</p>
         </div>
       </div>
       <div class="nz-cs-body">
@@ -74,35 +75,33 @@ const emptyText = `${service.name} hasn't been deployed, so it has no output. It
               data-logs-lines
               data-logs-placeholder="Select a container to view logs."
             >{"Select a container to view logs."}</div>
-            <button type="button" class="nz-logs-latest" data-logs-latest hidden>Jump to latest</button>
+            <button type="button" class="nz-btn nz-btn--outline nz-logs-latest" data-logs-latest hidden>Jump to latest</button>
           </div>
         </div>
         {never && <p class="nz-hint">{emptyText}</p>}
       </div>
     </section>
   ) : (
-    <div class="nz-folds">
-      <Fold
-        title={title}
-        info="Live output of the running container."
-        open
-        data-runtime-logs={never ? undefined : id}
-        data-logs-plain={plain ? "" : undefined}
-        data-service-name={service.appName}
-      >
-        {never ? (
-          <p class="nz-dim">{emptyText}</p>
-        ) : (
-          <>
-            <LogsToolbar id={id} containerPicker />
-            <p class="nz-small nz-dim nz-logs-status" data-logs-status aria-live="polite"></p>
-            <div class="nz-logs-frame">
-              <div class="nz-terminal" role="log" aria-label={`Logs of ${service.name}`} tabindex="0" data-logs-lines></div>
-              <button type="button" class="nz-logs-latest" data-logs-latest hidden>Jump to latest</button>
-            </div>
-          </>
-        )}
-      </Fold>
-    </div>
+    <section
+      class="nz-card nz-logs-panel"
+      aria-label="Logs"
+      data-logs-fill
+      data-runtime-logs={never ? undefined : id}
+      data-logs-plain={plain ? "" : undefined}
+      data-service-name={service.appName}
+    >
+      {never ? (
+        <EmptyState title="No logs yet" text={emptyText} />
+      ) : (
+        <>
+          <LogsToolbar id={id} containerPicker />
+          <div class="nz-logs-frame">
+            <div class="nz-terminal" role="log" aria-label={`Logs of ${service.name}`} tabindex="0" data-logs-lines></div>
+            <p class="nz-dim nz-logs-status" data-logs-status aria-live="polite"></p>
+            <button type="button" class="nz-btn nz-btn--outline nz-logs-latest" data-logs-latest hidden>Jump to latest</button>
+          </div>
+        </>
+      )}
+    </section>
   )
 }

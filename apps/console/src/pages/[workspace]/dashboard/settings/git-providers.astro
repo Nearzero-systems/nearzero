@@ -63,7 +63,7 @@ function editFill(provider: GitProviderView): string {
 }
 ---
 
-<SettingsLayout ctx={ctx} current="git-providers">
+<SettingsLayout ctx={ctx} current="git-providers" info="Where your code comes from. Tokens and keys are stored encrypted and never shown again, to people or to the Agent.">
   {
     !allowed ? (
       <NoAccess workspace={ctx.workspace.slug} />
@@ -96,7 +96,7 @@ function editFill(provider: GitProviderView): string {
         {page.providers.length === 0 ? (
           <p class="nz-git-empty">
             {page.can.connect
-              ? "Create your first Git provider to connect repositories for deployments."
+              ? "Connect a Git account to deploy from your repositories."
               : "No Git account is shared with this workspace yet."}
           </p>
         ) : (
@@ -209,9 +209,6 @@ function editFill(provider: GitProviderView): string {
               })}
             </tbody>
           </TableWrap>
-        )}
-        {page.providers.length > 0 && (
-          <p class="nz-hint">Tokens and keys are stored encrypted and never shown again, to people or to the Agent.</p>
         )}
       </div>
     )

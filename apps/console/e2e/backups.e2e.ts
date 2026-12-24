@@ -61,7 +61,7 @@ async function toast(text: string | RegExp): Promise<string> {
 
 beforeAll(async () => {
   await mkdir(SHOTS, { recursive: true });
-  if (process.env.E2E_CONSOLE !== "dev") {
+  if (process.env.E2E_CONSOLE !== "dev" && process.env.E2E_SKIP_BUILD !== "1") {
     await $`bun run build`.cwd(CONSOLE_ROOT).quiet();
   }
   stack = await startStack({
@@ -74,7 +74,7 @@ beforeAll(async () => {
   await stack.createOwner(OWNER.email, OWNER.password);
   api = await ApiSession.signIn(stack.consoleUrl, OWNER.email, OWNER.password);
   await api.call("POST", "/onboarding/workspace", { name: "Maya Lopez", workspaceName: "Acme" });
-  await api.call("POST", "/onboarding/skip-invitations");
+  await api.call("POST", "/onboarding/finish");
   // A server whose runner is the pretend one, and a Postgres database on it.
   const generated = await api.call<{ publicKey: string; privateKey: string }>(
     "POST",
@@ -145,7 +145,7 @@ describe("backups through the console", () => {
   test("a destination is added in Settings → Backups and tests as connected", async () => {
     await page.goto(`${stack.consoleUrl}/acme/dashboard/settings/backups`);
     expect(await page.locator("h1.nz-title").textContent()).toBe("Backup destinations");
-    await page.getByRole("button", { name: "Add destination" }).click();
+    await page.getByRole("button", { name: "Add destination", exact: true }).click();
     const dialog = page.locator("#nz-destination");
     await dialog.waitFor({ state: "visible" });
     await dialog.locator("#nz-destination-name").fill("Offsite");
@@ -157,7 +157,7 @@ describe("backups through the console", () => {
     await dialog.locator("#nz-destination-bucket").fill("acme-backups");
     await dialog.locator("#nz-destination-access").fill("e2e-access-key");
     await dialog.locator("#nz-destination-secret").fill("e2e-secret-key-value");
-    await dialog.getByRole("button", { name: "Add destination" }).click();
+    await dialog.getByRole("button", { name: "Add destination", exact: true }).click();
     expect(await toast("Destination added")).toContain("Destination added");
     await page.locator("[data-destination-row]", { hasText: "Offsite" }).waitFor();
     expect(await page.content()).not.toContain("e2e-secret-key-value");
@@ -169,14 +169,14 @@ describe("backups through the console", () => {
 
   test("a backup is added, run now, and its row turns Succeeded without a reload", async () => {
     await page.goto(`${stack.consoleUrl}${databasePath}`);
-    await page.getByRole("button", { name: "Add backup" }).click();
+    await page.getByRole("button", { name: "Add backup", exact: true }).click();
     const dialog = page.locator("#nz-schedule");
     await dialog.waitFor({ state: "visible" });
     expect(await dialog.locator("#nz-schedule-cron-hint").textContent()).toContain(
       "Times are in the server's time zone (Europe/Berlin).",
     );
     await dialog.locator("#nz-schedule-keep").fill("2");
-    await dialog.getByRole("button", { name: "Add backup" }).click();
+    await dialog.getByRole("button", { name: "Add backup", exact: true }).click();
     expect(await toast("Backup schedule added")).toContain("added");
     const row = page.locator("[data-schedule-row]").first();
     await row.waitFor();
@@ -219,7 +219,10 @@ describe("backups through the console", () => {
     await dialog.getByRole("button", { name: "Find backups" }).click();
     await dialog.locator('input[name="restoreKey"]').first().waitFor();
     expect(await dialog.locator('input[name="restoreKey"]').count()).toBe(1);
-    await dialog.getByRole("button", { name: "Restore into database" }).first().click();
+    await dialog
+      .getByRole("button", { name: "Restore into database", exact: true })
+      .first()
+      .click();
     // The confirm step names the database the backup goes into, and it can be changed (R3-45).
     const into = dialog.locator("#nz-restore-database");
     expect(await into.inputValue()).toBe("postgres");

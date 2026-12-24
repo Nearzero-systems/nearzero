@@ -7,6 +7,7 @@ import {
 } from "@nearzero/shared/browser";
 import { ApiError } from "./api-error.ts";
 import type { DeployStart } from "./data/types.ts";
+import type { IconName } from "./icons.ts";
 
 /**
  * Starting a deploy (spec 06 6.5, 07 7.2, 08 8.1). This is the one place that knows how: the
@@ -217,52 +218,59 @@ export function deploymentPillLabel(status: string, label: string): string {
   return status === "failed" ? "Error" : label;
 }
 
-/** The bell's four words (spec 11.5): Deployed, Failed, Running, Cancelled. */
 /** The time a bell card shows: when the deployment finished, or when it started (spec 11.5). */
 export function bellTime(item: { createdAt: string; finishedAt: string | null }): Date {
   return new Date(item.finishedAt ?? item.createdAt);
 }
 
+/** How many deployments the bell lists; the rest are on the Deployments page. */
+export const BELL_ROWS = 5;
+
 /**
- * The bell's list (spec 11.5): the latest 8, newest first by the time each card shows, so a
+ * The bell's list (spec 11.5, 50.5): the latest 5, newest first by the time each row shows, so a
  * long build or a cancelled deploy that finished late sits where its time says (B3-20).
  */
 export function bellDeployments<T extends { createdAt: string; finishedAt: string | null }>(
   list: readonly T[],
 ): T[] {
   return list
-    .slice(0, 8)
+    .slice(0, BELL_ROWS)
     .map((item, index) => ({ item, index, at: bellTime(item).getTime() }))
     .sort((a, b) => b.at - a.at || a.index - b.index)
     .map(({ item }) => item);
 }
 
-/**
- * A bell row's hover title (spec 21.15): what its two lines leave out. "site in Blog /
- * production · 2b7e0d1 · push". The message and the time carry their own titles.
- */
-export function bellRowTitle(item: {
-  shortCommit?: string | null;
-  trigger?: string | null;
-  service: { name: string };
-  project: { name: string };
-  environment: { name: string };
-}): string {
-  const parts = [`${item.service.name} in ${item.project.name} / ${item.environment.name}`];
-  if (item.shortCommit) parts.push(item.shortCommit);
-  const trigger = listTrigger(item.trigger);
-  if (trigger) parts.push(trigger);
-  return parts.join(" · ");
-}
-
+/** What happened, after the service's name: "Storefront failed to deploy" (spec 50.5). */
 export function bellStatus(status: string): {
   pill: "ok" | "run" | "fail" | "idle";
-  label: string;
+  text: string;
 } {
-  if (status === "failed") return { pill: "fail", label: "Failed" };
-  if (status === "queued" || status === "building") return { pill: "run", label: "Running" };
-  if (status === "cancelled") return { pill: "idle", label: "Cancelled" };
-  return { pill: "ok", label: "Deployed" };
+  if (status === "failed") return { pill: "fail", text: "failed to deploy" };
+  if (status === "queued") return { pill: "run", text: "is waiting to deploy" };
+  if (status === "building") return { pill: "run", text: "is deploying" };
+  if (status === "cancelled") return { pill: "idle", text: "deploy was cancelled" };
+  return { pill: "ok", text: "was deployed" };
+}
+
+/** The icon in front of a row; a running deploy has the spinner instead. */
+export const BELL_ICONS: Record<"ok" | "fail" | "idle", IconName> = {
+  ok: "check",
+  fail: "alert",
+  idle: "close",
+};
+
+/**
+ * A row's project, only when it tells two listed services apart: "Storefront in Shop". Null when
+ * the name alone is enough.
+ */
+export function bellProject(
+  item: { service: { name: string }; project: { name: string } },
+  list: readonly { service: { name: string }; project: { name: string } }[],
+): string | null {
+  const twin = list.some(
+    (other) => other.service.name === item.service.name && other.project.name !== item.project.name,
+  );
+  return twin ? item.project.name : null;
 }
 
 export const TRIGGER_LABELS: Record<string, string> = {

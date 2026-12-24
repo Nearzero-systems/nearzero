@@ -26,10 +26,11 @@ import Time from "../ui/Time.astro";
  * On the Overview it is the "All services" card (`heading`).
  *
  * On the Services page (`selectable`) the services are cards instead (spec 42.5), like a
- * project list: an application's screenshot (spec 43; other kinds show their type); the tile,
- * the name with its status beside it and a menu (Open service, Delete service), the address or
- * type under them; where the code or image comes from with its branch; and the last deploy's
- * message, with its commit and when under it. The page
+ * project list: an application's screenshot (spec 43; other kinds show their type), then one grid
+ * whose first column holds the icons and whose second starts everything at the name (spec 50.14):
+ * the tile with the name and type, the status and a menu (Open service, Delete service); where
+ * the code or image comes from, with Visit; its branch; and the last deploy's message with how it
+ * went and when under it. The page
  * header's "Select" button (`id` names this list for it) turns the rows into
  * selectable ones: a tap anywhere on a row picks it, its tile becomes a round tick, and a
  * floating bar shows the count, "Select all", "Cancel" and "Delete N services", which opens the
@@ -227,61 +228,64 @@ const kindLine = (service: ServiceView) => {
                   </span>
                   {menu}
                 </div>
-                {(source || branch || visit) && (
-                  <div class="nz-service-card-line">
-                    {source && (
-                      <span class="nz-service-source">
-                        <Icon name={source.icon} size={14} />
-                        <span>{source.text}</span>
-                      </span>
-                    )}
-                    {branch && (
-                      <span class="nz-service-branch">
-                        <Icon name="branch" size={12} />
-                        <span class="nz-code">{branch}</span>
-                      </span>
-                    )}
-                    {visit && (
-                      <a
-                        class="nz-btn nz-btn--outline nz-service-visit"
-                        href={visit}
-                        target="_blank"
-                        rel="noopener"
-                        aria-label={`Visit ${service.name} (opens in a new tab)`}
-                      >
-                        Visit
-                      </a>
-                    )}
-                  </div>
-                )}
-                <div class="nz-service-card-deploy">
-                  {running ? (
-                    <>
-                      <span class="nz-service-deploy-title nz-service-deploy-title--running" title={running.title}>
-                        <span class="nz-spinner nz-service-spin" aria-hidden="true" />
-                        <span class="nz-service-deploy-message">{running.title}</span>
-                      </span>
-                      <span class="nz-service-deploy-when">
-                        <time datetime={running.since} title={fullDate(new Date(running.since))}>
-                          {runningText(running)}
-                        </time>
-                      </span>
-                    </>
-                  ) : last ? (
-                    <>
-                      <span class="nz-service-deploy-title" title={last.title}>
-                        <span class="nz-service-deploy-message">{last.title}</span>
-                      </span>
-                      {(failed || last.finishedAt) && (
-                        <span class="nz-service-deploy-when">
-                          {failed && <span class="nz-service-failed">{last.statusLabel}</span>}
-                          {last.finishedAt && <Time date={last.finishedAt} now={now} />}
+                <div class="nz-service-facts">
+                  {(source || branch || visit) && (
+                    <div class="nz-service-fact">
+                      <Icon name={source?.icon ?? "link"} size={14} />
+                      <span class="nz-service-source" title={source?.text}>{source?.text ?? ""}</span>
+                      {branch && (
+                        <span class="nz-service-branch" title={`Branch ${branch}`}>
+                          <Icon name="branch" size={12} />
+                          <span>{branch}</span>
                         </span>
                       )}
-                    </>
-                  ) : (
-                    <span class="nz-service-deploy-title nz-dim">Not deployed yet</span>
+                      {visit && (
+                        <a
+                          class="nz-btn nz-btn--outline nz-service-visit"
+                          href={visit}
+                          target="_blank"
+                          rel="noopener"
+                          aria-label={`Visit ${service.name} (opens in a new tab)`}
+                        >
+                          Visit
+                        </a>
+                      )}
+                    </div>
                   )}
+                  <div class="nz-service-fact">
+                    {running ? (
+                      <>
+                        <span class="nz-spinner nz-service-spin" aria-hidden="true" />
+                        <span class="nz-service-fact-text">
+                          <span class="nz-service-deploy-message" title={running.title}>{running.title}</span>
+                          <span class="nz-service-deploy-when">
+                            <time datetime={running.since} title={fullDate(new Date(running.since))}>
+                              {runningText(running)}
+                            </time>
+                          </span>
+                        </span>
+                      </>
+                    ) : last ? (
+                      <>
+                        <Icon name="clock" size={14} />
+                        <span class="nz-service-fact-text">
+                          <span class="nz-service-deploy-message" title={last.title}>{last.title}</span>
+                          {last.finishedAt && (
+                            <span class="nz-service-deploy-when">
+                              {!failed && <span>Deployed</span>}
+                              <Time date={last.finishedAt} now={now} />
+                            </span>
+                          )}
+                        </span>
+                        {failed && <StatusPill status="fail" label="Deploy failed" />}
+                      </>
+                    ) : (
+                      <>
+                        <Icon name="clock" size={14} />
+                        <span class="nz-service-fact-text nz-dim">Not deployed yet</span>
+                      </>
+                    )}
+                  </div>
                 </div>
               </div>
               {pick}
@@ -316,7 +320,9 @@ const kindLine = (service: ServiceView) => {
                     <span class="nz-service-deploy-message">{last.title}</span>
                   </span>
                   <span class="nz-service-deploy-when">
-                    {last.succeeded ? "Deployed" : last.statusLabel}
+                    <span class:list={[!last.succeeded && "nz-service-failed"]}>
+                      {last.succeeded ? "Deployed" : "Deploy failed"}
+                    </span>
                     {last.finishedAt && (
                       <>
                         {" "}

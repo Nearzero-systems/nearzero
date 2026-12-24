@@ -2,17 +2,23 @@ import { AppError, MEMBER_LIMIT, type Role, type StoppedThing } from "@nearzero/
 import { sql } from "kysely";
 import { recordAudit } from "../audit/audit.ts";
 import type { Db } from "../db/database.ts";
+import { twoFactorResetNotice } from "../email/messages.ts";
 import { addressMailRoute } from "../email/transport.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { setVouchedEmail } from "../identity/email-confirmation.ts";
+import { displayName } from "../identity/names.ts";
 import {
   avatarImageIds,
   createPerson,
   findPersonByEmail,
+  getPerson,
   isDuplicateEmail,
   type PersonSummary,
   summarizePerson,
 } from "../identity/people.ts";
+import { confirmOwnPassword } from "../identity/profile.ts";
+import { endOtherSessions } from "../identity/sessions.ts";
+import { disableTwoFactor } from "../identity/two-factor.ts";
 import type { ControlServices } from "../services.ts";
 import { checkPolicyIds, MEMBER_LIMIT_REACHED, memberCount } from "./invitations.ts";
 import { type PersonThing, stoppedView, thingsRunningFor } from "./stopped.ts";
@@ -26,6 +32,8 @@ export interface MemberView {
   isYou: boolean;
   /** Whether the account's address is confirmed (spec 04 4.6). */
   emailConfirmed: boolean;
+  /** Whether the account uses two-factor; null for viewers who can't manage sign-in (spec 49.3). */
+  twoFactor: boolean | null;
   /** For the note under each role: "Everything", the policy names, or "Only what's granted to them". */
   access: { everything: boolean; policies: { id: string; name: string }[]; direct: boolean };
   /**
@@ -48,7 +56,13 @@ export async function listMembers(
       .selectFrom("membership as m")
       .innerJoin("person as p", "p.id", "m.person_id")
       .selectAll("p")
-      .select(["m.role", "m.created_at as joined_at"])
+      .select([
+        "m.role",
+        "m.created_at as joined_at",
+        sql<boolean>`exists (select 1 from two_factor t where t.person_id = p.id and t.enabled_at is not null)`.as(
+          "two_factor",
+        ),
+      ])
       .where("m.workspace_id", "=", workspaceId)
       .orderBy(sql`case m.role when 'owner' then 0 when 'admin' then 1 else 2 end`)
       .orderBy("m.created_at")
@@ -80,6 +94,7 @@ export async function listMembers(
         actor.access,
       )
     : [];
+  const seesTwoFactor = actor.access.can("security.manage");
   return rows.map((row) => {
     const everything = row.role !== "member";
     return {
@@ -88,6 +103,7 @@ export async function listMembers(
       joinedAt: row.joined_at.toISOString(),
       isYou: row.id === actor.personId,
       emailConfirmed: row.email_verified_at !== null,
+      twoFactor: seesTwoFactor ? row.two_factor : null,
       access: {
         everything,
         policies: everything
@@ -177,6 +193,27 @@ export async function changeRole(
   });
 }
 
+/** Takes someone out of a workspace, with their policies and direct access. */
+export async function endMembership(trx: Db, workspaceId: string, personId: string): Promise<void> {
+  await trx
+    .deleteFrom("membership")
+    .where("workspace_id", "=", workspaceId)
+    .where("person_id", "=", personId)
+    .execute();
+  await trx
+    .updateTable("person")
+    .set({ last_workspace_id: null })
+    .where("id", "=", personId)
+    .where("last_workspace_id", "=", workspaceId)
+    .execute();
+  await trx
+    .updateTable("person_session")
+    .set({ active_workspace_id: null })
+    .where("person_id", "=", personId)
+    .where("active_workspace_id", "=", workspaceId)
+    .execute();
+}
+
 /**
  * Removes someone from the workspace; their account isn't deleted. Nobody removes the owner;
  * admins remove only members, never themselves (spec 04 4.7).
@@ -210,22 +247,14 @@ export async function removeMember(
   const stopping = await thingsRunningFor(db, workspaceId, { personIds: [target.id] });
   const shown = await thingsRunningFor(db, workspaceId, { personIds: [target.id] }, actor.access);
   await db.transaction().execute(async (trx) => {
+    await endMembership(trx, workspaceId, target.id);
+    // Whoever the provider names next for this address is matched afresh (spec 49.4).
     await trx
-      .deleteFrom("membership")
-      .where("workspace_id", "=", workspaceId)
+      .deleteFrom("sso_identity")
       .where("person_id", "=", target.id)
-      .execute();
-    await trx
-      .updateTable("person")
-      .set({ last_workspace_id: null })
-      .where("id", "=", target.id)
-      .where("last_workspace_id", "=", workspaceId)
-      .execute();
-    await trx
-      .updateTable("person_session")
-      .set({ active_workspace_id: null })
-      .where("person_id", "=", target.id)
-      .where("active_workspace_id", "=", workspaceId)
+      .where("connection_id", "in", (eb) =>
+        eb.selectFrom("sso_connection").select("id").where("workspace_id", "=", workspaceId),
+      )
       .execute();
   });
   await recordAudit(db, services.log, auditActor(actor), {
@@ -315,6 +344,62 @@ export async function setMemberEmail(
   const member = (await listMembers(services, actor)).find((item) => item.person.id === target.id);
   if (!member) throw new Error("The member could not be read back.");
   return { member, changed: result.changed, sessionsEnded: result.sessionsEnded };
+}
+
+/**
+ * Turns another member's two-factor sign-in off (spec 49.3), for someone who lost their phone and
+ * their backup codes: an instance administrator with the reach of changing a role, after their
+ * own password. The account's sessions end and the person is told by email when the install can
+ * send it.
+ */
+export async function resetMemberTwoFactor(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  personId: string,
+  password: string | undefined,
+): Promise<{ email: string; name: string; sessionsEnded: number }> {
+  await actor.access.require("members.reset-two-factor");
+  const { db, log } = services;
+  const workspaceId = actor.workspace.id;
+  if (personId === actor.personId) {
+    throw new AppError("forbidden", "Turn your own two-factor sign-in off in Profile.");
+  }
+  const target = await targetMembership(db, workspaceId, personId);
+  if (target.role === "owner") {
+    throw new AppError(
+      "forbidden",
+      "The workspace owner's two-factor sign-in can't be reset here. They can run sudo nearzero reset-2fa on the server.",
+    );
+  }
+  if (actor.role === "admin" && target.role === "admin") {
+    throw new AppError(
+      "forbidden",
+      "Only the workspace owner can reset an admin's two-factor sign-in. Ask the owner to do it.",
+    );
+  }
+  const name = displayName(target);
+  await confirmOwnPassword(services, actor.personId, password);
+  if (!(await disableTwoFactor(db, target.id))) {
+    throw new AppError("conflict", `${name} doesn't have two-factor sign-in on.`);
+  }
+  const sessionsEnded = await endOtherSessions(db, target.id, null);
+  await recordAudit(db, log, auditActor(actor), {
+    action: "person.two-factor-reset",
+    workspaceId,
+    target: { kind: "person", id: target.id },
+    details: { email: target.email, sessionsEnded },
+  });
+  const route = addressMailRoute(services);
+  if (route) {
+    const by = await getPerson(db, actor.personId);
+    void route
+      .send(twoFactorResetNotice({ to: target.email, by: displayName(by) }))
+      .then((result) => {
+        if (!result.sent) log.warn("two-factor reset notice not sent", { reason: result.reason });
+      })
+      .catch((error: unknown) => log.warn("two-factor reset notice not sent", { error }));
+  }
+  return { email: target.email, name, sessionsEnded };
 }
 
 export interface AddWithPasswordInput {

@@ -179,6 +179,9 @@ const MATRIX: Row[] = [
   { action: "invitations.manage", target: null, member: "admins" },
   { action: "policies.manage", target: null, member: "admins" },
   { action: "agent-policies.manage", target: null, member: "admins" },
+  // The audit log and Sign-in & security (spec 49).
+  { action: "audit.see", target: null, member: "admins" },
+  { action: "security.manage", target: null, member: "admins" },
   // The status page's settings (spec 47.3).
   { action: "status-page.manage", target: null, member: "admins" },
   { action: "api-keys.manage", target: null, member: "admins" },
@@ -193,10 +196,13 @@ const INSTANCE_ACTIONS: Action[] = [
   "workspace.delete",
   "members.add-with-password",
   "members.set-email",
+  "members.reset-two-factor",
   "host.use",
   "host.manage",
   "analytics.manage",
   "console-domain.configure",
+  "install-security.manage",
+  "sso.manage",
 ];
 
 const ME = "person-me";
@@ -404,6 +410,16 @@ describe("instance administrators (spec 22.2)", () => {
         "Only this server's administrators can change someone's email address. Ask a Nearzero administrator.",
     });
     expect(decide(grants("admin", [], true), "members.set-email").allowed).toBe(true);
+  });
+
+  test("resetting someone's two-factor (49.3): role first, then instance administrator", () => {
+    expect(decide(grants("member", [], true), "members.reset-two-factor").allowed).toBe(false);
+    expect(decide(grants("owner", [], false), "members.reset-two-factor")).toMatchObject({
+      allowed: false,
+      message:
+        "Only this server's administrators can reset someone's two-factor sign-in. Ask a Nearzero administrator.",
+    });
+    expect(decide(grants("admin", [], true), "members.reset-two-factor").allowed).toBe(true);
   });
 });
 

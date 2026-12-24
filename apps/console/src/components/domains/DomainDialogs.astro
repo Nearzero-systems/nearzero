@@ -123,7 +123,7 @@ const about = settingsPath(workspace);
   <form class="nz-form" data-scripted novalidate data-connect-form>
     <input type="hidden" name="hostnameId" value="" />
     <p class="nz-dim">Route <span class="nz-code" data-fill-text="hostname"></span> to:</p>
-    <ServicePicker prefix="nz-connect" />
+    <ServicePicker prefix="nz-connect-to" />
     <FormError />
     <div class="nz-dialog-foot">
       <Button variant="outline" data-dialog-close>Cancel</Button>
@@ -168,12 +168,11 @@ const about = settingsPath(workspace);
   </form>
 </Dialog>
 
-<Dialog id="nz-zone-connect" title="Connect a DNS zone" description="Point a domain's nameservers to Nearzero.">
+<Dialog id="nz-zone-connect" title="Connect a DNS zone" info="Point a domain's nameservers to Nearzero, and every app gets a hostname under it. After connecting it, delegate the zone at your registrar and allow TCP and UDP port 53 on the Nearzero host.">
   <form class="nz-form" data-api="POST /domains/zones" data-api-manual data-zone-connect-form novalidate>
     <Field id="nz-zone-domain" name="domain" label="Domain" placeholder="example.com" autocomplete="off" spellcheck="false" />
     <Field id="nz-zone-email" name="adminEmail" label="DNS admin email" type="email" autocomplete="off" hint="Stored in the zone file. Not used for login." />
     <Field id="nz-zone-ns" name="nameservers" label="Nameservers" placeholder="Optional: ns1.example.com, ns2.example.com" autocomplete="off" spellcheck="false" hint="Leave empty for ns1 and ns2 under the platform domain or the zone." data-list-field />
-    <p class="nz-hint">Then delegate the zone at your registrar and allow TCP and UDP port 53 on the Nearzero host.</p>
     <FormError />
     <div class="nz-dialog-foot">
       <Button variant="outline" data-dialog-close>Cancel</Button>
@@ -182,7 +181,7 @@ const about = settingsPath(workspace);
   </form>
 </Dialog>
 
-<Dialog id="nz-zone-records" title="Records" wide>
+<Dialog id="nz-zone-records" title="Records" info="Changes are published when you press Apply. Records Nearzero manages are published at once." wide>
   <p class="nz-small nz-dim" data-records-status aria-live="polite"></p>
   <div class="nz-table-wrap" role="region" aria-label="Records" tabindex="0">
     <table class="nz-table">
@@ -205,7 +204,6 @@ const about = settingsPath(workspace);
       <input class="nz-input" name="priority" placeholder="Priority" inputmode="numeric" aria-label="Priority (MX)" data-record-priority hidden />
       <Button variant="outline" type="submit" icon="plus">Add</Button>
     </div>
-    <p class="nz-hint">Changes are published when you press Apply. Records Nearzero manages are published at once.</p>
     <FormError />
   </form>
   <div class="nz-dialog-foot">
@@ -240,7 +238,7 @@ const about = settingsPath(workspace);
   </form>
 </Dialog>
 
-<Dialog id="nz-certificate-upload" title="Upload certificate" description="Only for wildcards or your own CA." wide>
+<Dialog id="nz-certificate-upload" title="Upload certificate" info="Only for wildcards or your own CA." wide>
   <form class="nz-form" data-api="POST /domains/certificates" data-api-toast="Certificate uploaded" novalidate>
     <div class="nz-form-grid-2">
       <Field id="nz-cert-name" name="name" label="Name" autocomplete="off" />

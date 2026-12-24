@@ -4,7 +4,7 @@ import Button from "../../components/ui/Button.astro";
 import Field from "../../components/ui/Field.astro";
 import FocusLayout from "../../layouts/FocusLayout.astro";
 import { isApiError } from "../../lib/api-error.ts";
-import { formText, onboardingContext } from "../../lib/page.ts";
+import { formText, onboardingContext, readForm } from "../../lib/page.ts";
 
 // Invited member onboarding (spec 4.3): one name step. The API skips it when the account
 // already has a real name, so this page only opens when one is needed.
@@ -15,7 +15,7 @@ const { data, viewer, workspace } = ctx;
 let name = viewer.hasRealName ? viewer.name : "";
 let error: string | null = null;
 if (Astro.request.method === "POST") {
-  const form = await Astro.request.formData();
+  const form = await readForm(Astro.request);
   name = formText(form, "name", 200);
   if (!name) error = "Enter your name.";
   else {

@@ -47,7 +47,8 @@
     gap: 6px;
   }
 
-  .nz-input-row > .nz-input {
+  .nz-input-row > .nz-input,
+  .nz-input-row > .nz-secret {
     flex: 1 1 12rem;
     width: auto;
   }
@@ -116,7 +117,7 @@
     flex: none;
   }
 
-  .nz-choice > span {
+  .nz-choice > span:not(.nz-with-tip) {
     display: flex;
     flex-direction: column;
     min-width: 0;
@@ -429,11 +430,6 @@
     max-width: 22rem;
   }
 
-  .nz-access-note {
-    max-width: 16rem;
-    white-space: normal;
-  }
-
   .nz-cell-actions {
     width: 1%;
     text-align: right;
@@ -450,17 +446,13 @@
     text-align: center;
   }
 
-  /* The intro with New policy right beside it, then cards about 440px wide. */
+  /* The title with New policy across from it, then cards about 440px wide. */
   .nz-policies-intro {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
+    justify-content: space-between;
     gap: 8px;
     margin: 12px 0 8px;
-  }
-
-  .nz-policies-intro > p {
-    flex: 0 1 auto;
-    max-width: 736px;
   }
 
   .nz-policy-grid {
@@ -826,11 +818,6 @@
     gap: 12px;
   }
 
-  .nz-keys-intro {
-    max-width: 52rem;
-    margin-bottom: 4px;
-  }
-
   .nz-key-card {
     display: flex;
     flex-direction: column;
@@ -1007,10 +994,6 @@
     flex-direction: column;
   }
 
-  .nz-agent-intro {
-    max-width: 52rem;
-  }
-
   .nz-agent-saved {
     margin-top: 4px;
     font-size: 11px;
@@ -1042,10 +1025,6 @@
   }
 
   /* 5px under the heading (its own 4px margin collapses into this one). */
-  .nz-agent-group-intro {
-    margin: 5px 0;
-  }
-
   .nz-agent-group .nz-switch-row {
     align-items: flex-start;
     padding: 10px 0;
@@ -1079,13 +1058,30 @@
   }
 
   .nz-switch-row {
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
     padding: 8px 0;
     border-top: 1px solid var(--nz-line);
-    cursor: pointer;
+  }
+
+  /* The label covers its row, so a click anywhere turns the switch; the ⓘ and the switch itself
+     sit above it. */
+  .nz-switch-row .nz-switch-label::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+
+  .nz-switch-row .nz-infotip,
+  .nz-switch-row .nz-switch {
+    z-index: 1;
+  }
+
+  .nz-switch-row .nz-infotip {
+    position: relative;
   }
 
   .nz-switch-list > .nz-switch-row:first-child {
@@ -1100,11 +1096,7 @@
 
   .nz-switch-label {
     display: block;
-  }
-
-  .nz-switch-desc {
-    display: block;
-    margin-top: 2px;
+    cursor: pointer;
   }
 
   /* A 28 by 16 track with a white 12px knob: dark when on, light grey when off (spec 21.10). */

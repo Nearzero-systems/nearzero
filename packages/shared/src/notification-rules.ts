@@ -380,12 +380,12 @@ export const NOTIFICATION_EVENT_INFO: Record<
   "server.restart-needed": {
     label: "Server needs a restart",
     short: "Server restarts",
-    hint: "A server installed updates that finish with a restart (spec 46).",
+    hint: "A server installed updates that finish with a restart.",
   },
   "service.downtime": {
     label: "Service down or back up",
     short: "Downtime",
-    hint: "A service on the status page went down, or came back up (spec 47).",
+    hint: "A service on the status page went down, or came back up.",
   },
   "nearzero.restart": {
     label: "Nearzero restart",
@@ -407,8 +407,9 @@ export function eventsText(events: readonly string[]): string {
 
 export const NOTIFICATION_MESSAGES = {
   pageTitle: "Notifications",
-  empty: "To send notifications, add at least one channel.",
-  add: "Add notification",
+  empty:
+    "Add an email address, Slack, Discord, Telegram or a webhook, and choose what it hears about.",
+  add: "Add channel",
   created: "Notification channel added",
   saved: "Notification channel saved",
   deleted: "Notification channel deleted",

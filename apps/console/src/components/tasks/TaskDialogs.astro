@@ -7,6 +7,7 @@ import Dialog from "../ui/Dialog.astro";
 import Field from "../ui/Field.astro";
 import FormError from "../ui/FormError.astro";
 import Icon from "../ui/Icon.astro";
+import LabelTip from "../ui/LabelTip.astro";
 import Switch from "../ui/Switch.astro";
 
 /**
@@ -25,9 +26,9 @@ const placeData = JSON.stringify(places);
   <form class="nz-form" novalidate data-scripted data-task-form data-places={placeData}>
     <input type="hidden" name="id" value="" />
     <Field id="nz-task-name" name="name" label="Name" maxlength={100} autocomplete="off" required />
-    <Field id="nz-task-description" name="description" label="Description" as="textarea" rows={2} maxlength={500} hint="Optional." />
+    <Field id="nz-task-description" name="description" label="Description (optional)" as="textarea" rows={2} maxlength={500} />
     <div data-field>
-      <label class="nz-label" for="nz-task-place">Runs on</label>
+      <LabelTip for="nz-task-place" label="Runs on" hint="Where it runs can't be changed later." />
       <span class="nz-select-wrap">
         <select id="nz-task-place" class="nz-select" name="placeKey" data-task-place>
           {places.services.length > 0 && (
@@ -44,7 +45,7 @@ const placeData = JSON.stringify(places);
         </select>
         <Icon name="chevron-down" />
       </span>
-      <p class="nz-hint" data-task-place-hint>Where it runs can't be changed later.</p>
+      <p class="nz-hint" data-task-place-hint hidden></p>
       <p class="nz-field-error" data-field-error hidden></p>
     </div>
     <div data-field data-task-inner hidden>

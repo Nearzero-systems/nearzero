@@ -70,11 +70,12 @@ The Agent applies the same matrix for the person who asked, plus Agent policies 
 5. **No browser trust**: internal page-data requests go to a fixed internal address and never follow forwarded host headers.
 6. **Secrets** are encrypted, never returned, never logged, and never shown to the model ([23](23-non-functional.md) 23.4).
 7. **Constant-time** comparison for every token, signature and secret.
-8. **Audit**: sign-ins, member and policy changes, Agent actions and refusals, key changes, server setup, deletes, and request-log wipes are recorded with who, when and from where. (Today audit events are produced and discarded; 1.0 stores them for 90 days. A viewer is not in 1.0; `sudo nearzero logs` and an export command can read them.)
+8. **Audit**: sign-ins, member and policy changes, Agent actions and refusals, key changes, server setup, deletes, and request-log wipes are recorded with who, when and from where. Owners and admins read them in Settings → Audit log, for 90 days or longer ([49](49-company-sign-in-audit-and-guided-setup.md) 49.7). `sudo nearzero audit` prints them on the server.
 9. **Rate limits**, all counted in the database so they survive a restart:
    - sign-in: 10 failures per email and client address per 15 minutes, with a backstop of 50 per email from all addresses (4.1); 3 two-factor attempts per 10 seconds per account;
    - sign-up through an invitation: 3 attempts per client address per 10 seconds and 10 per 15 minutes, whatever each answers, then 429 "Too many sign-up attempts. Please try again in N seconds." with a Retry-After header (31d G4-14);
    - invitations: a resend at most once per 30 seconds per invitation, the slot claimed before sending; each person sends at most 20 invitation emails an hour and 100 a day (past that, the invitation is created and its link given instead); a workspace holds at most 100 pending invitations (the C1-21 and C1-22 decisions in 31);
+   - single sign-on: 200 sign-ins started per client address per 15 minutes, generous because a whole office shares one address (49.4);
    - webhooks (one queued deploy per service per burst), Agent messages (one turn per chat).
 
 ## 22.5 Server trust boundaries

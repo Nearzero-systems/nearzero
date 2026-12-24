@@ -27,7 +27,7 @@ const services = environment.serviceCount;
 
 {
   canCreate && (
-    <Dialog id="nz-env-add" title="Add environment" description="Each environment has its own services and variables.">
+    <Dialog id="nz-env-add" title="Add environment" info="Each environment has its own services and variables.">
       <form data-scripted class="nz-form" data-env-form="add" data-project-id={project.id} data-taken={names} novalidate>
         <div data-field>
           <label for="nz-env-add-name" class="nz-label">Name</label>
@@ -76,11 +76,10 @@ const services = environment.serviceCount;
         <Field
           id="nz-env-add-description"
           name="description"
-          label="Description"
+          label="Description (optional)"
           as="textarea"
           rows={2}
           maxlength={DESCRIPTION_MAX}
-          hint="Optional, up to 1,000 characters."
         />
         <FormError />
         <div class="nz-dialog-foot">
@@ -94,7 +93,7 @@ const services = environment.serviceCount;
 
 {
   environment.can.rename && (
-    <Dialog id="nz-env-rename" title={`Rename ${environment.name}`} description="The same name rules apply to every environment.">
+    <Dialog id="nz-env-rename" title={`Rename ${environment.name}`}>
       <form data-scripted class="nz-form" data-env-form="rename" data-environment-id={environment.id} data-taken={others} novalidate>
         <div data-field>
           <label for="nz-env-rename-name" class="nz-label">Name</label>

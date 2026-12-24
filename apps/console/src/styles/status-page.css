@@ -29,11 +29,11 @@
 
   .nz-statuspage-title {
     margin: 0;
-    font-family: var(--nz-font-grotesk);
+    font-family: var(--nz-font-title);
     font-size: 28px;
     line-height: 36px;
     font-weight: 600;
-    letter-spacing: -0.56px;
+    letter-spacing: -0.98px;
     overflow-wrap: anywhere;
   }
 
@@ -286,7 +286,7 @@
     .nz-statuspage-title {
       font-size: 24px;
       line-height: 32px;
-      letter-spacing: -0.48px;
+      letter-spacing: -0.84px;
     }
 
     /* The last 30 days on phones. */
@@ -488,17 +488,6 @@
     overflow-wrap: anywhere;
   }
 
-  .nz-sp-card-head {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    min-width: 0;
-  }
-
-  .nz-sp-card-head p {
-    margin: 0;
-  }
-
   .nz-sp-card-head--row {
     flex-direction: row;
     align-items: flex-start;
@@ -629,27 +618,15 @@
     min-width: 0;
   }
 
-  .nz-sp-row-name {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 2px 8px;
-    margin: 0;
-  }
-
   .nz-sp-row-title {
     min-width: 0;
     font-weight: 500;
     overflow-wrap: anywhere;
   }
 
-  .nz-sp-row-where,
-  .nz-sp-row-checks {
-    overflow-wrap: anywhere;
-  }
-
-  .nz-sp-row-checks {
+  .nz-sp-row-where {
     margin: 2px 0 0;
+    overflow-wrap: anywhere;
   }
 
   .nz-sp-row-state {
@@ -681,26 +658,6 @@
   }
 
   /* Add services: search, then the services by project and environment. */
-  .nz-sp-search {
-    position: relative;
-    display: flex;
-    align-items: center;
-  }
-
-  .nz-sp-search > svg {
-    position: absolute;
-    left: 8px;
-    width: 14px;
-    height: 14px;
-    color: var(--nz-text-faint);
-    pointer-events: none;
-  }
-
-  .nz-sp-search .nz-input {
-    width: 100%;
-    padding-left: 28px;
-  }
-
   .nz-sp-groups {
     display: flex;
     flex-direction: column;

@@ -12,7 +12,7 @@ import type { EmailSettings } from "./data/index.ts";
 export const RESEND_CARD = {
   title: "Resend",
   need: "Optional",
-  text: "Sends this workspace's invitation and notification email. Get a key at",
+  text: "Sends this workspace's invitation and notification email.",
   link: { href: "https://resend.com/api-keys", label: "resend.com" },
   placeholder: "re_…",
   senderPlaceholder: "Your Team <team@yourdomain.com>",

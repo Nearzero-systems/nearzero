@@ -3,10 +3,11 @@ import { isApiError } from "../../lib/api-error.ts";
 import { consoleData } from "../../lib/data/index.ts";
 import { setFlash } from "../../lib/flash.ts";
 import { destinationAfter } from "../../lib/next-step.ts";
+import { readForm } from "../../lib/page.ts";
 
 /** "Accept invitation" from the bell (spec 11.5), after its "Join this workspace?" confirm. */
 export const POST: APIRoute = async (context) => {
-  const form = await context.request.formData();
+  const form = await readForm(context.request);
   const id = form.get("invitationId");
   const back = form.get("back");
   const fallback = typeof back === "string" && /^\/[\w\-./~%]*$/.test(back) ? back : "/";

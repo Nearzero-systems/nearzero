@@ -66,9 +66,6 @@
   /* The primary sidebar and the rail, each with its 1px right hairline. */
   --nz-nav-w: 273px;
   --nz-rail-w: 53px;
-  /* A service tab's narrow content: the Variables card is at most this wide, and the "changes
-     waiting" banner over it too (spec 21.10, 32.28a). */
-  --nz-narrow-w: 894px;
   --nz-panel: var(--nz-surface);
   --nz-card: var(--nz-surface);
   --nz-strip: var(--nz-surface);
@@ -121,7 +118,7 @@
   --nz-pill-fill: var(--nz-muted);
   --nz-progress: linear-gradient(90deg, #2f4fc4, #5a80f8 60%, #a9beff);
 
-  /* Light and Dark: the system UI stack, Space Grotesk titles and IBM Plex Mono (spec 21.10). */
+  /* Light and Dark: the system UI stack and IBM Plex Mono (spec 21.10). */
   --nz-font-system:
     ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
     "Helvetica Neue", Arial, sans-serif;
@@ -129,12 +126,10 @@
   --nz-font-code:
     "IBM Plex Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
   --nz-font-small: var(--nz-font-ui);
-  --nz-font-grotesk: "Space Grotesk Variable", "Space Grotesk", var(--nz-font-system);
-  /* The landing's headlines (nearzero.dev): Dusk's Agent greeting (spec 40). */
-  --nz-font-display: "Bricolage Grotesque Variable", var(--nz-font-system);
-  --nz-font-title: var(--nz-font-grotesk);
-  /* The brand word and service names stay Space Grotesk in every theme. */
-  --nz-font-brand: var(--nz-font-grotesk);
+  /* Every title, in every theme: nearzero.dev's headline font (spec 50.17). */
+  --nz-font-title: "Bricolage Grotesque Variable", var(--nz-font-system);
+  /* The brand word. */
+  --nz-font-brand: "Space Grotesk Variable", "Space Grotesk", var(--nz-font-system);
 }
 
 :root[data-tone="dark"] {
@@ -276,5 +271,4 @@
   --nz-font-ui: "Geist Variable", var(--nz-font-system);
   --nz-font-code: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --nz-font-small: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
-  --nz-font-title: "Instrument Serif", ui-serif, Georgia, "Times New Roman", serif;
 }

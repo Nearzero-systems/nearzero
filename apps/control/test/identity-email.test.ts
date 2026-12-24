@@ -240,7 +240,7 @@ describe("the welcome email (R1-05)", () => {
     const owner = await setUpOwner(h);
     await owner.post("/onboarding/workspace", { name: "Olivia Owner", workspaceName: "Acme Inc." });
     expect(h.outside.lastEmailTo("owner@example.com")).toBeUndefined();
-    await owner.post("/onboarding/skip-invitations");
+    await owner.post("/onboarding/finish");
     const mail = await emailTo("owner@example.com", "Welcome to Nearzero, Olivia");
     expect(mail.text).toContain(
       "Your workspace Acme Inc. is ready. Nearzero helps your team deploy apps, manage services, and run infrastructure from one place.",

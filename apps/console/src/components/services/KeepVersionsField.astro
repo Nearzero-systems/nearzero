@@ -8,6 +8,7 @@ import {
 import type { ServiceDetail } from "../../lib/data/index.ts";
 import { deploySettings } from "../../lib/runtime-rules.ts";
 import Button from "../ui/Button.astro";
+import InfoTip from "../ui/InfoTip.astro";
 
 /**
  * "Versions kept for rollback" (spec 33.2, 33.2a), in an app's Deployment settings and on the
@@ -41,11 +42,14 @@ const id = `nz-keep-versions-${service.id}`;
   <input type="hidden" name="serviceId" value={service.id} />
   <div class="nz-keep-versions-field" data-field>
     <div class="nz-keep-versions-row">
-      <span class="min-w-0">
+      <span class="nz-with-tip">
         <label class="nz-switch-label" for={id}>{KEEP_VERSIONS_LABEL}</label>
-        <span class="nz-switch-desc nz-dim" id={`${id}-hint`}>
-          Images of this many earlier versions stay on the server, so going back to one needs no rebuild.
-        </span>
+        <InfoTip
+          id={`${id}-hint`}
+          label={`About ${KEEP_VERSIONS_LABEL.toLowerCase()}`}
+          size={12}
+          text="Images of this many earlier versions stay on the server, so going back to one needs no rebuild."
+        />
       </span>
       <span class="nz-keep-versions-controls">
         <input

@@ -190,7 +190,7 @@ async function main(): Promise<void> {
       name: "Maya Lopez",
       workspaceName: "Acme",
     });
-    await owner.call("POST", "/onboarding/skip-invitations");
+    await owner.call("POST", "/onboarding/finish");
     const seeded = await seedGit(stack, owner, gitea);
     const member = await addPlainMember(stack, owner, "sam@example.com", "member-password-1");
     const W = `/${seeded.workspace}/dashboard`;

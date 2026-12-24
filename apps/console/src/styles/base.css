@@ -74,8 +74,8 @@
 }
 
 @layer components {
-  /* Page titles (spec 21.10): Space Grotesk 600 16px in Light and Dark; Instrument Serif 26px in
-     Dusk. Service names keep Space Grotesk in every theme (.nz-title--service). */
+  /* Page titles: nearzero.dev's headline font in every theme (spec 50.17), 16px in Light and Dark
+     and 22px in Dusk. */
   .nz-title {
     font-family: var(--nz-font-title);
     font-size: 16px;
@@ -86,15 +86,13 @@
   }
 
   :root[data-theme="dusk"] .nz-title {
-    font-size: 26px;
+    font-size: 22px;
     line-height: 28.6px;
-    font-weight: 400;
-    letter-spacing: -0.26px;
+    letter-spacing: -0.66px;
   }
 
   .nz-title.nz-title--service,
   :root[data-theme="dusk"] .nz-title.nz-title--service {
-    font-family: var(--nz-font-brand);
     font-size: 14px;
     line-height: 20px;
     font-weight: 600;
@@ -104,7 +102,6 @@
   /* A small title inside a strip ("Overview", "Services" on a project's pages). */
   .nz-title.nz-title--small,
   :root[data-theme="dusk"] .nz-title.nz-title--small {
-    font-family: var(--nz-font-ui);
     font-size: 12px;
     line-height: 16px;
     font-weight: 600;

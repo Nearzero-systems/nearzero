@@ -9,11 +9,14 @@ import {
   PASSWORD_MAX,
   PASSWORD_MIN,
 } from "@nearzero/shared";
+import SignedInList from "../../../components/profile/SignedInList.astro";
 import TwoFactorDialogs from "../../../components/profile/TwoFactorDialogs.astro";
 import Field from "../../../components/ui/Field.astro";
 import FormError from "../../../components/ui/FormError.astro";
 import Icon from "../../../components/ui/Icon.astro";
 import SettingsLayout from "../../../layouts/SettingsLayout.astro";
+import { isApiError } from "../../../lib/api-error.ts";
+import type { SignedInSession } from "../../../lib/data/index.ts";
 import { dashboardContext } from "../../../lib/page.ts";
 
 // Profile (spec 4.6, 21.10): one "My Account" form in the settings layout. Names, email (with the
@@ -22,9 +25,19 @@ import { dashboardContext } from "../../../lib/page.ts";
 // counts once its link is opened (30a R1-02): until then the old one stays, with "Send link
 // again" and "Cancel change"; an unconfirmed address offers "Send confirmation link", but only
 // when the server can email the link; otherwise the hint says who confirms or changes it.
+// Under the form: where the account is signed in. An account that signs in only through single
+// sign-on has no password, so its address, password and two-factor stay with the provider (49.3).
 const ctx = await dashboardContext(Astro);
 if (ctx instanceof Response) return ctx;
 const { viewer } = ctx;
+let sessions: SignedInSession[] = [];
+try {
+  sessions = await ctx.data.signedInSessions();
+} catch (error) {
+  // The form works without the list.
+  if (!isApiError(error)) throw error;
+}
+const provider = viewer.ssoNames[0] ?? "single sign-on";
 const colorLabels: Record<AvatarColor, string> = {
   violet: "Violet",
   blue: "Blue",
@@ -67,18 +80,18 @@ const backupLeft = `${twoFactor.backupCodesLeft} ${twoFactor.backupCodesLeft ===
           <Icon name="user" />
           <span>My Account</span>
         </h2>
-        <p class="nz-account-desc">Change the details of your profile here.</p>
         {twoFactor.enabled && <p class="nz-account-desc">Two-factor sign-in is on. {backupLeft}.</p>}
+        {!viewer.hasPassword && (
+          <p class="nz-account-desc">You sign in with {provider}, which looks after your address, password and second step.</p>
+        )}
       </div>
       {
-        twoFactor.enabled ? (
-          <button type="button" class="nz-btn nz-btn--ghost nz-account-2fa" data-dialog-open="nz-2fa-manage">
-            <Icon name="key" />
+        !viewer.hasPassword ? null : twoFactor.enabled ? (
+          <button type="button" class="nz-btn nz-btn--outline nz-account-2fa" data-dialog-open="nz-2fa-manage">
             Manage 2FA
           </button>
         ) : (
-          <button type="button" class="nz-btn nz-btn--ghost nz-account-2fa" data-dialog-open="nz-2fa-enable">
-            <Icon name="key" />
+          <button type="button" class="nz-btn nz-btn--outline nz-account-2fa" data-dialog-open="nz-2fa-enable">
             Enable 2FA
           </button>
         )
@@ -88,7 +101,7 @@ const backupLeft = `${twoFactor.backupCodesLeft} ${twoFactor.backupCodesLeft ===
     <Field
       id="nz-profile-first"
       name="firstName"
-      label="First Name"
+      label="First name"
       value={viewer.firstName}
       class="nz-input--filled"
       autocomplete="given-name"
@@ -98,7 +111,7 @@ const backupLeft = `${twoFactor.backupCodesLeft} ${twoFactor.backupCodesLeft ===
     <Field
       id="nz-profile-last"
       name="lastName"
-      label="Last Name"
+      label="Last name"
       value={viewer.lastName}
       placeholder="Doe"
       class="nz-input--filled"
@@ -114,7 +127,10 @@ const backupLeft = `${twoFactor.backupCodesLeft} ${twoFactor.backupCodesLeft ===
       class="nz-input--filled"
       autocomplete="email"
       inputmode="email"
-      hint={viewer.pendingEmail
+      readonly={!viewer.hasPassword}
+      hint={!viewer.hasPassword
+        ? `It comes from ${provider}. Change it there.`
+        : viewer.pendingEmail
         ? undefined
         : !viewer.canEmailLinks
           ? viewer.emailVerified
@@ -128,7 +144,7 @@ const backupLeft = `${twoFactor.backupCodesLeft} ${twoFactor.backupCodesLeft ===
     />
     {
       // Without email there's no link to send, so nothing is offered (30a R1-02).
-      (viewer.pendingEmail || (!viewer.emailVerified && viewer.canEmailLinks)) && (
+      viewer.hasPassword && (viewer.pendingEmail || (!viewer.emailVerified && viewer.canEmailLinks)) && (
         <div class="nz-email-status" data-email-status>
           <p class="nz-small nz-dim">
             {viewer.pendingEmail
@@ -148,12 +164,14 @@ const backupLeft = `${twoFactor.backupCodesLeft} ${twoFactor.backupCodesLeft ===
         </div>
       )
     }
+    {viewer.hasPassword && (
+    <>
     <Field
       id="nz-profile-current-password"
       name="currentPassword"
       type="password"
-      label="Current Password"
-      placeholder="Current Password"
+      label="Current password"
+      placeholder="Current password"
       class="nz-input--filled"
       autocomplete="current-password"
     />
@@ -161,14 +179,16 @@ const backupLeft = `${twoFactor.backupCodesLeft} ${twoFactor.backupCodesLeft ===
       id="nz-profile-new-password"
       name="newPassword"
       type="password"
-      label="Password"
-      placeholder="Password"
+      label="New password"
+      placeholder="New password"
       class="nz-input--filled"
       autocomplete="new-password"
       maxlength={PASSWORD_MAX}
       data-minlength={String(PASSWORD_MIN)}
       data-minlength-message={`Use ${PASSWORD_MIN} to ${PASSWORD_MAX} characters.`}
     />
+    </>
+    )}
     <fieldset class="nz-avatar-pick">
       <legend class="nz-label">Avatar</legend>
       <div class="nz-avatar-options">
@@ -253,7 +273,7 @@ const backupLeft = `${twoFactor.backupCodesLeft} ${twoFactor.backupCodesLeft ===
           <input
             type="radio"
             name="avatarColor"
-            value={customColor ?? "#7c3aed"}
+            value={customColor ?? "#3e64e6"}
             checked={customColor !== null}
             aria-label="Any color"
             data-avatar-custom-radio
@@ -261,7 +281,7 @@ const backupLeft = `${twoFactor.backupCodesLeft} ${twoFactor.backupCodesLeft ===
         </label>
         <label class="nz-color-pick">
           <span class="nz-visually-hidden">Pick any color</span>
-          <input type="color" value={customColor ?? "#7c3aed"} data-avatar-custom />
+          <input type="color" value={customColor ?? "#3e64e6"} data-avatar-custom />
           <span class="nz-small nz-dim" aria-hidden="true">Any color</span>
         </label>
       </div>
@@ -271,6 +291,7 @@ const backupLeft = `${twoFactor.backupCodesLeft} ${twoFactor.backupCodesLeft ===
         accept="image/png,image/jpeg,image/gif,image/webp"
         class="nz-visually-hidden"
         tabindex="-1"
+        aria-label="Avatar image"
         data-avatar-file
         data-max-bytes={AVATAR_IMAGE_MAX_BYTES}
       />
@@ -287,5 +308,8 @@ const backupLeft = `${twoFactor.backupCodesLeft} ${twoFactor.backupCodesLeft ===
       <button type="submit" class="nz-btn nz-btn--primary">Save</button>
     </div>
   </form>
-  <TwoFactorDialogs slot="dialogs" email={viewer.email} />
+  {sessions.length > 0 && <SignedInList sessions={sessions} passwordAt={viewer.hasPassword ? null : provider} />}
+  {viewer.hasPassword && (
+    <TwoFactorDialogs slot="dialogs" email={viewer.email} requiredBy={viewer.twoFactorRequiredBy} />
+  )}
 </SettingsLayout>

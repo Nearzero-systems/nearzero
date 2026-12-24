@@ -1,4 +1,6 @@
 ---
+import InfoTip from "./InfoTip.astro";
+
 /**
  * A modal dialog (spec 21.5, 21.10): `raised` fill, 1px line, no shadow, moonlight in Dusk, no
  * close button; the buttons sit in a footer band (.nz-dialog-foot). Escape and a click on the
@@ -8,28 +10,48 @@
 interface Props {
   id: string;
   title: string;
+  /** What happens on confirming, always in sight. */
   description?: string;
+  /** What the dialog is for, behind an ⓘ beside the title (spec 50.16). */
+  info?: string;
   wide?: boolean;
   /** Opens as the page loads, for a form the server sent back with errors. */
   openOnLoad?: boolean;
   class?: string;
 }
 
-const { id, title, description, wide = false, openOnLoad = false, class: className } = Astro.props;
+const {
+  id,
+  title,
+  description,
+  info,
+  wide = false,
+  openOnLoad = false,
+  class: className,
+} = Astro.props;
 ---
 
 <dialog
   id={id}
   class:list={["nz-dialog", "nz-moonlit", wide && "nz-dialog--wide", className]}
   aria-labelledby={`${id}-title`}
-  aria-describedby={description ? `${id}-desc` : undefined}
+  aria-describedby={description || info ? `${id}-desc` : undefined}
   data-dialog
   data-open-on-load={openOnLoad ? "" : undefined}
 >
   <div class="nz-dialog-body">
     <div class="nz-dialog-head">
       <div class="min-w-0">
-        <h2 id={`${id}-title`} class="nz-dialog-title">{title}</h2>
+        {
+          info ? (
+            <span class="nz-with-tip">
+              <h2 id={`${id}-title`} class="nz-dialog-title">{title}</h2>
+              <InfoTip id={description ? undefined : `${id}-desc`} label={`About ${title}`} text={info} size={12} />
+            </span>
+          ) : (
+            <h2 id={`${id}-title`} class="nz-dialog-title">{title}</h2>
+          )
+        }
         {description && <p id={`${id}-desc`} class="nz-dialog-desc">{description}</p>}
       </div>
     </div>

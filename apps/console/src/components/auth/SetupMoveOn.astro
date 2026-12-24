@@ -1,0 +1,18 @@
+---
+import Button from "../ui/Button.astro";
+
+/**
+ * The way on from one of the owner's setup steps (spec 49.9): "Continue" once it is done, "Skip
+ * for now" until then. A form of its own, posted to the page, which moves the setup on.
+ */
+interface Props {
+  label?: string;
+  variant?: "primary" | "ghost";
+}
+
+const { label = "Skip for now", variant = "ghost" } = Astro.props;
+---
+
+<form method="post" class="nz-setup-on" data-astro-reload>
+  <Button variant={variant} type="submit" name="intent" value="continue" block>{label}</Button>
+</form>

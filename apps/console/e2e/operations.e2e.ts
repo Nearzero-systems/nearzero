@@ -108,7 +108,7 @@ beforeAll(async () => {
   await stack.createOwner(OWNER.email, OWNER.password);
   api = await ApiSession.signIn(stack.consoleUrl, OWNER.email, OWNER.password);
   await api.call("POST", "/onboarding/workspace", { name: "Maya Lopez", workspaceName: "Acme" });
-  await api.call("POST", "/onboarding/skip-invitations");
+  await api.call("POST", "/onboarding/finish");
   // The project (its own flow is projects.e2e.ts) and a managed zone, so the wizard can add a
   // hostname without waiting for public DNS.
   await api.call("POST", "/projects", { name: "storefront" });
@@ -173,14 +173,14 @@ describe("deploys, domains, servers and deployments, end to end", () => {
     expect((await page.locator("h1.nz-title").textContent())?.trim()).toBe("Servers");
     expect(await page.title()).toMatch(/^Servers · /);
     await page.goto(`${base}/servers?tab=ssh-keys`);
-    await page.getByRole("button", { name: "Add SSH Key" }).first().click();
+    await page.getByRole("button", { name: "Add SSH key", exact: true }).first().click();
     const keyDialog = page.locator("#nz-ssh-key-add");
     await keyDialog.locator("#nz-ssh-name").fill("deploy");
     await keyDialog.getByRole("button", { name: "Generate ED25519 key" }).click();
     expect(await toast("SSH key generated")).toContain("SSH key generated");
     expect(await keyDialog.locator("#nz-ssh-public").inputValue()).toMatch(/^ssh-ed25519 /);
     const publicKey = await keyDialog.locator("#nz-ssh-public").inputValue();
-    await keyDialog.getByRole("button", { name: "Add SSH key" }).click();
+    await keyDialog.getByRole("button", { name: "Add SSH key", exact: true }).click();
     await page.locator("[data-ssh-key]", { hasText: "deploy" }).waitFor({ timeout: 20_000 });
     // Edit shows the saved key's public half, with Copy and Download (R3-03).
     await page.getByRole("button", { name: "Actions for deploy" }).click();
@@ -195,7 +195,7 @@ describe("deploys, domains, servers and deployments, end to end", () => {
     await page.keyboard.press("Escape");
 
     await page.goto(`${base}/servers`);
-    await page.getByRole("button", { name: "Add Server" }).first().click();
+    await page.getByRole("button", { name: "Add server", exact: true }).first().click();
     const serverDialog = page.locator("#nz-server-add");
     await serverDialog.locator("#nz-server-add-name").fill("prod-1");
     // No key chosen, no line to run; choosing one shows the line that puts it on the server
@@ -224,13 +224,13 @@ describe("deploys, domains, servers and deployments, end to end", () => {
     );
     await serverDialog.locator("#nz-server-add-address").fill("https://203.0.113.50/");
     await serverDialog.locator("#nz-server-add-user").fill("ubuntu");
-    await serverDialog.getByRole("button", { name: "Create" }).click();
+    await serverDialog.getByRole("button", { name: "Add server", exact: true }).click();
     // The API's own words, under the field (spec 9.2).
     await serverDialog
       .locator("text=Enter an IP address or hostname without a protocol, path, or port")
       .waitFor();
     await serverDialog.locator("#nz-server-add-address").fill("203.0.113.50");
-    await serverDialog.getByRole("button", { name: "Create" }).click();
+    await serverDialog.getByRole("button", { name: "Add server", exact: true }).click();
     expect(await toast("Added prod-1")).toContain("Added prod-1");
     await page.locator("[data-server-card]", { hasText: "prod-1" }).waitFor({ timeout: 20_000 });
     // Creating opens server setup (the server setup milestone's dialog, or the join command).
@@ -325,7 +325,7 @@ describe("deploys, domains, servers and deployments, end to end", () => {
     ]);
     try {
       await theirs.goto(`${base}/servers`);
-      await theirs.getByRole("button", { name: "Add Server" }).first().click();
+      await theirs.getByRole("button", { name: "Add server", exact: true }).first().click();
       const dialog = theirs.locator("#nz-server-add");
       await dialog.locator("#nz-server-add-name").fill("mia-1");
       expect(await dialog.locator("#nz-server-add-key option").allTextContents()).toContain(
@@ -334,7 +334,7 @@ describe("deploys, domains, servers and deployments, end to end", () => {
       await dialog.locator("#nz-server-add-key").selectOption({ label: "deploy" });
       await dialog.locator("#nz-server-add-address").fill("203.0.113.77");
       await dialog.locator("#nz-server-add-user").fill("ubuntu");
-      await dialog.getByRole("button", { name: "Create" }).click();
+      await dialog.getByRole("button", { name: "Add server", exact: true }).click();
       await theirs.locator("[data-server-card]", { hasText: "mia-1" }).waitFor({ timeout: 20_000 });
       // The keys tab stays for people who may use keys.
       expect(await theirs.getByRole("link", { name: "SSH keys" }).count()).toBe(0);
@@ -361,7 +361,7 @@ describe("deploys, domains, servers and deployments, end to end", () => {
     expect(await dialog.locator("[data-server-delete-removes]").textContent()).toBe(
       SERVER_DELETE_SENTENCE,
     );
-    await dialog.getByRole("button", { name: "Delete server" }).click();
+    await dialog.getByRole("button", { name: "Delete server", exact: true }).click();
     expect(await toast("Server deleted")).toContain("Server deleted");
     // Every delete follows its removal; the result stays until the dialog is closed. The pretend
     // runner doesn't know server.uninstall, as a runner from before 1.1.0, and setup never signed
@@ -382,7 +382,7 @@ describe("deploys, domains, servers and deployments, end to end", () => {
     await page.goto(`${base}/projects`);
     await page.locator(".nz-project-card", { hasText: "storefront" }).first().click();
     await page.waitForURL(/\/overview$/, { waitUntil: "commit" });
-    await page.getByRole("button", { name: "Add New" }).click();
+    await page.getByRole("button", { name: "Add new" }).click();
     await page.getByRole("menuitem", { name: "Application" }).click();
     await page.waitForURL(/\/new-application$/, { waitUntil: "commit" });
     await page.locator("[data-app-without-git]").waitFor();
@@ -422,7 +422,8 @@ describe("deploys, domains, servers and deployments, end to end", () => {
     await banner.getByRole("button", { name: "Dismiss" }).click();
     expect(await banner.isHidden()).toBe(true);
 
-    // The Deployments list (spec 6.3) and its log dialog.
+    // The Deployments list (spec 6.3), closed until it's opened (50.4), and its log dialog.
+    await page.locator("details.nz-fold--rows > summary").click({ position: { x: 24, y: 10 } });
     const row = page.locator(".nz-deploy-row").first();
     expect(await row.locator(".nz-pill").textContent()).toBe("Active");
     await row.click();
@@ -827,7 +828,7 @@ describe("deploys, domains, servers and deployments, end to end", () => {
     // From the Automatic part: the new custom domain brings the page back on Custom domains.
     await page.goto(`${base}/domains?view=automatic`);
     await page.locator("[data-automatic-card]").waitFor();
-    await page.getByRole("button", { name: "Add domain" }).first().click();
+    await page.getByRole("button", { name: "Add domain", exact: true }).first().click();
     const wizard = page.locator("#nz-domain-wizard");
     await wizard.locator("[data-wizard-host]").fill("http://shop.e2e-zone.test");
     await wizard.getByRole("button", { name: "Next" }).click();

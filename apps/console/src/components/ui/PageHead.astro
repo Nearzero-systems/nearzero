@@ -1,24 +1,35 @@
 ---
+import InfoTip from "./InfoTip.astro";
+
 /**
  * A page's title strip (spec 21.10): the title at the left, the main actions at the right,
  * vertically centred, with a hairline below. `size="small"` is the 12px title a project's
- * Overview and Services use; `description` adds a line under the title (Domains).
+ * Overview and Services use; `info` is what the page is for, behind an ⓘ beside the title
+ * (spec 50.16).
  */
 interface Props {
   title: string;
-  description?: string;
+  info?: string;
   size?: "page" | "small";
   class?: string;
 }
 
-const { title, description, size = "page", class: className } = Astro.props;
+const { title, info, size = "page", class: className } = Astro.props;
 const actions = Astro.slots.has("default");
 ---
 
 <div class:list={["nz-strip nz-strip--title", size === "small" && "nz-strip--small", className]}>
   <div class="min-w-0">
-    <h1 class:list={["nz-title", size === "small" && "nz-title--small"]} title={title}>{title}</h1>
-    {description && <p class="nz-strip-desc">{description}</p>}
+    {
+      info ? (
+        <span class="nz-with-tip">
+          <h1 class:list={["nz-title", size === "small" && "nz-title--small"]} title={title}>{title}</h1>
+          <InfoTip label={`About ${title}`} text={info} />
+        </span>
+      ) : (
+        <h1 class:list={["nz-title", size === "small" && "nz-title--small"]} title={title}>{title}</h1>
+      )
+    }
     <slot name="after-title" />
   </div>
   {

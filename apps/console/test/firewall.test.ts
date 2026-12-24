@@ -9,6 +9,7 @@ import {
   draftChanges,
   draftChangesText,
   firewallChecks,
+  firewallProtections,
   firewallState,
   hasAddress,
   inList,
@@ -16,6 +17,7 @@ import {
   isAddressOrRange,
   NO_COUNTS_NOTE,
   ruleCode,
+  ruleLine,
   ruleProblem,
   ruleRowHtml,
   ruleSentence,
@@ -166,7 +168,7 @@ describe("Traffic, a tab of its own (spec 44.6)", () => {
     );
   });
 
-  test("Traffic has the figures, the chart, the range and the tables; Overview keeps the checks", () => {
+  test("Traffic has the figures, the chart, the range and the tables; Overview lists the protections", () => {
     const traffic = read(`${pages}/traffic.astro`);
     for (const part of [
       'firewallPage(Astro, "traffic")',
@@ -181,9 +183,9 @@ describe("Traffic, a tab of its own (spec 44.6)", () => {
     }
     expect(traffic).not.toContain('page.href("overview"');
     const overview = read(`${pages}/index.astro`);
-    expect(overview).toContain("How requests are checked");
+    expect(overview).toContain("firewallProtections(state, editable)");
     expect(overview).toContain(
-      'href={page.href("traffic", { range: page.range === "24h" ? undefined : page.range })}>Traffic</a> has them over time.',
+      'href={page.href("traffic", { range: page.range === "24h" ? undefined : page.range })}',
     );
     for (const moved of ["Most stopped addresses", "FIREWALL_RANGES", "No traffic counts yet"]) {
       expect(overview).not.toContain(moved);
@@ -351,6 +353,33 @@ describe("the Rules page reads in plain words (spec 37.2)", () => {
       null,
     ]);
   });
+
+  test("Overview lists each protection with its state and one button (spec 50.12)", () => {
+    const list = firewallProtections(firewallState("web-2", freshView()), true);
+    expect(list.map((item) => [item.key, item.state, item.action?.label ?? null])).toEqual([
+      ["ip-address", "always", null],
+      // Its rule is on, but an empty list stops nobody.
+      ["blocked-addresses", "off", "Add addresses"],
+      ["scanner-paths", "off", "Set up"],
+      ["allow-only", "off", "Set up"],
+      ["rate-limit", "off", "Set up"],
+    ]);
+    // Each button opens Rules at its own rule, which client/firewall.ts finds by this address.
+    expect(list.map((item) => item.action?.rule ?? null)).toEqual([
+      null,
+      null,
+      "scanner-paths",
+      "allow-only",
+      "rate-limit",
+    ]);
+    expect(read("client/firewall.ts")).toContain("/^#rule-(.+)$/");
+    // Someone who may not change it can still look.
+    expect(
+      firewallProtections(firewallState("web-2", freshView()), false).map(
+        (item) => item.action?.label ?? null,
+      ),
+    ).toEqual([null, "View", "View", "View", "View"]);
+  });
 });
 
 describe("the Firewall says what the router does (review fixes, spec 44)", () => {
@@ -447,6 +476,28 @@ describe("the Firewall says what the router does (review fixes, spec 44)", () =>
     const fast = { ...rule, perSecond: 100, burst: 50 };
     expect(ruleSentence(fast, [], null)).toContain("in bursts of up to 100");
     expect(ruleSummary(fast, [])).toContain("bursts of 100");
+  });
+
+  test("a rule's line gives its numbers and where it applies; the rest is behind the ⓘ (spec 50.16)", () => {
+    const draft = firewallState("web-2", freshView()).draft;
+    const find = (kind: string) => {
+      const found = draft.find((item) => item.kind === kind);
+      if (!found) throw new Error(`no ${kind} rule`);
+      return found;
+    };
+    const limit = { ...find("rate-limit"), perSecond: 20, burst: 50, domains: [] };
+    expect(ruleLine(limit, [])).toBe("20 a second per address, bursts of 50, every domain");
+    expect(ruleLine({ ...limit, domains: ["Shop.example.com"] }, [])).toEndWith("shop.example.com");
+    expect(ruleLine(find("blocked-addresses"), [])).toBe("None yet");
+    expect(ruleLine(find("ip-address"), [])).toBe("Built in");
+    const row = ruleRowHtml(limit, 1, {
+      blocked: [],
+      serverAddress: null,
+      editable: true,
+      counted: false,
+    } as Parameters<typeof ruleRowHtml>[2]);
+    expect(row).toContain('role="tooltip"');
+    expect(row).toContain("Each address gets 20 requests a second");
   });
 
   test("Rules lists rules in the order the router runs them, new ones among their kind", () => {

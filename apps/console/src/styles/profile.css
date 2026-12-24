@@ -1,7 +1,7 @@
 /*
  * Profile (spec 4.6, 21.10): one "My Account" form in the settings layout. The heading row has the
- * icon, "My Account" and its line on the left and "Enable 2FA" on the right, inside 24px of
- * padding; full-width grey fields follow, then four round avatar choices and Save at the right.
+ * icon, "My Account" and its line on the left and "Enable 2FA" on the right, on the fields'
+ * edges (spec 50.13); full-width grey fields follow, then four round avatar choices and Save at the right.
  */
 
 @layer components {
@@ -37,7 +37,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 22px 24px 8px;
+    padding: 6px 0 8px;
   }
 
   .nz-account-heading {
@@ -52,7 +52,7 @@
     align-items: center;
     gap: 10px;
     margin: 0;
-    font-family: var(--nz-font-grotesk);
+    font-family: var(--nz-font-title);
     font-size: 20px;
     line-height: 24px;
     font-weight: 600;
@@ -76,13 +76,6 @@
 
   .nz-account-2fa {
     flex: none;
-    color: var(--nz-text);
-  }
-
-  .nz-account-2fa svg {
-    width: 12px;
-    height: 12px;
-    color: var(--nz-text-dim);
   }
 
   /* Grey-filled fields with the hairline border (the original's form fields). */
@@ -245,15 +238,60 @@
   }
 }
 
-/* Phones: the heading stacks with "Enable 2FA" under it, and the avatar squares are centred. */
+/* Where you're signed in (spec 49.3): each browser on its own line, under the form. */
+@layer components {
+  .nz-signed-in {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-top: 24px;
+  }
+
+  .nz-signed-in-head,
+  .nz-signed-in-list > li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .nz-signed-in-head form,
+  .nz-signed-in-list form {
+    flex: none;
+  }
+
+  .nz-signed-in-list {
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--nz-line);
+    border-radius: 6px;
+    list-style: none;
+  }
+
+  .nz-signed-in-list > li {
+    min-height: 44px;
+    margin: 0;
+    padding: 8px 12px;
+  }
+
+  .nz-signed-in-list > li + li {
+    border-top: 1px solid var(--nz-line);
+  }
+
+  .nz-signed-in-what {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-signed-in-what > p {
+    margin: 0;
+  }
+}
+
+/* Phones: the heading stacks with "Enable 2FA" under it. */
 @media (max-width: 639.98px) {
   .nz-account-head {
     flex-direction: column;
     align-items: flex-start;
-  }
-
-  .nz-avatar-options,
-  .nz-avatar-pick .nz-swatches {
-    justify-content: center;
   }
 }

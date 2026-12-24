@@ -3,6 +3,7 @@ import { KIND_LABELS, NEW_RULE_KINDS, NO_EDIT } from "../../lib/firewall.ts";
 import Button from "../ui/Button.astro";
 import Field from "../ui/Field.astro";
 import Icon from "../ui/Icon.astro";
+import LabelTip from "../ui/LabelTip.astro";
 
 /**
  * The rule editor on Firewall → Rules: a panel beside the table on wide screens, the whole page
@@ -94,21 +95,19 @@ const { serverName, domains, addressesHref, editable } = Astro.props;
       <span data-fw-lockout-text></span>
     </p>
     <div data-field data-fw-group="countries">
-      <label class="nz-label" for="nz-fw-countries-input">Countries</label>
+      <LabelTip for="nz-fw-countries-input" label="Countries" hint="Countries come from where each address block is registered, so a VPN can show another one." />
       <div class="nz-fw-chips" data-fw-chips="countries">
         <ul class="nz-fw-chip-list" data-fw-chip-list></ul>
         <input id="nz-fw-countries-input" class="nz-fw-chip-input" placeholder="Add a two letter code, like NL" autocomplete="off" spellcheck="false" maxlength={2} />
       </div>
-      <p class="nz-hint">Countries come from where each address block is registered, so a VPN can show another one.</p>
       <p class="nz-field-error" data-fw-chip-error hidden></p>
     </div>
     <div data-field data-fw-group="paths">
-      <label class="nz-label" for="nz-fw-paths-input">Paths</label>
+      <LabelTip for="nz-fw-paths-input" label="Paths" hint="A request whose path starts with one of these is answered 404." />
       <div class="nz-fw-chips" data-fw-chips="paths">
         <ul class="nz-fw-chip-list" data-fw-chip-list></ul>
         <input id="nz-fw-paths-input" class="nz-fw-chip-input nz-code" placeholder="Add a path, like /.env" autocomplete="off" spellcheck="false" />
       </div>
-      <p class="nz-hint">A request whose path starts with one of these is answered 404.</p>
       <p class="nz-field-error" data-fw-chip-error hidden></p>
     </div>
     <div class="nz-fw-pair" data-fw-group="rate">

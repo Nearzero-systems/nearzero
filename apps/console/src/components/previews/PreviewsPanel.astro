@@ -1,4 +1,5 @@
 ---
+import { PREVIEWS_NEED_PROVIDER } from "@nearzero/shared/browser";
 import type { ServiceDetail } from "../../lib/data/index.ts";
 import {
   branchList,
@@ -9,16 +10,19 @@ import {
   previewPath,
   usedSlots,
 } from "../../lib/previews.ts";
+import { appSource } from "../../lib/runtime-rules.ts";
 import Button from "../ui/Button.astro";
 import EmptyState from "../ui/EmptyState.astro";
 import Icon from "../ui/Icon.astro";
 import PreviewDialogs from "./PreviewDialogs.astro";
 import PreviewRow from "./PreviewRow.astro";
+import PreviewsIntro from "./PreviewsIntro.astro";
 
 /**
- * An application's Previews tab (spec 33.1, 42.2). Without a connected Git account it says why
- * there are none, under the three steps of how previews work. With previews off it shows the same
- * steps with "Turn on previews" for people who can deploy the app. On: one line of facts (on for
+ * An application's Previews tab (spec 33.1, 42.2, 50.7). An app without a connected Git account
+ * says so first, in the words of its own source, with a button to choose a repository, then how
+ * previews work. With previews off, the same with "Turn on previews" for people who can deploy
+ * the app. On: one line of facts (on for
  * which branches, slots in use, forks, what isn't shared) with Settings, the open pull requests as
  * one list with a search over number, title, branch and author (client/previews.ts), and the
  * recently closed ones. No servers here.
@@ -27,47 +31,53 @@ interface Props {
   service: ServiceDetail;
   view: PreviewsView;
   workspace: string;
+  /** The app's Source, where a repository is chosen. */
+  sourceHref: string;
   variablesHref: string;
   /** The app's own and shared variable names, for the settings' "Not shared". */
   variables: string[];
 }
 
-const { service, view, workspace, variablesHref, variables } = Astro.props;
+const { service, view, workspace, sourceHref, variablesHref, variables } = Astro.props;
 const branches = branchList(view.branches);
 const used = usedSlots(view);
 const now = new Date();
 const notShared = view.settings.notShared.length;
-const steps = [
-  { icon: "pull-request", title: "Open a pull request", text: `to ${branches}` },
-  {
-    icon: "deployments",
-    title: "It deploys on its own",
-    text: "at its own address, linked in a comment on the pull request",
-  },
-  { icon: "trash", title: "Close or merge it", text: "and its preview is removed" },
-] as const;
+// Why there are none, in the words of what this app builds from.
+const source = appSource(service.settings);
+const needsAccount = view.reason === PREVIEWS_NEED_PROVIDER;
+const buildsFrom =
+  source.type === "git"
+    ? `${service.name} builds from a Git address, not from a connected account.`
+    : source.type === "image"
+      ? `${service.name} runs a Docker image, so it has no pull requests to build.`
+      : source.type === "upload"
+        ? `${service.name} builds from uploaded code, so it has no pull requests to build.`
+        : `The Git account ${service.name} builds from is no longer connected.`;
 ---
 
 {
   !view.available ? (
-    <section class="nz-card nz-pv-intro" aria-label="Previews">
-      <EmptyState
-        title="A preview for every pull request"
-        text={`Each pull request can get its own deploy of ${service.name}, with its variables and none of its data.`}
+    needsAccount ? (
+      <PreviewsIntro
+        title="Previews need a connected Git account"
+        text={buildsFrom}
+        appName={service.name}
+        branches={branches}
       >
-        <ol class="nz-pv-steps">
-          {steps.map((step) => (
-            <li>
-              <Icon name={step.icon} />
-              <span>
-                <strong>{step.title}</strong> {step.text}
-              </span>
-            </li>
-          ))}
-        </ol>
-        <p class="nz-small nz-dim nz-pv-soon">{view.reason}</p>
-      </EmptyState>
-    </section>
+        {service.can.configure ? (
+          <Button variant="primary" href={sourceHref}>
+            Choose a repository
+          </Button>
+        ) : (
+          <p class="nz-dim nz-pv-intro-who">People who can change {service.name} can choose it.</p>
+        )}
+      </PreviewsIntro>
+    ) : (
+      <section class="nz-card" aria-label="Previews">
+        <EmptyState title="No previews here" text={view.reason ?? undefined} />
+      </section>
+    )
   ) : (
     <div class="nz-stack nz-previews" data-previews>
       {view.notice && (
@@ -170,34 +180,24 @@ const steps = [
           </section>
         </>
       ) : (
-        <section class="nz-card nz-pv-intro" aria-label="Previews">
-          <EmptyState
-            title="Previews are off"
-            text={`Turned on, each pull request gets its own deploy of ${service.name} with its variables and none of its data.`}
-          >
-            <ol class="nz-pv-steps">
-              {steps.map((step) => (
-                <li>
-                  <Icon name={step.icon} />
-                  <span>
-                    <strong>{step.title}</strong> {step.text}
-                  </span>
-                </li>
-              ))}
-            </ol>
-            {view.canManage ? (
-              <Button
-                variant="primary"
-                data-dialog-open="nz-preview-settings"
-                data-dialog-fill={JSON.stringify({ enabled: "true" })}
-              >
-                Turn on previews
-              </Button>
-            ) : (
-              <p class="nz-small nz-dim">People who can deploy {service.name} can turn previews on.</p>
-            )}
-          </EmptyState>
-        </section>
+        <PreviewsIntro
+          title="Previews are off"
+          text={`Turn them on and every pull request gets its own running copy of ${service.name} to try before you merge.`}
+          appName={service.name}
+          branches={branches}
+        >
+          {view.canManage ? (
+            <Button
+              variant="primary"
+              data-dialog-open="nz-preview-settings"
+              data-dialog-fill={JSON.stringify({ enabled: "true" })}
+            >
+              Turn on previews
+            </Button>
+          ) : (
+            <p class="nz-dim nz-pv-intro-who">People who can deploy {service.name} can turn them on.</p>
+          )}
+        </PreviewsIntro>
       )}
 
       {view.closed.length > 0 && (

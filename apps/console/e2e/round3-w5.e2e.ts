@@ -60,7 +60,7 @@ async function invite(email: string): Promise<string> {
 }
 
 beforeAll(async () => {
-  await $`bun run build`.cwd(CONSOLE_ROOT).quiet();
+  if (process.env.E2E_SKIP_BUILD !== "1") await $`bun run build`.cwd(CONSOLE_ROOT).quiet();
   stack = await startStack({
     console: "built",
     label: "r3w5",
@@ -77,7 +77,7 @@ beforeAll(async () => {
     workspaceName: "Acme",
   });
   workspace = named.workspace.slug;
-  await owner.call("POST", "/onboarding/skip-invitations");
+  await owner.call("POST", "/onboarding/finish");
   await owner.call("POST", "/workspace/members", {
     email: MEMBER.email,
     role: "member",
@@ -228,10 +228,34 @@ describe("Members & access without server email (G1-05, G1-06, R1-02, G1-02)", (
       "Members with this policy can open and deploy the projects and services below. These add more.",
     );
     const row = page.locator("[data-people-row]", { hasText: MEMBER.email });
+    // Every ⓘ bubble that opens from here on, by id.
+    await page.evaluate(() => {
+      const opened: string[] = [];
+      Object.assign(window, { nzOpenedTips: opened });
+      new MutationObserver((records) => {
+        for (const { target } of records) {
+          if (target instanceof HTMLElement && target.dataset.open !== undefined) {
+            opened.push(target.id);
+          }
+        }
+      }).observe(document.body, { subtree: true, attributeFilter: ["data-open"] });
+    });
+    const openedTips = () =>
+      page.evaluate(() => (window as unknown as { nzOpenedTips: string[] }).nzOpenedTips);
     await row.getByRole("button", { name: /Actions for/ }).click();
     await page.getByRole("menuitem", { name: "Change email" }).click();
     const dialog = page.locator("#nz-member-email");
-    await dialog.locator("input[name=email]").fill("mia.member@example.com");
+    const address = dialog.locator("input[name=email]");
+    await address.waitFor();
+    // The dialog opens on its field, with no bubble over the form; Tab to the ⓘ opens its bubble.
+    expect(await address.evaluate((field) => field === document.activeElement)).toBe(true);
+    expect(await openedTips()).toEqual([]);
+    await page.keyboard.press("Shift+Tab");
+    await dialog.locator("#nz-member-email-address-hint").waitFor({ state: "visible" });
+    expect(await openedTips()).toEqual(["nz-member-email-address-hint"]);
+    await address.focus();
+    await dialog.locator("#nz-member-email-address-hint").waitFor({ state: "hidden" });
+    await address.fill("mia.member@example.com");
     await dialog.getByRole("button", { name: "Save email" }).click();
     await page
       .locator(".nz-toast", { hasText: "Email changed to mia.member@example.com." })

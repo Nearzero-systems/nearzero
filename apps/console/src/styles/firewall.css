@@ -216,161 +216,82 @@
     margin: 0;
   }
 
-  /* ---------- Overview: how requests are checked ---------- */
-  .nz-fw-path {
+  /* ---------- Overview: what is on (spec 50.12) ---------- */
+  .nz-fw-overview {
     overflow: hidden;
   }
 
-  .nz-fw-path > .nz-fw-card-head {
-    border-bottom: 1px solid var(--nz-line);
+  /* The count and its link side by side, or the link on its own line on a phone. */
+  .nz-fw-intro {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    padding: 18px 16px;
+    color: var(--nz-text-dim);
+    line-height: 18px;
   }
 
-  .nz-fw-checks {
-    display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+  .nz-fw-intro-title {
+    color: var(--nz-text);
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 600;
+  }
+
+  .nz-fw-protections {
     margin: 0;
     padding: 0;
     list-style: none;
   }
 
-  .nz-fw-check {
-    position: relative;
+  /* What it is for, whether it is on, and the button that sets it, in the same columns. */
+  .nz-fw-protection {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 13rem 7.5rem;
+    align-items: center;
+    gap: 4px 20px;
+    padding: 12px 16px;
+    border-top: 1px solid var(--nz-line);
+  }
+
+  .nz-fw-protection-text {
+    max-width: 46rem;
+    color: var(--nz-text-dim);
+    line-height: 18px;
+  }
+
+  .nz-fw-protection-name {
+    color: var(--nz-text);
+    font-size: 12px;
+    line-height: 18px;
+    font-weight: 600;
+  }
+
+  .nz-fw-protection-state {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    align-items: flex-start;
     min-width: 0;
-    padding: 12px 14px 14px;
-  }
-
-  .nz-fw-check + .nz-fw-check {
-    border-left: 1px solid var(--nz-line);
-  }
-
-  /* Where requests end up: a quiet fill sets it apart. */
-  .nz-fw-check[data-state="end"] {
-    background: var(--nz-muted);
-  }
-
-  .nz-fw-check:has(.nz-fw-check-link):hover {
-    background: var(--nz-hover);
-  }
-
-  .nz-fw-check-top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    min-height: 20px;
-    margin-bottom: 6px;
-  }
-
-  .nz-fw-step {
-    display: inline-grid;
-    flex: none;
-    place-items: center;
-    width: 20px;
-    height: 20px;
-    border: 1px solid var(--nz-line-strong);
-    border-radius: 9999px;
-    color: var(--nz-text-dim);
-    font-size: 11px;
-    line-height: 1;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .nz-fw-check-name {
-    font-weight: 500;
+    line-height: 18px;
     overflow-wrap: anywhere;
   }
 
-  /* The name is the link; it covers the whole step, so the step opens where it is set. */
-  .nz-fw-check-link {
-    color: inherit;
-  }
-
-  .nz-fw-check-link::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-  }
-
-  .nz-fw-check-link:focus-visible {
-    outline: 0;
-  }
-
-  .nz-fw-check:has(.nz-fw-check-link:focus-visible) {
-    outline: 2px solid var(--nz-focus-ring);
-    outline-offset: -2px;
-  }
-
-  .nz-fw-check-sub {
-    color: var(--nz-text-dim);
-    overflow-wrap: anywhere;
-  }
-
-  .nz-fw-check-value {
+  .nz-fw-protection-action {
     display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0 6px;
-    margin-top: auto;
-    padding-top: 10px;
-  }
-
-  .nz-fw-check-value strong {
-    font-size: 20px;
-    line-height: 26px;
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-  }
-
-  /* The arrow from one step to the next, in a small round on the line between them. */
-  .nz-fw-check-next {
-    position: absolute;
-    top: calc(50% - 8px);
-    right: -8px;
-    z-index: 1;
-    width: 16px;
-    height: 16px;
-    padding: 2px;
-    border-radius: 9999px;
-    background: var(--nz-card);
-    color: var(--nz-text-faint);
-    pointer-events: none;
+    justify-content: flex-end;
   }
 
   .nz-fw-source {
     display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    padding: 8px 12px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    padding: 12px 16px;
     border-top: 1px solid var(--nz-line);
+    background: var(--nz-muted);
     color: var(--nz-text-dim);
-  }
-
-  .nz-fw-source > svg {
-    width: 14px;
-    height: 14px;
-    flex: none;
-    margin-top: 1px;
-  }
-
-  @media (max-width: 1279.98px) {
-    .nz-fw-checks {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-
-    .nz-fw-check:nth-child(n + 4) {
-      border-top: 1px solid var(--nz-line);
-    }
-
-    .nz-fw-check:nth-child(4) {
-      border-left: 0;
-    }
-
-    .nz-fw-check:nth-child(3) .nz-fw-check-next {
-      display: none;
-    }
+    line-height: 18px;
   }
 
   /* ---------- Overview: traffic ---------- */
@@ -524,6 +445,23 @@
     vertical-align: middle;
   }
 
+  /* Five columns in two fifths of the page: closer together, so Block keeps its own margin. */
+  @media (min-width: 640px) {
+    .nz-fw-top .nz-table th,
+    .nz-fw-top .nz-table td {
+      padding-right: 6px;
+      padding-left: 6px;
+    }
+
+    .nz-fw-top .nz-table :is(th, td):first-child {
+      padding-left: 12px;
+    }
+
+    .nz-fw-top .nz-table :is(th, td):last-child {
+      padding-right: 8px;
+    }
+  }
+
   .nz-fw-each-name {
     display: inline-flex;
     align-items: center;
@@ -603,6 +541,11 @@
   }
 
   /* The rule in the editor: a filled row with a 2px accent line at its start. */
+  /* The rule the Overview's button came for (spec 50.12). */
+  .nz-fw-rule[data-found] {
+    background: var(--nz-active-fill);
+  }
+
   .nz-fw-rule[data-editing] {
     background-color: var(--nz-hover);
     background-image: linear-gradient(var(--nz-accent), var(--nz-accent));
@@ -1197,8 +1140,7 @@
   }
 
   .nz-fw-proxy[hidden],
-  .nz-fw-proxy-other[hidden],
-  .nz-fw-proxy-text[hidden] {
+  .nz-fw-proxy-other[hidden] {
     display: none;
   }
 
@@ -1315,64 +1257,14 @@
       justify-content: center;
     }
 
-    /* The checks become a list: the step, its name and state, its line and its count. */
-    .nz-fw-checks {
-      grid-template-columns: minmax(0, 1fr);
+    /* A protection's state and button share the line under its words. */
+    .nz-fw-protection {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 8px 12px;
     }
 
-    .nz-fw-check {
-      display: grid;
-      grid-template-columns: 20px minmax(0, 1fr) auto;
-      grid-template-areas:
-        "step name state"
-        "step sub value";
-      gap: 2px 10px;
-      padding: 10px 12px;
-    }
-
-    .nz-fw-check + .nz-fw-check,
-    .nz-fw-check:nth-child(n + 4) {
-      border-top: 1px solid var(--nz-line);
-      border-left: 0;
-    }
-
-    .nz-fw-check-top {
-      display: contents;
-    }
-
-    .nz-fw-step {
-      grid-area: step;
-    }
-
-    .nz-fw-check-top > .nz-pill {
-      grid-area: state;
-      justify-self: end;
-    }
-
-    .nz-fw-check-name {
-      grid-area: name;
-      align-self: center;
-    }
-
-    .nz-fw-check-sub {
-      grid-area: sub;
-    }
-
-    .nz-fw-check-value {
-      grid-area: value;
-      justify-content: flex-end;
-      margin: 0;
-      padding: 0;
-      text-align: right;
-    }
-
-    .nz-fw-check-value strong {
-      font-size: 12px;
-      line-height: 18px;
-    }
-
-    .nz-fw-check-next {
-      display: none;
+    .nz-fw-protection-text {
+      grid-column: 1 / -1;
     }
 
     .nz-fw-chart .nz-chart-legend {
@@ -1566,10 +1458,9 @@
     }
 
     :root[data-theme="dusk"] .nz-fw-editor .nz-fw-card-title {
-      font-size: 26px;
+      font-size: 22px;
       line-height: 28.6px;
-      font-weight: 400;
-      letter-spacing: -0.26px;
+      letter-spacing: -0.66px;
     }
 
     .nz-fw-editor-meta {

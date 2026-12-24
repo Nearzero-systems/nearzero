@@ -26,7 +26,7 @@ console.log(await stack.createOwner("owner@example.com", "owner-password-1"));
 const host = await connectFakeHost(stack.controlUrl, folder);
 const owner = await ApiSession.signIn(stack.consoleUrl, "owner@example.com", "owner-password-1");
 await owner.call("POST", "/onboarding/workspace", { name: "Maya Lopez", workspaceName: "Acme" });
-await owner.call("POST", "/onboarding/skip-invitations");
+await owner.call("POST", "/onboarding/finish");
 console.log(
   `Console: ${stack.consoleUrl}  (database ${stack.databaseName}, fake host runner connected)`,
 );

@@ -85,6 +85,7 @@ const policyData = loaded
             invitations={loaded.invitations}
             viewerRole={access.role}
             canSetEmail={loaded.members.canSetEmail}
+            canResetTwoFactor={loaded.members.canResetTwoFactor}
           />
           <PoliciesTab slot="policies" policies={loaded.policies} canManage={access.can.managePolicies} />
         </Tabs>
@@ -106,6 +107,8 @@ const policyData = loaded
             canAddWithPassword={access.can.addWithPassword && loaded.email.canAddWithPassword}
             canManagePolicies={access.can.managePolicies}
             canSetEmail={loaded.members.canSetEmail}
+            canResetTwoFactor={loaded.members.canResetTwoFactor}
+            viewerHasPassword={ctx.viewer.hasPassword}
           />
           <PolicyDialogs
             projects={loaded.projects}

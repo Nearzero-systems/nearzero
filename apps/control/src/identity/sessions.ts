@@ -3,6 +3,7 @@ import type { Context, MiddlewareHandler } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { sql } from "kysely";
 import type { Db } from "../db/database.ts";
+import type { SignInMethod } from "../db/schema.ts";
 import { clientInfo } from "../http/client.ts";
 import type { AppEnv } from "../http/context.ts";
 import { hashToken, randomToken } from "../security/tokens.ts";
@@ -11,10 +12,19 @@ import type { ControlServices } from "../services.ts";
 /**
  * Sessions (spec 04 4.1): an opaque random token in an HttpOnly, SameSite=Lax cookie that is
  * Secure only when the browser reached the console over HTTPS (spec 21.9). The database keeps
- * only the token's hash. A session lasts 7 days and is renewed on use.
+ * only the token's hash. A session ends after 7 days without activity, or the time an
+ * administrator chose (spec 49.2), and is renewed on use. It remembers how it began, because a
+ * workspace can ask for single sign-on (spec 49.4).
  */
 
-export const SESSION_LIFETIME_SECONDS = SESSION_DAYS * 24 * 60 * 60;
+const DEFAULT_IDLE_HOURS = SESSION_DAYS * 24;
+/** When a session used now ends, by the install's setting. */
+const NEXT_EXPIRY = sql<Date>`now() + make_interval(hours => coalesce((select session_idle_hours from install_state), ${DEFAULT_IDLE_HOURS})::integer)`;
+
+export async function sessionIdleHours(db: Db): Promise<number> {
+  const row = await db.selectFrom("install_state").select("session_idle_hours").executeTakeFirst();
+  return row?.session_idle_hours ?? DEFAULT_IDLE_HOURS;
+}
 /** A session is renewed at most this often, so every request doesn't write. */
 const RENEW_EVERY_SECONDS = 10 * 60;
 
@@ -22,6 +32,9 @@ export interface SessionContext {
   id: string;
   personId: string;
   activeWorkspaceId: string | null;
+  signedInWith: SignInMethod;
+  /** The single sign-on connection it came through, while that connection exists. */
+  ssoConnectionId: string | null;
 }
 
 export interface NewSession {
@@ -29,6 +42,8 @@ export interface NewSession {
   clientAddress: string;
   userAgent: string | null;
   activeWorkspaceId?: string | null;
+  /** Set when the session began at an identity provider. */
+  ssoConnectionId?: string;
 }
 
 export async function createSession(
@@ -44,20 +59,27 @@ export async function createSession(
       active_workspace_id: input.activeWorkspaceId ?? null,
       client_address: input.clientAddress,
       user_agent: input.userAgent?.slice(0, 400) ?? null,
-      expires_at: sql<Date>`now() + make_interval(secs => ${SESSION_LIFETIME_SECONDS}::double precision)`,
+      expires_at: NEXT_EXPIRY,
+      signed_in_with: input.ssoConnectionId ? "sso" : "password",
+      sso_connection_id: input.ssoConnectionId ?? null,
     })
     .returning("id")
     .executeTakeFirstOrThrow();
   return { id: row.id, token };
 }
 
-export function setSessionCookie(c: Context<AppEnv>, token: string, secure: boolean): void {
+export async function setSessionCookie(
+  c: Context<AppEnv>,
+  db: Db,
+  token: string,
+  secure: boolean,
+): Promise<void> {
   setCookie(c, SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: "Lax",
     path: "/",
     secure,
-    maxAge: SESSION_LIFETIME_SECONDS,
+    maxAge: (await sessionIdleHours(db)) * 60 * 60,
   });
 }
 
@@ -77,6 +99,8 @@ export function sessionMiddleware(services: ControlServices): MiddlewareHandler<
           "id",
           "person_id",
           "active_workspace_id",
+          "signed_in_with",
+          "sso_connection_id",
           sql<boolean>`last_used_at < now() - make_interval(secs => ${RENEW_EVERY_SECONDS}::double precision)`.as(
             "due_for_renewal",
           ),
@@ -90,17 +114,19 @@ export function sessionMiddleware(services: ControlServices): MiddlewareHandler<
           id: row.id,
           personId: row.person_id,
           activeWorkspaceId: row.active_workspace_id,
+          signedInWith: row.signed_in_with,
+          ssoConnectionId: row.sso_connection_id,
         });
         if (row.due_for_renewal) {
           await services.db
             .updateTable("person_session")
             .set({
               last_used_at: sql<Date>`now()`,
-              expires_at: sql<Date>`now() + make_interval(secs => ${SESSION_LIFETIME_SECONDS}::double precision)`,
+              expires_at: NEXT_EXPIRY,
             })
             .where("id", "=", row.id)
             .execute();
-          setSessionCookie(c, token, secure);
+          await setSessionCookie(c, services.db, token, secure);
         }
       } else {
         clearSessionCookie(c, secure);

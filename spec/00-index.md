@@ -64,6 +64,8 @@ Status: draft for the owner's review, written 2026-11-25 against the behavior of
 | 46 | [46-security-updates.md](46-security-updates.md) | After 1.4.7 (2026-12-23): every server installs its system's security updates by itself each day, never restarting or updating Docker; the Security tab shows where it stands, with Update now |
 | 47 | [47-status-page.md](47-status-page.md) | After 1.4.7 (2026-12-23): one public status page per workspace, at Nearzero's address or the workspace's own domain, with every chosen service checked each minute, 90 days of uptime and downtime notifications |
 | 48 | [48-model-providers-and-console-polish.md](48-model-providers-and-console-polish.md) | After the status page (2026-12-24): the Agent on any one of six model providers with its models fetched from the provider, the status page moved into Settings, the Services page cards (Visit, one line per deploy), hover fills instead of underlines, smoother folds and a larger sign-in picture |
+| 49 | [49-company-sign-in-audit-and-guided-setup.md](49-company-sign-in-audit-and-guided-setup.md) | After the model providers (2026-12-24): single sign-on with OpenID Connect or SAML, SCIM, two-factor required for a workspace, an audit log page with export, the access report, and the owner's first run as a guided setup that also asks for the email key |
+| 50 | [50-clearer-console.md](50-clearer-console.md) | After company sign-in (2026-12-24): every page makes sense on a first visit: the password form before single sign-on, an eye in password fields, sections that start closed, a calmer bell, and new Previews, Variables, Backups, Logs, Advanced and Firewall overview pages |
 
 ## Changes from today's product at a glance
 

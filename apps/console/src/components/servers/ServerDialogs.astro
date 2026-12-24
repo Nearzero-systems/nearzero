@@ -11,6 +11,7 @@ import Button from "../ui/Button.astro";
 import Dialog from "../ui/Dialog.astro";
 import Field from "../ui/Field.astro";
 import FormError from "../ui/FormError.astro";
+import LabelTip from "../ui/LabelTip.astro";
 import ControlAddress from "./ControlAddress.astro";
 
 /**
@@ -38,7 +39,7 @@ const keyOptions = [
   { value: "", label: keys.length > 0 ? "Choose a key" : "No SSH keys yet" },
   ...keys.map((key) => ({ value: key.id, label: key.name })),
 ];
-// Create Server's "Let Nearzero sign in with this key" (spec 45.5): each key's line, by its id.
+// Add server's "Let Nearzero sign in with this key" (spec 45.5): each key's line, by its id.
 const authorizeCommands = Object.fromEntries(
   keys
     .filter((key) => key.publicKey.trim() !== "")
@@ -46,18 +47,20 @@ const authorizeCommands = Object.fromEntries(
 );
 ---
 
-<Dialog id="nz-server-add" title="Create Server" description="Create a server to deploy your applications remotely." class="nz-server-dialog">
+<Dialog id="nz-server-add" title="Add server" info="Nearzero connects over SSH, sets the server up, and deploys your apps on it." class="nz-server-dialog">
   <form class="nz-form" data-api="POST /servers" data-api-then="none" data-server-form="add" data-validate data-fill-to-submit novalidate>
     <Field id="nz-server-add-name" name="name" label="Name" placeholder="Production server" class="nz-input--filled" data-required="Enter a name for the server." autocomplete="off" maxlength={100} />
     <Field id="nz-server-add-description" name="description" label="Description" placeholder="This server is for databases..." as="textarea" rows={4} class="nz-textarea--plain" maxlength={1000} />
     <Field id="nz-server-add-key" name="sshKeyId" label="SSH key" as="select" options={[{ value: "", label: "Select an SSH key" }, ...keyOptions.slice(1)]} data-required="Choose an SSH key. Add one under SSH keys first." />
+    {keys.length === 0 && (
+      <p class="nz-hint">You have no SSH keys yet. <a class="nz-text-link" href="?tab=ssh-keys">Add one first</a>, then come back here.</p>
+    )}
     <div class="nz-server-authorize" data-server-authorize={JSON.stringify(authorizeCommands)} hidden>
       <p class="nz-label" id="nz-server-add-authorize-label">Let Nearzero sign in with this key</p>
       <pre class="nz-cmd" id="nz-server-add-authorize" tabindex="0" aria-labelledby="nz-server-add-authorize-label" aria-describedby="nz-server-add-authorize-hint"><code data-server-authorize-command></code></pre>
       <div class="nz-server-authorize-foot">
         <p class="nz-hint" id="nz-server-add-authorize-hint">
-          Run this once on the server, signed in as the SSH user below. A provider that asks for an SSH key when you
-          create the server does the same.
+          Run this once on the server, signed in as the SSH user below.
         </p>
         <Button variant="ghost" data-copy="" data-server-authorize-copy>Copy</Button>
       </div>
@@ -67,20 +70,20 @@ const authorizeCommands = Object.fromEntries(
       <Field id="nz-server-add-port" name="port" label="Port" value="22" class="nz-input--filled" inputmode="numeric" data-json="number" />
     </div>
     <div data-field>
-      <label for="nz-server-add-user" class="nz-label">SSH user</label>
+      <LabelTip
+        for="nz-server-add-user"
+        hintId="nz-server-add-user-hint"
+        label="SSH user"
+        hint="The user Nearzero logs in as. AWS Ubuntu servers use ubuntu, Amazon Linux uses ec2-user, Debian on AWS uses admin, and most VPS providers use root. A user other than root needs passwordless sudo; setup adds it to the Docker group."
+      />
       <input id="nz-server-add-user" name="sshUser" class="nz-input nz-input--filled" placeholder={SSH_USER_PLACEHOLDER} autocomplete="off" spellcheck="false" aria-describedby="nz-server-add-user-hint" data-required="Enter the SSH user, like ubuntu or root." />
-      <p class="nz-hint" id="nz-server-add-user-hint">
-        The user Nearzero logs in as. AWS Ubuntu servers use <code>ubuntu</code>, Amazon Linux uses <code>ec2-user</code>,
-        Debian on AWS uses <code>admin</code>, and most VPS providers use <code>root</code>. A user other than root needs
-        passwordless sudo; setup adds it to the Docker group.
-      </p>
       <p class="nz-field-error" id="nz-server-add-user-error" data-field-error hidden></p>
     </div>
     <ControlAddress address={controlAddress} />
     <FormError />
     <div class="nz-dialog-foot">
       <Button variant="outline" data-dialog-close>Cancel</Button>
-      <Button variant="primary" type="submit" disabled>Create</Button>
+      <Button variant="primary" type="submit" disabled>Add server</Button>
     </div>
   </form>
 </Dialog>
@@ -158,7 +161,7 @@ const authorizeCommands = Object.fromEntries(
   </form>
 </Dialog>
 
-<Dialog id="nz-router-files" title="Router files" description="The router's configuration on this server, read-only." wide>
+<Dialog id="nz-router-files" title="Router files" info="The router's configuration on this server, read-only." wide>
   <p class="nz-small nz-dim" data-router-files-status aria-live="polite"></p>
   <div class="nz-file-browser">
     <ul class="nz-file-tree" data-router-files-tree aria-label="Files"></ul>

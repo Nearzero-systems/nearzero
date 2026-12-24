@@ -91,7 +91,7 @@ async function toast(page: Page, text: string): Promise<string> {
 }
 
 beforeAll(async () => {
-  if (process.env.E2E_CONSOLE !== "dev") {
+  if (process.env.E2E_CONSOLE !== "dev" && process.env.E2E_SKIP_BUILD !== "1") {
     await $`bun run build`.cwd(CONSOLE_ROOT).quiet();
   }
   stack = await startStack({
@@ -122,15 +122,45 @@ describe("people and access, end to end", () => {
     await page.fill("#nz-onboarding-name", "Maya Lopez");
     await page.fill("#nz-onboarding-workspace", "Acme");
     await page.getByRole("button", { name: "Continue" }).click();
-    await page.waitForURL(/\/onboarding\/team$/);
-    await page.getByRole("button", { name: "Skip for now" }).click();
-    // The console has no address of its own yet, so a third step offers one (spec 45.2).
-    await page.waitForURL(/\/onboarding\/address$/);
-    expect(await page.locator(".nz-onboard-progress-step").textContent()).toBe("Step 3 of 3");
-    await page.getByRole("link", { name: "I'll do this later" }).click();
+    // Every step after the workspace can be skipped, in this order (spec 49.9).
+    for (const [index, step] of ["email", "team", "agent", "protect", "address"].entries()) {
+      await page.waitForURL(new RegExp(`/onboarding/${step}$`));
+      expect(await page.locator(".nz-onboard-progress-step").textContent()).toBe(
+        `Step ${index + 2} of 7`,
+      );
+      await page.getByRole("button", { name: "Skip for now" }).click();
+    }
+    // The last page says what was skipped, and each can still be opened from it.
+    await page.waitForURL(/\/onboarding\/ready$/);
+    expect(await page.locator('.nz-setup-list li[data-stage="next"]').count()).toBe(5);
+    await page.getByRole("link", { name: "Set up: " }).first().click();
+    await page.waitForURL(/\/onboarding\/email$/);
+    await page.goto(`${stack.consoleUrl}/onboarding/ready`);
+    await page.getByRole("button", { name: "Open Nearzero" }).click();
     await page.waitForURL(/\/acme\/dashboard\/agent$/);
     expect(await page.locator(".nz-greeting").textContent()).toContain("Maya");
   }, 60_000);
+
+  test("a form sent after the session ended goes to sign-in", async () => {
+    // Its page answers without reading the form, which once left the request waiting for ever.
+    for (const path of ["/onboarding/workspace", "/onboarding/email", "/onboarding/ready"]) {
+      const answer = await fetch(`${stack.consoleUrl}${path}`, {
+        method: "POST",
+        headers: {
+          origin: stack.consoleUrl,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({ intent: "continue", name: "Maya Lopez" }),
+        redirect: "manual",
+        signal: AbortSignal.timeout(10_000),
+      });
+      expect([path, answer.status, answer.headers.get("location")]).toEqual([
+        path,
+        302,
+        "/sign-in",
+      ]);
+    }
+  }, 40_000);
 
   let link = "";
   test("the owner invites a member and gets a link to send (email is off)", async () => {
@@ -319,20 +349,24 @@ describe("people and access, end to end", () => {
 
     // Agent policies: the dependency, and production needs the typed phrase.
     await page.goto(`${stack.consoleUrl}/acme/dashboard/settings/agent-policies`);
-    await page.getByLabel("Create and configure services").uncheck();
+    await page.getByLabel("Create and configure services", { exact: true }).uncheck();
     // Rows show the policy names without their bracketed notes (spec 21.10).
     const importFromGit = page.getByLabel(/^Import from Git/);
     expect(await importFromGit.isChecked()).toBe(false);
     await importFromGit.check();
-    expect(await page.getByLabel("Create and configure services").isChecked()).toBe(true);
-    await page.getByLabel("Change production environments").check();
+    expect(
+      await page.getByLabel("Create and configure services", { exact: true }).isChecked(),
+    ).toBe(true);
+    await page.getByLabel("Change production environments", { exact: true }).check();
     await page.getByRole("button", { name: "Save changes", exact: true }).click();
     await page.locator("#nz-agent-production-phrase-error").waitFor({ state: "visible" });
     await page.locator("#nz-agent-production-phrase").fill("ALLOW PRODUCTION AGENT ACTIONS");
     await page.getByRole("button", { name: "Save changes", exact: true }).click();
     await toast(page, "Agent policies saved");
     await page.getByText(/Saved .* by Maya Lopez/).waitFor();
-    expect(await page.getByLabel("Change production environments").isChecked()).toBe(true);
+    expect(
+      await page.getByLabel("Change production environments", { exact: true }).isChecked(),
+    ).toBe(true);
 
     // Rename: the address follows the new name, and the old one still leads here.
     await page.locator('[popovertarget="nz-workspace-menu"]').click();

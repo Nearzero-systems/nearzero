@@ -1,12 +1,16 @@
 ---
+import InfoTip from "./InfoTip.astro";
+
 /**
  * An on/off switch: a checkbox with the switch role, so it is announced as on or off and works
- * with Space like any checkbox. Styled in components.css (.nz-switch).
+ * with Space like any checkbox. What it does is behind the ⓘ beside its name (spec 50.16); a
+ * click anywhere else on the row turns it. Styled in components.css (.nz-switch).
  */
 interface Props {
   [attribute: `data-${string}`]: string | boolean | undefined;
   id: string;
   label: string;
+  /** What it does, on the ⓘ. */
   description?: string;
   checked?: boolean;
   name?: string;
@@ -15,12 +19,13 @@ interface Props {
 }
 
 const { id, label, description, checked = false, name, value, disabled, ...rest } = Astro.props;
+const tipId = description ? `${id}-tip` : undefined;
 ---
 
-<label class="nz-switch-row" for={id}>
-  <span class="min-w-0">
-    <span class="nz-switch-label">{label}</span>
-    {description && <span class="nz-switch-desc nz-dim">{description}</span>}
+<div class="nz-switch-row">
+  <span class="nz-with-tip">
+    <label class="nz-switch-label" for={id}>{label}</label>
+    {description && <InfoTip id={tipId} label={`About ${label}`} text={description} size={12} />}
   </span>
   <input
     id={id}
@@ -31,6 +36,7 @@ const { id, label, description, checked = false, name, value, disabled, ...rest 
     value={value}
     checked={checked}
     disabled={disabled}
+    aria-describedby={tipId}
     {...rest}
   />
-</label>
+</div>

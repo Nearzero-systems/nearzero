@@ -5,6 +5,7 @@ import { accessNote, invitationStatus, roleLabel } from "../../lib/access-text.t
 import type { Member, WorkspaceInvitation } from "../../lib/data/index.ts";
 import Avatar from "../ui/Avatar.astro";
 import Button from "../ui/Button.astro";
+import InfoTip from "../ui/InfoTip.astro";
 import Menu from "../ui/Menu.astro";
 import MenuItem from "../ui/MenuItem.astro";
 import StatusPill from "../ui/StatusPill.astro";
@@ -12,8 +13,8 @@ import TableWrap from "../ui/TableWrap.astro";
 import Time from "../ui/Time.astro";
 
 /**
- * Members & access → People (spec 04 4.7): the filter, Add user, the members table with access
- * notes and row menus, and the invitations table.
+ * Members & access → People (spec 04 4.7): the filter, Add user, the members table with row
+ * menus, and the invitations table. What a role reaches opens on the role itself (50.16).
  */
 interface Props {
   members: Member[];
@@ -22,9 +23,17 @@ interface Props {
   viewerRole: Role;
   /** An instance administrator on a server that can't send email sets addresses (31a G1-02). */
   canSetEmail?: boolean;
+  /** Whether the viewer may turn someone's two-factor off when their phone is gone (49.3). */
+  canResetTwoFactor?: boolean;
 }
 
-const { members, invitations, viewerRole, canSetEmail = false } = Astro.props;
+const {
+  members,
+  invitations,
+  viewerRole,
+  canSetEmail = false,
+  canResetTwoFactor = false,
+} = Astro.props;
 const now = new Date();
 
 function actionsFor(member: Member) {
@@ -39,11 +48,12 @@ function actionsFor(member: Member) {
     !member.isYou &&
     member.role !== "owner" &&
     (viewerRole === "owner" || (viewerRole === "admin" && member.role === "member"));
+  const twoFactor = canResetTwoFactor && member.twoFactor === true && changeRole;
   const remove =
     !member.isYou &&
     member.role !== "owner" &&
     (viewerRole === "owner" || (viewerRole === "admin" && member.role === "member"));
-  return { changeRole, access, email, remove };
+  return { changeRole, access, email, twoFactor, remove };
 }
 const fill = (member: Member) =>
   JSON.stringify({
@@ -79,7 +89,7 @@ const fill = (member: Member) =>
       {
         members.map((member) => {
           const actions = actionsFor(member);
-          const any = actions.changeRole || actions.access || actions.email || actions.remove;
+          const any = actions.changeRole || actions.access || actions.email || actions.twoFactor || actions.remove;
           const menuId = `nz-member-menu-${member.person.id}`;
           return (
             <tr data-people-row data-search={`${member.person.name} ${member.person.email}`.toLowerCase()}>
@@ -101,8 +111,9 @@ const fill = (member: Member) =>
                 </div>
               </td>
               <td>
-                <span class="nz-pill">{roleLabel(member.role)}</span>
-                <p class="nz-dim nz-access-note">{accessNote(member)}</p>
+                <InfoTip class="nz-access-note" text={`${accessNote(member)}.${member.twoFactor ? " Two-factor sign-in is on." : ""}`}>
+                  <span slot="trigger" class="nz-pill">{roleLabel(member.role)}</span>
+                </InfoTip>
               </td>
               <td class="nz-col-optional">
                 <Time date={member.joinedAt} now={now} class="nz-dim" />
@@ -132,6 +143,11 @@ const fill = (member: Member) =>
                       {actions.email && (
                         <MenuItem icon="edit" data-dialog-open="nz-member-email" data-dialog-fill={fill(member)}>
                           {member.emailConfirmed === false ? "Change or confirm email" : "Change email"}
+                        </MenuItem>
+                      )}
+                      {actions.twoFactor && (
+                        <MenuItem icon="shield" data-dialog-open="nz-member-2fa" data-dialog-fill={fill(member)}>
+                          Reset two-factor
                         </MenuItem>
                       )}
                       {actions.remove && (
@@ -165,13 +181,14 @@ const fill = (member: Member) =>
             <th>Email</th>
             <th>Role</th>
             <th class="nz-col-optional">Status</th>
-            <th class="nz-col-optional nz-col-actions"><span class="nz-visually-hidden">Actions</span></th>
+            <th class="nz-col-actions"><span class="nz-visually-hidden">Actions</span></th>
           </tr>
         </thead>
         <tbody>
           {invitations.map((invitation) => {
             const status = invitationStatus(invitation, now);
             const expired = status.label === "Expired";
+            const menuId = `nz-invitation-menu-${invitation.id}`;
             return (
               <tr data-people-row data-search={invitation.email.toLowerCase()}>
                 <td>
@@ -186,33 +203,45 @@ const fill = (member: Member) =>
                   </div>
                 </td>
                 <td>
-                  <span class="nz-pill">{roleLabel(invitation.role)}</span>
-                  {invitation.policies.length > 0 && (
-                    <p class="nz-dim nz-access-note">
-                      {invitation.policies.map((policy) => policy.name).join(", ")}
-                    </p>
+                  {invitation.policies.length > 0 ? (
+                    <InfoTip class="nz-access-note" text={invitation.policies.map((policy) => policy.name).join(", ")}>
+                      <span slot="trigger" class="nz-pill">{roleLabel(invitation.role)}</span>
+                    </InfoTip>
+                  ) : (
+                    <span class="nz-pill">{roleLabel(invitation.role)}</span>
                   )}
                 </td>
                 <td class="nz-col-optional">
-                  <StatusPill status={expired ? "fail" : "warn"} label={status.label} />
-                  <p class="nz-dim mt-1">{status.detail}</p>
+                  <InfoTip text={status.detail}>
+                    <StatusPill slot="trigger" status={expired ? "fail" : "warn"} label={status.label} />
+                  </InfoTip>
                 </td>
-                <td class="nz-cell-actions nz-col-optional">
-                  <div class="flex justify-end gap-1">
-                    <Button variant="outline" data-invitation-copy={invitation.id} data-invitation-email={invitation.email}>
+                <td class="nz-cell-actions">
+                  <Button
+                    variant="icon"
+                    icon="more"
+                    label={`Actions for ${invitation.email}`}
+                    popovertarget={menuId}
+                    aria-haspopup="menu"
+                    aria-expanded="false"
+                  />
+                  <Menu id={menuId} label={`Actions for ${invitation.email}`} placement="bottom-end">
+                    <MenuItem icon="copy" data-invitation-copy={invitation.id} data-invitation-email={invitation.email}>
                       Copy link
-                    </Button>
-                    <Button variant="outline" data-invitation-resend={invitation.id} data-invitation-email={invitation.email}>
+                    </MenuItem>
+                    <MenuItem icon="refresh" data-invitation-resend={invitation.id} data-invitation-email={invitation.email}>
                       {expired ? "Send again" : "Resend"}
-                    </Button>
-                    <Button
-                      variant="ghost"
+                    </MenuItem>
+                    <hr class="nz-menu-sep" />
+                    <MenuItem
+                      icon="trash"
+                      danger
                       data-dialog-open="nz-invitation-cancel"
                       data-dialog-fill={JSON.stringify({ invitationId: invitation.id, email: invitation.email })}
                     >
-                      Cancel
-                    </Button>
-                  </div>
+                      Cancel invitation
+                    </MenuItem>
+                  </Menu>
                 </td>
               </tr>
             );

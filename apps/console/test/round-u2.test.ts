@@ -200,9 +200,7 @@ describe("the Resend card in API keys (spec 32.7)", () => {
 
   test("who may change it is Members' own rule", () => {
     expect(resendCardView(email(RESEND_SAVED, { canManage: false })).canManage).toBe(false);
-    expect(RESEND_CARD.text).toBe(
-      "Sends this workspace's invitation and notification email. Get a key at",
-    );
+    expect(RESEND_CARD.text).toBe("Sends this workspace's invitation and notification email.");
     expect(RESEND_CARD.need).toBe("Optional");
   });
 });

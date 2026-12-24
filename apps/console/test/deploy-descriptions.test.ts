@@ -86,7 +86,7 @@ describe("the one-line rule in every list (spec 32.18)", () => {
     expect(focused).toContain("white-space: normal");
   });
 
-  test("the Deployments page, the service's Deployments tab and the bell use it, with the full line as the title", () => {
+  test("the Deployments page, the service's Deployments and the Agent use it, with the full line as the title; not the bell", () => {
     const component = read("components/deploys/DeployDescription.astro");
     expect(component).toContain("title={text.full}");
     expect(component).toContain('class="nz-deploy-desc-text"');
@@ -95,19 +95,14 @@ describe("the one-line rule in every list (spec 32.18)", () => {
     expect(page).toContain("<DeployDescription title={item.title}");
     expect(page).not.toContain("{item.title}\n");
     expect(read("components/deploys/DeploymentsPanel.astro")).toContain("<DeployDescription");
-    // The bell shows the message alone, like the Deployments page (spec 21.15); the commit and
-    // trigger are in the row's hover title.
+    // The bell says what happened to which service, without the commit message (spec 50.5).
     const markup = read("components/shell/Bell.astro");
-    expect(markup).toContain('<DeployDescription title={item.title} class="nz-bell-card-title" />');
-    expect(markup).toContain("title={bellRowTitle(item)}");
+    expect(markup).toContain("<strong>{item.service.name}</strong>");
+    expect(markup).not.toContain("item.title");
     // The bell redraws its rows in the browser with the same markup.
     const bell = read("client/bell.ts");
-    expect(bell).toContain('"nz-deploy-desc nz-bell-card-title"');
-    expect(bell).toContain("deployDescription(item.title, null, null)");
-    expect(bell).toContain("line.title = text.full");
-    expect(bell).toContain('"nz-deploy-desc-text"');
-    expect(bell).not.toContain('"nz-deploy-desc-meta"');
-    expect(bell).toContain("card.title = bellRowTitle(item)");
+    expect(bell).toContain('element("strong", "", item.service.name)');
+    expect(bell).not.toContain("item.title");
     expect(read("components/agent/Conversation.tsx")).toContain(
       'className="nz-deploy-desc" title={row.full}',
     );

@@ -816,7 +816,7 @@ describe("Monitoring's alert card counts only the channels the person sees (spec
     expect((await member.post(`/servers/${ids.alphaSrv}/alerts/test`, {})).body).toEqual({
       channels: 0,
       message:
-        "No notification channel subscribes to Server alerts yet. Add one in Settings → Channels.",
+        "No notification channel subscribes to Server alerts yet. Add one in Settings → Notifications.",
     });
     await channel(member, "Mine", "mia.example.com", events);
     expect((await alerts(member)).body.alerts.channels).toBe(1);

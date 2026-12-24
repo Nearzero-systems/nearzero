@@ -283,10 +283,6 @@
     white-space: nowrap;
   }
 
-  .nz-strip-desc {
-    color: var(--nz-text-dim);
-  }
-
   /* A project's Overview and Services: a 12px title in a 48px strip. */
   .nz-strip--small {
     min-height: 48px;
@@ -303,29 +299,9 @@
     padding: 20px 16px;
   }
 
-  /* Settings and Profile page titles: the system UI font in Light and Dark (spec 21.10, as
-     corrected after the first capture); Instrument Serif in Dusk. */
-  .nz-strip--settings .nz-title,
-  :root[data-theme="dusk"] .nz-strip--settings .nz-title {
-    font-family: var(--nz-font-system);
-    font-size: 16px;
-    line-height: 24px;
-    font-weight: 600;
-    letter-spacing: -0.4px;
-  }
-
-  :root[data-theme="dusk"] .nz-strip--settings .nz-title {
-    font-family: var(--nz-font-title);
-    font-size: 26px;
-    line-height: 28.6px;
-    font-weight: 400;
-    letter-spacing: -0.26px;
-  }
-
-  /* The settings menu's own heading stays Space Grotesk 16px in every theme. */
-  .nz-strip--settings .nz-title.nz-title--menu,
-  :root[data-theme="dusk"] .nz-strip--settings .nz-title.nz-title--menu {
-    font-family: var(--nz-font-grotesk);
+  /* The settings menu's own heading is 16px in every theme. */
+  .nz-title.nz-title--menu,
+  :root[data-theme="dusk"] .nz-title.nz-title--menu {
     font-size: 16px;
     line-height: 24px;
     font-weight: 600;
@@ -583,12 +559,14 @@
   }
 
   /* ---------- Theme picker: three equal parts, an icon and a word each ---------- */
-  /* Its options are icon buttons (spec 21.13): no border and no fill around the group or any
-     option. Hover brightens the colour; the chosen theme is in the blue selected colour. */
+  /* One bordered control of three parts split by hairlines (spec 50.6). Hover fills a part; the
+     chosen theme has the blue selected fill. */
   .nz-theme-picker {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    gap: 2px;
+    overflow: hidden;
+    border: 1px solid var(--nz-line);
+    border-radius: 6px;
   }
 
   .nz-theme-option {
@@ -597,12 +575,18 @@
     align-items: center;
     justify-content: center;
     gap: 4px;
-    height: 24px;
-    border-radius: 6px;
+    height: 26px;
     color: var(--nz-text-dim);
     font-size: 11px;
     line-height: 14px;
     cursor: pointer;
+    transition:
+      background-color 0.12s ease,
+      color 0.12s ease;
+  }
+
+  .nz-theme-option + .nz-theme-option {
+    border-left: 1px solid var(--nz-line);
   }
 
   .nz-theme-option svg {
@@ -620,17 +604,19 @@
   }
 
   .nz-theme-option:hover {
+    background: var(--nz-hover);
     color: var(--nz-text);
   }
 
   .nz-theme-option:has(input:checked) {
+    background: var(--nz-active-fill);
     color: var(--nz-active-text);
     font-weight: 500;
   }
 
   .nz-theme-option:has(input:focus-visible:not([data-quiet-focus])) {
     outline: 2px solid var(--nz-focus-ring);
-    outline-offset: 1px;
+    outline-offset: -2px;
   }
 
   /* ---------- User menu: as wide as the sidebar's items, opening upward ---------- */
@@ -877,7 +863,7 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    padding: 8px 16px;
+    padding: 8px;
     overflow-y: auto;
   }
 

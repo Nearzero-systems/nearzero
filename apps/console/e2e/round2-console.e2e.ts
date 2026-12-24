@@ -119,7 +119,7 @@ async function lastTurnDone(page: Page): Promise<void> {
 
 beforeAll(async () => {
   const dev = process.env.E2E_CONSOLE === "dev";
-  if (!dev) await $`bun run build`.cwd(CONSOLE_ROOT).quiet();
+  if (!dev && process.env.E2E_SKIP_BUILD !== "1") await $`bun run build`.cwd(CONSOLE_ROOT).quiet();
   agent = await startAgentStack({ console: dev ? "dev" : "built", label: "r2" });
   base = agent.stack.consoleUrl;
   ws = agent.workspace;
@@ -543,13 +543,17 @@ describe("the shell", () => {
     // Opening the panel shows both, in the order of the times they show.
     await page.clock.fastForward(16_000);
     await page.locator("[data-bell-button]").click();
-    const titles = page.locator("[data-bell-deployments] .nz-bell-card-title");
+    const lines = page.locator("[data-bell-deployments] .nz-bell-text");
     await page.waitForFunction(
-      () => document.querySelectorAll("[data-bell-deployments] .nz-bell-card").length >= 2,
+      () => document.querySelectorAll("[data-bell-deployments] .nz-bell-row").length >= 2,
       null,
       { timeout: 20_000 },
     );
-    expect((await titles.allTextContents()).slice(0, 2)).toEqual(["Long build", "Broken build"]);
+    const said = (await lines.allTextContents()).map((text) => text.replace(/\s+/g, " ").trim());
+    expect(said.slice(0, 2)).toEqual([
+      `${service.name} deploy was cancelled`,
+      `${service.name} failed to deploy`,
+    ]);
     const times = await page.$$eval("[data-bell-deployments] time", (items) =>
       items.map((item) => new Date((item as HTMLTimeElement).dateTime).getTime()),
     );

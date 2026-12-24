@@ -95,7 +95,7 @@ nz_apt_conf() {
   local tmp item
   tmp=$(mktemp /etc/apt/.nearzero-security-updates.XXXXXX)
   {
-    printf '%s\n' "// Written by Nearzero: automatic security updates (spec 46). Turn them on or off on the"
+    printf '%s\n' "// Written by Nearzero: automatic security updates. Turn them on or off on the"
     printf '%s\n' "// server's Security tab in Nearzero, which writes this file again. The server never"
     printf '%s\n' "// restarts by itself and Docker is never updated, so apps keep running."
     # A server can have every daily job of apt's switched off here.
@@ -282,7 +282,7 @@ nz_dnf_write() {
   tmp=$(mktemp "$NZ_DNF_SCRIPT.XXXXXX")
   sed -e "s|@KEEP@|$NZ_DNF_KEEP|" -e "s|@RELEASE@|$nz_dnf_release|" >"$tmp" <<'NZ_EOF'
 #!/bin/bash
-# Written by Nearzero (spec 46): installs the updates this system marks as security fixes, leaving
+# Written by Nearzero: installs the updates this system marks as security fixes, leaving
 # Docker alone and never restarting the server, so apps keep running. Run every day by
 # nearzero-security-updates.timer, and by Update now in Nearzero.
 set -uo pipefail

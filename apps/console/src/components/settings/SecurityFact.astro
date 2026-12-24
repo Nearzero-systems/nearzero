@@ -1,0 +1,22 @@
+---
+/**
+ * One line of Settings → Sign-in & security (spec 49.2): what it is, how it stands, and at the
+ * right the button that changes it. Details open on the status itself (`InfoTip` with a
+ * `trigger`, spec 50.16), so a line stays one line. Inside a <dl class="nz-sec-facts">.
+ */
+interface Props {
+  label: string;
+}
+
+const { label } = Astro.props;
+const hasAction = Astro.slots.has("action");
+const action = hasAction ? (await Astro.slots.render("action")).trim() : "";
+---
+
+<div class="nz-sec-fact">
+  <dt>{label}</dt>
+  <dd>
+    <span class="nz-sec-value"><slot /></span>
+    {action && <span class="nz-sec-action" set:html={action} />}
+  </dd>
+</div>

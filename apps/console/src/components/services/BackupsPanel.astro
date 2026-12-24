@@ -8,7 +8,7 @@ import {
 import { isApiError } from "../../lib/api-error.ts";
 import { pillOfRun } from "../../lib/backups.ts";
 import { type BackupsPanelView, consoleData, type ServiceDetail } from "../../lib/data/index.ts";
-import { settingsPath } from "../../lib/routes.ts";
+import { servicePath, settingsPath } from "../../lib/routes.ts";
 import { fullDate, relativeTime } from "../../lib/time.ts";
 import RestoreDialog from "../backups/RestoreDialog.astro";
 import RunLogDialog from "../backups/RunLogDialog.astro";
@@ -16,6 +16,7 @@ import ScheduleDialog from "../backups/ScheduleDialog.astro";
 import Button from "../ui/Button.astro";
 import Dialog from "../ui/Dialog.astro";
 import FormError from "../ui/FormError.astro";
+import InfoTip from "../ui/InfoTip.astro";
 import Menu from "../ui/Menu.astro";
 import MenuItem from "../ui/MenuItem.astro";
 import StatusPill from "../ui/StatusPill.astro";
@@ -27,6 +28,10 @@ import TableWrap from "../ui/TableWrap.astro";
  * Edit, Delete, the volumes found for volume backups, and Restore. client/backups.ts drives the
  * dialogs and the live rows. A shared volume's schedule whose person left says it stopped, with
  * Take over for people who may take it over (spec 32.28f).
+ *
+ * With no schedules, one message says the one thing to do next (spec 50.11): choose where backups
+ * go, mount a volume, or add the first backup. Restore and Add backup sit in the head once there
+ * are schedules, never as buttons that can't be pressed.
  */
 interface Props {
   service: ServiceDetail;
@@ -47,26 +52,16 @@ try {
 const volumeKinds = ["application", "compose", "redis"];
 const database = panel ? panel.kind === "database" : !volumeKinds.includes(service.kind);
 const title = database ? "Scheduled backups" : "Volume backups";
-// The original's sentences (spec 21.10): what a run does, and the empty box's line.
-const subject =
+const what =
   service.kind === "application"
-    ? "this app's"
+    ? "this app"
     : service.kind === "compose"
-      ? "this compose service's"
-      : "this database's";
+      ? "this Compose service"
+      : "this database";
 const databaseName =
   typeof service.settings.databaseName === "string" && service.settings.databaseName
     ? service.settings.databaseName
     : (DATABASE_DEFAULTS[service.kind as DatabaseKind]?.databaseName ?? service.name);
-const emptyText = database
-  ? "No backups are scheduled for this database yet."
-  : `No volume backups are scheduled for ${
-      service.kind === "application"
-        ? "this app"
-        : service.kind === "compose"
-          ? "this compose service"
-          : "this database"
-    } yet.`;
 const headingId = `nz-backups-${service.id}`;
 const now = new Date();
 const volumeCount = panel?.volumes?.volumes.length ?? 0;
@@ -89,31 +84,77 @@ const scheduleFill = (schedule: BackupsPanelView["schedules"][number]) =>
 const showAddLink =
   panel?.notice?.action === "add-destination" ||
   (panel?.notice?.action === "ask-admin" && canManageDestinations);
+const scheduled = (panel?.schedules.length ?? 0) > 0;
+const noVolumes = Boolean(panel && !database && volumeCount === 0);
+
+/** With no schedules: what is missing, in the order it has to be done. */
+interface NextStep {
+  title: string;
+  text: string;
+  button?: { label: string; href?: string };
+}
+const next: NextStep | null =
+  !panel || scheduled
+    ? null
+    : panel.notice?.action === "ask-permission"
+      ? { title: "You can't add backups", text: panel.notice.text }
+      : panel.notice
+        ? {
+            title: "Choose where backups go",
+            text: showAddLink
+              ? "Add S3 compatible storage, like Amazon S3 or Cloudflare R2."
+              : BACKUP_MESSAGES.askAdmin,
+            ...(showAddLink
+              ? { button: { label: "Add a destination", href: settingsPath(workspace, "backups") } }
+              : {}),
+          }
+        : noVolumes
+          ? service.kind === "compose"
+            ? {
+                title: "No volumes to back up",
+                text: "Add a named volume to the Compose file and deploy it.",
+              }
+            : {
+                title: "No volumes to back up",
+                text: "Add a volume on the Advanced tab first.",
+                button: {
+                  label: "Open Advanced",
+                  href: servicePath(
+                    workspace,
+                    service.projectId,
+                    service.environmentId,
+                    service.id,
+                    "advanced",
+                  ),
+                },
+              }
+          : {
+              title: "No backups scheduled yet",
+              text: `Pick how often ${what} is backed up.`,
+              ...(canAdd ? { button: { label: "Add backup" } } : {}),
+            };
 ---
 
 <section
-  class="nz-backups nz-backups-panel"
+  class="nz-card nz-backups-panel"
   aria-labelledby={headingId}
   data-backups-panel
   data-live={panel ? "" : undefined}
   data-service-id={service.id}
   data-service-name={service.name}
 >
-  <div class="nz-backups-head">
-    <div class="min-w-0">
-      <h2 class="nz-backups-title" id={headingId}>{title}</h2>
-      <p class="nz-backups-desc">
-        {database ? (
-          <>
-            Each run dumps <code class="nz-code">{databaseName}</code>, compresses it and uploads it to the destination.
-            Times are in the server's time zone.
-          </>
-        ) : (
-          `Each run copies one of ${subject} volumes into a .tar file and uploads it to the destination. Times are in the server's time zone.`
-        )}
-      </p>
+  <div class="nz-panel-head">
+    <div class="nz-panel-about nz-with-tip">
+      <h2 class="nz-panel-title" id={headingId}>{title}</h2>
+      <InfoTip
+        label={`About ${title.toLowerCase()}`}
+        size={12}
+        text={database
+          ? `Each backup saves the database ${databaseName} to your storage. Times are in the server's time zone.`
+          : "Each backup saves a copy of one volume to your storage. Times are in the server's time zone."}
+      />
     </div>
-    <div class="nz-backups-actions">
+    <div class="nz-panel-tools">
       {
         panel?.can.restore && panel.destinations.length > 0 && (
           <Button variant="outline" data-restore-open>
@@ -122,8 +163,8 @@ const showAddLink =
         )
       }
       {
-        panel?.can.manage && (
-          <Button variant="outline" data-schedule-open="add" disabled={!canAdd}>
+        scheduled && canAdd && (
+          <Button variant="outline" data-schedule-open="add">
             Add backup
           </Button>
         )
@@ -137,26 +178,41 @@ const showAddLink =
         {failure ?? "You can't manage this service's backups."}
       </p>
     ) : (
-      <div class="nz-stack nz-backups-body">
-        {panel.notice && (
-          <p class="nz-inline-note" data-backups-notice={panel.notice.action}>
-            {showAddLink ? (
-              <>
-                {BACKUP_MESSAGES.noDestination}.{" "}
-                <a class="nz-text-link" href={settingsPath(workspace, "backups")}>
-                  Add a backup destination
-                </a>
-              </>
-            ) : panel.notice.action === "ask-admin" ? (
-              `${BACKUP_MESSAGES.noDestination}. ${BACKUP_MESSAGES.askAdmin}`
+      <>
+        {next && (
+          <div class="nz-panel-empty" data-backups-notice={panel.notice?.action}>
+            <div class="nz-panel-about">
+              <p class="nz-panel-empty-title">{next.title}</p>
+              <p class="nz-dim">{next.text}</p>
+            </div>
+            {next.button?.href ? (
+              <Button variant="primary" href={next.button.href}>
+                {next.button.label}
+              </Button>
             ) : (
-              panel.notice.text
+              next.button && (
+                <Button variant="primary" data-schedule-open="add">
+                  {next.button.label}
+                </Button>
+              )
+            )}
+          </div>
+        )}
+        {scheduled && panel.notice && (
+          <p class="nz-inline-note nz-backups-note" data-backups-notice={panel.notice.action}>
+            {panel.notice.action === "ask-permission" ? panel.notice.text : `${BACKUP_MESSAGES.noDestination}. `}
+            {showAddLink ? (
+              <a class="nz-text-link" href={settingsPath(workspace, "backups")}>
+                Add a backup destination
+              </a>
+            ) : (
+              panel.notice.action !== "ask-permission" && BACKUP_MESSAGES.askAdmin
             )}
           </p>
         )}
 
         {!database && panel.volumes && volumeCount > 0 && (
-          <div class="nz-stack-sm" data-backups-volumes>
+          <div class="nz-stack-sm nz-backups-part" data-backups-volumes>
             <p class="font-medium">
               {volumeCount === 1 ? "Found 1 volume" : `Found ${volumeCount} volumes`}
             </p>
@@ -184,7 +240,7 @@ const showAddLink =
         )}
 
         {!database && (panel.volumes?.excluded?.length ?? 0) > 0 && (
-          <div class="nz-stack-sm" data-backups-excluded>
+          <div class="nz-stack-sm nz-backups-part" data-backups-excluded>
             <p class="font-medium">Not offered</p>
             <ul class="nz-var-list">
               {(panel.volumes?.excluded ?? []).map((volume) => (
@@ -197,12 +253,9 @@ const showAddLink =
           </div>
         )}
 
-        {panel.schedules.length === 0 ? (
-          <div class="nz-backups-empty">
-            <p>{emptyText}</p>
-            {!database && volumeCount === 0 && panel.volumes?.note && <p class="nz-dim">{panel.volumes.note}</p>}
-          </div>
-        ) : (
+        {noVolumes && !panel.notice && panel.volumes?.note && <p class="nz-dim nz-backups-part">{panel.volumes.note}</p>}
+
+        {scheduled && (
           <TableWrap label={title}>
             <thead>
               <tr>
@@ -331,7 +384,7 @@ const showAddLink =
         )}
 
         {panel.recentRestores.length > 0 && (
-          <div class="nz-stack-sm">
+          <div class="nz-stack-sm nz-backups-part">
             <p class="font-medium">Recent restores</p>
             <ul class="nz-var-list">
               {panel.recentRestores.map((run) => (
@@ -349,7 +402,7 @@ const showAddLink =
             </ul>
           </div>
         )}
-      </div>
+      </>
     )
   }
 

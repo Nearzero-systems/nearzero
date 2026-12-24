@@ -1,0 +1,23 @@
+---
+import InfoTip from "./InfoTip.astro";
+
+/**
+ * A field's label with its hint behind an ⓘ beside it (spec 50.16), for controls that `Field`
+ * doesn't draw. `hintId` is the bubble's id, for the control's aria-describedby. Without `for`
+ * the label names a group of things rather than one control.
+ */
+interface Props {
+  label: string;
+  hint: string;
+  for?: string;
+  hintId?: string;
+  class?: string;
+}
+
+const { label, hint, for: control, hintId, class: className } = Astro.props;
+---
+
+<span class:list={["nz-with-tip nz-label-line", className]}>
+  {control ? <label for={control} class="nz-label">{label}</label> : <span class="nz-label">{label}</span>}
+  <InfoTip id={hintId} label={`About ${label}`} text={hint} size={12} />
+</span>

@@ -47,7 +47,7 @@ const databaseHint =
     : "Which database to dump.";
 ---
 
-<Dialog id="nz-schedule" title="Add backup" description={database ? "A scheduled dump of this database." : "A scheduled copy of one of this service's volumes."}>
+<Dialog id="nz-schedule" title="Add backup" info={database ? "A scheduled dump of this database." : "A scheduled copy of one of this service's volumes."}>
   <form
     method="post"
     class="nz-form"

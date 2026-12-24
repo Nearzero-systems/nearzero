@@ -188,6 +188,10 @@ export default defineConfig({
   // The console prefetches on hover, press and focus itself, with the rules of spec 21.7.
   prefetch: false,
   devToolbar: { enabled: false },
+  // The console checks where a change comes from itself, with the rule the API and the terminals
+  // use (src/middleware.ts, src/lib/origin-check.ts). Astro's own check has no exceptions, and an
+  // identity provider's SAML answer is a form posted from another site (spec 49.4).
+  security: { checkOrigin: false },
   // React only for the highly interactive parts: the Agent chat (spec 25, D5).
   integrations: [
     developmentPages(),

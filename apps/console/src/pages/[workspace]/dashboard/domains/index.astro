@@ -97,7 +97,7 @@ const servers = targets.map((target) => ({
       </>
     ) : (
       <div class="nz-fill" data-domains-page data-base={base}>
-        <PageHead title={page.title} description={page.description} class="nz-domains-head">
+        <PageHead title={page.title} info={page.description} class="nz-domains-head">
             <Button variant="primary" data-wizard-open>Add domain</Button>
             {(canZones || canCertificates || consoleDomain) && (
               <>
@@ -135,10 +135,9 @@ const servers = targets.map((target) => ({
         <div class="nz-body nz-domains-body">
         {page.noDomain && (
           <section class="nz-callout" aria-labelledby="nz-no-domain-title">
-            <h2 class="nz-eyebrow" id="nz-no-domain-title">No domain yet</h2>
+            <h2 class="nz-panel-title" id="nz-no-domain-title">No domain yet</h2>
             <p class="nz-callout-text">
-              Add a hostname you own, like <code>app.example.com</code>, and point it at this server. Nearzero checks DNS
-              and gets a free HTTPS certificate. Or connect a whole DNS zone and every app gets a hostname automatically.
+              Add a hostname you own, or connect a DNS zone and every app gets one automatically.
             </p>
             <div class="nz-callout-actions">
               <Button variant="primary" data-wizard-open>Add domain</Button>
@@ -160,6 +159,7 @@ const servers = targets.map((target) => ({
               counts={counts}
               keptView={keptView}
               card={card}
+              told={page.noDomain}
             />
           )}
           {tab === "dns-zones" && zones && <ZonesTab zones={zones} canManage={canZones} />}

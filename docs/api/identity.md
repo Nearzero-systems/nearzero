@@ -152,17 +152,22 @@ Errors: "Enter your first name." (a name can't be cleared), "Current password is
 
 `qrSvg` is a complete SVG document drawn on the server (no browser crypto or QR library needed on plain HTTP). Errors: "Current password is incorrect" (`fields.password`), "That code is not valid. Try again.", 409 "Two-factor sign-in is already on. …".
 
-## Onboarding (spec 4.3)
+## The guided setup (spec 4.3, 49.9)
+
+An owner's steps, in order: `workspace`, `email`, `invite`, `agent`, `protect`, `address`, `ready`. An invited member has one, `name`. The step is kept on the account, so it goes on where it stopped.
 
 | Endpoint | Request | Response |
 | --- | --- | --- |
-| `GET /onboarding` | | `{ step, suggestedWorkspaceName, addressStep }` (`"<First>'s workspace"` when a real first name is known; `addressStep` is true for an instance administrator while the console has no hostname of its own and no https:// address from the install, spec 45.2) |
-| `POST /onboarding/workspace` | `{ name, workspaceName }` (owner step 1; `name` is the full name) | `{ workspace: { id, name, slug }, onboarding }`; names the workspace and gives it a matching slug |
-| `POST /onboarding/invitations` | `{ emails }`: a string split on commas, semicolons and new lines, or a list; up to 10 | `{ results: [{ email, emailed, message?, link? }], onboarding }`; finishes onboarding |
-| `POST /onboarding/skip-invitations` | | `{ onboarding }`; finishes onboarding |
-| `POST /onboarding/name` | `{ name }` (invited member) | `{ onboarding }`; finishes onboarding |
+| `GET /onboarding` | | `{ step, steps, suggestedWorkspaceName, done }`. `step` is null once it has ended. `steps` are the ones this server has: no `email` when it already has email settings, `address` only for an instance administrator while the console has no hostname of its own and no https:// address from the install. `suggestedWorkspaceName` is `"<First>'s workspace"` when a real first name is known. `done` is `{ email, team, agent, twoFactor, address }` for an owner past the first step, else null. |
+| `POST /onboarding/workspace` | `{ name, workspaceName }` (`name` is the full name) | `{ workspace: { id, name, slug }, onboarding }`; names the workspace and gives it a matching slug. Can be sent again until the setup ends. |
+| `POST /onboarding/invitations` | `{ emails }`: a string split on commas, semicolons and new lines, or a list; up to 10 | `{ results: [{ email, emailed, message?, link? }], onboarding }`; goes to the next step |
+| `POST /onboarding/continue` | `{ step }`: the one done with, or skipped | `{ onboarding }`; goes to the step after it. For a step already passed, nothing moves. |
+| `POST /onboarding/finish` | | `{ onboarding }`; ends the setup, from any step after `workspace` |
+| `POST /onboarding/name` | `{ name }` (invited member) | `{ onboarding }`; ends it |
 
-Errors: "Enter your name.", "Enter a workspace name.", `"x@" is not a valid email address. Fix it or remove it.` (blocks only this step), "Invite up to 10 people here. …", 409 when the step isn't the current one.
+What the other steps save goes to its usual endpoint: `PUT /workspace/email`, `PUT /workspace/model-providers/{provider}`, `POST /me/two-factor/…` and `PUT /about/address`.
+
+Errors: "Enter your name.", "Enter a workspace name.", `"x@" is not a valid email address. Fix it or remove it.` (blocks only this step), "Invite up to 10 people here. …", 409 for a step that hasn't been reached.
 
 ## Workspaces (spec 4.4, 22.2)
 

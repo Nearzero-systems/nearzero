@@ -24,7 +24,7 @@ The console has one look in three themes. It must be rebuilt so that someone who
 | No flash | The theme is applied before the first paint of every page, including pages swapped in by in-app navigation. |
 | Public pages | Sign-in, registration, invitation, password and onboarding pages use the same theme as the dashboard: this browser's saved choice, else Light. The theme never changes between signing in, onboarding and the dashboard (owner's decision, 2026-11-27). |
 | Layering | Dusk is built on Dark: every page that renders correctly in Dark must render correctly in Dusk, and Dusk only refines it. Terminals, charts and code editors treat Dark and Dusk as dark. |
-| Fonts | Fonts used only by Dusk (serif and mono, see 21.4) load only when Dusk is active. |
+| Fonts | Fonts used only by Dusk (Geist and Geist Mono, see 21.4) load only when Dusk is active. |
 
 **Acceptance**
 - A new browser opens the dashboard in Light with no flash of another theme.
@@ -79,16 +79,16 @@ Accent and Dusk-only tokens (the accent row values are Dusk's; Light and Dark di
 | Interface text | Geist (variable), falling back to the system UI stack | Geist, antialiased |
 | Code, terminals, logs | System monospace | Geist Mono (variable) |
 | Small print: sidebar section labels, uppercase eyebrows (DOMAIN, STATUS), session times, composer hint, live timers | Interface font | Geist Mono 11px; uppercase labels tracked 0.08 to 0.1em, sidebar labels in `text-faint` |
-| Page titles | Interface font, bold | Instrument Serif regular, 26px, weight 400, tracking -0.01em, line height 1.1 |
+| Page titles | The landing's headline font (50.17), Bricolage Grotesque 600, 16px | The same font, 22px, tracking -0.03em, line height 1.3 |
 | Agent greeting (empty chat) | Interface font, two lines | The landing's headline type (spec 40): Bricolage Grotesque 600, fluid 30px to 46px, line height 1, tracking -0.045em, centered; the second line in `accent-soft`, upright |
 
-Rule: serif only for big headlines. Body and small text stay in Geist.
+Rule: the headline font is for titles only. Body and small text stay in Geist.
 
 ## 21.5 Components
 
 **Buttons**
 - All: 12px text, 4px by 8px padding, 6px corners, pointer cursor, 1px border.
-- Primary in Light: `primary` fill with white text; Dark: near-white fill with dark text.
+- Since 2026-12-24 one button is used in every theme and on the website: see 21.16, which replaces the three lines below where they differ.
 - Primary in Dusk is a **pixel button**: a vertical gradient from #6b8dff to #3d63e6, overlaid with a 3px grid of fine dots (0.75px white dots at 16%), a 1px #2c46a6 border, a 1px white highlight at 22% along the inside top, white text. Hover shifts the gradient lighter (#7b9bff to #4f74f0).
 - Pixel glow (Dusk only): while the pointer is over a primary or outlined button, the dots within 30px of the pointer light up; a click sends a ripple out from the click point over 650ms. The glow is drawn as an overlay above the button and never changes the button's own markup. It also works on buttons inside open dialogs. It is off when the person asks for reduced motion and does no work when nothing is hovered.
 - Outlined (ghost) buttons in Dusk: border white at 18%, fill white at 4% with a faint blue dot texture; the border warms to blue on hover.
@@ -240,12 +240,12 @@ Principle 3 (compact controls) applies everywhere. Where 21.10's visual referenc
 A side-by-side capture of every 0.1.79 page against 1.0 showed where the sections above describe the look wrongly or loosely. **The look to rebuild is the 0.1.79 console as captured in the visual reference set** (screenshots of every page in Light, Dark and Dusk at 1440×900 and 390×844, with a page-by-page difference list and measured values). Where this section or the reference set disagrees with 21.1 to 21.9, they win. The main corrections:
 
 - **Surfaces**: the content area, sidebars, project menu, settings menu and title strips are opaque (Light #ffffff, Dark #0a0a0c, Dusk #08080b). No page grid shows in the dashboard in any theme; in Dusk the stars show only on the Agent home and through the header (#0c0b11 at 92% with a 12px blur and a white 12% bottom hairline). Cards in Dusk are #0c0b11; footer and code strips #111017 (Dark #141416).
-- **Fonts**: Light and Dark use the system UI stack for interface text, **Space Grotesk** for the brand, list, service and settings titles, the Agent greeting and the "Account" heading, and **IBM Plex Mono** for code, keys, container names, URLs and app names (all self-hosted). Dusk uses Geist, Geist Mono and Instrument Serif page titles as in 21.4, Bricolage Grotesque for the Agent greeting (spec 40), but service names stay Space Grotesk 600 14px.
-- **Page structure**: list and settings pages are hairline-separated strips: a 42px title strip (service pages 48px; settings 65px with a 16px Space Grotesk title), a full-width toolbar strip whose search field grows to fill the row (no magnifier) with filters on the right, and a footer pinned to the bottom with "N total" and Previous/Next.
+- **Fonts**: Light and Dark use the system UI stack for interface text, **Space Grotesk** for the brand word, **Bricolage Grotesque** for every title (50.17), and **IBM Plex Mono** for code, keys, container names, URLs and app names (all self-hosted). Dusk uses Geist and Geist Mono as in 21.4, with the same titles and brand word.
+- **Page structure**: list and settings pages are hairline-separated strips: a 42px title strip (service pages 48px; settings 65px with a 16px title), a full-width toolbar strip whose search field grows to fill the row (no magnifier) with filters on the right, and a footer pinned to the bottom with "N total" and Previous/Next.
 - **Sidebar**: 272px, items 28px tall with 6px gaps, 12px/20px weight 400 (active 500), icon 16px with 12px before the label; no Documentation or Support links (they stay in the user menu), no top toggle, no separators; collapses with a 20px round button on its right edge. User button: 28px rounded-square avatar with initials, name, email, chevron.
 - **Project pages**: a 52px icon rail and a 272px project menu with only **Overview** and **Services** (the shared Variables page opens from a service's Variables tab, "Edit shared"). The Compose page and the new-application page show the rail only.
 - **Components**: buttons are text only (no leading icons); outlined buttons have a transparent fill and a #eceef3 border; table row actions are plain grey text buttons; a few secondary actions are filled grey and Compose Stop is filled red. Fields are grey-filled (#f7f7f8) in forms. Table headers are filled #f7f7f8, 32px, with an "Actions" header. Members & access uses underline tabs with counts. Empty states are plain centred text (no icon tile, no dashed box). Avatars are rounded squares, never blue circles. Uppercase labels are 12px weight 500 with 0.6px tracking.
-- **Times**: tables and service pages show calendar times ("Today, 8:23 PM"); the bell shows full dates; Projects cards and SSH keys show relative times.
+- **Times**: tables and service pages show calendar times ("Today, 8:23 PM"); the bell shows how long ago (50.5); Projects cards and SSH keys show relative times.
 - **Wording**: 1.0 uses the original's words where this spec had renamed them: Organization(s) in the switcher and its dialogs, "Traefik" for the router files page, "Error" on deployment pills, "Create Server", "Add Notification", "External port", "Scheduled backups", "Restore…", "Open Terminal" on database pages, "My Account" heading, "Create" on dialog submits, and the original's database type names (Postgres, Mysql, Mongo, Mariadb, LibSQL).
 - **Phone**: header with menu button and full crumbs (no brand, no truncation); the navigation sheet is 232px, has no header or close button and no Documentation/Support, and blurs (not darkens) the page; service pages show project tabs, then the back strip, the service tabs, then the action row; the Agent home has a 34px row with icon-only history and new-session buttons, a left-aligned greeting with the box under it and the starters below; phone tables drop less important columns instead of scrolling.
 - **Features 1.0 adds stay, drawn in the original's style** (owner's decision, 2026-11-26): the app Logs and Advanced (ports and mounts) tabs; the database Logs tab; Deployments, Domains and Delete sections on the Compose page; service and server tasks with a "Runs on" column on Tasks; host, monitoring and alert cards on About Nearzero; image and data-volume rows on database Settings; Router files editing. Visual comparisons treat these as intended, not as differences.
@@ -303,7 +303,7 @@ The owner asked for the console to match the website's new look: pure black behi
 
 **Icon buttons have no box, in every theme.**
 - A button that shows only an icon, or an icon with a short word such as "Copy", has no border and no fill, at rest, on hover and while its menu is open. Hover only brightens the icon from grey to the text color; the 26px button keeps the hit area.
-- This covers the menu and sidebar toggles, the bell, the theme picker's options (the chosen one shows blue text, with no frame), the close buttons of dialogs and drawers, back arrows, row action icons, copy and reveal buttons, refresh icons and the Agent's "+".
+- This covers the menu and sidebar toggles, the bell, the theme picker's options (one bordered control, 50.6), the close buttons of dialogs and drawers, back arrows, row action icons, copy and reveal buttons, refresh icons and the Agent's "+".
 - Marking an icon button as outlined no longer draws a box, and the Dusk pixel glow never lights an icon button.
 - Labelled buttons (primary, secondary, outlined or ghost with text), fields, search boxes, selects, segmented controls, tabs, filter chips, avatars and status pills keep their boxes.
 - Light keeps its backgrounds; this is the only rule here that changes it.
@@ -315,11 +315,11 @@ The owner asked for the console to match the website's new look: pure black behi
 
 ## 21.14 Less on screen: details behind an ⓘ (owner's decision, 2026-12-14)
 
-The owner found Analytics, Deployments, Domains and a service's Overview too crowded for an ordinary user, especially on a phone, and had to scroll far to reach the requests themselves. The rule: each list shows what most people need to tell its rows apart, and the rest of a row is one tap or hover away behind an ⓘ. Where 13, 32.18, 32.33, 37.1 or other sections disagree with this one, this section wins.
+The owner found Analytics, Deployments, Domains and a service's Overview too crowded for an ordinary user, especially on a phone, and had to scroll far to reach the requests themselves. The rule: each list shows what most people need to tell its rows apart, and the rest of a row is one tap or hover away behind an ⓘ. Where 13, 32.18, 32.33, 37.1 or other sections disagree with this one, this section wins. Since 2026-12-24 the same holds for explanations on every page, card, dialog and field (50.16).
 
 **The ⓘ button.**
 - A bare 12px or 14px info icon in grey, with a 24px hit area and no box (21.13). Hover brightens it to the text color.
-- With a mouse, hovering it opens a small bubble after a moment; moving into the bubble keeps it open, so its text can be selected. Keyboard focus opens it too.
+- With a mouse, hovering it opens a small bubble after a moment; moving into the bubble keeps it open, so its text can be selected. Moving to it with Tab opens it too; focus that an opening dialog puts on it doesn't, so a bubble never covers the form that just opened.
 - A click or tap pins it open, and a second click, a click elsewhere, Escape or leaving the page closes it. On touch screens a tap is the only way to open it.
 - The bubble is 12px text on the raised color, with a strong line, 6px corners and a shadow, at most 20rem wide and always 8px inside the window. It sits under the icon, or above it when there is no room below, and follows the icon while the page scrolls.
 - A list's bubble is a two-column list of labels in grey and values. Labels with no value are left out.
@@ -379,7 +379,7 @@ The owner found a service page on a phone hard to use: the service's buttons sat
 - On the canvas, a domain card whose server's address isn't known says "pointing to the server's public IPv4 address" in plain words, not as code.
 
 **Notifications.**
-- The bell's panel is the title and Channels over a hairline, then rows with no boxes: each deployment is two lines, the service with its project and the status in colored text, then the message alone and when it finished ("Today, 8:55 PM"). The environment, short commit and how it started are the row's hover title; the full date is the time's. The unread dot sits in the row's left margin. An invitation keeps "Role: …" and "Expires: …", its time in the same short form.
+- The bell's panel is the title and a button to Settings → Notifications over a hairline, then rows with no boxes: each deployment is one line, an icon, what happened and how long ago (50.5). The full date is the time's hover title. The unread dot sits in the row's left margin. An invitation keeps "Role: …" and "Expires: …", its time in the same short form.
 
 **Not built yet.**
 - A page whose control-plane side isn't built yet is shown by a development server only, so it can be worked on; a production build leaves it out and its address answers "Page not found" (`lib/unfinished.ts`). Nothing is held back now. Infrastructure → Firewall was until its rules reached the routers in 1.4.3 (37.2, 37.3), and an app's pull request previews until their backend arrived in 1.4.5 (33.1).
@@ -388,3 +388,15 @@ The owner found a service page on a phone hard to use: the service's buttons sat
 - At 375px, on every page with a title row, every visible button in that row is on the same line as the title.
 - At 375px, a service page shows exactly one row of tabs.
 - In Dark and Dusk, every chosen tab or segment has a white fill and black text.
+
+## 21.16 One button everywhere (owner's decision, 2026-12-24)
+
+The owner saw the console's Sign in button beside the website's Install button and asked for one button style in every place. The website's pixel button is the one. Where 21.5, 21.10, 21.11 or 21.13 disagree with this section, this section wins.
+
+- **Primary**, in Light, Dark and Dusk alike: a vertical shade from #6b8dff to #3e64e6, white dots at 16% every 3px, a 1px #2c46a6 edge and a 1px white line at 22% along the inside top, white text. Hover is #7b9bff to #4f74f0. The line is part of the fill, so there is still no shadow.
+- **Outlined**: transparent with its hairline edge and the same dots, very faint: blue at 13% in Light, white at 8% in Dark and Dusk. The edge turns blue under the pointer.
+- **Half strength, grey and red** buttons keep their colors and gain the dots.
+- **The glow** under the pointer and the ripple on a click (21.5) run in every theme. They stay off when the person asks for reduced motion.
+- **Icon buttons** keep no edge, no fill and no dots (21.13). Text buttons in rows and menus stay plain.
+- Sizes, fonts and spacing don't change.
+- The website uses its `PixelButton` for every button, the docs, guides and compare pages included.

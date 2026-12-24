@@ -7,6 +7,7 @@ import Dialog from "../../../../components/ui/Dialog.astro";
 import Field from "../../../../components/ui/Field.astro";
 import FormError from "../../../../components/ui/FormError.astro";
 import Icon from "../../../../components/ui/Icon.astro";
+import InfoTip from "../../../../components/ui/InfoTip.astro";
 import StatusPill from "../../../../components/ui/StatusPill.astro";
 import UrlRow from "../../../../components/ui/UrlRow.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
@@ -47,7 +48,7 @@ const aboutPath = settingsPath(ctx.workspace.slug, "about");
 const watch = canConfigure && (view?.state === "dns" || view?.state === "https_pending");
 ---
 
-<SettingsLayout ctx={ctx} current="domain">
+<SettingsLayout ctx={ctx} current="domain" info="Where people open this console, with HTTPS, and the domain apps get their automatic hostnames under.">
   {
     !visible ? (
       <NoAccess workspace={ctx.workspace.slug} reason="Only Nearzero administrators can set up the console's domain." />
@@ -55,10 +56,6 @@ const watch = canConfigure && (view?.state === "dns" || view?.state === "https_p
       <LoadFailed detail={failure} />
     ) : (
       <div class="nz-console-domain" data-console-domain>
-        <p class="nz-dim nz-console-domain-intro">
-          Where people open this console, with HTTPS, and the domain apps get their automatic hostnames under.
-        </p>
-
         <section
           class="nz-card nz-addr"
           aria-labelledby="nz-addr-title"
@@ -68,11 +65,10 @@ const watch = canConfigure && (view?.state === "dns" || view?.state === "https_p
           <header class="nz-addr-head">
             <span class="nz-addr-icon" aria-hidden="true"><Icon name="domains" /></span>
             <div class="nz-addr-heading">
-              <h2 class="nz-addr-title" id="nz-addr-title">Nearzero's addresses</h2>
-              <p class="nz-dim">
-                Point a hostname at this server and Nearzero gets a free certificate from Let's Encrypt, then renews it on its
-                own.
-              </p>
+              <span class="nz-with-tip">
+                <h2 class="nz-addr-title" id="nz-addr-title">Nearzero's addresses</h2>
+                <InfoTip label="About Nearzero's addresses" size={12} text="Point a hostname at this server and Nearzero gets a free certificate from Let's Encrypt, then renews it on its own." />
+              </span>
             </div>
           </header>
 
@@ -229,7 +225,14 @@ const watch = canConfigure && (view?.state === "dns" || view?.state === "https_p
           {
             canConfigure && (
               <div class="nz-addr-edit" id="nz-console-domain-edit" hidden={Boolean(view.hostname)} data-console-domain-form>
-                <h3 class="nz-addr-edit-title">{view.hostname ? "Change the hostname" : "Connect a domain"}</h3>
+                <span class="nz-with-tip nz-addr-edit-head">
+                  <h3 class="nz-addr-edit-title">{view.hostname ? "Change the hostname" : "Connect a domain"}</h3>
+                  <InfoTip
+                    label="About connecting a domain"
+                    size={12}
+                    text={`Use a hostname you own, like nearzero.example.com, with an A record pointing at this server. ${about.publicDomain.note}`}
+                  />
+                </span>
                 <form method="post" class="nz-form nz-console-domain-form" data-api="PUT /about/public-domain" data-validate novalidate>
                   <FormError />
                   <div class="nz-form--grid">
@@ -257,7 +260,6 @@ const watch = canConfigure && (view?.state === "dns" || view?.state === "https_p
                       data-email="Enter a valid email address, like you@company.com."
                     />
                   </div>
-                  <p class="nz-hint">{about.publicDomain.note}</p>
                   {about.publicDomain.changeNote && (
                     <p
                       class:list={canRemove ? "nz-hint" : "nz-inline-note nz-warn-note"}
@@ -277,9 +279,6 @@ const watch = canConfigure && (view?.state === "dns" || view?.state === "https_p
             )
           }
 
-          <p class="nz-addr-foot nz-dim">
-            Use a hostname you own, like nearzero.example.com, with an A record pointing at this server.
-          </p>
         </section>
 
         {

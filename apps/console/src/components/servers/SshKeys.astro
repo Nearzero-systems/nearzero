@@ -7,6 +7,7 @@ import Dialog from "../ui/Dialog.astro";
 import EmptyState from "../ui/EmptyState.astro";
 import Field from "../ui/Field.astro";
 import FormError from "../ui/FormError.astro";
+import LabelTip from "../ui/LabelTip.astro";
 import Menu from "../ui/Menu.astro";
 import MenuItem from "../ui/MenuItem.astro";
 import TableWrap from "../ui/TableWrap.astro";
@@ -42,7 +43,7 @@ const gitUsersText = (key: SshKeyRecord): string =>
   keys.length === 0 ? (
     <div class="nz-body">
       <EmptyState title="No SSH keys yet" text="Add an SSH key to connect servers for remote deployments.">
-        {canManage && <Button variant="primary" data-dialog-open="nz-ssh-key-add">Add SSH Key</Button>}
+        {canManage && <Button variant="primary" data-dialog-open="nz-ssh-key-add">Add SSH key</Button>}
       </EmptyState>
     </div>
   ) : (
@@ -118,7 +119,7 @@ const gitUsersText = (key: SshKeyRecord): string =>
   )
 }
 
-<Dialog id="nz-ssh-key-add" title="Add SSH key" description="Add one of your keys or generate a new one." wide>
+<Dialog id="nz-ssh-key-add" title="Add SSH key" info="Add one of your keys or generate a new one." wide>
   <form class="nz-form" data-api="POST /ssh-keys" data-api-toast="SSH key added" data-ssh-key-form novalidate>
     <div class="flex flex-wrap gap-2">
       <Button variant="outline" icon="key" data-ssh-generate="rsa">Generate RSA key</Button>
@@ -128,13 +129,12 @@ const gitUsersText = (key: SshKeyRecord): string =>
       <Field id="nz-ssh-name" name="name" label="Name" autocomplete="off" maxlength={100} />
       <Field id="nz-ssh-description" name="description" label="Description" autocomplete="off" maxlength={1000} />
     </div>
-    <Field id="nz-ssh-private" name="privateKey" label="Private key" as="textarea" rows={5} class="nz-code-input" spellcheck="false" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" data-1p-ignore />
+    <Field id="nz-ssh-private" name="privateKey" label="Private key" hint="Private keys never leave Nearzero and are never shown again after saving." as="textarea" rows={5} class="nz-code-input" spellcheck="false" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" data-1p-ignore />
     <Field id="nz-ssh-public" name="publicKey" label="Public key" as="textarea" rows={2} class="nz-code-input" spellcheck="false" placeholder="ssh-ed25519 AAAA…" />
     <div class="flex flex-wrap gap-2">
       <Button variant="ghost" icon="download" data-ssh-download="private">Download private key</Button>
       <Button variant="ghost" icon="download" data-ssh-download="public">Download public key</Button>
     </div>
-    <p class="nz-hint">Private keys never leave Nearzero and are never shown again after saving.</p>
     <FormError />
     <div class="nz-dialog-foot">
       <Button variant="outline" data-dialog-close>Cancel</Button>
@@ -149,9 +149,8 @@ const gitUsersText = (key: SshKeyRecord): string =>
     <Field id="nz-ssh-edit-name" name="name" label="Name" autocomplete="off" maxlength={100} />
     <Field id="nz-ssh-edit-description" name="description" label="Description" autocomplete="off" maxlength={1000} />
     <div data-field>
-      <label for="nz-ssh-edit-public" class="nz-label">Public key</label>
+      <LabelTip for="nz-ssh-edit-public" hintId="nz-ssh-edit-public-hint" label="Public key" hint="Add it to another server's authorized keys to use this key there too." />
       <textarea id="nz-ssh-edit-public" name="publicKey" class="nz-textarea nz-code-input" rows="3" readonly spellcheck="false" aria-describedby="nz-ssh-edit-public-hint"></textarea>
-      <p class="nz-hint" id="nz-ssh-edit-public-hint">Add it to another server's authorized keys to use this key there too.</p>
       <div class="flex flex-wrap gap-2">
         <Button variant="ghost" icon="copy" data-ssh-copy-public>Copy</Button>
         <Button variant="ghost" icon="download" data-ssh-download="public">Download public key</Button>
@@ -169,14 +168,13 @@ const gitUsersText = (key: SshKeyRecord): string =>
   </form>
 </Dialog>
 
-<Dialog id="nz-ssh-key-view" title="SSH key" description="Use this key's public half on your servers. Only people who add and remove SSH keys can change it.">
+<Dialog id="nz-ssh-key-view" title="SSH key" info="Use this key's public half on your servers. Only people who add and remove SSH keys can change it.">
   <form class="nz-form" data-scripted data-ssh-key-view novalidate>
     <Field id="nz-ssh-view-name" name="name" label="Name" autocomplete="off" readonly />
     <Field id="nz-ssh-view-description" name="description" label="Description" autocomplete="off" readonly />
     <div data-field>
-      <label for="nz-ssh-view-public" class="nz-label">Public key</label>
+      <LabelTip for="nz-ssh-view-public" hintId="nz-ssh-view-public-hint" label="Public key" hint="Add it to another server's authorized keys to use this key there too." />
       <textarea id="nz-ssh-view-public" name="publicKey" class="nz-textarea nz-code-input" rows="3" readonly spellcheck="false" aria-describedby="nz-ssh-view-public-hint"></textarea>
-      <p class="nz-hint" id="nz-ssh-view-public-hint">Add it to another server's authorized keys to use this key there too.</p>
       <div class="flex flex-wrap gap-2">
         <Button variant="ghost" icon="copy" data-ssh-copy-public>Copy</Button>
         <Button variant="ghost" icon="download" data-ssh-download="public">Download public key</Button>

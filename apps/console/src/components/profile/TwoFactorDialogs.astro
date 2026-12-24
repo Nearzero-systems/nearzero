@@ -3,6 +3,7 @@ import Button from "../ui/Button.astro";
 import Dialog from "../ui/Dialog.astro";
 import Field from "../ui/Field.astro";
 import FormError from "../ui/FormError.astro";
+import InfoTip from "../ui/InfoTip.astro";
 
 /**
  * Two-factor sign-in (spec 4.6, G12). Enable: password (and an optional issuer label) → the QR
@@ -12,9 +13,11 @@ import FormError from "../ui/FormError.astro";
  */
 interface Props {
   email: string;
+  /** Workspaces that ask everyone for it, so it can't be turned off (spec 49.3). */
+  requiredBy?: string[];
 }
 
-const { email } = Astro.props;
+const { email, requiredBy = [] } = Astro.props;
 ---
 
 <Dialog id="nz-2fa-enable" title="Enable two-factor sign-in" wide>
@@ -117,17 +120,23 @@ const { email } = Astro.props;
       <div class="nz-rows">
         <div class="nz-row">
           <div class="nz-row-label">
-            <p class="font-medium">Backup codes</p>
-            <p class="nz-dim">New codes replace the old ones, which stop working.</p>
+            <span class="nz-with-tip">
+              <span class="font-medium">Backup codes</span>
+              <InfoTip label="About backup codes" size={12} text="New codes replace the old ones, which stop working." />
+            </span>
           </div>
           <Button variant="outline" data-2fa-regenerate>Regenerate backup codes</Button>
         </div>
         <div class="nz-row">
           <div class="nz-row-label">
             <p class="font-medium">Two-factor sign-in</p>
-            <p class="nz-dim">Sign in with your password alone.</p>
+            <p class="nz-dim">
+              {requiredBy.length > 0
+                ? `It stays on, because ${requiredBy.join(" and ")} asks everyone to use it.`
+                : "Sign in with your password alone."}
+            </p>
           </div>
-          <Button variant="danger" data-2fa-disable-ask>Disable 2FA</Button>
+          {requiredBy.length === 0 && <Button variant="danger" data-2fa-disable-ask>Disable 2FA</Button>}
         </div>
       </div>
       <div class="nz-confirm mt-3" data-2fa-disable-confirm hidden>

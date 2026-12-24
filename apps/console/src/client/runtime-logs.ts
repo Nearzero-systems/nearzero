@@ -65,6 +65,9 @@ function plainText(panel: HTMLElement, text: string, instead: string): string {
     : text;
 }
 
+/** A running service that hasn't written anything: the box says it is listening (spec 50.10). */
+const WAITING = "No output yet. New lines show here as the service writes them.";
+
 function setStatus(panel: HTMLElement, text: string): void {
   const slot = el(panel, "[data-logs-status]");
   if (slot) slot.textContent = plainText(panel, text, PLAIN_AWAY);
@@ -204,10 +207,11 @@ function open(panel: HTMLElement): void {
   stream.source = source;
   let received = false;
   source.addEventListener("open", () => {
-    setStatus(panel, "");
+    setStatus(panel, received || !panel.hasAttribute("data-logs-fill") ? "" : WAITING);
     setLive(panel, "live");
   });
   source.addEventListener("output", (event) => {
+    if (!received && el(panel, "[data-logs-status]")?.textContent === WAITING) setStatus(panel, "");
     received = true;
     try {
       write(panel, stream, (JSON.parse((event as MessageEvent).data) as { text: string }).text);

@@ -330,10 +330,20 @@ export function initStatusPageSettings(): void {
       void checkDomain(check);
     }
   });
+  // The page's data reloading in place takes the field away while it is being typed in, which the
+  // browser also calls leaving it: that must not save half a word.
+  let redrawing = false;
+  document.addEventListener("astro:before-swap", () => {
+    redrawing = true;
+  });
+  document.addEventListener("astro:after-swap", () => {
+    redrawing = false;
+  });
   document.addEventListener(
     "blur",
     (event) => {
       const input = event.target;
+      if (redrawing) return;
       if (input instanceof HTMLInputElement && input.matches("[data-sp-label-input]")) {
         void saveLabel(input);
       }

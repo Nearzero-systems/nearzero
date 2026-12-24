@@ -1,0 +1,271 @@
+---
+import { AUDIT_RETENTION_CHOICES } from "@nearzero/shared/browser";
+import LoadFailed from "../../../../components/settings/LoadFailed.astro";
+import NoAccess from "../../../../components/settings/NoAccess.astro";
+import Button from "../../../../components/ui/Button.astro";
+import Dialog from "../../../../components/ui/Dialog.astro";
+import EmptyState from "../../../../components/ui/EmptyState.astro";
+import Field from "../../../../components/ui/Field.astro";
+import FormError from "../../../../components/ui/FormError.astro";
+import Icon from "../../../../components/ui/Icon.astro";
+import Menu from "../../../../components/ui/Menu.astro";
+import MenuItem from "../../../../components/ui/MenuItem.astro";
+import Time from "../../../../components/ui/Time.astro";
+import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
+import { isApiError } from "../../../../lib/api-error.ts";
+import { auditQuery, auditSearch } from "../../../../lib/audit-page.ts";
+import type { AuditLogView } from "../../../../lib/data/operations-types.ts";
+import { dashboardContext } from "../../../../lib/page.ts";
+import { settingsPath, settingsVisibility } from "../../../../lib/routes.ts";
+import { knownTimeZone } from "../../../../lib/time.ts";
+
+// Settings → Audit log (spec 49.7): who did what, when and from where, for owners and admins.
+// One line per event that opens to its recorded details; a search and a Filters panel kept in the
+// address (client/filter-forms.ts); the export of what the filters show; how long events are kept.
+const ctx = await dashboardContext(Astro);
+if (ctx instanceof Response) return ctx;
+const allowed = settingsVisibility(ctx.access)["audit-log"];
+if (!allowed) Astro.response.status = 403;
+const query = auditQuery(Astro.url.searchParams);
+const timeZone = knownTimeZone(Astro.cookies.get("nz_tz")?.value);
+let view: AuditLogView | null = null;
+let failure: string | null = null;
+if (allowed) {
+  try {
+    view = await ctx.data.auditLog(
+      auditSearch(query, {
+        tz: timeZone,
+        before: Astro.url.searchParams.get("before"),
+        after: Astro.url.searchParams.get("after"),
+      }),
+    );
+  } catch (error) {
+    if (!isApiError(error)) throw error;
+    if (error.code === "control_unreachable") return Astro.rewrite("/unavailable");
+    failure = error.message;
+  }
+}
+const base = settingsPath(ctx.workspace.slug, "audit-log");
+const href = (extra: Record<string, string | null> = {}) => {
+  const search = auditSearch(query, extra);
+  return search ? `${base}?${search}` : base;
+};
+const exportHref = (format: string) =>
+  `/api/v1/audit-events/export?${auditSearch(query, { tz: timeZone, format })}`;
+const whoOptions = [
+  { value: "all", label: "Everyone" },
+  ...(view?.people ?? []).map((person) => ({
+    value: person.id,
+    label: person.name === person.email ? person.email : `${person.name} (${person.email})`,
+  })),
+  { value: "agent", label: "The Agent" },
+  { value: "server", label: "Commands on the server" },
+  { value: "system", label: "Nearzero itself" },
+];
+const areaOptions = [
+  { value: "all", label: "Every area" },
+  ...(view?.areas ?? []).map((area) => ({ value: area.key, label: area.label })),
+];
+const named = (options: { value: string; label: string }[], value: string | undefined) =>
+  options.find((option) => option.value === value)?.label;
+// The Filters button counts what its panel holds and names it on hover (spec 21.14).
+const inPanel = [
+  ...(query.who ? [`Who: ${named(whoOptions, query.who) ?? "Someone who has left"}`] : []),
+  ...(query.area ? [`Area: ${named(areaOptions, query.area) ?? query.area}`] : []),
+  ...(query.from ? [`From: ${query.from}`] : []),
+  ...(query.to ? [`To: ${query.to}`] : []),
+];
+const filtered = inPanel.length > 0 || Boolean(query.q);
+const now = new Date();
+const kept = AUDIT_RETENTION_CHOICES.find((choice) => choice.days === view?.retention.days);
+const keptLabel = kept?.label ?? `${view?.retention.days ?? 90} days`;
+---
+
+<SettingsLayout ctx={ctx} current="audit-log" info={`Who did what in ${ctx.workspace.name}, when, and from which address. Events can\'t be edited or removed by hand.`}>
+  <Fragment slot="actions">
+    {
+      view && view.events.length > 0 && (
+        <Button
+          variant="outline"
+          iconEnd="chevron-down"
+          popovertarget="nz-audit-export"
+          aria-haspopup="menu"
+          aria-expanded="false"
+        >
+          Export
+        </Button>
+        <Menu id="nz-audit-export" label="Export" placement="bottom-end">
+          <MenuItem href={exportHref("csv")} download>CSV, for a spreadsheet</MenuItem>
+          <MenuItem href={exportHref("jsonl")} download>JSON Lines, for other tools</MenuItem>
+        </Menu>
+      )
+    }
+  </Fragment>
+  {!allowed ? (
+    <NoAccess workspace={ctx.workspace.slug} />
+  ) : !view && !failure ? null : (
+    <div class="nz-audit">
+      <form class="nz-deploys-filters" method="get" action={base} data-filter-form>
+        <label class="nz-deploys-search">
+          <span class="nz-visually-hidden">Search the audit log</span>
+          <input
+            type="search"
+            name="q"
+            class="nz-input nz-input--search"
+            placeholder="Search people, actions or addresses"
+            value={query.q ?? ""}
+            autocomplete="off"
+          />
+        </label>
+        <Button
+          variant="outline"
+          iconEnd="chevron-down"
+          class="nz-deploys-pick"
+          popovertarget="nz-audit-filter-panel"
+          aria-haspopup="dialog"
+          aria-expanded="false"
+          title={inPanel.length > 0 ? inPanel.join("\n") : undefined}
+          data-filter-on={inPanel.length > 0 ? "true" : undefined}
+        >
+          Filters
+          {inPanel.length > 0 && <span class="nz-an-count">{inPanel.length}<span class="nz-visually-hidden"> in use</span></span>}
+        </Button>
+        <Menu id="nz-audit-filter-panel" label="Filters" role="dialog" placement="bottom-end" wide moonlit class="nz-deploys-pop">
+          <div class="nz-deploys-fields">
+            <label class="nz-deploys-field">
+              <span class="nz-label">Who</span>
+              <span class="nz-select-wrap">
+                <select class="nz-select nz-select--filled" name="who" data-default="all">
+                  {whoOptions.map((option) => <option value={option.value} selected={option.value === (query.who ?? "all")}>{option.label}</option>)}
+                </select>
+                <Icon name="chevron-down" />
+              </span>
+            </label>
+            <label class="nz-deploys-field">
+              <span class="nz-label">Area</span>
+              <span class="nz-select-wrap">
+                <select class="nz-select nz-select--filled" name="area" data-default="all">
+                  {areaOptions.map((option) => <option value={option.value} selected={option.value === (query.area ?? "all")}>{option.label}</option>)}
+                </select>
+                <Icon name="chevron-down" />
+              </span>
+            </label>
+            <div class="nz-audit-days">
+              <label class="nz-deploys-field">
+                <span class="nz-label">From</span>
+                <input type="date" class="nz-input nz-input--filled" name="from" value={query.from ?? ""} max={query.to} />
+              </label>
+              <label class="nz-deploys-field">
+                <span class="nz-label">To</span>
+                <input type="date" class="nz-input nz-input--filled" name="to" value={query.to ?? ""} min={query.from} />
+              </label>
+            </div>
+          </div>
+        </Menu>
+        {filtered && <Button variant="ghost" href={base}>Clear filters</Button>}
+      </form>
+
+      {
+        !view ? (
+          <LoadFailed detail={failure} />
+        ) : view.events.length === 0 ? (
+          <EmptyState
+            title={filtered ? "No events match" : "No events yet"}
+            text={
+              filtered
+                ? "Try other words, or clear the filters."
+                : "Sign-ins, changes and deploys appear here as they happen."
+            }
+          />
+        ) : (
+          <div class="nz-card nz-audit-card">
+            <ol class="nz-audit-events" aria-label="Audit events, newest first">
+              {view.events.map((event) => (
+                <li>
+                  <details class="nz-audit-row">
+                    <summary>
+                      <Icon name="chevron-right" class="nz-audit-chevron" size={14} />
+                      <span class="nz-audit-text">
+                        <span class="nz-audit-what">{event.summary}</span>
+                        <span class="nz-audit-who">
+                          {event.actor.name}
+                          {event.address && <span class="nz-audit-from">from {event.address}</span>}
+                        </span>
+                      </span>
+                      <Time date={event.at} now={now} class="nz-audit-time" />
+                    </summary>
+                    <dl class="nz-audit-facts">
+                      <div>
+                        <dt>Event</dt>
+                        <dd>{event.title} <span class="nz-dim">({event.action})</span></dd>
+                      </div>
+                      <div><dt>Area</dt><dd>{event.areaLabel}</dd></div>
+                      <div><dt>Time</dt><dd><Time date={event.at} format="full" /></dd></div>
+                      {event.actor.email && event.actor.email !== event.actor.name && (
+                        <div><dt>Account</dt><dd>{event.actor.email}</dd></div>
+                      )}
+                      {event.details.map((detail) => (
+                        <div><dt>{detail.label}</dt><dd>{detail.value}</dd></div>
+                      ))}
+                    </dl>
+                  </details>
+                </li>
+              ))}
+            </ol>
+            {(view.newer || view.older) && (
+              <nav class="nz-deploys-foot" aria-label="Pages">
+                <span class="nz-dim">Newest first, 50 at a time</span>
+                <span class="nz-deploys-pager">
+                  <Button variant="outline" href={view.newer ? href({ after: view.newer }) : undefined} disabled={!view.newer}>Newer</Button>
+                  <Button variant="outline" href={view.older ? href({ before: view.older }) : undefined} disabled={!view.older}>Older</Button>
+                </span>
+              </nav>
+            )}
+          </div>
+        )
+      }
+      {
+        view && (
+          <p class="nz-dim nz-audit-kept">
+            Events are kept for {keptLabel}.{" "}
+            {view.retention.canChange && (
+              <button type="button" class="nz-text-link nz-text-button" data-dialog-open="nz-audit-retention">Change</button>
+            )}
+          </p>
+        )
+      }
+    </div>
+  )}
+  <Fragment slot="dialogs">
+    {
+      view?.retention.canChange && (
+        <Dialog
+          id="nz-audit-retention"
+          title="Keep audit events for"
+          description="This applies to every workspace on this server. Older events are deleted once a day."
+        >
+          <form data-api="PUT /audit-events/retention" data-validate data-audit-retention data-current={String(view.retention.days)}>
+            <Field
+              id="nz-audit-days"
+              label="Keep for"
+              as="select"
+              name="days"
+              data-json="number"
+              options={AUDIT_RETENTION_CHOICES.map((choice) => ({
+                value: String(choice.days),
+                label: choice.label,
+                selected: choice.days === view.retention.days,
+              }))}
+            />
+            <p class="nz-hint nz-audit-warning" data-audit-removes role="status" hidden></p>
+            <FormError />
+            <div class="nz-dialog-foot">
+              <Button variant="outline" data-dialog-close>Cancel</Button>
+              <Button type="submit">Save</Button>
+            </div>
+          </form>
+        </Dialog>
+      )
+    }
+  </Fragment>
+</SettingsLayout>

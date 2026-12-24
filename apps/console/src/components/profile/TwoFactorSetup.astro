@@ -1,0 +1,88 @@
+---
+import Button from "../ui/Button.astro";
+import Field from "../ui/Field.astro";
+import FormError from "../ui/FormError.astro";
+
+/**
+ * Turning two-factor sign-in on as a page of its own (spec 49.3, 49.9), one thing at a time: the
+ * password, then the QR code and a code from the app, then the backup codes with the way on.
+ * The dialog in Profile has the same steps; client/two-factor.ts drives both.
+ */
+interface Props {
+  email: string;
+  /** Where "Continue" goes once it is on; the `done` slot takes its place in the setup. */
+  done?: string;
+  doneLabel?: string;
+}
+
+const { email, done, doneLabel = "Continue" } = Astro.props;
+---
+
+<div class="nz-2fa-page" data-2fa-enable data-2fa-page data-email={email}>
+  <form method="post" class="nz-form" data-2fa-step="password" data-api="POST /me/two-factor/setup" data-api-manual data-validate novalidate>
+    <FormError />
+    <Field
+      id="nz-2fa-setup-password"
+      name="password"
+      type="password"
+      label="Your password"
+      autocomplete="current-password"
+      hint="The one you sign in to Nearzero with. It confirms it's you."
+      data-required="Enter your current password."
+      autofocus
+      data-quiet-focus=""
+    />
+    <Button variant="primary" type="submit" block>Set up two-factor</Button>
+  </form>
+
+  <div data-2fa-step="setup" hidden>
+    <ol class="nz-2fa-steps">
+      <li>
+        <p class="nz-label">Open an authenticator app</p>
+        <p class="nz-dim">1Password, Google Authenticator, Microsoft Authenticator and Authy all work.</p>
+      </li>
+      <li>
+        <p class="nz-label">Scan this code with it</p>
+        <div class="nz-qr">
+          <img data-2fa-qr alt="QR code to scan with your authenticator app" width="180" height="180" />
+        </div>
+        <details class="nz-2fa-manual">
+          <summary>Can't scan it? Type this key instead</summary>
+          <div class="nz-url">
+            <code class="nz-url-text" data-2fa-secret></code>
+            <Button variant="icon" icon="copy" label="Copy key" data-copy="" data-2fa-copy-secret />
+          </div>
+        </details>
+      </li>
+      <li>
+        <form method="post" class="nz-form" data-2fa-step-form="enable" data-api="POST /me/two-factor/enable" data-api-manual data-validate novalidate>
+          <FormError />
+          <Field
+            id="nz-2fa-enable-code"
+            name="code"
+            label="Enter the 6 digits the app shows"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            maxlength={6}
+            placeholder="123456"
+            data-required="Enter the 6-digit code from your authenticator app."
+          />
+          <Button variant="primary" type="submit" block>Turn on two-factor</Button>
+        </form>
+      </li>
+    </ol>
+  </div>
+
+  <div data-2fa-step="codes" hidden>
+    <p class="nz-label" role="status">Two-factor sign-in is on. Save your backup codes.</p>
+    <p class="nz-dim">Each one signs you in once if you lose your phone. They aren't shown again.</p>
+    <ol class="nz-codes" data-2fa-codes></ol>
+    <div class="nz-2fa-keep">
+      <Button variant="outline" data-2fa-download>Download</Button>
+      <Button variant="outline" data-copy="" data-2fa-copy-codes>Copy</Button>
+    </div>
+    <slot name="done">
+      <Button variant="primary" href={done} block>{doneLabel}</Button>
+    </slot>
+  </div>
+</div>

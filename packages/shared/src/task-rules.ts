@@ -343,8 +343,9 @@ export const TASK_MESSAGES = {
   deleted: "Task deleted",
   started: "Task started",
   stopped: "Run stopped",
-  empty: "No tasks found",
-  emptyText: "Create your first scheduled task to automate workflows.",
+  empty: "No tasks yet",
+  emptyText: "A task runs a command on a schedule, like a nightly cleanup or a report.",
+  emptyFilteredTitle: "No tasks match",
   emptyFiltered: "Try adjusting your search or filters.",
   noRuns: "No runs yet. Use Run to start this task now.",
   never: "Never",
@@ -386,7 +387,7 @@ export function taskListEmptyState(query: { search: string; status: string; plac
 } {
   const filtered = query.search.trim() !== "" || query.status !== "all" || query.place !== "all";
   return {
-    title: TASK_MESSAGES.empty,
+    title: filtered ? TASK_MESSAGES.emptyFilteredTitle : TASK_MESSAGES.empty,
     text: filtered ? TASK_MESSAGES.emptyFiltered : TASK_MESSAGES.emptyText,
     filtered,
   };

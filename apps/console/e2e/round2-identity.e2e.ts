@@ -56,7 +56,7 @@ function raw(
 }
 
 beforeAll(async () => {
-  await $`bun run build`.cwd(CONSOLE_ROOT).quiet();
+  if (process.env.E2E_SKIP_BUILD !== "1") await $`bun run build`.cwd(CONSOLE_ROOT).quiet();
   stack = await startStack({
     console: "built",
     label: "r2id",
@@ -77,7 +77,7 @@ beforeAll(async () => {
     workspaceName: "Acme",
   });
   workspace = named.workspace.slug;
-  await owner.call("POST", "/onboarding/skip-invitations");
+  await owner.call("POST", "/onboarding/finish");
   const added = await owner.call("POST", "/workspace/members", {
     email: MEMBER.email,
     role: "member",

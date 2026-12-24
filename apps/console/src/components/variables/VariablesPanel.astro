@@ -1,18 +1,21 @@
 ---
 import type { MaskedVariables } from "../../lib/data/index.ts";
-import { variableCount } from "../../lib/variables-editor.ts";
 import Button from "../ui/Button.astro";
-import EmptyState from "../ui/EmptyState.astro";
+import InfoTip from "../ui/InfoTip.astro";
 
 /**
- * One set of variables (spec 05 5.5): an environment's shared variables or a service's own.
- * Values stay masked ("empty" for empty ones) until "Show values"; Edit opens the editor in
- * place (client/variables.ts) with rows or .env text, comments kept exactly, paste merging,
- * every blocking problem with its line, and the 256 KB limit.
+ * One set of variables (spec 05 5.5, 50.8) as a card: an environment's shared variables or a
+ * service's own. Its head says what they are, with Show values and Edit; under it a table of
+ * names and values, or what to do when there are none. Values stay masked ("empty" for empty
+ * ones) until "Show values"; Edit opens the editor in place (client/variables.ts) with rows or
+ * .env text, comments kept exactly, paste merging, every blocking problem with its line, and the
+ * 256 KB limit.
  */
 interface Props {
   id: string;
   title: string;
+  /** What these variables are, behind the ⓘ beside the title (spec 50.16). */
+  description?: string;
   /** Where values are revealed and saved: /environments/:id/variables or /services/:id/variables. */
   apiPath: string;
   variables: MaskedVariables;
@@ -23,14 +26,10 @@ interface Props {
   overridden?: string[];
   /** A read-only list: no Edit, no Show values (shared variables on a service's tab). */
   readOnly?: boolean;
-  /**
-   * `inline`: a part of a service's Variables card (spec 21.10): the title with its count on one
-   * line, Edit (or `editHref`'s "Edit shared") at the right, `note` under it, then a two-column
-   * table; Show values sits on the card.
-   */
-  variant?: "card" | "inline";
-  editHref?: string;
-  note?: string;
+  /** Where a read-only list is edited, with the button's words. */
+  edit?: { href: string; label: string };
+  /** The panels this card's Show values covers; its own when not given, none when empty. */
+  reveals?: string[];
   /** A service's own variables: saving offers "Redeploy now" when it may be deployed (32.27c). */
   serviceId?: string;
   canDeploy?: boolean;
@@ -39,6 +38,7 @@ interface Props {
 const {
   id,
   title,
+  description,
   apiPath,
   variables,
   canEdit,
@@ -46,85 +46,18 @@ const {
   emptyText,
   overridden = [],
   readOnly = false,
-  variant = "card",
-  editHref,
-  note,
+  edit,
+  reveals,
   serviceId,
   canDeploy = false,
 } = Astro.props;
 const count = variables.count;
 const editable = canEdit && !readOnly && !variables.unreadable;
+const covers = reveals ?? (!readOnly && count > 0 && !variables.unreadable ? [id] : []);
 ---
 
-{
-  variant === "inline" ? (
-    <section
-      class="nz-vars nz-vars--inline"
-      id={id}
-      data-vars
-      data-api-path={apiPath}
-      data-version={variables.version}
-      data-service-id={serviceId}
-      data-can-deploy={serviceId ? String(canDeploy) : undefined}
-      aria-labelledby={`${id}-title`}
-    >
-      <div class="nz-vars-head">
-        <h3 class="nz-vars-title" id={`${id}-title`}>{title}</h3>
-        <span class="nz-dim">{variableCount(count)}</span>
-        <div class="nz-vars-tools" data-vars-actions>
-          {editable && (
-            <Button variant="outline" data-vars-edit>
-              Edit
-            </Button>
-          )}
-          {editHref && (
-            <Button variant="outline" href={editHref}>
-              Edit shared
-            </Button>
-          )}
-        </div>
-      </div>
-      {note && <p class="nz-vars-note">{note}</p>}
-      {variables.unreadable && <p class="nz-inline-error">{variables.unreadable}</p>}
-      <div data-vars-view>
-        {count === 0 ? (
-          <div class="nz-var-empty">
-            <span class="nz-dim">{emptyTitle}</span>
-            {editable && (
-              <Button variant="primary" data-vars-edit data-vars-add>
-                Add variable
-              </Button>
-            )}
-          </div>
-        ) : (
-          <ul class="nz-var-list nz-var-list--table" aria-label={title}>
-            {variables.variables.map((variable) => (
-              <li class="nz-var-row" data-var-name={variable.name}>
-                <code class="nz-var-name">
-                  {variable.name}
-                  {overridden.includes(variable.name) && <span class="nz-var-mark"> (its own wins)</span>}
-                </code>
-                <span class="nz-var-value" data-var-value data-empty={variable.empty ? "true" : "false"}>
-                  {variable.empty ? "empty" : "••••••••"}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-        {variables.warnings.length > 0 && (
-          <ul class="nz-stack-sm mt-3">
-            {variables.warnings.map((warning) => (
-              <li class="nz-inline-note nz-warn-note">{warning.message}</li>
-            ))}
-          </ul>
-        )}
-      </div>
-      <div class="nz-vars-editor" data-vars-editor hidden></div>
-    </section>
-  ) : (
-
 <section
-  class="nz-card nz-section nz-vars"
+  class="nz-card nz-vars"
   id={id}
   data-vars
   data-api-path={apiPath}
@@ -133,60 +66,86 @@ const editable = canEdit && !readOnly && !variables.unreadable;
   data-can-deploy={serviceId ? String(canDeploy) : undefined}
   aria-labelledby={`${id}-title`}
 >
-  <div class="nz-section-head">
-    <div class="min-w-0">
-      <h2 class="nz-subtitle" id={`${id}-title`}>{title}</h2>
-      <p class="nz-dim nz-small">{variableCount(count)}</p>
+  <div class="nz-panel-head">
+    <div class="nz-panel-about nz-with-tip">
+      <h2 class="nz-panel-title" id={`${id}-title`}>
+        {title}{count > 0 && <span class="nz-panel-count">{count}</span>}
+      </h2>
+      {description && <InfoTip label={`About ${title.toLowerCase()}`} text={description} size={12} />}
     </div>
-    <div class="nz-section-actions" data-vars-actions>
+    <div class="nz-panel-tools">
       {
-        !readOnly && count > 0 && !variables.unreadable && (
-          <Button variant="outline" icon="eye" data-vars-reveal aria-pressed="false">
+        covers.length > 0 && (
+          <Button variant="outline" data-vars-reveal data-vars-for={covers.join(" ")} aria-pressed="false">
             <span data-vars-reveal-label>Show values</span>
           </Button>
         )
       }
-      {
-        editable && count > 0 && (
-          <Button variant="outline" icon="edit" data-vars-edit>
-            Edit
-          </Button>
-        )
-      }
+      <span class="contents" data-vars-actions>
+        {
+          editable && count > 0 && (
+            <Button variant="outline" data-vars-edit>
+              Edit
+            </Button>
+          )
+        }
+        {
+          edit && (
+            <Button variant="outline" href={edit.href}>
+              {edit.label}
+            </Button>
+          )
+        }
+      </span>
     </div>
   </div>
 
-  {variables.unreadable && <p class="nz-inline-error mb-3">{variables.unreadable}</p>}
+  {variables.unreadable && <p class="nz-inline-error nz-vars-problem">{variables.unreadable}</p>}
 
   <div data-vars-view>
     {
       count === 0 ? (
-        <EmptyState icon="key" title={emptyTitle} text={emptyText} class="nz-empty--compact">
+        <div class="nz-panel-empty">
+          <div class="nz-panel-about">
+            <p class="nz-panel-empty-title">{emptyTitle}</p>
+            {emptyText && <p class="nz-dim">{emptyText}</p>}
+          </div>
           {editable && (
-            <Button variant="outline" icon="plus" data-vars-edit data-vars-add>
-              Add variable
-            </Button>
+            <div class="nz-panel-tools">
+              <Button variant="primary" data-vars-edit data-vars-add>
+                Add variable
+              </Button>
+              <Button variant="outline" data-vars-edit data-vars-env>
+                Paste a .env file
+              </Button>
+            </div>
           )}
-        </EmptyState>
+        </div>
       ) : (
-        <ul class="nz-var-list" aria-label={title}>
-          {variables.variables.map((variable) => (
-            <li class="nz-var-row" data-var-name={variable.name}>
-              <code class="nz-var-name">
-                {variable.name}
-                {overridden.includes(variable.name) && <span class="nz-var-mark"> (its own wins)</span>}
-              </code>
-              <span class="nz-var-value" data-var-value data-empty={variable.empty ? "true" : "false"}>
-                {variable.empty ? "empty" : "••••••••"}
-              </span>
-            </li>
-          ))}
-        </ul>
+        <>
+          <div class="nz-vars-columns" aria-hidden="true">
+            <span>Name</span>
+            <span>Value</span>
+          </div>
+          <ul class="nz-vars-list" aria-label={title}>
+            {variables.variables.map((variable) => (
+              <li class="nz-vars-row" data-var-name={variable.name}>
+                <span class="nz-vars-name">
+                  <code>{variable.name}</code>
+                  {overridden.includes(variable.name) && <span class="nz-dim"> (its own wins)</span>}
+                </span>
+                <span class="nz-vars-value" data-var-value data-empty={variable.empty ? "true" : "false"}>
+                  {variable.empty ? "empty" : "••••••••"}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
       )
     }
     {
       variables.warnings.length > 0 && (
-        <ul class="nz-stack-sm mt-3">
+        <ul class="nz-vars-warnings">
           {variables.warnings.map((warning) => (
             <li class="nz-inline-note nz-warn-note">{warning.message}</li>
           ))}
@@ -197,5 +156,3 @@ const editable = canEdit && !readOnly && !variables.unreadable;
 
   <div class="nz-vars-editor" data-vars-editor hidden></div>
 </section>
-  )
-}

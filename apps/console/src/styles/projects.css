@@ -397,113 +397,77 @@
     color: var(--nz-text-faint);
   }
 
-  /* A service's Variables card (spec 21.10): at most about 890px wide, 20px in. */
+  /* A set of variables (spec 50.8): a card with a head, then a table of names and values on the
+     card's own edges, or what to do when there are none. A service's tab has two of them. */
   .nz-vars-card {
-    max-width: var(--nz-narrow-w);
-    padding: 16px 20px 18px;
-  }
-
-  .nz-vars-card-head {
     display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
+    flex-direction: column;
     gap: 12px;
   }
 
-  .nz-vars-card-head .nz-subtitle {
-    font-size: 12px;
-    line-height: 16px;
+  .nz-vars {
+    overflow: hidden;
   }
 
-  .nz-vars--inline {
-    margin-top: 14px;
-  }
-
-  .nz-vars--inline + .nz-vars--inline,
-  .nz-vars--inline + .nz-vars-note {
-    margin-top: 14px;
-    padding-top: 14px;
-    border-top: 1px solid var(--nz-line);
-  }
-
-  .nz-vars-head {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-    margin-bottom: 6px;
-  }
-
-  .nz-vars-title {
-    font-size: 12px;
-    line-height: 16px;
-    font-weight: 500;
-  }
-
-  .nz-vars-tools {
-    display: flex;
-    gap: 6px;
-    margin-left: auto;
-  }
-
-  .nz-vars-note {
-    margin: 4px 0 6px;
-    color: var(--nz-text-dim);
-  }
-
-  /* Two columns: the name in mono, the masked value about 270px to its right. */
-  /* 28px rows, plus the hairline between them. */
-  .nz-var-list--table .nz-var-row {
+  .nz-vars-columns,
+  .nz-vars-row {
     display: grid;
-    grid-template-columns: minmax(0, 260px) minmax(0, 1fr);
-    gap: 8px;
-    min-height: 29px;
-    padding: 6px 8px;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: 4px 16px;
+    padding: 8px 16px;
+    border-top: 1px solid var(--nz-line);
+    line-height: 18px;
   }
 
-  .nz-var-list--table .nz-var-row:first-child {
-    min-height: 28px;
+  .nz-vars-columns {
+    padding-block: 6px;
+    background: var(--nz-muted);
+    color: var(--nz-text-dim);
+    font-size: 11px;
+    line-height: 16px;
   }
 
-  .nz-var-list--table .nz-var-value {
-    max-width: none;
+  .nz-vars-name,
+  .nz-vars-value {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .nz-vars-name code,
+  .nz-vars-value {
+    font-family: var(--nz-font-code);
+    font-size: 12px;
+  }
+
+  .nz-vars-value {
     color: var(--nz-text-dim);
   }
 
-  /* Dark and Dusk draw each code cell on its strip, the value in the text colour. */
-  :root[data-tone="dark"] .nz-var-list--table .nz-var-name,
-  :root[data-tone="dark"] .nz-var-list--table .nz-var-value {
-    background: var(--nz-muted);
+  .nz-vars-value[data-empty="true"] {
+    font-family: var(--nz-font-ui);
+    color: var(--nz-text-faint);
   }
 
-  :root[data-tone="dark"] .nz-var-list--table .nz-var-value[data-empty="false"] {
-    color: var(--nz-text);
+  .nz-vars-problem,
+  .nz-vars-warnings {
+    margin: 0 16px 14px;
   }
 
-  .nz-var-empty {
+  .nz-vars-warnings {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    min-height: 42px;
-    padding: 6px 8px;
-    border: 1px solid var(--nz-line);
-    border-top-width: 2px;
-    border-radius: 6px;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 14px;
   }
 
-  /* Phones (spec 21.10): each variable is the name with its masked value on the line under it,
-     and Show values moves under the card's description. */
+  /* Phones: each value on the line under its name. */
   @media (max-width: 639.98px) {
-    .nz-var-list--table .nz-var-row {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 2px;
+    .nz-vars-columns {
+      display: none;
     }
 
-    .nz-vars-card-head {
-      flex-direction: column;
-      align-items: flex-start;
-      gap: 8px;
+    .nz-vars-row {
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 
@@ -601,6 +565,8 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
+    padding: 14px 16px;
+    border-top: 1px solid var(--nz-line);
   }
 
   .nz-vars-editor[hidden] {
@@ -890,72 +856,27 @@
   }
 
   /* ---------- A service's backups (spec 21.10) ---------- */
-  /* A bordered box: the title, what a run does and the actions sit right on its edge, then the
-     schedules, or a dashed box saying there are none. */
+  /* A card like the other tabs' (spec 50.8): the head, then each part on its own hairline. */
   .nz-backups-panel {
-    border: 1px solid var(--nz-card-line);
-    border-radius: 6px;
-    background: var(--nz-card);
+    overflow: hidden;
   }
 
-  .nz-backups-head {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 12px;
-    margin: -1px -1px 0;
+  .nz-backups-part {
+    padding: 14px 16px;
+    border-top: 1px solid var(--nz-line);
   }
 
-  .nz-backups-title {
-    font-size: 12px;
-    line-height: 16px;
-    font-weight: 600;
-  }
-
-  .nz-backups-desc {
-    max-width: 620px;
-    margin-top: 2px;
-    color: var(--nz-text-dim);
-  }
-
-  .nz-backups-desc .nz-code {
-    font-size: 12px;
-  }
-
-  .nz-backups-actions {
-    display: flex;
-    flex: none;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 6px;
-    margin-top: 1px;
-  }
-
-  .nz-backups-body {
-    margin: 13px -1px -1px;
-  }
-
-  .nz-backups-body > :not(.nz-backups-empty, .nz-table-wrap) {
-    margin-left: 13px;
-    margin-right: 13px;
-  }
-
-  .nz-backups-body > :last-child:not(.nz-backups-empty, .nz-table-wrap) {
-    margin-bottom: 13px;
-  }
-
-  .nz-backups-empty {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 16px;
-    color: var(--nz-text-dim);
-    border: 1px dashed var(--nz-line);
-    border-radius: 6px;
+  .nz-backups-note {
+    padding: 0 16px 14px;
   }
 
   .nz-backups-error {
-    margin: 13px;
+    margin: 0 16px 14px;
+  }
+
+  .nz-backups-panel > .nz-table-wrap {
+    border-width: 1px 0 0;
+    border-radius: 0;
   }
 
   /* ---------- A database's Connection card (spec 21.10) ---------- */
@@ -1526,6 +1447,20 @@
     padding-top: 2px;
   }
 
+  /* On a phone the two links share a line and the title has the next one to itself. */
+  @media (max-width: 639.98px) {
+    .nz-newapp-top {
+      grid-template-columns: 1fr auto;
+      gap: 8px 12px;
+      padding: 14px 0 6px;
+    }
+
+    .nz-newapp-title {
+      grid-row: 2;
+      grid-column: 1 / -1;
+    }
+  }
+
   .nz-newapp-back {
     display: inline-flex;
     align-items: center;
@@ -1540,7 +1475,7 @@
   }
 
   .nz-newapp-title {
-    font-family: var(--nz-font-grotesk);
+    font-family: var(--nz-font-title);
     font-size: 17px;
     line-height: 24px;
     font-weight: 600;
@@ -1606,12 +1541,6 @@
     padding: 52px 0 32px;
   }
 
-  .nz-newapp-intro {
-    margin-bottom: 8px;
-    color: var(--nz-text-dim);
-    text-align: center;
-  }
-
   .nz-newapp-providers {
     display: flex;
     flex-direction: column;
@@ -1628,7 +1557,10 @@
     padding: 4px 8px;
     border: 1px solid var(--nz-field-line);
     border-radius: 6px;
-    background: transparent;
+    /* The outlined button's fine dots (spec 21.16). */
+    background:
+      transparent radial-gradient(circle, rgb(62 100 230 / 0.13) 0.75px, transparent 0.9px) 0 0 /
+      3px 3px;
     color: var(--nz-text);
     font: inherit;
     font-size: 12px;
@@ -1637,8 +1569,17 @@
     cursor: pointer;
   }
 
+  :root[data-tone="dark"] .nz-newapp-provider-btn {
+    background-image: radial-gradient(circle, rgb(250 250 249 / 0.08) 0.75px, transparent 0.9px);
+  }
+
   .nz-newapp-provider-btn:hover:not(:disabled) {
-    background: var(--nz-hover);
+    background-color: var(--nz-hover);
+    border-color: rgb(62 100 230 / 0.6);
+  }
+
+  :root[data-tone="dark"] .nz-newapp-provider-btn:hover:not(:disabled) {
+    border-color: rgb(123 155 255 / 0.6);
   }
 
   .nz-newapp-provider-btn:disabled {

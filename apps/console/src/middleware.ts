@@ -1,5 +1,5 @@
 import { defineMiddleware } from "astro:middleware";
-import { API_PREFIX } from "@nearzero/shared";
+import { API_PREFIX, CROSS_SITE_REFUSAL } from "@nearzero/shared";
 import { connectionOf } from "./lib/control-api.ts";
 import { FLASH_COOKIE, parseFlash } from "./lib/flash.ts";
 import {
@@ -9,6 +9,7 @@ import {
 } from "./lib/legacy-lookup.ts";
 import { legacyObjectTarget, legacyPublicTarget } from "./lib/legacy-paths.ts";
 import { signInPath } from "./lib/next-step.ts";
+import { refusedAsCrossSite } from "./lib/origin-check.ts";
 import { consoleHttpsAddress, httpsTarget, mayMoveToHttps } from "./lib/plain-http.ts";
 import { isStatusDomain, requestHost } from "./lib/public-status.ts";
 
@@ -100,7 +101,16 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const { pathname } = context.url;
   const host = requestHost(context.request);
   if (host && (await isStatusDomain(host))) return statusDomainRequest(context, next, host);
+  // The API's proxy checks its own requests and answers in the API's shape.
   if (pathname.startsWith(`${API_PREFIX}/`)) return next();
+  // Every other change (sign-in, sign-out, the pages' own forms) comes from this console's pages
+  // only (spec 22.4, 24 G11).
+  if (refusedAsCrossSite(context.request, peerOf(context))) {
+    return new Response(`${CROSS_SITE_REFUSAL}\n`, {
+      status: 403,
+      headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+    });
+  }
   const method = context.request.method;
 
   // A POST no page takes may be a 0.1.x webhook address a move kept (spec 29.5): the control
@@ -109,7 +119,9 @@ export const onRequest = defineMiddleware(async (context, next) => {
     const copy = context.request.clone();
     const response = pathname.startsWith("/api/") ? await next() : await page(context, next);
     if (response.status !== 404) {
-      await copy.body?.cancel();
+      // Not awaited: a cloned body's cancel only settles once the page's own copy was read to its
+      // end, so a page that answers without reading the form would never answer at all.
+      void copy.body?.cancel().catch(() => {});
       return response;
     }
     return forwardLegacyWebhook(copy, peerOf(context));

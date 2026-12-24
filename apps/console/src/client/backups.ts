@@ -91,7 +91,7 @@ function openDestination(trigger: HTMLElement): void {
       key.dataset.keepRequired = key.dataset.required ?? key.dataset.keepRequired ?? "";
       delete key.dataset.required;
     } else {
-      key.placeholder = "";
+      key.placeholder = " ";
       if (key.dataset.keepRequired) key.dataset.required = key.dataset.keepRequired;
     }
   }

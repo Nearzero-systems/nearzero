@@ -2,12 +2,10 @@
 import "@fontsource-variable/geist/wght.css";
 import "@fontsource-variable/geist-mono/wght.css";
 import "@fontsource-variable/space-grotesk/wght.css";
-// The landing's headline font, for Dusk's Agent greeting (spec 40).
+// The landing's headline font, for every title (spec 50.17).
 import "@fontsource-variable/bricolage-grotesque/opsz.css";
 import "@fontsource/ibm-plex-mono/400.css";
 import "@fontsource/ibm-plex-mono/500.css";
-import "@fontsource/instrument-serif/400.css";
-import "@fontsource/instrument-serif/400-italic.css";
 import "../styles/global.css";
 import { ClientRouter } from "astro:transitions";
 import Sky from "../components/shell/Sky.astro";
@@ -26,8 +24,7 @@ import { PAGE_COLORS, resolveTheme, THEME_COOKIE, themeBootScript } from "../lib
  * the first paint is already right; a tiny inline script only corrects pages restored from the
  * browser's cache. Public pages use it too (spec 21.2), so signing in never changes the theme.
  * Every font is self-hosted and declared here; the browser downloads a face only when a page in
- * the current theme uses it (Geist and Instrument Serif in Dusk, Space Grotesk and IBM Plex Mono
- * in Light and Dark, spec 21.10).
+ * the current theme uses it (Geist and Geist Mono in Dusk, IBM Plex Mono in Light and Dark, spec 21.10).
  *
  * Its head carries what spec 21.9b asks of every page: the title "<Page> · Nearzero" ("Nearzero"
  * alone on the home), a one-sentence description, noindex, the owner's mark as the tab icon

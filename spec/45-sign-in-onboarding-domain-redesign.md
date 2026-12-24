@@ -12,6 +12,8 @@ The owner's request after 1.4.7: sign in and onboarding should feel as friendly 
 
 ## 45.2 Onboarding's third step: Nearzero's address
 
+The steps grew into the guided setup on 2026-12-24; [49](49-company-sign-in-audit-and-guided-setup.md) 49.9 has the current list. The address step below is now the last one before "Nearzero is ready". Its "I'll do this later", "I'll finish this later" and "Continue to the Agent" are "Skip for now", "Continue while it's checked" and "Continue" there.
+
 - An owner who is an instance administrator, on a console with no hostname of its own and no https:// address from the install (`NEARZERO_CONSOLE_URL`) yet, gets a third step after "Invite your team". GET /onboarding says so as `addressStep: true`. Everyone else keeps two steps, and invited members keep their one.
 - **Progress.** Every owner step shows "Setting up {workspace}" ("Setting up Nearzero" before it has a name) with "Step N of 2" or "Step N of 3", and one bar per step, filled up to the current one.
 - **Step 2** says "Send invites and continue" when a third step follows, "Send invites and finish" when it doesn't. Sending, skipping and Continue after the invitation links all go to the third step when there is one.

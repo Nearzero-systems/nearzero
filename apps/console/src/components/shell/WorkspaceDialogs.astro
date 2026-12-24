@@ -21,7 +21,7 @@ const { workspace } = ctx;
 
 {
   ctx.access.can.rename && (
-    <Dialog id="nz-rename-workspace" title="Rename organization" description="The name everyone in this organization sees.">
+    <Dialog id="nz-rename-workspace" title="Rename organization" info="The name everyone in this organization sees. Its web address follows its name, and old addresses keep working.">
       <form method="post" class="nz-form" data-api="PATCH /workspace" data-api-then="workspace" data-validate novalidate>
         <FormError />
         <Field
@@ -43,7 +43,6 @@ const { workspace } = ctx;
           hint="Leave empty to remove the logo."
           maxlength={2048}
         />
-        <p class="nz-hint">The organization's web address follows its name. Old addresses keep working.</p>
         <div class="nz-dialog-foot">
           <Button variant="outline" data-dialog-close>Cancel</Button>
           <Button variant="primary" type="submit">Save name</Button>
@@ -54,7 +53,7 @@ const { workspace } = ctx;
 }
 {
   ctx.canAddWorkspace && (
-    <Dialog id="nz-add-workspace" title="Add organization" description="You become its owner. Its web address follows its name.">
+    <Dialog id="nz-add-workspace" title="Add organization" info="You become its owner. Its web address follows its name.">
       <form method="post" class="nz-form" data-api="POST /workspaces" data-api-then="new-workspace" data-validate novalidate>
         <FormError />
         <Field
@@ -70,9 +69,8 @@ const { workspace } = ctx;
           id="nz-add-workspace-logo"
           name="logoUrl"
           type="url"
-          label="Logo URL"
+          label="Logo URL (optional)"
           placeholder="https://example.com/logo.png"
-          hint="Optional."
           maxlength={2048}
           data-omit-empty
         />

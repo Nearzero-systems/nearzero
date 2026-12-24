@@ -117,7 +117,7 @@ const envVar = ["$", "{{environment.NAME}}"].join("");
                 aria-haspopup="menu"
                 aria-expanded="false"
               >
-                Add New
+                Add new
               </Button>
               <Menu id="nz-add-new" label="Add new" placement="bottom-end" class="nz-add-new-menu">
                 <MenuItem href={newApplicationPath(slug, project.id, environment.id)}>Application</MenuItem>
@@ -147,12 +147,14 @@ const envVar = ["$", "{{environment.NAME}}"].join("");
         <div class="nz-body">
         {active.length === 0 ? (
           <EmptyState
-            title="No active services"
-            text="Deploy a service successfully to see live applications, databases, and compose services here."
+            title={services.length === 0 ? "No services yet" : "Nothing is live yet"}
+            text={services.length === 0
+              ? "Deploy an app, a database or a Compose file, and it shows here."
+              : `The services in ${environment.name} show here once a deploy succeeds. They're all listed below.`}
           >
-            {canCreate && (
+            {canCreate && services.length === 0 && (
               <Button variant="primary" href={newApplicationPath(slug, project.id, environment.id)}>
-                Deploy your first application →
+                Deploy your first app
               </Button>
             )}
           </EmptyState>
@@ -225,26 +227,24 @@ const envVar = ["$", "{{environment.NAME}}"].join("");
   {
     section === "variables" && variables && (
       <>
-        <PageHead title="Shared variables" description={`Only for ${environment.name}. Other environments have their own.`} />
+        <PageHead title="Shared variables" info={`Every service in ${environment.name} gets these on each deploy. Other environments have their own.`} />
         <div class="nz-body">
         {!variables.readable ? (
           <EmptyState title="No access" text={variables.message} />
         ) : (
           <div class="nz-stack">
-            <p class="nz-dim">
-              Every service in {environment.name} gets these on each deploy. A service's own variable with the same
-              name wins. To use one inside another value, write <code class="nz-code">{envVar}</code>.
-            </p>
             {variables.notice && <p class="nz-inline-note nz-warn-note">{variables.notice}</p>}
             {variables.message && <p class="nz-inline-note">{variables.message}</p>}
             <VariablesPanel
               id="nz-shared-variables"
-              title="Shared variables"
+              title="Variables"
+              description={`If a service has its own variable with the same name, its own value is used. To use a variable inside another value, write ${envVar}.`}
               apiPath={`/environments/${environment.id}/variables`}
               variables={variables.shared}
               canEdit={variables.can.edit}
               readOnly={!(variables.can.reveal ?? variables.can.edit)}
               emptyTitle="No shared variables yet"
+              emptyText="Add them one at a time, or paste a whole .env file."
             />
             <section class="nz-card nz-section" aria-labelledby="nz-service-variables">
               <div class="nz-section-head">

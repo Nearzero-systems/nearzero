@@ -4,6 +4,7 @@ import {
   changeRoleRequestSchema,
   createInvitationRequestSchema,
   memberAccessRequestSchema,
+  resetTwoFactorRequestSchema,
   setMemberEmailRequestSchema,
 } from "@nearzero/shared";
 import { Hono } from "hono";
@@ -33,6 +34,7 @@ import {
   changeRole,
   listMembers,
   removeMember,
+  resetMemberTwoFactor,
   setMemberEmail,
   stoppedNotices,
 } from "./members.ts";
@@ -53,6 +55,7 @@ export function memberRoutes(services: ControlServices): Hono<AppEnv> {
       members,
       count: members.length,
       canSetEmail: canSetMemberEmail(services, actor),
+      canResetTwoFactor: actor.access.can("members.reset-two-factor"),
     });
   });
 
@@ -78,6 +81,22 @@ export function memberRoutes(services: ControlServices): Hono<AppEnv> {
       message: result.changed
         ? `Email changed to ${result.member.person.email}. Their sessions were signed out.`
         : `${result.member.person.email} is confirmed.`,
+    });
+  });
+
+  app.post("/workspace/members/:personId/reset-two-factor", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    const { password } = await readBody(c, resetTwoFactorRequestSchema);
+    const result = await resetMemberTwoFactor(
+      services,
+      actor,
+      c.req.param("personId"),
+      password || undefined,
+    );
+    return c.json({
+      reset: true,
+      sessionsEnded: result.sessionsEnded,
+      message: `Two-factor sign-in is off for ${result.name}. They were signed out.`,
     });
   });
 

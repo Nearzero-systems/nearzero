@@ -324,8 +324,12 @@ const refreshedText = page ? lastRefreshedText(new Date(page.readAt), new Date(p
         <div class="nz-analytics-head">
           <div class="nz-analytics-title">
             <h1 class="nz-title">Analytics</h1>
-            <span class="nz-analytics-state" data-on={page.recording.enabled ? "true" : "false"}>
-              {page.recording.enabled ? ANALYTICS_MESSAGES.recording : ANALYTICS_MESSAGES.off}
+            <span class="nz-analytics-state" data-on={page.recording.enabled && page.recording.runnerOnline ? "true" : "false"}>
+              {!page.recording.enabled
+                ? ANALYTICS_MESSAGES.off
+                : page.recording.runnerOnline
+                  ? ANALYTICS_MESSAGES.recording
+                  : "Can't read the request log"}
             </span>
           </div>
           <div class="nz-analytics-actions">

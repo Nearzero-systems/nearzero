@@ -30,6 +30,25 @@ export function thawAll(page: Page): Promise<void> {
   });
 }
 
+/**
+ * Waits until an element has begun to fade out, and stops every animation in that same frame: a
+ * wait followed by freezeAt is two trips to the page, and on a busy computer a short fade ends
+ * between them.
+ */
+export async function pausedFadingOut(page: Page, selector: string): Promise<void> {
+  await page.waitForFunction((selector) => {
+    const element = document.querySelector(selector);
+    if (!element) return false;
+    const opacity = Number(getComputedStyle(element).opacity);
+    if (opacity <= 0 || opacity >= 0.9) return false;
+    for (const animation of document.getAnimations()) {
+      const timing = animation.effect?.getComputedTiming();
+      if (timing && timing.iterations !== Number.POSITIVE_INFINITY) animation.pause();
+    }
+    return true;
+  }, selector);
+}
+
 /** Waits until no finite animation is running. */
 export async function settled(page: Page, timeout = 5_000): Promise<void> {
   await page.waitForFunction(

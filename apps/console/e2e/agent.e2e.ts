@@ -244,7 +244,7 @@ async function everythingStored(): Promise<string> {
 beforeAll(async () => {
   await mkdir(SHOTS, { recursive: true });
   const dev = process.env.E2E_CONSOLE === "dev";
-  if (!dev) await $`bun run build`.cwd(CONSOLE_ROOT).quiet();
+  if (!dev && process.env.E2E_SKIP_BUILD !== "1") await $`bun run build`.cwd(CONSOLE_ROOT).quiet();
   agent = await startAgentStack({ console: dev ? "dev" : "built", label: "e2e" });
   base = agent.stack.consoleUrl;
   agentPath = `/${agent.workspace}/dashboard/agent`;

@@ -30,7 +30,7 @@ export const STATUS_PAGE_TEXT = {
   open: "Open status page",
   publish: "Publish the status page",
   publishHint:
-    "Anyone with its address can see it. It shows only the services below, their status and their downtime.",
+    "Anyone with its address can see it. It shows only the services you add, their status and their downtime.",
   saved: "Status page saved",
   published: "Status page published",
   unpublished: "Status page unpublished",

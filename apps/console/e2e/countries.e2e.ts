@@ -530,7 +530,7 @@ beforeAll(async () => {
   await stack.createOwner(OWNER.email, OWNER.password);
   api = await ApiSession.signIn(stack.consoleUrl, OWNER.email, OWNER.password);
   await api.call("POST", "/onboarding/workspace", { name: "Maya Lopez", workspaceName: "Acme" });
-  await api.call("POST", "/onboarding/skip-invitations");
+  await api.call("POST", "/onboarding/finish");
   host = await M10Runner.joinHost(stack.controlUrl, folder);
   // The requests come after the upgrade that added countries (the control plane's migration):
   // well after it, within the last second.

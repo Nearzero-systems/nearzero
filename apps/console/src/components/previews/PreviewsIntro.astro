@@ -1,0 +1,67 @@
+---
+import Icon from "../ui/Icon.astro";
+import InfoTip from "../ui/InfoTip.astro";
+
+/**
+ * The Previews tab before there are previews (spec 33.1, 50.7): what is true now and what to do
+ * about it first (the default slot holds the button), then how previews work in three steps. A
+ * preview gets the app's variables unless they are marked "Not shared", and starts with empty
+ * volumes, so the text says exactly that.
+ */
+interface Props {
+  title: string;
+  text: string;
+  appName: string;
+  /** The branches whose pull requests get a preview, as text. */
+  branches: string;
+}
+
+const { title, text, appName, branches } = Astro.props;
+const steps = [
+  {
+    icon: "pull-request",
+    title: "Open a pull request",
+    text: `When it targets ${branches}, Nearzero builds its code. You don't need to do anything else.`,
+  },
+  {
+    icon: "link",
+    title: "Get a link to try it",
+    text: "The preview runs at its own HTTPS address, and Nearzero adds the link to the pull request as a comment.",
+  },
+  {
+    icon: "check",
+    title: "Merge or close it",
+    text: "Nearzero removes the preview and everything it stored. Until then, each push updates it.",
+  },
+] as const;
+---
+
+<section class="nz-card nz-pv-intro" aria-labelledby="nz-pv-intro-title">
+  <div class="nz-pv-intro-head">
+    <div class="nz-pv-intro-text">
+      <span class="nz-with-tip">
+        <h2 class="nz-pv-intro-title" id="nz-pv-intro-title">{title}</h2>
+        <InfoTip
+          label="About previews"
+          size={12}
+          text={`A preview gets ${appName}'s variables, except the ones you mark as not shared, and starts with empty volumes. If a variable points to a live database, mark it as not shared.`}
+        />
+      </span>
+      <p>{text}</p>
+    </div>
+    <slot />
+  </div>
+  <ol class="nz-pv-steps" aria-label="How previews work">
+    {
+      steps.map((step) => (
+        <li>
+          <Icon name={step.icon} />
+          <span class="nz-with-tip">
+            <strong>{step.title}</strong>
+            <InfoTip label={`About: ${step.title}`} text={step.text} size={12} />
+          </span>
+        </li>
+      ))
+    }
+  </ol>
+</section>

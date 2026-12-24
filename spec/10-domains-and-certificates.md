@@ -70,7 +70,7 @@ Every domain uses HTTPS with Let's Encrypt (with HTTP redirected to HTTPS) unles
 
 The dialog opened by "No domain yet" cards, Create URL, a service's Domains section and Add New → Domain:
 - Service picker, then **Generate a domain** or **Use my own domain**.
-- Generate: "It will be live at https://…". If the server's record is missing: "It loads once <server> has this DNS record" with the record and "Check again". With nothing to generate under: "No domain to generate hostnames under yet — Add a DNS zone under Domains, or use your own domain." with "Open Domains".
+- Generate: "It will be live at https://…". If the server's record is missing: "It loads once <server> has this DNS record" with the record and "Check again". With nothing to generate under: "No domain to generate hostnames under yet. Add a DNS zone under Domains, or use your own domain." with "Open Domains".
 - Own domain: shows the A record to add; the name must already resolve to the service's server: "<host> points at X, not Y…", "<host> doesn't resolve yet…", "Turn off the DNS proxy…", "Couldn't look up … just now". (Slow DNS lookups time out at 10 seconds rather than hanging.)
 - "Port and path": the detected container port, the path, and for Compose a service picker.
 - Button "Generate domain" or "Add domain"; toast "Added <host>. HTTPS starts working in a minute."

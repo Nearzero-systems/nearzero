@@ -1,4 +1,4 @@
-import type { ModelProviderId } from "@nearzero/shared";
+import type { ModelProviderId, OnboardingStep } from "@nearzero/shared";
 import type { ColumnType, Generated } from "kysely";
 
 /**
@@ -14,6 +14,14 @@ export interface Database {
   two_factor: TwoFactorTable;
   two_factor_backup_code: TwoFactorBackupCodeTable;
   sign_in_challenge: SignInChallengeTable;
+  // Single sign-on and SCIM (1007, spec 49).
+  sso_connection: SsoConnectionTable;
+  sso_domain: SsoDomainTable;
+  sso_connection_policy: SsoConnectionPolicyTable;
+  sso_identity: SsoIdentityTable;
+  sso_flow: SsoFlowTable;
+  scim_token: ScimTokenTable;
+  scim_user: ScimUserTable;
   email_confirmation: EmailConfirmationTable;
   attempt_record: AttemptRecordTable;
   workspace: WorkspaceTable;
@@ -87,7 +95,7 @@ export interface JobTable {
   finished_at: Date | null;
 }
 
-export type OnboardingStep = "workspace" | "invite" | "name";
+export type { OnboardingStep };
 
 /** A uuid primary key the database fills in. */
 type GeneratedId = Generated<string>;
@@ -128,6 +136,91 @@ export interface PersonSessionTable {
   created_at: DbTime;
   last_used_at: DbTime;
   expires_at: Date;
+  /** How the session began (spec 49.3). */
+  signed_in_with: ColumnType<SignInMethod, SignInMethod | undefined, SignInMethod>;
+  sso_connection_id: string | null;
+}
+
+export type SignInMethod = "password" | "sso";
+export type SsoKind = "oidc" | "saml";
+
+export interface SsoConnectionTable {
+  id: GeneratedId;
+  workspace_id: string;
+  kind: SsoKind;
+  name: string;
+  enabled: Generated<boolean>;
+  oidc_issuer: string | null;
+  oidc_client_id: string | null;
+  oidc_secret_sealed: string | null;
+  saml_entity_id: string | null;
+  saml_sign_in_url: string | null;
+  saml_certificates: string[] | null;
+  add_people: Generated<boolean>;
+  new_role: ColumnType<"admin" | "member", "admin" | "member" | undefined, "admin" | "member">;
+  last_test: ColumnType<unknown, string | null | undefined, string | null>;
+  last_problem: string | null;
+  last_problem_at: Date | null;
+  created_by: string | null;
+  created_at: DbTime;
+  updated_at: DbTime;
+}
+
+export interface SsoDomainTable {
+  domain: string;
+  connection_id: string;
+}
+
+export interface SsoConnectionPolicyTable {
+  connection_id: string;
+  workspace_id: string;
+  policy_id: string;
+}
+
+export interface SsoIdentityTable {
+  connection_id: string;
+  subject: string;
+  person_id: string;
+  created_at: DbTime;
+  last_used_at: DbTime;
+}
+
+export interface SsoFlowTable {
+  id: GeneratedId;
+  connection_id: string;
+  purpose: "sign-in" | "test";
+  person_id: string | null;
+  state_hash: Buffer;
+  browser_hash: Buffer;
+  address: string;
+  next_path: string | null;
+  oidc_nonce: string | null;
+  oidc_verifier: string | null;
+  saml_request_id: string | null;
+  ticket_hash: Buffer | null;
+  facts: ColumnType<unknown, string | null | undefined, string | null>;
+  created_at: DbTime;
+  expires_at: Date;
+  answered_at: Date | null;
+  finished_at: Date | null;
+}
+
+export interface ScimTokenTable {
+  connection_id: string;
+  token_hash: Buffer;
+  created_by: string | null;
+  created_at: DbTime;
+  last_used_at: Date | null;
+}
+
+export interface ScimUserTable {
+  id: GeneratedId;
+  connection_id: string;
+  person_id: string;
+  external_id: string | null;
+  user_name: string;
+  created_at: DbTime;
+  updated_at: DbTime;
 }
 
 export interface TwoFactorTable {
@@ -184,6 +277,9 @@ export interface WorkspaceTable {
   created_by: string | null;
   created_at: DbTime;
   updated_at: DbTime;
+  /** What the workspace asks of everyone in it (spec 49.3, 49.4). */
+  require_two_factor: Generated<boolean>;
+  require_sso: Generated<boolean>;
 }
 
 export interface WorkspaceOldSlugTable {
@@ -196,6 +292,10 @@ export interface InstallStateTable {
   singleton: Generated<boolean>;
   first_workspace_id: string;
   owner_created_at: DbTime;
+  /** How long audit events are kept, in days (spec 49.7). */
+  audit_retention_days: Generated<number>;
+  /** Hours without activity after which a session ends (spec 49.2). */
+  session_idle_hours: Generated<number>;
 }
 
 export interface MembershipTable {

@@ -47,7 +47,9 @@ export function initFilterForms(): void {
   });
   document.addEventListener("change", (event) => {
     const field = event.target as HTMLElement | null;
-    if (!field?.matches?.("[data-filter-form] select")) return;
+    if (!field?.matches?.('[data-filter-form] select, [data-filter-form] input[type="date"]')) {
+      return;
+    }
     const form = field.closest<HTMLFormElement>("form");
     if (form) apply(form);
   });

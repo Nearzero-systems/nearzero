@@ -5,6 +5,7 @@ import { dashboardPath } from "../../lib/routes.ts";
 import Button from "../ui/Button.astro";
 import Dialog from "../ui/Dialog.astro";
 import FormError from "../ui/FormError.astro";
+import LabelTip from "../ui/LabelTip.astro";
 
 /**
  * The Add domain dialog (spec 10.6), opened by "No domain yet" cards, Add New → Domain, Create
@@ -24,7 +25,7 @@ const { workspace, services } = Astro.props;
 const first = services[0];
 ---
 
-<Dialog id="nz-add-domain" title="Add domain" description="Give a service a public URL with HTTPS.">
+<Dialog id="nz-add-domain" title="Add domain" info="Give a service a public URL with HTTPS.">
   <form data-scripted class="nz-form nz-domain-dialog" data-add-domain novalidate>
     <div data-field>
       <label for="nz-domain-service" class="nz-label">Service</label>
@@ -116,13 +117,12 @@ const first = services[0];
         </div>
       </div>
       <div data-field data-domain-compose hidden={first?.kind !== "compose"}>
-        <label for="nz-domain-compose-service" class="nz-label">Compose service</label>
+        <LabelTip for="nz-domain-compose-service" label="Compose service" hint="The service in the Compose file that answers on this port." />
         <span class="nz-select-wrap">
           <select id="nz-domain-compose-service" name="composeService" class="nz-select" data-domain-compose-select>
             <option value="">Choose a service</option>
           </select>
         </span>
-        <p class="nz-hint">The service in the Compose file that answers on this port.</p>
         <p class="nz-field-error" data-field-error hidden></p>
       </div>
     </fieldset>

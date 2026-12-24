@@ -34,7 +34,7 @@ const placeholder = `services:
       API_TOKEN: \${API_TOKEN}`;
 ---
 
-<Dialog id="nz-compose-create" title="Add a Compose service" description="A multi-container stack from a Compose file, on one server." wide>
+<Dialog id="nz-compose-create" title="Add a Compose service" info="A multi-container stack from a Compose file, on one server." wide>
   <form data-scripted
     class="nz-form"
     data-create-service="compose"
@@ -73,11 +73,10 @@ const placeholder = `services:
     <Field
       id="nz-compose-description"
       name="description"
-      label="Description"
+      label="Description (optional)"
       as="textarea"
       rows={2}
       maxlength={DESCRIPTION_MAX}
-      hint="Optional."
     />
 
     <fieldset class="nz-choice-list">

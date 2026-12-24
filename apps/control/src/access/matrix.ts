@@ -259,6 +259,17 @@ export const ACTIONS = {
       roleFirst: true,
     },
   },
+  // For someone who lost their phone and their backup codes (spec 49.3).
+  "members.reset-two-factor": {
+    phrase: "reset other people's two-factor sign-in",
+    member: never,
+    instanceAdmin: {
+      refusal:
+        "Only this server's administrators can reset someone's two-factor sign-in. Ask a Nearzero administrator.",
+      workspaceAdminRefusal: "Only owners and admins can reset a member's two-factor sign-in.",
+      roleFirst: true,
+    },
+  },
   // Deploying to the host: instance administrators, and workspaces they allow (spec 24 G3).
   "host.use": {
     phrase: "use the Nearzero host",
@@ -286,6 +297,26 @@ export const ACTIONS = {
     instanceAdmin: {
       refusal:
         "Only Nearzero administrators can turn request logging on or off, change its cleanup or delete request logs.",
+    },
+  },
+  // The audit log and Sign-in & security (spec 49.2, 49.7).
+  "audit.see": { phrase: "see the audit log", member: never },
+  "security.manage": { phrase: "change how people sign in", member: never },
+  // An identity provider vouches for accounts on the whole server (spec 49.2).
+  "sso.manage": {
+    phrase: "change single sign-on",
+    member: never,
+    instanceAdmin: {
+      refusal: "Only this server's administrators can change single sign-on.",
+      workspaceAdminRefusal: "Only owners and admins can change single sign-on.",
+      roleFirst: true,
+    },
+  },
+  "install-security.manage": {
+    phrase: "change sign-in settings for the whole server",
+    member: never,
+    instanceAdmin: {
+      refusal: "Only this server's administrators can change this.",
     },
   },
   // The workspace's public status page (spec 47.3).

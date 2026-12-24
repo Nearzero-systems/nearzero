@@ -196,9 +196,28 @@ function rowsOf(form: HTMLFormElement, kind: string): HTMLElement[] {
   );
 }
 
+/**
+ * What shows around the rows (spec 50.9): with none, what they are for and the button to add the
+ * first; with some, the column names and "Add" under them; Save once something changed, also
+ * after the last row was removed.
+ */
 function syncEmpty(form: HTMLFormElement, kind: string): void {
-  const empty = form.querySelector<HTMLElement>(`[data-rows-empty="${kind}"]`);
-  if (empty) empty.hidden = rowsOf(form, kind).length > 0;
+  const none = rowsOf(form, kind).length === 0;
+  const changed = form.hasAttribute("data-changed");
+  const show = (selector: string, shown: boolean) => {
+    for (const part of form.querySelectorAll<HTMLElement>(selector)) part.hidden = !shown;
+  };
+  show(`[data-rows-empty="${kind}"]`, none);
+  show(`[data-rows-head="${kind}"]`, !none);
+  show("[data-rows-more]", !none);
+  show("[data-rows-foot]", !none || changed);
+  show("[data-rows-save]", changed);
+}
+
+/** Marks a ports or mounts form as changed, so its Save shows. */
+function markChanged(form: HTMLFormElement): void {
+  form.setAttribute("data-changed", "");
+  syncEmpty(form, form.matches("[data-ports-form]") ? "port" : "mount");
 }
 
 function addRow(form: HTMLFormElement, kind: string): void {
@@ -206,7 +225,7 @@ function addRow(form: HTMLFormElement, kind: string): void {
   const rows = form.querySelector<HTMLElement>(`[data-rows="${kind}"]`);
   if (!template || !rows) return;
   rows.append(template.content.cloneNode(true));
-  syncEmpty(form, kind);
+  markChanged(form);
   rows.lastElementChild?.querySelector<HTMLElement>("input, select")?.focus();
 }
 
@@ -236,9 +255,8 @@ function removeRow(row: HTMLElement): void {
       return;
     }
   }
-  const kind = row.dataset.row ?? "";
   row.remove();
-  syncEmpty(form, kind);
+  markChanged(form);
 }
 
 async function savePorts(form: HTMLFormElement): Promise<void> {
@@ -259,6 +277,7 @@ async function savePorts(form: HTMLFormElement): Promise<void> {
     notes?: string[];
   } | null;
   if (answer) {
+    form.removeAttribute("data-changed");
     offerSavedDeploy(form, answer.notes ?? []);
     await refreshPage();
   }
@@ -302,6 +321,7 @@ async function saveMounts(form: HTMLFormElement): Promise<void> {
     ...(deleteVolumeData.length > 0 ? { deleteVolumeData } : {}),
   })) as { notes?: string[] } | null;
   if (answer) {
+    form.removeAttribute("data-changed");
     offerSavedDeploy(form, answer.notes ?? []);
     await refreshPage();
   }
@@ -470,7 +490,7 @@ export function initServicePage(): void {
         form.dataset.deleteVolumes = Array.from(list).join(",");
       }
       row.remove();
-      syncEmpty(form, "mount");
+      markChanged(form);
       return;
     }
     const show = target?.closest<HTMLElement>("[data-webhook-show]");
@@ -536,6 +556,23 @@ export function initServicePage(): void {
       for (const group of form?.querySelectorAll<HTMLElement>("[data-builder-fields]") ?? []) {
         group.hidden = group.dataset.builderFields !== type;
       }
+    }
+  });
+
+  // Typing in a row or picking another choice brings out Save.
+  document.addEventListener("input", (event) => {
+    const field = event.target as HTMLElement | null;
+    const form = field?.closest<HTMLFormElement>("[data-ports-form], [data-mounts-form]");
+    if (form && field?.closest("[data-row]")) markChanged(form);
+  });
+
+  // A link to a closed section of the page (#nz-source-fold-…) opens it.
+  document.addEventListener("astro:page-load", () => {
+    const id = decodeURIComponent(location.hash.slice(1));
+    const fold = id ? document.getElementById(id) : null;
+    if (fold instanceof HTMLDetailsElement) {
+      fold.open = true;
+      fold.scrollIntoView({ block: "nearest" });
     }
   });
 

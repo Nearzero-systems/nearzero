@@ -250,6 +250,8 @@ describe("the invitee's page and sign-up (spec 04 4.2, 4.5, spec 24 G5)", () => 
       // Who sent it, so the page can name them (30a R1-09).
       inviterName: "Olivia Owner",
       accountExists: false,
+      // The workspace has no single sign-on for the address (49.4).
+      signOn: null,
       signedInEmail: null,
       forAnotherEmail: false,
     });

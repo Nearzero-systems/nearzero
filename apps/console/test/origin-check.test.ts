@@ -52,6 +52,21 @@ describe("the console's origin check (B1-26)", () => {
     expect(refusedAsCrossSite(post({}), peer)).toBe(false);
   });
 
+  test("an identity provider's page may post a SAML answer, and nothing else (spec 49.4)", () => {
+    process.env.NEARZERO_TRUSTED_ORIGINS = "";
+    const peer = "198.51.100.7";
+    const base = "https://console.example.com/api/v1/sso/saml";
+    const id = "3f1c2a52-6a0e-4a3c-9d0b-3c1c7a0d9e11";
+    const from = { "sec-fetch-site": "cross-site", origin: "https://login.example.net" };
+    expect(refusedAsCrossSite(post(from, `${base}/${id}/acs`), peer)).toBe(false);
+    expect(refusedAsCrossSite(post(from, `${base}/${id}/acs/more`), peer)).toBe(true);
+    expect(refusedAsCrossSite(post(from, `${base}/${id}/metadata`), peer)).toBe(true);
+    expect(refusedAsCrossSite(post(from, `${base}/x/acs`), peer)).toBe(true);
+    expect(refusedAsCrossSite(post(from, `${base}/${id}/acs`), peer, true)).toBe(true);
+    const other = new Request(`${base}/${id}/acs`, { method: "DELETE", headers: from });
+    expect(refusedAsCrossSite(other, peer)).toBe(true);
+  });
+
   test("the proxy answers 403 with the reason and never calls the control plane", async () => {
     process.env.NEARZERO_CONTROL_URL = "http://127.0.0.1:9";
     const response = await ALL({

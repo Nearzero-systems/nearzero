@@ -1,10 +1,14 @@
 ---
 import type { HTMLAttributes } from "astro/types";
 import Icon from "./Icon.astro";
+import InfoTip from "./InfoTip.astro";
+import SecretEye from "./SecretEye.astro";
 
 /**
- * A labelled input, select or text area with its hint and error (spec 21.5 "Fields"). The error
- * is linked to the control so screen readers announce it.
+ * A labelled input, select or text area with its hint and error (spec 21.5 "Fields"). The hint
+ * is behind an ⓘ beside the label (spec 50.16), or under the field when the label is hidden. The error
+ * is linked to the control so screen readers announce it. A password or key field gets an eye that
+ * shows what was typed (spec 50.2).
  */
 type Props = Omit<HTMLAttributes<"input">, "id"> & {
   id: string;
@@ -40,7 +44,16 @@ const describedBy = [hintId, error ? errorId : undefined].filter(Boolean).join("
 ---
 
 <div class={wrapClass} data-field>
-  <label for={id} class:list={["nz-label", hideLabel && "nz-visually-hidden"]}>{label}</label>
+  {
+    hint && !hideLabel ? (
+      <span class="nz-with-tip nz-label-line">
+        <label for={id} class="nz-label">{label}</label>
+        <InfoTip id={hintId} label={`About ${label}`} text={hint} size={12} />
+      </span>
+    ) : (
+      <label for={id} class:list={["nz-label", hideLabel && "nz-visually-hidden"]}>{label}</label>
+    )
+  }
   {
     as === "textarea" ? (
       <textarea
@@ -67,6 +80,19 @@ const describedBy = [hintId, error ? errorId : undefined].filter(Boolean).join("
         </select>
         <Icon name="chevron-down" />
       </span>
+    ) : rest.type === "password" ? (
+      <span class="nz-secret">
+        <input
+          id={id}
+          class:list={["nz-input", className]}
+          value={value}
+          aria-invalid={error ? "true" : undefined}
+          aria-describedby={describedBy}
+          {...rest}
+          placeholder={rest.placeholder || " "}
+        />
+        <SecretEye for={id} what={/password/i.test(label) ? "password" : undefined} />
+      </span>
     ) : (
       <input
         id={id}
@@ -78,6 +104,6 @@ const describedBy = [hintId, error ? errorId : undefined].filter(Boolean).join("
       />
     )
   }
-  {hint && <p id={hintId} class="nz-hint">{hint}</p>}
+  {hint && hideLabel && <p id={hintId} class="nz-hint">{hint}</p>}
   <p id={errorId} class="nz-field-error" data-field-error hidden={!error}>{error}</p>
 </div>

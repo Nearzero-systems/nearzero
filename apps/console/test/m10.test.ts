@@ -32,6 +32,15 @@ describe("navigation shows Analytics only to people who can use it (spec 24 G8)"
     expect(shown).toEqual(["agent", "projects", "deployments", "tasks", "analytics"]);
   });
 
+  test("Settings opens from the account menu, not the main menu (spec 50.13)", async () => {
+    const { main, infrastructure } = navGroups("acme", { analytics: true, tasks: true });
+    expect([...main, ...infrastructure].map((item) => item.label)).not.toContain("Settings");
+    const menu = await Bun.file(
+      new URL("../src/components/shell/UserMenu.astro", import.meta.url),
+    ).text();
+    expect(menu).toContain("settingsPath(workspace.slug)}>Settings<");
+  });
+
   test("Settings → Channels: owners and admins, or members with Manage notification channels", () => {
     const base = {
       isInstanceAdmin: false,

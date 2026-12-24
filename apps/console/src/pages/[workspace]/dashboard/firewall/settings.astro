@@ -2,6 +2,7 @@
 import FirewallFrame from "../../../../components/firewall/FirewallFrame.astro";
 import Button from "../../../../components/ui/Button.astro";
 import Field from "../../../../components/ui/Field.astro";
+import InfoTip from "../../../../components/ui/InfoTip.astro";
 import { listText, NO_EDIT, STRICT_DURATIONS } from "../../../../lib/firewall.ts";
 import { firewallPage } from "../../../../lib/firewall-page.ts";
 import { calendarTime } from "../../../../lib/time.ts";
@@ -28,24 +29,26 @@ const strictUntil = state?.view?.strictUntil ? new Date(state.view.strictUntil) 
       <form class="nz-fw-settings" data-scripted data-fw-settings-form novalidate>
         <section class="nz-card nz-fw-setting" aria-labelledby="nz-fw-source-title">
           <div class="nz-fw-setting-head">
-            <h2 class="nz-fw-card-title" id="nz-fw-source-title">Where addresses come from</h2>
-            <p class="nz-dim">Blocked addresses, allow lists and limits all count by the visitor's address.</p>
+            <span class="nz-with-tip">
+              <h2 class="nz-fw-card-title" id="nz-fw-source-title">Where addresses come from</h2>
+              <InfoTip label="About where addresses come from" size={12} text="Blocked addresses, allow lists and limits all count by the visitor's address." />
+            </span>
           </div>
           <div class="nz-fw-setting-body">
           <fieldset class="nz-fw-choices">
             <legend class="nz-visually-hidden">Where addresses come from</legend>
             <label class="nz-fw-choice">
-              <input type="radio" name="source" value="connection" checked={source.kind === "connection"} data-fw-source />
-              <span>
+              <input type="radio" name="source" value="connection" aria-label="The connection" checked={source.kind === "connection"} data-fw-source />
+              <span class="nz-with-tip">
                 <span class="nz-fw-choice-title">The connection</span>
-                <span class="nz-dim">The address that connected to the server. Right when nothing sits in front of it.</span>
+                <InfoTip label="About the connection" size={12} text="The address that connected to the server. Right when nothing sits in front of it." />
               </span>
             </label>
             <label class="nz-fw-choice">
-              <input type="radio" name="source" value="proxy" checked={source.kind !== "connection"} data-fw-source />
-              <span>
+              <input type="radio" name="source" value="proxy" aria-label="A proxy in front" checked={source.kind !== "connection"} data-fw-source />
+              <span class="nz-with-tip">
                 <span class="nz-fw-choice-title">A proxy in front</span>
-                <span class="nz-dim">Such as Cloudflare. The proxy says who the visitor is, and only the proxy is believed.</span>
+                <InfoTip label="About a proxy in front" size={12} text="Such as Cloudflare. The proxy says who the visitor is, and only the proxy is believed. The visitor's address is the last one in X-Forwarded-For. Anyone who doesn't come through the proxy is counted by their own address." />
               </span>
             </label>
           </fieldset>
@@ -61,16 +64,7 @@ const strictUntil = state?.view?.strictUntil ? new Date(state.view.strictUntil) 
                 { value: "proxy", label: "Another proxy", selected: source.kind === "proxy" },
               ]}
             />
-            <p class="nz-dim nz-fw-proxy-text" data-fw-proxy-for="cloudflare" hidden={source.kind === "proxy"}>
-              The visitor's address is the one Cloudflare adds last to <code>X-Forwarded-For</code>,
-              believed only on requests from Cloudflare's published address ranges. Anyone else is
-              counted by their own address.
-            </p>
             <div class="nz-fw-proxy-other" data-fw-proxy-for="proxy" hidden={source.kind !== "proxy"}>
-              <p class="nz-dim nz-fw-proxy-text">
-                The visitor's address is the last one in <code>X-Forwarded-For</code>, which the proxy
-                must add. Anyone else is counted by their own address.
-              </p>
               <Field
                 id="nz-fw-proxy-ranges"
                 name="ranges"
@@ -95,16 +89,18 @@ const strictUntil = state?.view?.strictUntil ? new Date(state.view.strictUntil) 
 
         <section class="nz-card nz-fw-setting" aria-labelledby="nz-fw-strict-card-title">
           <div class="nz-fw-setting-head">
-            <h2 class="nz-fw-card-title" id="nz-fw-strict-card-title">Strict mode</h2>
-            <p class="nz-dim">The limits every domain on {server.name} gets while strict mode is on. Allowed addresses are left alone.</p>
+            <span class="nz-with-tip">
+              <h2 class="nz-fw-card-title" id="nz-fw-strict-card-title">Strict mode</h2>
+              <InfoTip label="About strict mode" size={12} text={`The limits every domain on ${server.name} gets while strict mode is on. Allowed addresses are left alone.`} />
+            </span>
           </div>
           <div class="nz-fw-setting-body">
           <div class="nz-fw-strict-now" data-on={strictUntil ? "true" : undefined}>
             <p>
               <span class="nz-fw-strict-dot" aria-hidden="true"></span>
               {strictUntil
-                ? `On now, until ${calendarTime(strictUntil, new Date())}. It turns itself off then.`
-                : "Off. Turn it on while something floods the server; it applies at once."}
+                ? `On until ${calendarTime(strictUntil, new Date())}`
+                : "Off"}
             </p>
             <Button variant="outline" data-dialog-open="nz-fw-strict" disabled={!editable} title={editable ? undefined : NO_EDIT}>{strictUntil ? "Turn off" : "Turn on now"}</Button>
           </div>
@@ -124,8 +120,10 @@ const strictUntil = state?.view?.strictUntil ? new Date(state.view.strictUntil) 
 
         <section class="nz-card nz-fw-setting" aria-labelledby="nz-fw-defaults-title">
           <div class="nz-fw-setting-head">
-            <h2 class="nz-fw-card-title" id="nz-fw-defaults-title">Rate limit defaults</h2>
-            <p class="nz-dim">What a new Rate limit or Requests at once rule starts with. Rules keep their own once saved. Over a limit, a request is answered 429 Too Many Requests.</p>
+            <span class="nz-with-tip">
+              <h2 class="nz-fw-card-title" id="nz-fw-defaults-title">Rate limit defaults</h2>
+              <InfoTip label="About rate limit defaults" size={12} text="What a new Rate limit or Requests at once rule starts with. Rules keep their own once saved. Over a limit, a request is answered 429 Too Many Requests." />
+            </span>
           </div>
           <div class="nz-fw-setting-body">
           <div class="nz-fw-pair nz-fw-triple">
@@ -137,11 +135,7 @@ const strictUntil = state?.view?.strictUntil ? new Date(state.view.strictUntil) 
         </section>
 
         <div class="nz-card nz-fw-save">
-          <p class="nz-dim">
-            Saving adds these to the unpublished changes; they apply on Publish. Publishing a change
-            to where addresses come from restarts the server's router, so its apps don't answer for
-            a few seconds.
-          </p>
+          <p class="nz-dim">Publishing a change to where addresses come from restarts the router for a few seconds.</p>
           <Button variant="primary" type="submit" disabled={!editable} title={editable ? undefined : NO_EDIT}>Save settings</Button>
         </div>
       </form>

@@ -7,51 +7,73 @@
 
 @layer components {
   /* ---------- The Previews tab ---------- */
-  /* Previews off, or not available: the three steps of how they work, centred. */
-  .nz-pv-intro .nz-empty {
-    padding: 40px 16px;
+  /* Before there are previews (spec 50.7): what is true with its button, then how they work in
+     three columns split by hairlines, then what a preview gets. */
+  .nz-pv-intro {
+    overflow: hidden;
   }
 
-  .nz-pv-intro .nz-empty-text {
-    max-width: 30rem;
+  .nz-pv-intro-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px 24px;
+    padding: 20px;
+  }
+
+  .nz-pv-intro-text {
+    flex: 1 1 24rem;
+    min-width: 0;
+    max-width: 40rem;
+    color: var(--nz-text-dim);
+    line-height: 18px;
+  }
+
+  .nz-pv-intro-title {
+    margin-bottom: 4px;
+    color: var(--nz-text);
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 600;
+  }
+
+  .nz-pv-intro-who {
+    max-width: 16rem;
   }
 
   .nz-pv-steps {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 12.5rem));
-    gap: 16px;
-    margin: 20px 0 22px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin: 0;
     padding: 0;
+    border-top: 1px solid var(--nz-line);
     list-style: none;
-    text-align: left;
   }
 
   .nz-pv-steps > li {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 4px;
     min-width: 0;
-    padding: 12px;
-    border: 1px solid var(--nz-line);
-    border-radius: 6px;
+    padding: 18px 20px 20px;
     color: var(--nz-text-dim);
     font-size: 12px;
     line-height: 18px;
   }
 
+  .nz-pv-steps > li + li {
+    border-left: 1px solid var(--nz-line);
+  }
+
   .nz-pv-steps > li > svg {
-    color: var(--nz-text);
+    margin-bottom: 6px;
+    color: var(--nz-active-text);
   }
 
   .nz-pv-steps strong {
-    display: block;
     color: var(--nz-text);
     font-weight: 600;
-  }
-
-  .nz-pv-soon {
-    max-width: 30rem;
-    margin: 0 auto;
   }
 
   /* A note from the last change, such as a webhook that couldn't be registered. */
@@ -555,8 +577,11 @@
   @media (max-width: 639.98px) {
     .nz-pv-steps {
       grid-template-columns: minmax(0, 1fr);
-      width: 100%;
-      max-width: 22rem;
+    }
+
+    .nz-pv-steps > li + li {
+      border-top: 1px solid var(--nz-line);
+      border-left: 0;
     }
 
     .nz-pv-bar > .nz-btn {

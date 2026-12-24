@@ -222,8 +222,7 @@ async function sweep(
         });
         page.on("request", (request) => {
           const url = new URL(request.url());
-          if (/(geist-mono|instrument-serif)[^/]*\.(woff2?|ttf|otf)/i.test(url.pathname))
-            fonts.push(url.pathname);
+          if (/geist-mono[^/]*\.(woff2?|ttf|otf)/i.test(url.pathname)) fonts.push(url.pathname);
           for (const name of ["password", "key", "apiKey", "token", "value", "privateKey"]) {
             if (url.searchParams.has(name))
               fail(current, `"${name}" in an address: ${url.pathname}`);

@@ -1,5 +1,4 @@
 ---
-import { PORTS_NOTE } from "@nearzero/shared/browser";
 import type { ServiceDetail, ShareableVolume } from "../../lib/data/index.ts";
 import { hasRunningVersion } from "../../lib/deploys.ts";
 import { mountRows, portRows } from "../../lib/runtime-rules.ts";
@@ -10,9 +9,10 @@ import Icon from "../ui/Icon.astro";
 
 /**
  * The Advanced tab (spec 06 6.8, 21.10), drawn as the service page's folds: port mappings and
- * mounts. Rows are added and removed in place
- * and saved together (PUT …/ports, PUT …/mounts, client/service-page.ts); changes apply on the
- * next deploy, which the page offers to start. Removing a volume mount asks whether to keep its
+ * mounts (spec 50.9). With none, each says what it is for with one button to add the first; the
+ * column names show once there are rows, and Save once something changed. Rows are added and
+ * removed in place and saved together (PUT …/ports, PUT …/mounts, client/service-page.ts);
+ * changes apply on the next deploy, which the page offers to start. Removing a volume mount asks whether to keep its
  * data. File mount contents are never shown; a saved one keeps its content when left empty. A
  * volume of another app in the same environment and server can be mounted too (31b G2-08):
  * both apps see the same files, and removing that mount never deletes them.
@@ -34,13 +34,13 @@ const deployed = hasRunningVersion(service) ? "true" : "false";
 ---
 
 <div class="nz-folds">
-  <Fold title="Ports" info="Container ports published on the server, for protocols other than web traffic." open>
+  <Fold title="Ports" info={`Container ports published on the server, for traffic other than the web, like a game server or a message broker. Web traffic needs none: it reaches ${service.name} through its domains.`} open>
     <form class="nz-form nz-form--flush" data-ports-form data-service-id={service.id} data-offer-deploy={offerDeploy} data-deployed={deployed} data-scripted novalidate>
-      <div class="nz-fold-tools">
-        <p class="nz-dim">{PORTS_NOTE} Publish a port only for other protocols. Changes apply on the next deploy.</p>
+      <div class="nz-panel-empty nz-rows-none" data-rows-empty="port" hidden={ports.length > 0}>
+        <p class="nz-panel-about nz-dim">No ports published</p>
         {edit && <Button variant="outline" data-row-add="port">Add port</Button>}
       </div>
-      <div class="nz-edit-head nz-edit-head--ports" aria-hidden="true">
+      <div class="nz-edit-head" aria-hidden="true" data-rows-head="port" hidden={ports.length === 0}>
         <span>Container port</span><span>Published port</span><span>Protocol</span><span>Mode</span><span></span>
       </div>
       <div class="nz-edit-rows" data-rows="port">
@@ -68,7 +68,6 @@ const deployed = hasRunningVersion(service) ? "true" : "false";
           ))
         }
       </div>
-      <p class="nz-dim" data-rows-empty="port" hidden={ports.length > 0}>No port mappings.</p>
       <template data-row-template="port">
         <div class="nz-edit-row nz-edit-row--port" data-row="port">
           <input class="nz-input" name="containerPort" inputmode="numeric" placeholder="8080" aria-label="Container port" />
@@ -91,18 +90,26 @@ const deployed = hasRunningVersion(service) ? "true" : "false";
         </div>
       </template>
       <FormError />
-      {edit && <div class="nz-form-actions"><Button variant="outline" type="submit">Save ports</Button></div>}
+      {
+        edit && (
+          <div class="nz-rows-foot" data-rows-foot hidden={ports.length === 0}>
+            <Button variant="outline" data-row-add="port" data-rows-more>Add port</Button>
+            <span class="nz-dim">Changes apply on the next deploy.</span>
+            <Button variant="primary" type="submit" data-rows-save hidden>Save ports</Button>
+          </div>
+        )
+      }
     </form>
   </Fold>
 
-  <Fold title="Mounts" info="Volumes, bind mounts and secret files the container sees." open>
+  <Fold title="Mounts" info={`Files ${service.name} writes are lost on its next deploy. Mount a volume to keep them, a folder from the server, or a secret file it can read.`} open>
     <form class="nz-form nz-form--flush" data-mounts-form data-service-id={service.id} data-offer-deploy={offerDeploy} data-deployed={deployed} data-scripted novalidate>
-      <div class="nz-fold-tools">
-        <p class="nz-dim">
-          A named volume, a bind mount from the server, or a file whose content is kept as a secret. Changes apply on the
-          next deploy.
-        </p>
+      <div class="nz-panel-empty nz-rows-none" data-rows-empty="mount" hidden={mounts.length > 0}>
+        <p class="nz-panel-about nz-dim">No mounts</p>
         {edit && <Button variant="outline" data-row-add="mount">Add mount</Button>}
+      </div>
+      <div class="nz-edit-head nz-edit-head--mounts" aria-hidden="true" data-rows-head="mount" hidden={mounts.length === 0}>
+        <span>Type</span><span>Volume, or folder on the server</span><span>Path in the container</span><span></span><span></span>
       </div>
       <div class="nz-edit-rows" data-rows="mount">
         {
@@ -126,7 +133,6 @@ const deployed = hasRunningVersion(service) ? "true" : "false";
           ))
         }
       </div>
-      <p class="nz-dim" data-rows-empty="mount" hidden={mounts.length > 0}>No mounts.</p>
       <template data-row-template="mount">
         <div class="nz-edit-row nz-edit-row--mount" data-row="mount" data-mount-type="volume">
           <span class="nz-select-wrap">
@@ -159,7 +165,15 @@ const deployed = hasRunningVersion(service) ? "true" : "false";
         </div>
       </template>
       <FormError />
-      {edit && <div class="nz-form-actions"><Button variant="outline" type="submit">Save mounts</Button></div>}
+      {
+        edit && (
+          <div class="nz-rows-foot" data-rows-foot hidden={mounts.length === 0}>
+            <Button variant="outline" data-row-add="mount" data-rows-more>Add mount</Button>
+            <span class="nz-dim">Changes apply on the next deploy.</span>
+            <Button variant="primary" type="submit" data-rows-save hidden>Save mounts</Button>
+          </div>
+        )
+      }
     </form>
   </Fold>
 </div>

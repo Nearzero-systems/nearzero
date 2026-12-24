@@ -7,6 +7,7 @@ import CopyButton from "../../../../components/ui/CopyButton.astro";
 import Dialog from "../../../../components/ui/Dialog.astro";
 import Field from "../../../../components/ui/Field.astro";
 import FormError from "../../../../components/ui/FormError.astro";
+import InfoTip from "../../../../components/ui/InfoTip.astro";
 import Switch from "../../../../components/ui/Switch.astro";
 import UrlRow from "../../../../components/ui/UrlRow.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
@@ -58,11 +59,11 @@ const domainPage = settingsVisibility(ctx.access).domain
         )}
         {about?.serverIp.canCorrect && (
           <Button variant="ghost" data-dialog-open="nz-server-ip" data-dialog-fill={JSON.stringify({ ip: serverIp ?? "" })}>
-            Correct
+            {serverIp ? "Change" : "Set"}
           </Button>
         )}
       </div>
-      {about?.serverIp.corrected && <p class="nz-small nz-dim">Corrected by an administrator{about.serverIp.detected ? ` (detected ${about.serverIp.detected})` : ""}</p>}
+      {about?.serverIp.corrected && <p class="nz-small nz-dim">Set by an administrator{about.serverIp.detected ? ` (detected ${about.serverIp.detected})` : ""}</p>}
     </div>
     <div class="nz-about-fact nz-about-fact--wide">
       <p class="nz-eyebrow">Public URL</p>
@@ -106,10 +107,10 @@ const domainPage = settingsVisibility(ctx.access).domain
     admin && workspaces && (
       <section class="nz-card nz-about-card" aria-labelledby="nz-about-host">
         <div class="nz-section-head">
-          <div class="min-w-0">
+          <span class="nz-with-tip">
             <h2 class="nz-about-heading" id="nz-about-host">Deploying to the Nearzero host</h2>
-            <p class="nz-dim">Which workspaces besides the first may keep deploying the services they already have on the host. New services go on servers, never on the host. Its containers, logs and router files stay with instance administrators.</p>
-          </div>
+            <InfoTip label="About deploying to the Nearzero host" size={12} text="Which workspaces besides the first may keep deploying the services they already have on the host. New services go on servers, never on the host. Its containers, logs and router files stay with instance administrators." />
+          </span>
         </div>
         <div class="nz-stack-sm nz-switch-list">
           {workspaces.map((workspace) => (
@@ -152,7 +153,6 @@ const domainPage = settingsVisibility(ctx.access).domain
             >
               {cleaning ? "Cleaning up…" : "Clean up now"}
             </Button>
-            <span class="nz-small nz-dim">Old images, build cache and stopped containers, now. Nothing in use.</span>
           </div>
         </div>
       </section>
@@ -163,9 +163,12 @@ const domainPage = settingsVisibility(ctx.access).domain
     admin && (
       <section class="nz-card nz-about-card" aria-labelledby="nz-about-monitoring" data-host-monitoring-mount>
         <div class="nz-section-head">
-          <h2 class="nz-about-heading" id="nz-about-monitoring">Monitoring</h2>
+          <span class="nz-with-tip">
+            <h2 class="nz-about-heading" id="nz-about-monitoring">Monitoring</h2>
+            <InfoTip label="About monitoring" size={12} text={MONITORING_MESSAGES.hostIntro} />
+          </span>
         </div>
-        <MonitoringPanel target="host" intro={MONITORING_MESSAGES.hostIntro} idPrefix="nz-about-monitoring" />
+        <MonitoringPanel target="host" idPrefix="nz-about-monitoring" />
       </section>
     )
   }
@@ -188,7 +191,7 @@ const domainPage = settingsVisibility(ctx.access).domain
     }
     {
       about?.serverIp.canCorrect && (
-        <Dialog id="nz-server-ip" title="Correct the server IP" description="Use it when detection was wrong. Managed DNS records follow the new address.">
+        <Dialog id="nz-server-ip" title={serverIp ? "Change the server IP" : "Set the server IP"} info="Use this when Nearzero found the wrong address. DNS records it manages follow the new one.">
           <form class="nz-form" data-api="PUT /about/server-ip" novalidate>
             <Field id="nz-server-ip-value" name="ip" label="Public IPv4" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="203.0.113.10" />
             <FormError />

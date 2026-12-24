@@ -168,8 +168,8 @@ export const readFileCapability = defineCapability({
 /** Where the console does what the Agent doesn't (spec 20.14). */
 const CONSOLE_PAGES: Record<string, { page: string; words: string }> = {
   notifications: {
-    page: "Settings → Channels",
-    words: "Notification channels are set up in Settings → Channels.",
+    page: "Settings → Notifications",
+    words: "Notification channels are set up in Settings → Notifications.",
   },
   members: {
     page: "Settings → Members & access",

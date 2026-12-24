@@ -9,7 +9,7 @@ import { openDialog } from "./dialogs.ts";
 import { showToast } from "./toasts.ts";
 
 /**
- * Settings → Channels in the browser (spec 15.1, 15.2): the type picker shows that type's own
+ * Settings → Notifications in the browser (spec 15.1, 15.2): the type picker shows that type's own
  * fields, Edit fills the saved settings (never the secrets: those stay blank and say "Saved,
  * leave blank to keep"), custom headers are rows, Test notification sends what the form holds,
  * and Save adds or changes the channel. On edit the dialog says whose sight it sends with (spec
@@ -59,7 +59,7 @@ function reset(target: HTMLFormElement): void {
   for (const list of target.querySelectorAll<HTMLElement>("[data-header-list]"))
     list.replaceChildren();
   for (const input of target.querySelectorAll<HTMLInputElement>("[data-secret]")) {
-    input.placeholder = "";
+    input.placeholder = " ";
   }
   for (const hint of target.querySelectorAll<HTMLElement>("[data-secret-hint]")) hint.hidden = true;
   const type = target.querySelector<HTMLSelectElement>("[data-channel-type]");
@@ -75,7 +75,7 @@ function open(mode: "add" | "edit", channel: ChannelView | null, opener: Element
   if (!target || !(dialog instanceof HTMLDialogElement)) return;
   reset(target);
   const title = dialog.querySelector<HTMLElement>(".nz-dialog-title");
-  if (title) title.textContent = mode === "add" ? NOTIFICATION_MESSAGES.add : "Edit notification";
+  if (title) title.textContent = mode === "add" ? NOTIFICATION_MESSAGES.add : "Edit channel";
   const id = target.querySelector<HTMLInputElement>('[name="id"]');
   if (id) id.value = channel?.id ?? "";
   if (channel) {
@@ -104,7 +104,7 @@ function open(mode: "add" | "edit", channel: ChannelView | null, opener: Element
           ? secret.hint
             ? `${secret.hint} — ${NOTIFICATION_MESSAGES.secretSaved}`
             : NOTIFICATION_MESSAGES.secretSaved
-          : "";
+          : " ";
       }
       const hint = group?.querySelector<HTMLElement>(`[data-secret-hint="${CSS.escape(key)}"]`);
       if (hint && secret.saved) {

@@ -48,7 +48,8 @@ const problems: string[] = [];
 
 beforeAll(async () => {
   const built = process.env.E2E_CONSOLE === "built";
-  if (built && !process.env.CONSOLE_ENTRY) await $`bun run build`.cwd(CONSOLE_ROOT).quiet();
+  if (built && !process.env.CONSOLE_ENTRY && process.env.E2E_SKIP_BUILD !== "1")
+    await $`bun run build`.cwd(CONSOLE_ROOT).quiet();
   gitea = startFakeGitea();
   stack = await startStack({
     console: built ? "built" : "dev",
@@ -61,7 +62,7 @@ beforeAll(async () => {
   await stack.createOwner(OWNER.email, OWNER.password);
   api = await ApiSession.signIn(stack.consoleUrl, OWNER.email, OWNER.password);
   await api.call("POST", "/onboarding/workspace", { name: "Maya Lopez", workspaceName: "Acme" });
-  await api.call("POST", "/onboarding/skip-invitations");
+  await api.call("POST", "/onboarding/finish");
   // The server the new-application page offers, chosen by default.
   server = await addFakeServer(stack.controlUrl, api);
   const project = await api.call<{ project: { id: string }; environmentId: string }>(

@@ -36,7 +36,6 @@ export const SERVER_ALERT_EVENT = "server.alert";
 
 export const MONITORING_MESSAGES = {
   hostIntro: "Track host CPU, RAM, and storage usage for this Nearzero install.",
-  serverIntro: "Track this server's CPU, RAM, and storage usage.",
   fetchError: "Error fetching metrics",
   noSamples: "No samples yet. The runner reports one every 5 seconds once it is connected.",
   cpuLabel: "CPU alert above (%)",
@@ -45,7 +44,7 @@ export const MONITORING_MESSAGES = {
   saved: "Alert settings saved",
   testSent: "Test alert sent",
   noChannels:
-    "No notification channel subscribes to Server alerts yet. Add one in Settings → Channels.",
+    "No notification channel subscribes to Server alerts yet. Add one in Settings → Notifications.",
 } as const;
 
 /** A threshold as typed: blank is off; otherwise a whole number from 1 to 100. */

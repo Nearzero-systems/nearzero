@@ -126,7 +126,8 @@ async function shoot28f(
 beforeAll(async () => {
   await mkdir(SHOTS, { recursive: true });
   await mkdir(SHOTS_28F, { recursive: true });
-  if (process.env.E2E_CONSOLE !== "dev") await $`bun run build`.cwd(CONSOLE_ROOT).quiet();
+  if (process.env.E2E_CONSOLE !== "dev" && process.env.E2E_SKIP_BUILD !== "1")
+    await $`bun run build`.cwd(CONSOLE_ROOT).quiet();
   const folder = await handoffFolder("m10");
   stack = await startStack({
     console: process.env.E2E_CONSOLE === "dev" ? "dev" : "built",
@@ -147,7 +148,7 @@ beforeAll(async () => {
   await stack.createOwner(OWNER.email, OWNER.password);
   api = await ApiSession.signIn(stack.consoleUrl, OWNER.email, OWNER.password);
   await api.call("POST", "/onboarding/workspace", { name: "Maya Lopez", workspaceName: "Acme" });
-  await api.call("POST", "/onboarding/skip-invitations");
+  await api.call("POST", "/onboarding/finish");
   host = await M10Runner.joinHost(stack.controlUrl, folder);
   host.addRequests(120, "shop.example.com");
   const generated = await api.call<{ publicKey: string; privateKey: string }>(
@@ -217,9 +218,9 @@ describe("M10 through the console", () => {
   test("Tasks: Check and save refuses line 3, then saves; Run shows Succeeded with its log", async () => {
     await page.goto(`${stack.consoleUrl}/acme/dashboard/tasks`);
     await settle();
-    expect(await page.locator(".nz-empty-title").textContent()).toBe("No tasks found");
+    expect(await page.locator(".nz-empty-title").textContent()).toBe("No tasks yet");
     expect(await page.locator(".nz-empty-text").textContent()).toBe(
-      "Create your first scheduled task to automate workflows.",
+      "A task runs a command on a schedule, like a nightly cleanup or a report.",
     );
     await page.getByRole("button", { name: "Add task" }).first().click();
     const dialog = page.locator("#nz-task");
@@ -272,9 +273,9 @@ describe("M10 through the console", () => {
     await settle();
     expect(await page.locator("h1.nz-title").textContent()).toBe("Notifications");
     expect(await page.locator(".nz-empty-text").textContent()).toBe(
-      "To send notifications, add at least one channel.",
+      "Add an email address, Slack, Discord, Telegram or a webhook, and choose what it hears about.",
     );
-    await page.getByRole("button", { name: "Add notification" }).click();
+    await page.getByRole("button", { name: "Add channel" }).first().click();
     const dialog = page.locator("#nz-channel");
     await dialog.waitFor({ state: "visible" });
     await dialog.locator("#nz-channel-name").fill("Ops hook");
@@ -283,8 +284,8 @@ describe("M10 through the console", () => {
     await dialog.getByRole("button", { name: "Add header" }).click();
     await dialog.locator("[data-header-name]").fill("Authorization");
     await dialog.locator("[data-header-value]").fill("Bearer e2e-header-secret");
-    await dialog.getByLabel("Deploy failed").check();
-    await dialog.getByLabel("Server alert").check();
+    await dialog.getByLabel("Deploy failed", { exact: true }).check();
+    await dialog.getByLabel("Server alert", { exact: true }).check();
     await dialog.getByRole("button", { name: "Test notification" }).click();
     await dialog
       .locator("[data-channel-test-result]", {
@@ -372,7 +373,7 @@ describe("M10 through the console", () => {
     // Adding one says nothing of the kind.
     await page.goto(channels);
     await settle();
-    await page.getByRole("button", { name: "Add notification" }).click();
+    await page.getByRole("button", { name: "Add channel" }).first().click();
     await dialog.waitFor({ state: "visible" });
     expect(await note.isVisible()).toBe(false);
     await closeDialog();
@@ -709,7 +710,9 @@ describe("M10 through the console", () => {
     await settle();
     const panel = page.locator("[data-host-monitoring-mount] [data-monitoring]");
     await panel.locator('[data-metric="cpu"]', { hasText: "%" }).waitFor({ timeout: 20_000 });
-    expect(await panel.textContent()).toContain(
+    // What monitoring is for is behind the ⓘ beside its title (spec 50.16).
+    const about = page.getByRole("button", { name: "About monitoring" });
+    expect(await about.locator("xpath=following-sibling::*[1]").textContent()).toContain(
       "Track host CPU, RAM, and storage usage for this Nearzero install.",
     );
     expect(await panel.locator('[data-metric="memory-detail"]').textContent()).toContain(
