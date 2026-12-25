@@ -36,7 +36,7 @@ import {
   type Harness,
   setUpOwner,
 } from "../../apps/control/test/support/harness.ts";
-import { e2eName, eventually, PLATFORM } from "../runner/dind.ts";
+import { CONTROL_LISTEN, e2eName, eventually, PLATFORM } from "../runner/dind.ts";
 import { describeServerDocker, serverDockerFrom } from "../test-docker.ts";
 
 /**
@@ -46,7 +46,7 @@ import { describeServerDocker, serverDockerFrom } from "../test-docker.ts";
  *   until mkdir /tmp/nearzero-next-dind.lock 2>/dev/null; do sleep 10; done
  *   bun run --cwd e2e test:server-setup; rmdir /tmp/nearzero-next-dind.lock
  *
- * The control plane runs in this process on 127.0.0.1:4210 with its job worker. The servers are
+ * The control plane runs in this process on port 4210 with its job worker. The servers are
  * privileged containers reached over SSH on a published loopback port:
  * (a) Ubuntu 24.04 booting systemd that refuses root with the cloud image's message: adding it as
  *     root fails with the user hint, "Use ubuntu and run setup again" completes setup, the runner
@@ -513,7 +513,7 @@ beforeAll(async () => {
   });
   const app = harness.app;
   server = Bun.serve({
-    hostname: "127.0.0.1",
+    hostname: CONTROL_LISTEN,
     port: PORT,
     idleTimeout: 120,
     websocket: socketServer,
@@ -528,7 +528,7 @@ beforeAll(async () => {
     },
   });
   linkServer = serveRunnerLink(app, {
-    hostname: "127.0.0.1",
+    hostname: CONTROL_LISTEN,
     port: LINK_PORT,
     certificate: LINK.certificate,
     key: LINK.key,
@@ -869,6 +869,8 @@ describe("(a) a cloud image that refuses root", () => {
 
   test("46.7: Restart restarts the server, waits for it, and starts the app Docker didn't bring back", async () => {
     const id = ids["cloud-1"] as string;
+    const docker = serverDockerFrom(await UBUNTU.must("docker info --format '{{json .}}'"));
+    console.log(`Test server: ${describeServerDocker(docker)}`);
     const quiet = await appWithPorts(id, "quiet", []);
     expect(quiet.status).toBe("active");
     const container = (

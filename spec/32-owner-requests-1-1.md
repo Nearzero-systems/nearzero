@@ -389,6 +389,7 @@ An independent review of 32.1 to 32.22 found the problems below. Each bullet is 
 - **CI runs it every week.**
   - A new GitHub Actions workflow, "Newest Docker", runs every Monday and on demand.
   - It runs every Docker-in-Docker suite (runner, deploys, domains, backups, m10, compose, install, uninstall) with `newest` and with `29-classic`.
+  - It also sets an Ubuntu server up and restarts it from Nearzero (46.7), once: setup installs Docker's newest release there itself.
   - Each suite and setting is its own job, so one failure doesn't hide the others.
   - Each job's summary names the Docker version and image store it tested.
 - **Releases wait for it.** The release workflow runs the deploys suite with `newest` next to the install suite, and doesn't publish if it fails.

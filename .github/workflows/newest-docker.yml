@@ -30,6 +30,11 @@ jobs:
       matrix:
         suite: [runner, deploys, domains, backups, m10, compose, install, uninstall]
         docker: [newest, 29-classic]
+        # Setting up an Ubuntu server and restarting it from Nearzero (spec 46.7). Setup installs
+        # Docker's newest release there itself, so it runs once.
+        include:
+          - suite: restart
+            docker: newest
     # The suites that run a control plane in this job keep their throwaway databases here.
     services:
       postgres:
