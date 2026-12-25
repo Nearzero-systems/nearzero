@@ -14,6 +14,7 @@ import { emitDeployEvent } from "../notifications/emit.ts";
 import { queueScreenshot } from "../screenshots/capture.ts";
 import { refuseWhileDeleting } from "../server-setup/removing.ts";
 import { runnerUpdateRunning } from "../server-setup/runner-update.ts";
+import { serverRestarting } from "../server-setup/server-restart-state.ts";
 import { HOST_NAME } from "../servers/targets.ts";
 import { readAppSettings } from "../service-runtime/app-settings.ts";
 import { deployBus } from "./log.ts";
@@ -345,7 +346,12 @@ export async function startBuilding(
   | { start: true; resumed: boolean; row: DeploymentRow }
   | {
       start: false;
-      serverBusy?: { serverName: string; cleanup?: boolean; runnerUpdate?: string };
+      serverBusy?: {
+        serverName: string;
+        cleanup?: boolean;
+        restarting?: boolean;
+        runnerUpdate?: string;
+      };
     }
 > {
   const { jobId, perServer, log } = options;
@@ -394,6 +400,13 @@ export async function startBuilding(
       return {
         start: false as const,
         serverBusy: { serverName: row.server_name ?? "this server", cleanup: true },
+      };
+    }
+    // The server restarts (spec 46.7): the deploy starts when it is back.
+    if (await serverRestarting(trx, target, log)) {
+      return {
+        start: false as const,
+        serverBusy: { serverName: row.server_name ?? HOST_NAME, restarting: true },
       };
     }
     // The server's runner is being replaced (spec 32.25): the deploy starts on the new one. An

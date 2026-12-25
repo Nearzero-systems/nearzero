@@ -39,7 +39,7 @@ On by default (owner's decision, 2026-12-23):
 - Debian and Ubuntu: the same file says `APT::Periodic::Unattended-Upgrade "0"`. Package lists still refresh daily, so the check stays current, and the no-restart and Docker rules stay.
 - dnf: the timer is stopped and disabled.
 
-**Restarts are never automatic.** When updates need a restart to take effect (a new kernel, say), the server says so (46.3), and the person restarts it when it suits them.
+**Restarts are never automatic.** When updates need a restart to take effect (a new kernel, say), the server says so (46.3), and the person restarts it with Restart when it suits them (46.7).
 
 **Uninstalling Nearzero** (`nearzero uninstall`, or deleting a server) removes the timer, the service, its script and both files: the server goes back to its own update settings. unattended-upgrades stays installed.
 
@@ -50,7 +50,7 @@ On by default (owner's decision, 2026-12-23):
 - **Where it stands**, from the last check, one line each:
   - "Up to date", or "N security updates waiting" ("1 security update waiting") with up to 6 package names and "and N more".
   - "N other updates available" ("1 other update available") when there are any. They aren't security fixes, or they are Docker's, so they wait for the person.
-  - "Restart needed to finish updates", and "Restart the server when it suits you: its apps stop for a minute or two. Use the provider's console, or run sudo reboot in Terminal."
+  - "Restart needed to finish updates", with **Restart** beside it for the people who may change the switch (46.7).
   - "Updates last installed <time ago>", when the server says.
   - "Checked <time ago>" ("Checking…" while one runs, "Not checked yet" before the first) and **Check now**.
   - A server not set up yet says "Checked once the server is set up." and has no Check now; the API answers 409 "Set up <server> first: its security updates are checked once it's ready."
@@ -62,7 +62,8 @@ On by default (owner's decision, 2026-12-23):
 - **Unsupported systems** see only the line from 46.1.
 
 **The Servers page:** a card shows, beside its readiness badge, the first of these that applies:
-- "Restart needed", until the server has restarted;
+- how a restart made here went, while it runs or when something is still down after it (46.7);
+- **Restart to finish updates**, a button that asks first (46.7), until the server has restarted; people who may not restart it read "Restart needed";
 - "N security updates waiting", when automatic installs are off, or one of them has waited more than 2 days (each package counts from the check that first found it).
 
 The line is the theme's warning colour, under the card's other lines, never cut short.
@@ -85,7 +86,7 @@ The line is the theme's warning colour, under the card's other lines, never cut 
 - **A restart that was made** shows from the server's own uptime: once it started after the check that asked for the restart, the card and the Security tab stop asking, without waiting for the next check.
 - A check is kept per server, newest only. Removing a server removes it.
 
-**Notification:** a new event, **Server needs a restart** (`server.restart-needed`, short label "Server restarts"), when a check first finds that a server needs a restart to finish its updates. Its message, "<server> installed updates that finish with a restart. Restart it when it suits you: its apps stop for a minute or two.", names the server and the packages. It is sent once, until a check finds the restart done. The 0.1.x webhook body gets its own type, `server-restart-needed`, with `serverName`.
+**Notification:** a new event, **Server needs a restart** (`server.restart-needed`, short label "Server restarts"), when a check first finds that a server needs a restart to finish its updates. Its message, "<server> installed updates that finish with a restart. Restart it from the Servers page when it suits you: its apps stop for a minute or two.", names the server and the packages. It is sent once, until a check finds the restart done. The 0.1.x webhook body gets its own type, `server-restart-needed`, with `serverName`.
 
 ## 46.5 Installing now
 
@@ -111,6 +112,46 @@ The line is the theme's warning colour, under the card's other lines, never cut 
 - **Rights:** reading needs `server.see`, everything else the server's "Add and remove servers" right (the host: instance administrator).
 - **Audit:** `server.security-updates-changed` (with `automatic`) and `server.security-updates-started`.
 
+## 46.7 Restarting a server (2026-12-25)
+
+The owner's request: a person who sees "Restart needed" can't always reach the server's own console, so Nearzero restarts it, asks first, and makes sure every service runs again.
+
+**Where:** Restart on the Security tab and Restart to finish updates on the server's card, both only while a restart is needed. Both open the same small dialog:
+- "Restart <server>?" with "Its apps stop for a minute or two. Nearzero then checks that every service is running again and starts any that isn't." and **Restart** and **Cancel**.
+- The Nearzero host has no card, so its restart is in the API only.
+
+**Refused, with nothing restarted (409):**
+- before setup, during setup, while its runner is being updated, and while the server is being deleted;
+- while security updates install: cutting that off can leave packages half installed;
+- while a deploy, a task run, a backup, a restore or a Docker cleanup runs there: "A deploy is running on <server>. Try again when it ends."
+- while it already restarts: "<server> is already restarting."
+- when its runner isn't connected: "<server> isn't connected to Nearzero, so it can't be restarted from here. Restart it in your provider's console."
+
+**What happens:**
+1. Nearzero notes which containers of its services run, and whether each is healthy. Services someone stopped aren't among them, so they stay stopped.
+2. On the server, as root: it checks that Docker and the runner start by themselves at boot and turns that on where it is off, then restarts the server a few seconds later, so the answer still arrives. A server with no init system (no systemd or OpenRC) isn't restarted: nothing would start there again.
+3. From then until the end, new work for the server waits: deploys stay queued ("<server> is restarting"), and commands of tasks and backups wait for it. What already runs there gets up to 2 minutes to end first. A picture of an app for its card (43) isn't waited for: its browser can take minutes to download, and the next deploy takes a new picture.
+4. It waits up to 15 minutes for the server's runner to connect from a new boot. The boot is told by the kernel's boot id and the start of process 1, never by the clock.
+5. It waits for what ran before to run again, and be healthy again where it was. Whatever is still down after 20 seconds is started, a stack's services in the order they depend on each other: a Compose file without a restart policy doesn't come back by itself. Swarm starts its own.
+6. After at most 5 minutes it records how it went, and a security check follows.
+
+Containers Nearzero doesn't manage follow their own restart policy.
+
+**The host:** Nearzero stops with it. When it is back, the same job goes on from step 4.
+
+**A server that comes back later than 15 minutes** still gets steps 5 and 6 when its runner connects.
+
+**What people see:**
+- While it goes, the card's badge and the Security tab say "Restarting", and the tab says which part: "Restarting <server>…", "Waiting for <server> to come back…", "Checking that its services are running…".
+- Everything runs: a toast, "<server> restarted. Its 6 services are running." ("Its service is running." for one, "<server> restarted." with none), and the card has no line.
+- Something is still down: "<server> restarted, but Shop API isn't back up." ("Shop API and 2 more aren't back up."), in the danger colour on the card and the tab, and as a toast that stays. The line goes as soon as those services run, or after the next restart. A service the person may not see is neither named nor counted (32.13).
+- It didn't come back: "<server> hasn't come back after its restart. Check it in your provider's console."
+- It couldn't be restarted: "Couldn't restart <server>: <reason>".
+
+**API:** `POST /servers/:id/restart` (202, `{ updates }`), `host` for the host. The right is the server's "Add and remove servers" (the host: instance administrator). `SecurityUpdatesView` and the server list carry `lastRestart`: how the last restart goes or went, or null.
+
+**Audit:** `server.restart-started`, by the person, and `server.restart-finished`, by Nearzero, with what it had to start and what is still down.
+
 **Acceptance (46)**
 - **Control:**
   - The scripts match the system: apt, dnf, or nothing for the others.
@@ -122,15 +163,23 @@ The line is the theme's warning colour, under the card's other lines, never cut 
   - The 2 days count from the package that has waited longest.
   - A member is refused changes, and a check of the host needs an instance administrator.
   - The restart notification is sent once.
+  - A restart (46.7) is refused in each of the cases above, and by a member without the right.
+  - What ran before runs after: a container that stayed down is started, one stopped on purpose isn't, a stack starts in order, and a Swarm service counts by its new containers.
+  - A runner that only reconnects, from the same boot, isn't taken for a restart.
+  - Nearzero stopping in the middle of it goes on where it was, and never restarts the server twice.
+  - A service that can't run again is named, and one the person may not see is neither named nor counted.
 - **Real Debian and Ubuntu (containers):**
+  - Restart shuts a real Ubuntu server down. Once it is back, its apps answer again, one that Docker left down included.
   - Turning on installs unattended-upgrades and writes the file. `apt-config` then shows daily installs, no restart and every Docker package left out, also when a file of the owner's (`99local`) says otherwise.
   - Turning off sets installs to 0, even with the system's own file saying 1.
   - The check reads them as on and off, and says when only the system's own setting is there.
   - Update now runs unattended-upgrade and succeeds, and the check after it finds nothing waiting.
   - The runner's script refuses a user without passwordless sudo and runs with it.
+- **A real server (container with systemd):** the script restarts it, the runner comes back from a new boot, an app comes back by itself, and a stack with no restart policy is started again.
 - **Browser** (e2e/security-updates.e2e.ts, a pretend runner answering as Ubuntu):
   - The Security tab's first look checks the server and turns them on; the group shows the switch, where the server stands and Check now.
-  - Update now asks first, and Cancel installs nothing; Install updates ends in the toast, "Restart needed" and the output.
-  - A server card shows what waits, then "Restart needed"; the notification is sent once.
+  - Update now asks first, and Cancel installs nothing; Install updates ends in the toast, Restart and the output.
+  - A server card shows what waits, then Restart to finish updates; the notification is sent once.
+  - Restart asks first, Cancel restarts nothing, and the card and the tab follow the restart to its toast.
   - The switch turns them off and on again on the server.
   - Light, Dark and Dusk at 375 and 1440px, nothing wider than the screen.

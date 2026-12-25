@@ -32,6 +32,8 @@ export async function handoffFolder(label: string): Promise<string> {
 
 export interface FakeHost {
   runner: FakeRunner;
+  /** Drops the link, as a server going down does, and connects again after `awayMs`. */
+  restart(awayMs: number): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -80,29 +82,32 @@ async function connectRunner(
 
   const url = new URL("/api/v1/runner/connect", controlUrl);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-  const socket = new WebSocket(url.toString(), {
-    headers: {
-      authorization: `Bearer ${credential}`,
-      ...(remote ? { "x-forwarded-proto": "https" } : {}),
-    },
-  } as unknown as string[]);
-  await new Promise<void>((done, fail) => {
-    socket.addEventListener("open", () => done(), { once: true });
-    socket.addEventListener("error", () => fail(new Error("The fake runner couldn't connect.")), {
-      once: true,
-    });
-  });
-
   let welcomed = false;
   let deliver: ((frame: string) => void) | null = null;
-  socket.addEventListener("message", (event) => {
-    const frame =
-      typeof event.data === "string"
-        ? event.data
-        : new TextDecoder().decode(event.data as ArrayBuffer);
-    if (frame.includes('"type":"welcome"')) welcomed = true;
-    deliver?.(frame);
-  });
+  const open = async (): Promise<WebSocket> => {
+    const link = new WebSocket(url.toString(), {
+      headers: {
+        authorization: `Bearer ${credential}`,
+        ...(remote ? { "x-forwarded-proto": "https" } : {}),
+      },
+    } as unknown as string[]);
+    await new Promise<void>((done, fail) => {
+      link.addEventListener("open", () => done(), { once: true });
+      link.addEventListener("error", () => fail(new Error("The fake runner couldn't connect.")), {
+        once: true,
+      });
+    });
+    link.addEventListener("message", (event) => {
+      const frame =
+        typeof event.data === "string"
+          ? event.data
+          : new TextDecoder().decode(event.data as ArrayBuffer);
+      if (frame.includes('"type":"welcome"')) welcomed = true;
+      deliver?.(frame);
+    });
+    return link;
+  };
+  let socket = await open();
   // The test runner talks to a hub; this one forwards over the socket instead.
   const hub = {
     attach(link: { send(frame: string): void; close(): void }) {
@@ -145,6 +150,13 @@ async function connectRunner(
   }, 10_000);
   return {
     runner,
+    async restart(awayMs) {
+      welcomed = false;
+      runner.disconnect();
+      await Bun.sleep(awayMs);
+      socket = await open();
+      await runner.reconnect();
+    },
     async close() {
       clearInterval(beat);
       socket.close();
@@ -156,6 +168,7 @@ export async function connectFakeHost(controlUrl: string, folder: string): Promi
   const link = await connectRunner(controlUrl, await joinToken(folder), false);
   return {
     runner: link.runner,
+    restart: link.restart,
     async close() {
       await link.close();
       await rm(folder, { recursive: true, force: true }).catch(() => {});

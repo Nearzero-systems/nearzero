@@ -421,6 +421,18 @@ export const AUDIT_LINES: Record<string, Line> = {
     "Security updates started",
     verb("Started security updates on"),
   ],
+  "server.restart-started": ["Server restarted", verb("Restarted")],
+  "server.restart-finished": [
+    "Server restart finished",
+    (d, t) => {
+      const server = t ?? "a server";
+      const down = Array.isArray(d.down) ? d.down.length : 0;
+      if (d.result === "failed") return `The restart of ${server} failed`;
+      return down > 0
+        ? `${server} came back from its restart with ${down === 1 ? "a service" : `${down} services`} down`
+        : `${server} came back from its restart with everything running`;
+    },
+  ],
   "server.host-key-trusted": ["Server key trusted", verb("Trusted the new host key of")],
   "server.host-key-forgotten": ["Server key forgotten", verb("Forgot the host key of")],
   "server.runner-update-requested": ["Runner update started", verb("Started a runner update on")],

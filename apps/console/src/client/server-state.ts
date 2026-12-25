@@ -1,6 +1,11 @@
-import { RUNNER_UPDATE_MESSAGES } from "@nearzero/shared/browser";
+import {
+  RUNNER_UPDATE_MESSAGES,
+  restartProblem,
+  SERVER_RESTART_TEXT,
+} from "@nearzero/shared/browser";
 import type { ServerRecord } from "../lib/data/operations-types.ts";
 import {
+  isRestarting,
   isSettling,
   mayHaveStoppedReporting,
   runnerUpdateOpen,
@@ -29,6 +34,8 @@ import { showToast } from "./toasts.ts";
  * - A server whose runner update waits or runs (spec 32.25) is watched the same way, so its card
  *   and Overview say "Updating the runner to …" and then how it ended. `updateRunner(id)` is
  *   Update runner, from the card's menu and the Overview.
+ * - A server Nearzero restarts (spec 46.7) is watched too: its card says Restarting until its
+ *   services run again, and a toast says how it went. `watchRestart(id)` starts that.
  */
 
 export type ServerView = ServerRecord;
@@ -93,10 +100,17 @@ export function paintServerCard(card: HTMLElement, server: ServerView): void {
     runnerLine.classList.toggle("nz-danger-text", model.runnerUpdate?.tone === "fail");
     runnerLine.classList.toggle("nz-dim", model.runnerUpdate?.tone !== "fail");
   }
+  // Who may restart it has the button in place of "Restart needed" (spec 46.7).
+  const restart = card.querySelector<HTMLElement>("[data-server-restart]");
+  if (restart) {
+    restart.hidden = !model.offerRestart;
+    restart.dataset.serverName = server.name;
+  }
   const security = card.querySelector<HTMLElement>("[data-server-security]");
   if (security) {
     security.textContent = model.security ?? "";
-    security.hidden = !model.security;
+    security.hidden = !model.security || (restart !== null && model.offerRestart);
+    security.classList.toggle("nz-danger-text", model.securityTone === "fail");
   }
   // The menu: View always; Run setup again while it isn't ready, for who may set it up.
   for (const item of document.querySelectorAll<HTMLElement>(
@@ -120,6 +134,7 @@ export function publishServer(server: ServerView): void {
   const before = views.get(server.id) ?? cardServer(server.id) ?? undefined;
   views.set(server.id, server);
   for (const card of cards(server.id)) paintServerCard(card, server);
+  if (isRestarting(before) && !isRestarting(server)) sayRestartEnded(server);
   if (!sameView(before, server)) {
     // Pages fetched before this change would show the old state (spec 21.7).
     dropPrefetched();
@@ -128,6 +143,17 @@ export function publishServer(server: ServerView): void {
     );
   }
   scheduleWatch();
+}
+
+/** How a restart this page followed went (spec 46.7): good news passes by, the rest stays. */
+function sayRestartEnded(server: ServerView): void {
+  const last = server.lastRestart;
+  if (!last) return;
+  const problem =
+    restartProblem(server.name, last) ??
+    (last.error ? SERVER_RESTART_TEXT.failed(server.name, last.error) : null);
+  if (problem) showToast(problem, { tone: "error", persist: true });
+  else showToast(SERVER_RESTART_TEXT.done(server.name, last.services), { tone: "success" });
 }
 
 /** A dialog's stream follows this server: the page doesn't need to ask for it. */
@@ -143,8 +169,9 @@ function watched(): string[] {
   for (const card of document.querySelectorAll<HTMLElement>("[data-server-card]")) {
     const id = card.dataset.serverCard ?? "";
     const readiness = views.get(id)?.readiness ?? card.dataset.readiness ?? "";
-    const runner = (views.get(id) ?? cardServer(id))?.runner;
-    if (id && !followed.has(id) && (isSettling(readiness) || runnerUpdateOpen(runner))) {
+    const view = views.get(id) ?? cardServer(id);
+    const moving = isSettling(readiness) || runnerUpdateOpen(view?.runner) || isRestarting(view);
+    if (id && !followed.has(id) && moving) {
       ids.add(id);
     }
   }
@@ -189,6 +216,12 @@ function scheduleWatch(): void {
  */
 export async function watchSetup(id: string): Promise<void> {
   if (followed.has(id)) return;
+  await look(id);
+  scheduleWatch();
+}
+
+/** A restart was just asked for (spec 46.7): the page follows the server until it is over. */
+export async function watchRestart(id: string): Promise<void> {
   await look(id);
   scheduleWatch();
 }

@@ -1,0 +1,23 @@
+---
+import { SERVER_RESTART_TEXT } from "@nearzero/shared/browser";
+import Button from "../ui/Button.astro";
+import Dialog from "../ui/Dialog.astro";
+import FormError from "../ui/FormError.astro";
+
+/**
+ * "Restart <server>?" (spec 46.7), opened by Restart to finish updates on a server's card and by
+ * Restart on its Security tab: what stops, for how long, and what Nearzero does afterwards.
+ * client/server-restart.ts names the server and sends it.
+ */
+---
+
+<Dialog id="nz-server-restart" title={SERVER_RESTART_TEXT.heading("this server")} description={SERVER_RESTART_TEXT.body}>
+  <form class="nz-form" data-scripted data-server-restart-form novalidate>
+    <input type="hidden" name="serverId" value="" />
+    <FormError />
+    <div class="nz-dialog-foot">
+      <Button variant="outline" data-dialog-close>Cancel</Button>
+      <Button variant="primary" type="submit" data-server-restart-go>{SERVER_RESTART_TEXT.button}</Button>
+    </div>
+  </form>
+</Dialog>

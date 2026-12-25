@@ -2279,8 +2279,20 @@
     color: var(--nz-warn);
   }
 
-  .nz-server-security[hidden] {
+  .nz-server-security.nz-danger-text {
+    color: var(--nz-danger-text);
+  }
+
+  .nz-server-security[hidden],
+  .nz-server-restart[hidden] {
     display: none;
+  }
+
+  /* Restart to finish updates, in place of the line that said so (spec 46.7). */
+  .nz-server-restart {
+    align-self: flex-start;
+    justify-self: start;
+    margin-top: 4px;
   }
 
   .nz-server-name {

@@ -208,7 +208,18 @@ export async function watchHealth(
   const replaced: string[] = [];
   const reported: string[] = [];
   const seen = new Set<string>();
+  // A server that restarts has its services looked after already (spec 46.7).
+  const restarting = new Set(
+    (
+      await db
+        .selectFrom("server_restart")
+        .select("target")
+        .where("state", "=", "running")
+        .execute()
+    ).map((row) => row.target),
+  );
   for (const service of live) {
+    if (restarting.has(service.server_id ?? HOST_TARGET)) continue;
     const state = services.runners.state(service.server_id ?? HOST_TARGET);
     const container = state?.containers.find(
       (item) =>

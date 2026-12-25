@@ -30,6 +30,7 @@ export * from "./router-file-rules.ts";
 export * from "./runner-update-rules.ts";
 export * from "./security-updates-rules.ts";
 export * from "./server-removal.ts";
+export * from "./server-restart-rules.ts";
 export * from "./server-setup-rules.ts";
 export * from "./server-status.ts";
 export * from "./setup-steps.ts";

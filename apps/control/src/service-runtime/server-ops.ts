@@ -67,21 +67,24 @@ export class ServerOps {
   readonly #services: ControlServices;
   readonly #signal: AbortSignal;
   readonly #resume: boolean;
+  readonly #throughHold: boolean;
 
   /**
    * `resume`: this job's work was started before a control-plane restart; keyed streams follow
    * that work again and never start it (B2-20).
+   * `throughHold`: this is the work the server's hold is for (a restart, spec 46.7).
    */
   constructor(
     services: ControlServices,
     target: string,
     signal: AbortSignal,
-    options: { resume?: boolean } = {},
+    options: { resume?: boolean; throughHold?: boolean } = {},
   ) {
     this.#services = services;
     this.target = target;
     this.#signal = signal;
     this.#resume = options.resume ?? false;
+    this.#throughHold = options.throughHold ?? false;
   }
 
   checkCancelled(): void {
@@ -111,6 +114,7 @@ export class ServerOps {
       return await this.#services.runners.command(this.target, kind, params, {
         timeoutMs,
         signal: this.#signal,
+        throughHold: this.#throughHold,
       });
     } catch (error) {
       if (this.#signal.aborted) throw new Cancelled();
@@ -140,6 +144,7 @@ export class ServerOps {
     } else {
       opened = await hub.openStream(this.target, kind, params, {
         timeoutMs,
+        throughHold: this.#throughHold,
         ...(options.key ? { key: options.key } : {}),
       });
     }

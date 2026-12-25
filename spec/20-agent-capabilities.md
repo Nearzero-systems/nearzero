@@ -91,7 +91,7 @@ Default images are the same in the console and the Agent (today they differ; see
 | Edit a server (name, address, port, user, key) | Add and set up servers | Used instead of deleting and re-adding. |
 | Run setup | Add and set up servers | On success: ready, plus the one DNS record that gives every app on that server an address (with the DNS provider detected and its own steps). If the server demands another SSH user, the result names it and the Agent switches and retries. Other failures return the step, the reason and the last 40 log lines. |
 | Validate a server (SSH login and installed tools), read its latest setup log (default 300 lines), run a security audit | none beyond the person's manage rights on that server | |
-| Read a server's security updates ([46](46-security-updates.md)): whether they install by themselves, what waits, whether a restart is needed | none | The Nearzero host too. Restarts are never automatic: the Agent tells the person when one is needed. |
+| Read a server's security updates ([46](46-security-updates.md)): whether they install by themselves, what waits, whether a restart is needed | none | The Nearzero host too. Restarts are never automatic: the Agent tells the person when one is needed and where Restart is (46.7). |
 | Install the security updates waiting on a server now (46.5) | Add and set up servers | As Update now: Docker isn't updated and the server doesn't restart. Runs in the background; reading them again shows the result. |
 | Remove a server | Remove servers | Refused while any service is on it, running, stopped or never deployed (9.6): the refusal names the services the person can see, counts the others, and says to delete or move them first. Nothing is deleted with it. |
 

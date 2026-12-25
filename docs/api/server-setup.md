@@ -177,6 +177,7 @@ On by default for the host, off for other servers (`server.docker_cleanup`, also
 | `PUT /servers/:id/security-updates` | Add and remove servers on that server (host: instance administrator) | `{ automatic }` | the same, with a check queued that writes the setting on the server; audited `server.security-updates-changed` with `automatic` |
 | `POST /servers/:id/security-updates/check` | Server access (host: instance administrator) | | 202, the same with `checking: true`. 409 "Set up <server> first: its security updates are checked once it's ready." before setup. |
 | `POST /servers/:id/security-updates/run` | Add and remove servers on that server (host: instance administrator) | | 202, the same with `installing: true`; audited `server.security-updates-started`. 409 before setup, while one runs ("Security updates are already being installed on <server>.") and during setup ("Setup is running on <server>. Try again when it ends."). |
+| `POST /servers/:id/restart` | Add and remove servers on that server (host: instance administrator) | | 202, the same with `lastRestart.state: "restarting"`; audited `server.restart-started`, then `server.restart-finished`. 409 in the cases under **Restarting a server** below. |
 
 ```ts
 interface SecurityUpdatesView {
@@ -199,12 +200,32 @@ interface SecurityUpdatesView {
   checking: boolean;
   installing: boolean;
   lastRun: { at: string; finishedAt: string | null; installed: number | null; error: string | null; output: string } | null;
+  lastRestart: ServerRestartView | null;
+}
+
+interface ServerRestartView {           // also `lastRestart` on ServerView
+  state: "restarting" | "done" | "failed";
+  step: "stopping" | "waiting" | "checking" | null;
+  at: string;
+  finishedAt: string | null;
+  services: number;                   // the reader's services that ran before it
+  down: string[];                     // those of them that aren't back up now, by name
+  error: string | null;               // follows "Couldn't restart <server>: "
+  away: boolean;                      // it hasn't come back
 }
 ```
 
 The scripts run through the runner's `script.run` as root (`sudo -n` for a server set up as another user; the host too) and print `::nz::` lines that `parseSecurityOutput` reads (`apps/control/src/server-setup/security-updates.ts`). Debian and Ubuntu get `/etc/apt/apt.conf.d/zz-nearzero-security-updates` (daily installs or `"0"`, never a restart, the Docker packages blacklisted) and, where needrestart is installed, `/etc/needrestart/conf.d/52nearzero.conf`; dnf systems get `/usr/local/lib/nearzero/security-updates` with the `nearzero-security-updates` service and timer. Setup's step 16 runs the same script over SSH and never fails setup. `installer/uninstall.sh` and server removal take all of it away.
 
-Jobs, in the cleanup lanes: `servers.security-updates-tick` every hour (one chain) queues `servers.security-updates-check` for each ready server whose last check is a day old (6 hours after a failure), key `security-check:<target>:<hour>`; Check now, the switch, the Security tab's stale look and every run queue one too. `servers.security-updates-run` waits for a setup run to end, then up to 5 minutes for the package lock and stops after 30. The newest check, the last run and the choice live in `security_updates` (one row per target). A check that first finds a restart needed writes the notification event `server.restart-needed` with `{ server: { id, name }, packages, foundAt }`, once until a check finds none. Server cards read `{ restart, waiting }` from the server list (`securityUpdates`), shown as "Restart needed" or "N security updates waiting" (when automatic installs are off, or one waited more than 2 days).
+Jobs, in the cleanup lanes: `servers.security-updates-tick` every hour (one chain) queues `servers.security-updates-check` for each ready server whose last check is a day old (6 hours after a failure), key `security-check:<target>:<hour>`; Check now, the switch, the Security tab's stale look and every run queue one too. `servers.security-updates-run` waits for a setup run to end, then up to 5 minutes for the package lock and stops after 30. The newest check, the last run and the choice live in `security_updates` (one row per target). A check that first finds a restart needed writes the notification event `server.restart-needed` with `{ server: { id, name }, packages, foundAt }`, once until a check finds none. Server cards read `{ restart, waiting }` from the server list (`securityUpdates`), shown as **Restart to finish updates** ("Restart needed" for people who may not restart it) or "N security updates waiting" (when automatic installs are off, or one waited more than 2 days).
+
+**Restarting a server** (spec 46.7; `apps/control/src/server-setup/server-restart.ts`). `POST …/restart` answers 409 with the reason before setup, while a deploy, a task, a backup, a Docker cleanup, setup, a runner update or security updates run there, while it restarts already, and when its runner isn't connected. One job, `servers.restart`, then does it in short steps, each saved in `server_restart`, so Nearzero can stop at any point and go on without restarting the server twice:
+
+1. It holds new work for the server, notes which containers of Nearzero's services run, and checks that Docker and the runner start with the server (setting them to if they don't). A server without systemd or OpenRC is refused: nothing would start its apps again.
+2. It asks the server to restart and waits up to 15 minutes for the runner to connect from another boot. The same boot after 5 minutes means it didn't restart.
+3. Containers that come back by themselves get 20 seconds. What still isn't up is started, databases first and a Compose stack in its own order, up to 3 times each, for up to 5 minutes. A health check that passed before has to pass again.
+
+Deploys asked for meanwhile wait ("Queued: <server> is restarting. This deploy starts when it is back."), and setup, Update now and deleting the server answer 409. A server that comes back after the 15 minutes has its services checked then. `down` and `services` cover only what the reader may see, and a service stopped or deleted since is left out.
 
 ## Deleting a server (spec 9.6)
 

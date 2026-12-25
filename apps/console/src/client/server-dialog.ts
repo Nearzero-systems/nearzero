@@ -14,7 +14,6 @@ import {
   type SetupView,
   serverIsSetUp,
   serverSignIn,
-  serverStatus,
   suggestedUserButtonLabel,
   VALIDATION_CHECKING,
   VALIDATION_STATE_LABELS,
@@ -25,11 +24,13 @@ import { cleanupDidWords, cleanupNoteWords, cleanupResult } from "../lib/docker-
 import { plainLog } from "../lib/log-text.ts";
 import {
   dnsCardError,
+  isRestarting,
   noticeForRun,
   noticeForView,
   overviewGroups,
   runnerUpdateLine,
   type SetupNotice,
+  serverBadge,
   setUpChanged,
   when,
 } from "../lib/servers.ts";
@@ -110,6 +111,7 @@ function updatesContext(): UpdatesContext | null {
     serverId: session.serverId,
     name: server?.name ?? "the server",
     readiness: server?.readiness ?? root.dataset.readiness ?? "",
+    restarting: isRestarting(server),
     canManage: session.canManage,
   };
 }
@@ -205,7 +207,7 @@ function field(
 function renderServer(root: HTMLElement, server: ServerView): void {
   text(root, "[data-sd-name]", server.name);
   text(root, "[data-sd-target]", serverSignIn(server));
-  const status = serverStatus(server.readiness);
+  const status = serverBadge(server);
   pill(q(root, "[data-sd-badge]"), status.tone, status.label);
   root.dataset.readiness = server.readiness;
   for (const group of overviewGroups(server)) {
@@ -815,7 +817,7 @@ function follow(root: HTMLElement, serverId: string): void {
 function reset(root: HTMLElement, server: ServerView | null): void {
   text(root, "[data-sd-name]", server?.name ?? "Server");
   text(root, "[data-sd-target]", server ? serverSignIn(server) : "");
-  const status = server ? serverStatus(server.readiness) : null;
+  const status = server ? serverBadge(server) : null;
   pill(q(root, "[data-sd-badge]"), status?.tone ?? "idle", status?.label ?? "");
   for (const group of root.querySelectorAll("[data-sd-fields]")) group.replaceChildren();
   text(root, "[data-sd-description]", "");
@@ -1198,7 +1200,7 @@ export function initServerDialog(): void {
     ).detail;
     if (!root || !session || session.serverId !== server.id) return;
     renderServer(root, server);
-    repaintUpdates(root, updatesContext());
+    repaintUpdates(root, updatesContext);
     if (session.setupLoaded && !session.run) renderRun(root, null);
     if (setUpChanged(before?.readiness, server.readiness)) {
       void loadAddresses(root, server.id, false);

@@ -3,6 +3,8 @@
  * words the spec gives, and the "Server needs a restart" notification event.
  */
 
+import type { ServerRestartView } from "./server-restart-rules.ts";
+
 export const SERVER_RESTART_EVENT = "server.restart-needed";
 
 /** How a server installs its security updates, as its last check found. */
@@ -53,6 +55,8 @@ export interface SecurityUpdatesView {
     error: string | null;
     output: string;
   } | null;
+  /** How the server's last restart from Nearzero goes or went (46.7); null when it had none. */
+  lastRestart: ServerRestartView | null;
 }
 
 /** What a server card shows (46.3): a restart, or updates left waiting. */
@@ -78,8 +82,6 @@ export const SECURITY_UPDATES_TEXT = {
   others: (count: number) => `${plural(count, "other update", "other updates")} available`,
   andMore: (count: number) => `and ${count} more`,
   restartNeeded: "Restart needed to finish updates",
-  restartHint:
-    "Restart the server when it suits you: its apps stop for a minute or two. Use the provider's console, or run sudo reboot in Terminal.",
   lastInstalled: (ago: string) => `Updates last installed ${ago}`,
   checked: (ago: string) => `Checked ${ago}`,
   notChecked: "Not checked yet",

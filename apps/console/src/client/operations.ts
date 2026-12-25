@@ -4,6 +4,7 @@ import { initDeploymentsPage } from "./deployments.ts";
 import { initDomainsPage } from "./domains-page.ts";
 import { initFilterForms } from "./filter-forms.ts";
 import { initRuntimeLogs } from "./runtime-logs.ts";
+import { initServerRestart } from "./server-restart.ts";
 import { initServers } from "./servers.ts";
 import { initServicePage } from "./service-page.ts";
 import { initTerminal } from "./terminal.ts";
@@ -20,6 +21,7 @@ export function initOperations(): void {
   initDeploymentsPage();
   initFilterForms();
   initServers();
+  initServerRestart();
   initDomainsPage();
   initAbout();
 }

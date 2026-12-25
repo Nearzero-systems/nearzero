@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
-import { SECURITY_UPDATES_TEXT } from "@nearzero/shared";
+import { SECURITY_UPDATES_TEXT, SERVER_RESTART_TEXT } from "@nearzero/shared";
 import { $, SQL } from "bun";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
 import { addFakeServer, type FakeServer } from "../test-support/fake-runner-link.ts";
@@ -11,8 +11,9 @@ import { ApiSession, type Stack, startStack } from "../test-support/stack.ts";
  * Automatic security updates in the browser (spec 46.3), end to end: the Security tab checks a
  * server it never checked, the pretend runner answers each script as an Ubuntu server would, and
  * the tab shows where the server stands. Update now asks first, installs, says what it did in a
- * toast and leaves "Restart needed", which the server's card shows too and which sends the "Server
- * needs a restart" notification once. The switch turns automatic installs off and on. Every step
+ * toast and leaves "Restart needed", which the server's card has a button for and which sends the
+ * "Server needs a restart" notification once. Restart asks first, then the card and the tab follow
+ * the server down and back (46.7). The switch turns automatic installs off and on. Every step
  * is looked at in Light, Dark and Dusk at 375 and 1440px, with nothing wider than the screen.
  *
  *   bun test e2e/security-updates.e2e.ts      (builds the console and runs the build)
@@ -251,15 +252,15 @@ describe("a server's security updates (spec 46.3)", () => {
         .first()
         .waitFor();
       await dialog
-        .locator("[data-updates-lines] p", { hasText: SECURITY_UPDATES_TEXT.restartNeeded })
+        .locator("[data-updates-restart-line]", { hasText: SECURITY_UPDATES_TEXT.restartNeeded })
         .waitFor();
       expect(await lines(dialog)).toEqual([
         SECURITY_UPDATES_TEXT.upToDate,
         SECURITY_UPDATES_TEXT.others(1),
-        SECURITY_UPDATES_TEXT.restartNeeded,
-        SECURITY_UPDATES_TEXT.restartHint,
         expect.stringMatching(/^Updates last installed /),
       ]);
+      // The restart has its button beside it (46.7).
+      await dialog.locator("[data-updates-restart-open]").waitFor({ state: "visible" });
       // Nothing left to install: no Update now. The output is there to read.
       await expect(dialog.locator("[data-updates-open]").isHidden()).resolves.toBe(true);
       const output = dialog.locator("[data-updates-output]");
@@ -273,13 +274,13 @@ describe("a server's security updates (spec 46.3)", () => {
       expect(await restartNotifications()).toBe(1);
 
       await serversPage(page);
-      expect(
-        (
-          await page
-            .locator(`[data-server-card="${server.id}"] [data-server-security]`)
-            .textContent()
-        )?.trim(),
-      ).toBe(SECURITY_UPDATES_TEXT.cardRestart);
+      // Who may restart it reads the button, not the line (46.7).
+      const card = page.locator(`[data-server-card="${server.id}"]`);
+      expect((await card.locator("[data-server-restart]").textContent())?.trim()).toBe(
+        SERVER_RESTART_TEXT.cardButton,
+      );
+      expect(await card.locator("[data-server-restart]").isVisible()).toBe(true);
+      expect(await card.locator("[data-server-security]").isHidden()).toBe(true);
       await page.screenshot({ path: `${SHOTS}/card-light-1440.png` });
     } finally {
       await context.close();
@@ -389,11 +390,23 @@ describe("a server's security updates (spec 46.3)", () => {
         try {
           await serversPage(page);
           const dialog = await securityTab(page);
-          await dialog
-            .locator("[data-updates-lines] p", { hasText: SECURITY_UPDATES_TEXT.restartNeeded })
-            .waitFor();
+          await dialog.locator("[data-updates-restart-open]").waitFor({ state: "visible" });
           expect(await sideways(page)).toEqual([]);
           await page.screenshot({ path: `${SHOTS}/security-${theme}-${width}.png` });
+          // Restart asks first, in a dialog over this one; Escape closes only that.
+          await dialog.locator("[data-updates-restart-open]").click();
+          const ask = page.locator("#nz-server-restart");
+          await ask.waitFor({ state: "visible" });
+          expect((await ask.locator(".nz-dialog-title").textContent())?.trim()).toBe(
+            SERVER_RESTART_TEXT.heading("web-1"),
+          );
+          await page.waitForTimeout(300);
+          const box = await ask.boundingBox();
+          expect(box && box.x >= 0 && box.x + box.width <= width).toBe(true);
+          await page.screenshot({ path: `${SHOTS}/restart-ask-${theme}-${width}.png` });
+          await page.keyboard.press("Escape");
+          await ask.waitFor({ state: "hidden" });
+          expect(await dialog.isVisible()).toBe(true);
         } finally {
           await context.close();
         }
@@ -401,4 +414,103 @@ describe("a server's security updates (spec 46.3)", () => {
     }
     expect(problems).toEqual([]);
   }, 300_000);
+});
+
+describe("restarting a server (spec 46.7)", () => {
+  const card = (page: Page) => page.locator(`[data-server-card="${server.id}"]`);
+  const badge = (page: Page) => card(page).locator("[data-server-badge]");
+  let boot = 1;
+  /** Times the server was asked to restart. */
+  let asked = 0;
+
+  /** The scripts of a restart: which boot it is, and the restart itself. */
+  function restartAnswer(script: string): string | null {
+    if (!script.includes("::nz::boot") && !script.includes("::nz::restarting")) return null;
+    if (!script.includes("::nz::restarting")) return `::nz::boot boot-${boot}\n`;
+    asked += 1;
+    return "::nz::restarting\n";
+  }
+
+  test("asks first, says where it is on the card and the tab, and how it went", async () => {
+    server.runner.extraHandlers.set("task.run", async (params, write) => {
+      const script = String(params.script ?? "");
+      write(restartAnswer(script) ?? answer(script));
+      return { exitCode: 0, stopped: false, timedOut: false };
+    });
+    const { context, page } = await newPage("dusk", 1440);
+    try {
+      await serversPage(page);
+      const ask = page.locator("#nz-server-restart");
+      await card(page).locator("[data-server-restart]").click();
+      await ask.waitFor({ state: "visible" });
+      expect((await ask.locator(".nz-dialog-desc").textContent())?.trim()).toBe(
+        SERVER_RESTART_TEXT.body,
+      );
+      await ask.getByRole("button", { name: "Cancel" }).click();
+      await ask.waitFor({ state: "hidden" });
+      expect(asked).toBe(0);
+      expect((await badge(page).textContent())?.trim()).toBe("Ready");
+
+      const dialog = await securityTab(page);
+      await dialog.locator("[data-updates-restart-open]").click();
+      await ask.locator("[data-server-restart-go]").click();
+      await ask.waitFor({ state: "hidden" });
+      const words = dialog.locator("[data-updates-restart-line]");
+      await words.filter({ hasText: SERVER_RESTART_TEXT.step("web-1", "waiting") }).waitFor();
+      expect(asked).toBe(1);
+      expect(await dialog.locator("[data-updates-restart-open]").isHidden()).toBe(true);
+      expect(await dialog.locator("[data-updates-check]").isDisabled()).toBe(true);
+      expect((await dialog.locator("[data-sd-badge]").textContent())?.trim()).toBe("Restarting");
+      expect((await badge(page).textContent())?.trim()).toBe("Restarting");
+      await page.screenshot({ path: `${SHOTS}/restarting-tab-dusk-1440.png` });
+
+      // It goes down and comes back on another boot, needing no restart any more.
+      boot += 1;
+      box.restart = false;
+      await server.restart(2_000);
+      await words.filter({ hasText: SERVER_RESTART_TEXT.step("web-1", "checking") }).waitFor();
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+      expect(await card(page).locator("[data-server-restart]").isHidden()).toBe(true);
+      await page.screenshot({ path: `${SHOTS}/restarting-card-dusk-1440.png` });
+      // No service runs on it, so there is none to wait for.
+      await page
+        .locator(".nz-toast", { hasText: SERVER_RESTART_TEXT.done("web-1", 0) })
+        .waitFor({ timeout: 90_000 });
+      await badge(page).filter({ hasText: "Ready" }).waitFor();
+      expect(await page.locator(".nz-toast").count()).toBe(1);
+      expect(asked).toBe(1);
+      expect(problems).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 180_000);
+
+  test("a refusal is said in the dialog, which stays open", async () => {
+    box.restart = true;
+    const { context, page } = await newPage("light", 375);
+    try {
+      await serversPage(page);
+      const dialog = await securityTab(page);
+      await dialog.locator("[data-updates-check]:not([disabled])").click();
+      await dialog.locator("[data-updates-restart-open]").waitFor({ state: "visible" });
+      const reason = SERVER_RESTART_TEXT.work("web-1", "a deploy");
+      await page.route("**/api/v1/servers/*/restart", (route) =>
+        route.fulfill({ status: 409, json: { error: { code: "conflict", message: reason } } }),
+      );
+      await dialog.locator("[data-updates-restart-open]").click();
+      const ask = page.locator("#nz-server-restart");
+      await ask.locator("[data-server-restart-go]").click();
+      await ask.locator("[data-form-error]", { hasText: reason }).waitFor();
+      expect(await ask.isVisible()).toBe(true);
+      expect(await ask.locator("[data-server-restart-go]").isDisabled()).toBe(false);
+      await page.screenshot({ path: `${SHOTS}/restart-refused-light-375.png` });
+      // Opened again, the reason is gone.
+      await ask.getByRole("button", { name: "Cancel" }).click();
+      await dialog.locator("[data-updates-restart-open]").click();
+      expect(await ask.locator("[data-form-error]").isHidden()).toBe(true);
+    } finally {
+      await context.close();
+    }
+  }, 120_000);
 });

@@ -4,6 +4,7 @@ import {
   isSshUser,
   RUNNER_UPDATE_MESSAGES,
   SECURITY_UPDATES_TEXT,
+  SERVER_RESTART_TEXT,
   SETUP_MESSAGES,
   SETUP_STALLED_MS,
   SETUP_STATE_LABELS,
@@ -27,6 +28,7 @@ import { controlAddressView } from "./reach.ts";
 import { beingDeleted } from "./removing.ts";
 import { endStalled } from "./runner-update.ts";
 import { updatesInstalling } from "./security-updates.ts";
+import { serverRestarting } from "./server-restart-state.ts";
 import { endStaleRuns } from "./stale.ts";
 import type { SetupRunState, StoredStep } from "./tables.ts";
 
@@ -332,6 +334,9 @@ export async function startSetup(
     // installed (spec 46.5).
     if (await updatesInstalling(trx, serverId)) {
       throw new AppError("conflict", SECURITY_UPDATES_TEXT.busy(server.name));
+    }
+    if (await serverRestarting(trx, serverId, services.log)) {
+      throw new AppError("conflict", SERVER_RESTART_TEXT.busy(server.name));
     }
     const running = await latestRun(trx, serverId);
     let retried = false;

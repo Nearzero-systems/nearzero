@@ -36,6 +36,7 @@ import {
   setSecurityAutomatic,
   startSecurityUpdates,
 } from "./security-updates.ts";
+import { restartServer } from "./server-restart.ts";
 
 /**
  * Setting servers up over SSH, and what setup leaves to look at (spec 09 9.3–9.6):
@@ -409,6 +410,12 @@ export function serverSetupRoutes(services: ControlServices): Hono<AppEnv> {
   app.post("/servers/:id/security-updates/run", async (c) => {
     const actor = await workspaceActorFor(c, services);
     return c.json({ updates: await startSecurityUpdates(services, actor, c.req.param("id")) }, 202);
+  });
+
+  // Restart (46.7); answers while it restarts.
+  app.post("/servers/:id/restart", async (c) => {
+    const actor = await workspaceActorFor(c, services);
+    return c.json({ updates: await restartServer(services, actor, c.req.param("id")) }, 202);
   });
 
   // ---- Deleting a server with its services (spec 9.6)

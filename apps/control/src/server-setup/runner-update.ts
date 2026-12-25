@@ -28,6 +28,7 @@ import { keyValues, type SystemFacts, scriptLine } from "./parse.ts";
 import { beingDeleted, serversBeingDeleted } from "./removing.ts";
 import { loadRunnerBinary, MissingRunnerError } from "./runner-binaries.ts";
 import { remoteCommand } from "./scripts.ts";
+import { serverRestarting } from "./server-restart-state.ts";
 import { setupSettings } from "./settings.ts";
 import { type SshSession, shellQuote } from "./ssh.ts";
 import { endStaleRuns } from "./stale.ts";
@@ -428,13 +429,16 @@ export async function endStalled(
  * server's delete (spec 32.29b: an update queued before it waits, and goes with the server).
  * Null when nothing does.
  */
-export async function workOnServer(db: Db, serverId: string): Promise<string | null> {
-  if (await beingDeleted(db, serverId)) return "the server's delete";
+export async function workOnServer(db: Db, target: string): Promise<string | null> {
+  // The host is no server: what runs on it is stored with no server at all.
+  const serverId = target === HOST_TARGET ? null : target;
+  const on = serverId === null ? ("is" as const) : ("=" as const);
+  if (serverId !== null && (await beingDeleted(db, serverId))) return "the server's delete";
   const deploy = await db
     .selectFrom("deployment")
     .select("id")
     .where("status", "=", "building")
-    .where("server_id", "=", serverId)
+    .where("server_id", on, serverId)
     .executeTakeFirst();
   if (deploy) return "a deploy";
   const task = await db
@@ -445,8 +449,14 @@ export async function workOnServer(db: Db, serverId: string): Promise<string | n
     .where("r.status", "=", "running")
     .where((eb) =>
       eb.or([
-        eb.and([eb("t.place", "=", "server"), eb("t.server_id", "=", serverId)]),
-        eb.and([eb("t.place", "=", "container"), eb("s.server_id", "=", serverId)]),
+        serverId === null
+          ? eb("t.place", "=", "host")
+          : eb.and([eb("t.place", "=", "server"), eb("t.server_id", "=", serverId)]),
+        eb.and([
+          eb("t.place", "=", "container"),
+          eb("s.id", "is not", null),
+          eb("s.server_id", on, serverId),
+        ]),
       ]),
     )
     .executeTakeFirst();
@@ -455,7 +465,7 @@ export async function workOnServer(db: Db, serverId: string): Promise<string | n
     .selectFrom("backup_run")
     .select(["id", "operation"])
     .where("status", "=", "running")
-    .where("server_id", "=", serverId)
+    .where("server_id", on, serverId)
     .executeTakeFirst();
   if (backup) return backup.operation === "restore" ? "a restore" : "a backup";
   const cleanup = await db
@@ -463,9 +473,9 @@ export async function workOnServer(db: Db, serverId: string): Promise<string | n
     .select("id")
     .where("kind", "=", "servers.docker-cleanup")
     .where("state", "=", "running")
-    .where(sql<boolean>`payload->>'target' = ${serverId}`)
+    .where(sql<boolean>`payload->>'target' = ${target}`)
     .executeTakeFirst();
-  if (cleanup) return "the daily Docker cleanup";
+  if (cleanup) return "a Docker cleanup";
   return null;
 }
 
@@ -659,6 +669,7 @@ async function claim(
       trx,
     );
     if (await workOnServer(trx, row.server_id)) return "work";
+    if (await serverRestarting(trx, row.server_id, services.log)) return "work";
     await trx
       .updateTable("runner_update")
       .set({

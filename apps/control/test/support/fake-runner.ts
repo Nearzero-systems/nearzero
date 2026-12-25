@@ -527,7 +527,7 @@ export class FakeRunner {
             name: container.name,
             image: container.image,
             state: container.state,
-            status: container.state,
+            status: container.statusText ?? container.state,
             labels: container.labels,
             createdAt: container.createdAt,
           }));

@@ -450,7 +450,7 @@ export const readSecurityUpdatesCapability = defineCapability({
       refs: server.isHost ? [] : [{ kind: "server", id: server.id }],
       result: {
         updates,
-        note: "The server never restarts by itself and Docker is never updated. When a restart is needed, tell the person; restarting is theirs to do.",
+        note: "The server never restarts by itself and Docker is never updated. When a restart is needed, tell the person: Restart is on the server's card and its Security tab, and it is theirs to do.",
       },
     };
   },

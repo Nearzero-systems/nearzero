@@ -5,6 +5,7 @@ import {
   RUNNER_UPDATE_MESSAGES,
   SECURITY_UPDATES_TEXT,
   SERVER_DIALOG_TABS,
+  SERVER_RESTART_TEXT,
   SETUP_MESSAGES,
 } from "@nearzero/shared/browser";
 import AppAddress from "../domains/AppAddress.astro";
@@ -169,7 +170,11 @@ const { domainsHref } = Astro.props;
             <Switch id="nz-details-updates" label={SECURITY_UPDATES_TEXT.switchLabel} description={SECURITY_UPDATES_TEXT.description(null)} data-updates-switch disabled />
           </div>
           <div class="nz-sd-updates-lines" data-updates-lines></div>
-          <div class="nz-sd-group-head">
+          <div class="nz-sd-group-head nz-sd-beside nz-sd-restart" data-updates-restart hidden>
+            <p class="nz-small" aria-live="polite" data-updates-restart-line></p>
+            <Button variant="outline" data-server-restart="" data-updates-restart-open hidden>{SERVER_RESTART_TEXT.button}</Button>
+          </div>
+          <div class="nz-sd-group-head nz-sd-beside">
             <p class="nz-small nz-dim" data-updates-checked></p>
             <Button variant="outline" data-updates-check>{SECURITY_UPDATES_TEXT.checkNow}</Button>
           </div>

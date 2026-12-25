@@ -6,6 +6,7 @@ import {
   isProductionEnvironment,
   RUNNER_CLOSE,
   SERVER_MESSAGES,
+  SERVER_RESTART_TEXT,
   SETUP_MESSAGES,
   type ServerRemovalResult,
 } from "@nearzero/shared";
@@ -31,6 +32,7 @@ import { endStalled } from "./runner-update.ts";
 import { isStalled, latestRun } from "./runs.ts";
 import { remoteCommand, uninstallRunnerScript } from "./scripts.ts";
 import { removeNearzeroFrom } from "./server-delete.ts";
+import { serverRestarting } from "./server-restart-state.ts";
 import { endStaleRuns } from "./stale.ts";
 
 /**
@@ -267,6 +269,9 @@ export async function startServerRemoval(
       .where("state", "=", "running")
       .executeTakeFirst();
     if (updating) throw new AppError("conflict", deleteWhileRunnerUpdateMessage(server.name));
+    if (await serverRestarting(trx, serverId, services.log)) {
+      throw new AppError("conflict", SERVER_RESTART_TEXT.busy(server.name));
+    }
     const ids =
       // A preview goes with its app (spec 33.1), never as a service of its own.
       (
@@ -461,6 +466,7 @@ export async function deleteServerRecords(
     await trx.deleteFrom("server_metric").where("target", "=", serverId).execute();
     await trx.deleteFrom("docker_cleanup").where("target", "=", serverId).execute();
     await trx.deleteFrom("security_updates").where("target", "=", serverId).execute();
+    await trx.deleteFrom("server_restart").where("target", "=", serverId).execute();
     await trx.deleteFrom("request_log_source").where("target", "=", serverId).execute();
     await trx.deleteFrom("router_firewall").where("target", "=", serverId).execute();
     await trx.deleteFrom("server").where("id", "=", serverId).execute();

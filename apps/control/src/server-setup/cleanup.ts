@@ -29,6 +29,7 @@ import { HOST_TARGET, RunnerCommandError } from "../runners/hub.ts";
 import { HOST_NAME, resolveTarget } from "../servers/targets.ts";
 import type { ControlServices } from "../services.ts";
 import { firstWorkspaceId } from "../workspaces/workspaces.ts";
+import { serverRestarting } from "./server-restart-state.ts";
 import "../migration/tables.ts";
 
 /**
@@ -418,6 +419,9 @@ export function cleanupRunJob(services: ControlServices) {
       const { deployGoingOn } = await import("../deploys/queue.ts");
       if (await deployGoingOn(db, target)) {
         throw new DeferJob(60_000, "a deploy is going on this server");
+      }
+      if (await serverRestarting(db, target, log)) {
+        throw new DeferJob(30_000, "the server is restarting");
       }
       try {
         await runCleanup(services, log, target, localDate, containers);

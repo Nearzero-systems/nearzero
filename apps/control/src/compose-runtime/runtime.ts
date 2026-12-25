@@ -42,6 +42,24 @@ function innerOf(container: ContainerSummary): string {
   return container.labels[COMPOSE_LABEL] ?? container.labels[COMPOSE_SERVICE] ?? container.name;
 }
 
+/** Where each of a stack's containers comes when it starts: what others depend on first. */
+export function stackRank(
+  settings: Record<string, unknown> | null,
+): (container: ContainerSummary) => number {
+  const order = startOrder(
+    (savedInventory(settings)?.services ?? []).map((item) => ({
+      ...item,
+      image: null,
+      build: false,
+      networkMode: null,
+    })),
+  );
+  return (container) => {
+    const index = order.indexOf(innerOf(container));
+    return index < 0 ? order.length : index;
+  };
+}
+
 /** The stack's containers on its server: Nearzero's label, and Compose's project label. */
 export async function stackContainers(
   services: ControlServices,
@@ -117,18 +135,7 @@ export async function composeRuntimeAction(
       "The stack's containers aren't on the server any more. Deploy the service again.",
     );
   }
-  const order = startOrder(
-    (savedInventory(row.settings)?.services ?? []).map((item) => ({
-      ...item,
-      image: null,
-      build: false,
-      networkMode: null,
-    })),
-  );
-  const rank = (container: ContainerSummary) => {
-    const index = order.indexOf(innerOf(container));
-    return index < 0 ? order.length : index;
-  };
+  const rank = stackRank(row.settings);
   const sorted = [...list].sort((a, b) => rank(a) - rank(b));
   if (action === "stop") {
     for (const item of sorted.reverse()) {

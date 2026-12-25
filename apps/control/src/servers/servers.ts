@@ -9,6 +9,7 @@ import {
   SERVER_MESSAGES,
   type SecurityUpdatesSummary,
   type ServerReadiness,
+  type ServerRestartView,
   type updateServerRequestSchema,
 } from "@nearzero/shared";
 import { sql } from "kysely";
@@ -29,6 +30,7 @@ import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { isOurId, ourIds, serviceTarget } from "../projects/objects.ts";
 import { type RunnerView, runnerViews } from "../runners/records.ts";
 import { securitySummaries } from "../server-setup/security-summary.ts";
+import { restartViews } from "../server-setup/server-restart-state.ts";
 import { endStaleRuns } from "../server-setup/stale.ts";
 import type { ControlServices } from "../services.ts";
 import { workspaceMayUseHost } from "../workspaces/workspaces.ts";
@@ -63,6 +65,8 @@ export interface ServerView {
   dockerCleanup: boolean;
   /** What its card says of its security updates (spec 46.3), or null when nothing. */
   securityUpdates: SecurityUpdatesSummary | null;
+  /** How its last restart from Nearzero goes or went (spec 46.7), or null. */
+  lastRestart: ServerRestartView | null;
   runner: RunnerView;
   services: number;
   createdAt: string;
@@ -180,7 +184,7 @@ async function loadViews(
   const rows = await query.execute();
   if (rows.length === 0) return [];
   const serverIds = rows.map((row) => row.id);
-  const [runners, placed, security] = await Promise.all([
+  const [runners, placed, security, restarts] = await Promise.all([
     runnerViews(services, serverIds),
     services.db
       .selectFrom("service")
@@ -190,6 +194,7 @@ async function loadViews(
       .where("server_id", "in", serverIds)
       .execute(),
     securitySummaries(services.db, serverIds),
+    restartViews(services, serverIds, viewer),
   ]);
   const counted = viewer
     ? placed.filter((service) => viewer.can("service.see", serviceTarget(service)))
@@ -223,6 +228,7 @@ async function loadViews(
       readiness: readinessOf(row.setup_state, runner),
       dockerCleanup: row.docker_cleanup,
       securityUpdates: security.get(row.id) ?? null,
+      lastRestart: restarts.get(row.id) ?? null,
       runner,
       services: counted.filter((service) => service.server_id === row.id).length,
       createdAt: row.created_at.toISOString(),

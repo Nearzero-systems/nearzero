@@ -21,6 +21,7 @@ import {
   securityRunJob,
   securityTickJob,
 } from "../server-setup/security-updates.ts";
+import { serverRestartJob } from "../server-setup/server-restart.ts";
 import { staleSweepJob } from "../server-setup/stale-sweep.ts";
 import { uninstallServersJob } from "../server-setup/uninstall-servers.ts";
 import { runnerTeardown } from "../service-runtime/teardown.ts";
@@ -63,6 +64,7 @@ export function createJobCatalog(services: ControlServices): AnyJobDefinition[] 
     securityTickJob,
     securityCheckJob(services),
     securityRunJob(services),
+    serverRestartJob(services),
     removeServerJob(services, runnerTeardown(services)),
     uninstallRunnerJob(services),
     // Servers' runners update themselves after an upgrade, and failed updates daily (spec 32.25).

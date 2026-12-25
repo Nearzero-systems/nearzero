@@ -2,9 +2,11 @@ import {
   AppError,
   SECURITY_UPDATES_TEXT,
   SERVER_RESTART_EVENT,
+  SERVER_RESTART_TEXT,
   type SecurityUpdatesCheckView,
   type SecurityUpdatesFamily,
   type SecurityUpdatesView,
+  type ServerRestartView,
   type TaskRunAnswer,
 } from "@nearzero/shared";
 import { sql } from "kysely";
@@ -22,6 +24,7 @@ import { eventWorkspace } from "./cleanup.ts";
 import { STEP_PRELUDE } from "./scripts.ts";
 import { restartedSince, startedAt, storedCheck } from "./security-summary.ts";
 import securityBody from "./security-updates.sh" with { type: "text" };
+import { restartViews, serverRestarting } from "./server-restart-state.ts";
 import "./tables.ts";
 
 /**
@@ -445,7 +448,7 @@ export async function recordOutput(
 
 // ---- Running it through the runner
 
-async function serverUser(db: Db, target: string): Promise<string> {
+export async function serverUser(db: Db, target: string): Promise<string> {
   if (target === HOST_TARGET) return "root";
   const row = await db
     .selectFrom("server")
@@ -511,7 +514,7 @@ async function otherRunning(db: Db, target: string, jobId: number): Promise<bool
   return row !== undefined;
 }
 
-async function setupRunning(db: Db, target: string): Promise<boolean> {
+export async function setupRunning(db: Db, target: string): Promise<boolean> {
   if (target === HOST_TARGET) return false;
   const row = await db
     .selectFrom("server")
@@ -542,6 +545,9 @@ export function securityCheckJob(services: ControlServices) {
         throw new DeferJob(15_000, "another security updates job is running on this server");
       }
       if (await setupRunning(db, target)) throw new DeferJob(60_000, "setup is running");
+      if (await serverRestarting(db, target, log)) {
+        throw new DeferJob(15_000, "the server is restarting");
+      }
       const row = await rowOf(db, target);
       const mode = modeFor(row?.automatic ?? null, storedCheck(row?.check_result));
       const script = securityRunnerScript(mode, payload.fresh ? LISTS_AGE_NOW : LISTS_AGE_DAILY);
@@ -589,6 +595,9 @@ export function securityRunJob(services: ControlServices) {
       }
       // Setup replaces the runner, which would stop the updates half-way.
       if (await setupRunning(db, target)) throw new DeferJob(60_000, "setup is running");
+      if (await serverRestarting(db, target, log)) {
+        throw new DeferJob(15_000, "the server is restarting");
+      }
       let result: Awaited<ReturnType<typeof runOnServer>>;
       try {
         result = await runOnServer(
@@ -646,6 +655,11 @@ export function updatesInstalling(db: Db, target: string): Promise<boolean> {
   return pending(db, target, [SECURITY_RUN_JOB], ["queued", "running"]);
 }
 
+/** Whether a check runs there now: it may be installing the updater itself. */
+export function securityCheckRunning(db: Db, target: string): Promise<boolean> {
+  return pending(db, target, [SECURITY_CHECK_JOB, SECURITY_RUN_JOB], ["running"]);
+}
+
 async function pending(db: Db, target: string, kinds: string[], states: ("queued" | "running")[]) {
   const row = await db
     .selectFrom("job")
@@ -658,7 +672,7 @@ async function pending(db: Db, target: string, kinds: string[], states: ("queued
 }
 
 /** Whether the target is set up, so its runner can run a check (the host always is). */
-async function isReady(db: Db, target: string): Promise<boolean> {
+export async function isReady(db: Db, target: string): Promise<boolean> {
   if (target === HOST_TARGET) return true;
   const row = await db
     .selectFrom("server")
@@ -744,7 +758,12 @@ export const securityTickJob = defineJob({
 
 // ---- What people see and do (46.3, 46.5)
 
-function viewOf(row: Row | null, checking: boolean, installing: boolean): SecurityUpdatesView {
+function viewOf(
+  row: Row | null,
+  checking: boolean,
+  installing: boolean,
+  lastRestart: ServerRestartView | null,
+): SecurityUpdatesView {
   const check = storedCheck(row?.check_result);
   const failedLater =
     row?.check_error_at &&
@@ -767,16 +786,23 @@ function viewOf(row: Row | null, checking: boolean, installing: boolean): Securi
           output: row.run_output ?? "",
         }
       : null,
+    lastRestart,
   };
 }
 
-async function targetView(db: Db, target: string): Promise<SecurityUpdatesView> {
-  const [row, checking, installing] = await Promise.all([
+async function targetView(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  target: string,
+): Promise<SecurityUpdatesView> {
+  const { db } = services;
+  const [row, checking, installing, restarts] = await Promise.all([
     rowOf(db, target),
     pending(db, target, [SECURITY_CHECK_JOB], ["queued", "running"]),
     pending(db, target, [SECURITY_RUN_JOB], ["queued", "running"]),
+    restartViews(services, [target], actor.access),
   ]);
-  const view = viewOf(row, checking, installing);
+  const view = viewOf(row, checking, installing, restarts.get(target) ?? null);
   // Restarted since: the next check says the rest, but the restart itself is done.
   if (view.check?.restart && (await restartMade(db, target, row))) {
     view.check = { ...view.check, restart: false, restartPackages: [] };
@@ -790,10 +816,10 @@ export async function securityView(
   id: string,
 ): Promise<SecurityUpdatesView> {
   const target = await resolveTarget(services, actor, id, "server.see");
-  return targetView(services.db, target.key);
+  return targetView(services, actor, target.key);
 }
 
-async function enqueueCheck(db: Db, target: string, fresh: boolean): Promise<void> {
+export async function enqueueCheck(db: Db, target: string, fresh: boolean): Promise<void> {
   // One waiting is enough: it decides what to do when it starts.
   if (await pending(db, target, [SECURITY_CHECK_JOB], ["queued"])) return;
   await new JobQueue(db, { workerId: "api" }).enqueue({
@@ -817,7 +843,7 @@ export async function checkSecurityNow(
   if (!(await setupRunning(services.db, target.key))) {
     await enqueueCheck(services.db, target.key, true);
   }
-  return targetView(services.db, target.key);
+  return targetView(services, actor, target.key);
 }
 
 export async function setSecurityAutomatic(
@@ -839,7 +865,7 @@ export async function setSecurityAutomatic(
     target: { kind: target.serverId ? "server" : "host", id: target.key },
     details: { automatic },
   });
-  return targetView(services.db, target.key);
+  return targetView(services, actor, target.key);
 }
 
 /** Update now (46.5): one at a time per server, and not while it is being set up. */
@@ -860,8 +886,15 @@ export async function startSecurityUpdates(
     await sql`select pg_advisory_xact_lock(hashtext(${`security-updates-now:${target.key}`}))`.execute(
       trx,
     );
+    // A restart takes this lock too (server-restart.ts): never both.
+    await sql`select pg_advisory_xact_lock(hashtext(${`deploy-server:${target.key}`}))`.execute(
+      trx,
+    );
     if (await pending(trx, target.key, [SECURITY_RUN_JOB], ["queued", "running"])) {
       throw new AppError("conflict", SECURITY_UPDATES_TEXT.busy(target.name));
+    }
+    if (await serverRestarting(trx, target.key, services.log)) {
+      throw new AppError("conflict", SERVER_RESTART_TEXT.busy(target.name));
     }
     await new JobQueue(trx, { workerId: "api" }).enqueue({
       kind: SECURITY_RUN_JOB,
@@ -883,7 +916,7 @@ export async function startSecurityUpdates(
     target: { kind: target.serverId ? "server" : "host", id: target.key },
     details: {},
   });
-  return targetView(db, target.key);
+  return targetView(services, actor, target.key);
 }
 
 /** Setup's step 16 (spec 9.3): turns them on, or off when they were turned off for the server. */

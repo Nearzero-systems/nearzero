@@ -3,6 +3,7 @@ import type {
   ControlAddressView,
   RunnerUpdateView,
   SecurityUpdatesSummary,
+  ServerRestartView,
 } from "@nearzero/shared/browser";
 import type { ServiceKind } from "./types.ts";
 
@@ -491,6 +492,8 @@ export interface ServerRecord {
   dockerCleanup: boolean;
   /** What its card says of its security updates (spec 46.3), or null when nothing. */
   securityUpdates?: SecurityUpdatesSummary | null;
+  /** How its last restart from Nearzero goes or went (spec 46.7), or null. */
+  lastRestart?: ServerRestartView | null;
   runner: RunnerView;
   services: number;
   createdAt: string;

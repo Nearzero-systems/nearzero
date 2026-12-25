@@ -3,6 +3,7 @@ import type {
   RunnerUpdateTrigger,
   RunnerUpdateWait,
   ServerRemovalResult,
+  ServerRestartStep,
 } from "@nearzero/shared";
 import type { ColumnType, Generated } from "kysely";
 
@@ -140,6 +141,34 @@ export interface RunnerUpdateTable {
   updated_at: DbTime;
 }
 
+/** One restart of a server or the Nearzero host from Nearzero (1012, spec 46.7). */
+export interface ServerRestartTable {
+  id: Generated<string>;
+  /** A server id, or "host". */
+  target: string;
+  workspace_id: string | null;
+  state: ColumnType<SetupRunState, SetupRunState | undefined, SetupRunState>;
+  step: ColumnType<ServerRestartStep, ServerRestartStep | undefined, ServerRestartStep>;
+  boot_before: string | null;
+  /** bigint comes back as a number (see database.ts). */
+  runner_before: number | null;
+  /** RestartContainer[] (server-restart-state.ts): what ran before, and what is still down. */
+  containers: ColumnType<unknown, string | undefined, string>;
+  down: ColumnType<unknown, string | undefined, string>;
+  /** How often each container was started, by its id. */
+  starts: ColumnType<unknown, string | undefined, string>;
+  failure_kind: string | null;
+  reason: string | null;
+  requested_by: string | null;
+  job_id: number | null;
+  created_at: DbTime;
+  sent_at: Date | null;
+  back_at: Date | null;
+  good_since: Date | null;
+  finished_at: Date | null;
+  updated_at: DbTime;
+}
+
 declare module "../db/schema.ts" {
   interface Database {
     server_setup_run: ServerSetupRunTable;
@@ -150,5 +179,6 @@ declare module "../db/schema.ts" {
     server_removal: ServerRemovalTable;
     server_uninstall: ServerUninstallTable;
     runner_update: RunnerUpdateTable;
+    server_restart: ServerRestartTable;
   }
 }

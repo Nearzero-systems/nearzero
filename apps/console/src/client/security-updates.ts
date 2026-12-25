@@ -1,6 +1,9 @@
 import {
+  restartProblem,
   SECURITY_UPDATES_TEXT,
+  SERVER_RESTART_TEXT,
   type SecurityUpdatesView,
+  type ServerRestartView,
   serverIsSetUp,
 } from "@nearzero/shared/browser";
 import { pastTime } from "../lib/time.ts";
@@ -9,8 +12,8 @@ import { showToast } from "./toasts.ts";
 
 /**
  * A server's security updates on the server dialog's Security tab (spec 46.3): the switch, where
- * the server stands (up to date, updates waiting, a restart needed), Check now, and Update now,
- * which asks first. A check or an install going is followed until it ends; an install says what
+ * the server stands (up to date, updates waiting, a restart needed or going), Check now, and Update
+ * now, which asks first. Restart opens its own dialog (client/server-restart.ts). A check or an install going is followed until it ends; an install says what
  * it did in a toast. Opening the tab on a check older than an hour checks again (46.4).
  */
 
@@ -23,6 +26,8 @@ export interface UpdatesContext {
   serverId: string;
   name: string;
   readiness: string;
+  /** Nearzero restarts it now (46.7). */
+  restarting: boolean;
   canManage: boolean;
 }
 
@@ -102,10 +107,6 @@ export function renderUpdates(
         lines.push(line(packagesLine(check.waitingPackages, check.waiting), "dim"));
     }
     if (check.other > 0) lines.push(line(SECURITY_UPDATES_TEXT.others(check.other), "dim"));
-    if (check.restart) {
-      lines.push(line(SECURITY_UPDATES_TEXT.restartNeeded, "warn"));
-      lines.push(line(SECURITY_UPDATES_TEXT.restartHint, "dim"));
-    }
     if (check.lastInstalledAt)
       lines.push(line(SECURITY_UPDATES_TEXT.lastInstalled(ago(check.lastInstalledAt)), "dim"));
   }
@@ -116,7 +117,13 @@ export function renderUpdates(
   const run = view?.lastRun;
   if (run?.error && run.finishedAt && !view?.installing)
     lines.push(line(SECURITY_UPDATES_TEXT.runFailed(name, run.error), "danger"));
+  const last = view?.lastRestart ?? null;
+  const restarting = last?.state === "restarting";
+  const wentWrong =
+    restartProblem(name, last) ?? (last?.error ? SERVER_RESTART_TEXT.failed(name, last.error) : "");
+  if (wentWrong) lines.push(line(wentWrong, "danger"));
   q(group, "[data-updates-lines]")?.replaceChildren(...lines);
+  renderRestart(group, context, last, check?.restart ?? false);
 
   const checked = q(group, "[data-updates-checked]");
   if (checked) {
@@ -133,7 +140,7 @@ export function renderUpdates(
   const checkButton = q<HTMLButtonElement>(group, "[data-updates-check]");
   if (checkButton) {
     checkButton.hidden = failed === null && (!view || !setUp);
-    checkButton.disabled = Boolean(view?.checking);
+    checkButton.disabled = Boolean(view?.checking) || restarting;
     checkButton.textContent = view?.checking
       ? SECURITY_UPDATES_TEXT.checking
       : failed !== null
@@ -148,6 +155,7 @@ export function renderUpdates(
     Boolean(context?.canManage) &&
     setUp &&
     !unsupported &&
+    !restarting &&
     (installing || (check?.waiting ?? 0) > 0);
   const updateButton = q<HTMLButtonElement>(group, "[data-updates-open]");
   if (updateButton) {
@@ -173,8 +181,31 @@ export function renderUpdates(
   }
 }
 
-/** Asks the server for its view again, and keeps asking while a check or an install goes. */
-function poll(root: HTMLElement, context: () => UpdatesContext | null): void {
+/** A restart needed, with its button for who may restart it, or how one goes (46.7). */
+function renderRestart(
+  group: HTMLElement,
+  context: UpdatesContext | null,
+  last: ServerRestartView | null,
+  needed: boolean,
+): void {
+  const row = q(group, "[data-updates-restart]");
+  const words = q(group, "[data-updates-restart-line]");
+  const button = q<HTMLButtonElement>(group, "[data-updates-restart-open]");
+  if (!row || !words || !button) return;
+  const restarting = last?.state === "restarting";
+  row.hidden = !restarting && !needed;
+  const say = restarting
+    ? SERVER_RESTART_TEXT.step(context?.name ?? "the server", last.step)
+    : SECURITY_UPDATES_TEXT.restartNeeded;
+  if (words.textContent !== say) words.textContent = say;
+  words.classList.toggle("nz-sd-updates-warn", !restarting);
+  button.hidden = restarting || !context?.canManage || context.readiness !== "ready";
+  button.dataset.serverRestart = context?.serverId ?? "";
+  button.dataset.serverName = context?.name ?? "";
+}
+
+/** Asks the server for its view again, and keeps asking while a check, install or restart goes. */
+function poll(root: HTMLElement, context: () => UpdatesContext | null, afterMs = POLL_MS): void {
   const follow = current;
   if (!follow) return;
   window.clearTimeout(follow.timer);
@@ -193,7 +224,7 @@ function poll(root: HTMLElement, context: () => UpdatesContext | null): void {
       // A blip: ask again.
       poll(root, context);
     }
-  }, POLL_MS);
+  }, afterMs);
 }
 
 /** Paints a new view and says what ended since the last one. */
@@ -228,7 +259,9 @@ function show(
       });
     }
   }
-  if (view.checking || view.installing) poll(root, context);
+  if (view.checking || view.installing || view.lastRestart?.state === "restarting") {
+    poll(root, context);
+  }
 }
 
 /** Loads the view as the dialog opens on a server, and checks again when the last is old. */
@@ -274,7 +307,7 @@ async function refreshIfOld(
   const now = context();
   const view = follow?.view;
   if (!follow || !now || !view || follow.refreshed || view.checking || view.installing) return;
-  if (!serverIsSetUp(now.readiness)) return;
+  if (!serverIsSetUp(now.readiness) || now.restarting) return;
   const panel = q<HTMLElement>(root, "[data-sd-panel='security']");
   if (!panel || panel.hidden || !(root as HTMLDialogElement).open) return;
   const last = view.check ? Date.parse(view.check.at) : 0;
@@ -297,10 +330,14 @@ export function updatesTabShown(root: HTMLElement, context: () => UpdatesContext
   void refreshIfOld(root, context);
 }
 
-/** The server's readiness or the person's rights changed: paint again. */
-export function repaintUpdates(root: HTMLElement, context: UpdatesContext | null): void {
-  if (current && context && current.serverId === context.serverId)
-    renderUpdates(root, current.view, context, current.failed);
+/** The server's readiness, its restart or the person's rights changed: paint again. */
+export function repaintUpdates(root: HTMLElement, context: () => UpdatesContext | null): void {
+  const now = context();
+  if (!current || !now || current.serverId !== now.serverId) return;
+  renderUpdates(root, current.view, now, current.failed);
+  // A restart began or ended since the view was read: read it again now.
+  const known = current.view?.lastRestart?.state === "restarting";
+  if (current.view && now.restarting !== known) poll(root, context, 0);
 }
 
 export function stopUpdates(): void {

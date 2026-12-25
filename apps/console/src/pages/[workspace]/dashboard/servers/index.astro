@@ -1,5 +1,6 @@
 ---
 import TerminalDialog from "../../../../components/deploys/TerminalDialog.astro";
+import RestartServerDialog from "../../../../components/servers/RestartServerDialog.astro";
 import ServerCard from "../../../../components/servers/ServerCard.astro";
 import ServerDialog from "../../../../components/servers/ServerDialog.astro";
 import ServerDialogs from "../../../../components/servers/ServerDialogs.astro";
@@ -156,6 +157,7 @@ const tabs = [
 
   <Fragment slot="dialogs">
     <ServerDialogs keys={keys} keptKeys={keptKeys} controlAddress={controlAddress} />
+    <RestartServerDialog />
     <TerminalDialog />
   </Fragment>
 </AppShell>

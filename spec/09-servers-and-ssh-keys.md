@@ -77,7 +77,7 @@ Dialog "Server setup": "Nearzero installs Docker, the router, build tools and mo
 
 **View** shows: address, port, user, SSH key, host key fingerprint, setup finished time, description, the DNS card, and:
 - **Setup validation**: each check as ready, not ready or a version. Mandatory checks: Docker, Nearzero's folders, the builders, rclone, the container runtime mode, passwordless sudo, Docker group membership (non-root users), the private network, the router (and the runner under D1). The verdict is one of: "All mandatory checks passed and the server is ready for deployments.", "Nearzero reports this server as X (Y). Finish setup before deploying.", "Mandatory checks still missing: …", "Nearzero could not confirm every mandatory server check."
-- **Security updates** ([46](46-security-updates.md)): the switch, where the server stands, Check now and Update now, on the Security tab above the audit.
+- **Security updates** ([46](46-security-updates.md)): the switch, where the server stands, Check now, Update now and Restart, on the Security tab above the audit.
 - **Security audit** (new in the console; today Agent only): firewall state, SSH configuration (password sign-in, root sign-in), and intrusion-ban service status, each with a plain recommendation. Read-only.
 - **Daily Docker cleanup** switch (new; today on for the host and off for others with no switch): removes unused images and build cache at 23:50 server time. On by default for the host, off for other servers. Someone who can't change the server sees whether it is on, with the switch off for them. Sends the "Docker cleanup" notification.
 - **Monitoring** settings for this server ([14-monitoring.md](14-monitoring.md)).

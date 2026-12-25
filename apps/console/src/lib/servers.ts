@@ -1,4 +1,6 @@
 import {
+  restartProblem,
+  SERVER_RESTART_TEXT,
   SERVER_STATUS_FILTERS,
   SETUP_STOPPED_REPORTING_MS,
   type StatusTone,
@@ -35,7 +37,23 @@ export type ServerLike = Pick<
   | "runner"
   | "services"
   | "securityUpdates"
+  | "lastRestart"
 >;
+
+/** Nearzero restarts the server now (spec 46.7). */
+export function isRestarting(server: Pick<ServerLike, "lastRestart"> | null | undefined): boolean {
+  return server?.lastRestart?.state === "restarting";
+}
+
+/** The badge a server shows everywhere: its readiness, or Restarting while Nearzero restarts it. */
+export function serverBadge(server: Pick<ServerLike, "readiness" | "lastRestart">): {
+  label: string;
+  tone: StatusTone;
+} {
+  return isRestarting(server)
+    ? { label: SERVER_RESTART_TEXT.label, tone: "run" }
+    : serverStatus(server.readiness);
+}
 
 /**
  * A runner update's line (spec 32.25): "Updating the runner to 1.1.0-dev" while it runs, and
@@ -80,8 +98,14 @@ export interface ServerCardModel {
   offerSetup: boolean;
   /** The runner update's line, while one runs or after one failed (spec 32.25). */
   runnerUpdate: RunnerUpdateLine | null;
-  /** "Restart needed", or the security updates left waiting (spec 46.3); null when nothing. */
+  /**
+   * What is still down after a restart (spec 46.7), "Restart needed", or the security updates
+   * left waiting (spec 46.3); null when nothing.
+   */
   security: string | null;
+  securityTone: "warn" | "fail";
+  /** Restart to finish updates takes the place of "Restart needed" for who may restart it. */
+  offerRestart: boolean;
   /**
    * Update runner is offered while the runner is older and no update runs (to people who may set
    * the server up, spec 32.25).
@@ -90,8 +114,11 @@ export interface ServerCardModel {
 }
 
 export function serverCardModel(server: ServerLike): ServerCardModel {
-  const status = serverStatus(server.readiness);
+  const status = serverBadge(server);
   const services = servicesCount(server.services);
+  const restarting = isRestarting(server);
+  const problem = restartProblem(server.name, server.lastRestart);
+  const updates = server.securityUpdates ?? null;
   return {
     label: status.label,
     tone: status.tone,
@@ -107,7 +134,10 @@ export function serverCardModel(server: ServerLike): ServerCardModel {
     error: server.readiness === "setup_failed" ? (server.setup.error ?? null) : null,
     offerSetup: server.readiness !== "ready",
     runnerUpdate: runnerUpdateLine(server.runner, "card"),
-    security: securitySummaryText(server.securityUpdates ?? null),
+    security: restarting ? null : (problem ?? securitySummaryText(updates)),
+    securityTone: problem ? "fail" : "warn",
+    offerRestart:
+      !restarting && problem === null && updates?.restart === true && server.readiness === "ready",
     offerRunnerUpdate: server.runner.canUpdate === true,
   };
 }

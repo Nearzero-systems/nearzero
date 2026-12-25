@@ -1,5 +1,5 @@
 ---
-import { RUNNER_UPDATE_MESSAGES } from "@nearzero/shared/browser";
+import { RUNNER_UPDATE_MESSAGES, SERVER_RESTART_TEXT } from "@nearzero/shared/browser";
 import type { ServerRecord } from "../../lib/data/index.ts";
 import { serverCardModel } from "../../lib/servers.ts";
 import Button from "../ui/Button.astro";
@@ -11,7 +11,8 @@ import MenuItem from "../ui/MenuItem.astro";
  * on one line (the address, description and key show on hover); on phones a second line with
  * its address and number of services. A failed setup's error follows in red, and so does a
  * failed runner update ("Updating the runner to …" while one runs, spec 32.25), and a security
- * updates line ("Restart needed", or updates left waiting, spec 46.3). The menu holds
+ * updates line (updates left waiting, or what a restart left down, spec 46.3). A server that needs
+ * a restart has the button for it, and "Restart needed" for who may not restart it (46.7). The menu holds
  * every action: View (the server dialog, on Setup for a server that needs setup), Run setup
  * again while it isn't ready, Update runner while its runner is older and no update runs,
  * Terminal, Edit, Router files and Delete.
@@ -77,5 +78,18 @@ const fill = JSON.stringify({
   >
     {model.runnerUpdate?.text ?? ""}
   </p>
-  <p class="nz-small nz-server-security" data-server-security hidden={!model.security}>{model.security ?? ""}</p>
+  <p
+    class:list={["nz-small nz-server-security", model.securityTone === "fail" && "nz-danger-text"]}
+    data-server-security
+    hidden={!model.security || (canManage && model.offerRestart)}
+  >
+    {model.security ?? ""}
+  </p>
+  {
+    canManage && (
+      <Button variant="outline" class="nz-server-restart" data-server-restart={server.id} data-server-name={server.name} hidden={!model.offerRestart}>
+        {SERVER_RESTART_TEXT.cardButton}
+      </Button>
+    )
+  }
 </article>

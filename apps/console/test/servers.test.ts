@@ -6,9 +6,11 @@ import {
   LEGACY_REMOVAL,
   openingTab,
   SERVER_DIALOG_TABS,
+  SERVER_RESTART_TEXT,
   SERVER_STATUS,
   SETUP_MESSAGES,
   SETUP_STOPPED_REPORTING_MS,
+  type ServerRestartView,
   serverSignIn,
   serverStatus,
   VERSION,
@@ -25,6 +27,7 @@ import {
   runnerWords,
   SERVER_STATUS_FILTERS,
   type SetupNotice,
+  serverBadge,
   serverCardModel,
   setUpChanged,
 } from "../src/lib/servers.ts";
@@ -125,6 +128,8 @@ describe("the server's card (spec 9.1, 32.2)", () => {
       runnerUpdate: null,
       offerRunnerUpdate: false,
       security: null,
+      securityTone: "warn",
+      offerRestart: false,
     });
     expect(serverCardModel(server({ services: 1 })).meta).toBe("198.51.100.7 · 1 service");
   });
@@ -143,6 +148,55 @@ describe("the server's card (spec 9.1, 32.2)", () => {
       serverCardModel(server({ securityUpdates: { restart: true, waiting: 3 } })).security,
     ).toBe("Restart needed");
     expect(serverCardModel(server({ securityUpdates: null })).security).toBe(null);
+  });
+
+  test("a restart (spec 46.7): the button, Restarting, and what it left down", () => {
+    const needed = { securityUpdates: { restart: true, waiting: 0 } };
+    const last: ServerRestartView = {
+      state: "restarting",
+      step: "waiting",
+      at: "2026-12-25T09:00:00.000Z",
+      finishedAt: null,
+      services: 2,
+      down: [],
+      error: null,
+      away: false,
+    };
+    expect(serverCardModel(server(needed)).offerRestart).toBe(true);
+    // A server that isn't ready has setup to run first.
+    expect(serverCardModel(server({ ...needed, readiness: "inactive" })).offerRestart).toBe(false);
+
+    const going = serverCardModel(server({ ...needed, lastRestart: last }));
+    expect(going).toMatchObject({
+      label: "Restarting",
+      tone: "run",
+      security: null,
+      offerRestart: false,
+    });
+    expect(serverBadge(server({ readiness: "inactive", lastRestart: last })).label).toBe(
+      "Restarting",
+    );
+
+    const ended = { ...last, state: "done" as const, step: null };
+    expect(serverCardModel(server({ lastRestart: ended }))).toMatchObject({
+      label: "Ready",
+      security: null,
+    });
+    expect(
+      serverCardModel(server({ lastRestart: { ...ended, down: ["Shop API"] } })),
+    ).toMatchObject({
+      security: SERVER_RESTART_TEXT.down(server().name, ["Shop API"]),
+      securityTone: "fail",
+    });
+    expect(
+      serverCardModel(server({ lastRestart: { ...ended, state: "failed", away: true } })),
+    ).toMatchObject({ security: SERVER_RESTART_TEXT.away(server().name), securityTone: "fail" });
+    // It couldn't be restarted: the button stays, to try again.
+    expect(
+      serverCardModel(
+        server({ ...needed, lastRestart: { ...ended, state: "failed", error: "it said no." } }),
+      ),
+    ).toMatchObject({ security: "Restart needed", offerRestart: true });
   });
 
   test("a failed setup shows its error; one running again doesn't show the old one", () => {

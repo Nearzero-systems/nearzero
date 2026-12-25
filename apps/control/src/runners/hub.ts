@@ -301,15 +301,20 @@ export class RunnerHub {
       .map(([target]) => target);
   }
 
-  connection(
-    target: string,
-  ): { protocol: number; runnerVersion: string; connectedAt: number } | null {
+  connection(target: string): {
+    protocol: number;
+    runnerVersion: string;
+    connectedAt: number;
+    /** When this runner process started, which tells a reconnect from a restart. */
+    startedAt: number | null;
+  } | null {
     const found = this.#served(target);
     return found
       ? {
           protocol: found.protocol,
           runnerVersion: found.runnerVersion,
           connectedAt: found.connectedAt,
+          startedAt: found.startedAt,
         }
       : null;
   }
@@ -370,7 +375,7 @@ export class RunnerHub {
   // ---- Replacing a runner (spec 32.25)
 
   /**
-   * Holds new work for a target while its runner is replaced: commands and streams that are work
+   * Holds new work for a target while its runner is replaced or it restarts (spec 46.7): commands and streams that are work
    * (not reads, logs or terminals) wait until the hold is released, for up to
    * RUNNER_UPDATE_WORK_WAIT_MS, and then go to whichever runner is connected. Returns the
    * release, which is safe to call more than once.
@@ -410,7 +415,7 @@ export class RunnerHub {
   async #waitWhileHeld(target: string, kind: CommandKind, signal?: AbortSignal): Promise<void> {
     if (!this.#held.has(target) || NOT_WORK.has(kind)) return;
     const until = Date.now() + RUNNER_UPDATE_WORK_WAIT_MS;
-    this.#log.info("work waits for the server's new runner", { target, kind });
+    this.#log.info("work waits for the server", { target, kind });
     while (this.#held.has(target) && Date.now() < until) {
       if (this.#stopping) throw new HubStopping();
       if (signal?.aborted) throw new AppError("conflict", "Cancelled.");
@@ -1033,10 +1038,12 @@ export class RunnerHub {
       /** A command id of the caller's ({@link workIds}); a random one otherwise. */
       commandId?: string;
       resumeOnly?: boolean;
+      /** Sent by whoever holds the target's work itself (a restart, spec 46.7): never waits. */
+      throughHold?: boolean;
     } = {},
   ): Promise<unknown> {
     // Work sent while the runner is replaced waits for the new one (spec 32.25).
-    await this.#waitWhileHeld(target, kind, options.signal);
+    if (!options.throughHold) await this.#waitWhileHeld(target, kind, options.signal);
     const connection = this.#served(target);
     if (!connection) throw await this.#offline(target);
     const timeoutMs = options.timeoutMs ?? 60_000;
@@ -1104,12 +1111,23 @@ export class RunnerHub {
        * it again with the same key (the runner never runs one id twice).
        */
       key?: string;
+      /** Sent by whoever holds the target's work itself (a restart, spec 46.7): never waits. */
+      throughHold?: boolean;
     } = {},
   ): Promise<{ stream: HubStream; done: Promise<unknown> }> {
     if (!STREAMING_COMMANDS.has(kind)) throw new Error(`${kind} doesn't stream.`);
-    await this.#waitWhileHeld(target, kind);
+    const throughHold = options.throughHold ?? false;
+    if (!throughHold) await this.#waitWhileHeld(target, kind);
     if (!this.isOnline(target)) throw await this.#offline(target);
-    return this.#startStream(target, kind, params, options.timeoutMs, options.key, false);
+    return this.#startStream(
+      target,
+      kind,
+      params,
+      options.timeoutMs,
+      options.key,
+      false,
+      throughHold,
+    );
   }
 
   /**
@@ -1139,6 +1157,7 @@ export class RunnerHub {
     timeoutMs: number | undefined,
     key: string | undefined,
     resumeOnly: boolean,
+    throughHold = false,
   ): { stream: HubStream; done: Promise<unknown> } {
     const ids = key
       ? workIds(key)
@@ -1170,6 +1189,7 @@ export class RunnerHub {
           streamId: stream.id,
           commandId: ids.commandId,
           resumeOnly,
+          throughHold,
         });
     done.then(
       () => {

@@ -242,7 +242,7 @@ function untimedMessage(
       return {
         event,
         title: `Server needs a restart: ${server}`,
-        summary: `${server} installed updates that finish with a restart. Restart it when it suits you: its apps stop for a minute or two.`,
+        summary: `${server} installed updates that finish with a restart. Restart it from the Servers page when it suits you: its apps stop for a minute or two.`,
         facts: [
           { label: "Server", value: server },
           ...(packages.length > 0 ? [{ label: "Updated", value: packages.join(", ") }] : []),

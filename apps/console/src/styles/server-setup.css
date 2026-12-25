@@ -137,6 +137,19 @@
     color: var(--nz-warn);
   }
 
+  .nz-sd-restart[hidden] {
+    display: none;
+  }
+
+  .nz-sd-restart p {
+    flex: 1 1 200px;
+    margin: 0;
+  }
+
+  .nz-sd-restart .nz-sd-updates-warn {
+    color: var(--nz-warn);
+  }
+
   .nz-sd-panel > .nz-sd-group + .nz-sd-panel-head {
     padding-top: 12px;
     border-top: 1px solid var(--nz-line);
@@ -149,6 +162,11 @@
     align-items: flex-start;
     justify-content: space-between;
     gap: 6px 12px;
+  }
+
+  /* A line of small text beside its button, level with it. */
+  .nz-sd-group-head.nz-sd-beside {
+    align-items: center;
   }
 
   .nz-sd-panel-head p {

@@ -55,7 +55,9 @@ import { describeServerDocker, serverDockerFrom } from "../test-docker.ts";
  *     again keeps it serving, and deleting the server with its services
  *     leaves nothing of them or the runner behind; with ufw active, a deploy publishing ports
  *     opens them in ufw and a port no longer published is closed again, never touching the
- *     person's own rule (30b R2-13), and a server task runs as ubuntu in /home/ubuntu (R3-28);
+ *     person's own rule (30b R2-13), a restart asked for in Nearzero shuts it down, and once it
+ *     is back every app runs again, one Docker left down included (46.7), and a server task runs
+ *     as ubuntu in /home/ubuntu (R3-28);
  * (b) Alpine without bash or an init system, as root, whose tasks run as root in /root; given an
  *     address it can't reach (its own loopback), setup stops before installing anything
  *     (spec 32.14), and with the real one BusyBox nc finds Nearzero;
@@ -863,6 +865,55 @@ describe("(a) a cloud image that refuses root", () => {
     expect(await UBUNTU.must("ufw status")).not.toContain("9000/udp");
     expect((await deleteService(app.id, "ports")).state).toBe("succeeded");
     expect(await UBUNTU.must("ufw status")).toMatch(/^7000\/tcp\s+ALLOW\s+Anywhere\s*$/m);
+  }, 1_200_000);
+
+  test("46.7: Restart restarts the server, waits for it, and starts the app Docker didn't bring back", async () => {
+    const id = ids["cloud-1"] as string;
+    const quiet = await appWithPorts(id, "quiet", []);
+    expect(quiet.status).toBe("active");
+    const container = (
+      await UBUNTU.must(`docker ps -q --filter label=dev.nearzero.service=${quiet.id}`)
+    ).trim();
+    // Docker leaves this one down after a restart: only Nearzero can bring it back.
+    await UBUNTU.must(`docker update --restart=no ${container}`);
+    const boot = () => UBUNTU.must("cut -d' ' -f22 /proc/1/stat");
+    const before = await boot();
+    const state = async () =>
+      (await $`docker inspect ${UBUNTU.name} --format ${"{{.State.Status}}"}`.text()).trim();
+    const lastRestart = async () =>
+      (await owner.get(`/servers/${id}/security-updates`)).body.updates.lastRestart;
+
+    const asked = await owner.post(`/servers/${id}/restart`, {});
+    if (asked.status !== 202) throw new Error(JSON.stringify(asked.body));
+    expect(asked.body.updates.lastRestart).toMatchObject({ state: "restarting" });
+    // systemd shuts the server down by itself. This one is a container, which stops there; a real
+    // machine starts again, so the test starts it.
+    await eventually("the server to go down", async () => (await state()) === "exited", 180_000);
+    expect(await lastRestart()).toMatchObject({ state: "restarting", step: "waiting" });
+    await $`docker start ${UBUNTU.name}`.quiet();
+
+    const ended = await eventually(
+      "the restart to end",
+      async () => {
+        const last = await lastRestart();
+        return last?.state === "restarting" ? null : last;
+      },
+      600_000,
+      2_000,
+    );
+    expect(ended).toMatchObject({ state: "done", services: 2, down: [], error: null, away: false });
+    expect(await boot()).not.toBe(before);
+    expect(
+      (await UBUNTU.must(`docker inspect ${container} --format '{{.State.Running}}'`)).trim(),
+    ).toBe("true");
+    for (const name of ["nginx", "quiet"]) {
+      await eventually(
+        `${name} to answer after the restart`,
+        async () => (await curl(UBUNTU, `${name}.test.localhost`)).includes("Welcome to nginx!"),
+        60_000,
+      );
+    }
+    expect((await deleteService(quiet.id, "quiet")).state).toBe("succeeded");
   }, 1_200_000);
 
   test("R3-28: a server task runs as ubuntu, from its home, with its groups", async () => {

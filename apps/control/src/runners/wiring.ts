@@ -9,6 +9,7 @@ import { alertsOnMetrics } from "../monitoring/routes.ts";
 import { syncRoutes } from "../routing/routes.ts";
 import { setupBus } from "../server-setup/log.ts";
 import { onRunnerHello } from "../server-setup/runner-update.ts";
+import { onServerBack } from "../server-setup/server-restart.ts";
 import { markReadyFromRunner } from "../servers/servers.ts";
 import type { ControlServices } from "../services.ts";
 import { HOST_TARGET, RunnerHub } from "./hub.ts";
@@ -40,6 +41,10 @@ export function createRunnerHub(db: Db, log: Logger, services: () => ControlServ
     },
     async onReady(target, hello) {
       updateIfOlder(target, hello.runnerVersion, true);
+      // One given up on after its restart is back after all (spec 46.7).
+      void onServerBack(services(), target).catch((error: unknown) =>
+        log.warn("couldn't check a server's services after its restart", { target, error }),
+      );
       if (target !== HOST_TARGET && mandatoryChecksPass(hello.checks)) {
         await markReadyFromRunner(db, target);
       }
