@@ -14,9 +14,10 @@ import {
   type VolumeUserContainer,
 } from "@nearzero/shared";
 import { z } from "zod";
-import { defineJob } from "../jobs/definition.ts";
+import { DeferJob, defineJob } from "../jobs/definition.ts";
 import type { Logger } from "../log.ts";
 import { HubStopping, targetOf } from "../runners/hub.ts";
+import { serverRestarting } from "../server-setup/server-restart-state.ts";
 import { readDatabaseSettings } from "../service-runtime/databases.ts";
 import { Cancelled, NotResumable, reasonOf, ServerOps } from "../service-runtime/server-ops.ts";
 import { loadService, type ServiceRow, secretsContext } from "../services/records.ts";
@@ -520,6 +521,13 @@ export function runBackupJob(services: ControlServices) {
           await executeRun(services, current, signal, log, true);
         }
         return;
+      }
+      // One that hasn't started waits while Nearzero restarts its server (spec 46.7).
+      if (
+        current.status === "queued" &&
+        (await serverRestarting(services.db, targetOf(current.server_id), log))
+      ) {
+        throw new DeferJob(10_000, "the server is restarting");
       }
       const claimed = await claimRun(services.db, runId);
       // Cancelled or finished meanwhile, or waiting for a run of its schedule to end (that run

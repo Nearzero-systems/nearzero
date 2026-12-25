@@ -701,6 +701,54 @@ describe("running (spec 12.3)", () => {
   });
 });
 
+describe("a run that falls due while its server restarts (spec 46.7)", () => {
+  test("waits for the server, then runs; one stopped meanwhile ends", async () => {
+    const web = await app();
+    const created = await owner.post("/tasks", {
+      ...BASE,
+      name: "Nightly",
+      place: "container",
+      serviceId: web.id,
+      script: "true",
+    });
+    const restart = await h.test.db
+      .insertInto("server_restart")
+      .values({ target: "host", workspace_id: null } as never)
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const press = async () =>
+      (await owner.post(`/tasks/${created.body.task.id}/run`, {})).body.run.id as string;
+    const due = async () => {
+      await h.test.db
+        .updateTable("job")
+        .set({ run_at: new Date(0) })
+        .execute();
+      await runJobs();
+    };
+    const read = async (id: string) => (await owner.get(`/task-runs/${id}`)).body.run;
+    const before = runner.commandsOf("task.run").length;
+    const first = await press();
+    await due();
+    await due();
+    expect(await read(first)).toMatchObject({ status: "queued", error: null });
+    await owner.post(`/task-runs/${first}/stop`, {});
+    await due();
+    expect((await read(first)).status).toBe("stopped");
+    const second = await press();
+    await due();
+    expect((await read(second)).status).toBe("queued");
+    expect(runner.commandsOf("task.run")).toHaveLength(before);
+
+    await h.test.db
+      .updateTable("server_restart")
+      .set({ state: "succeeded", finished_at: new Date() })
+      .where("id", "=", restart.id)
+      .execute();
+    await due();
+    expect((await read(second)).status).toBe("succeeded");
+  });
+});
+
 describe("a run when the control plane restarts (B2-20)", () => {
   test("its job's next attempt follows the script on its server and never starts it again", async () => {
     const web = await app();

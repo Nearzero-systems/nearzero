@@ -54,6 +54,7 @@ export const SERVER_RESTART_TEXT = {
     `${server} restarted, but ${who(names)} back up.`,
   away: (server: string) =>
     `${server} hasn't come back after its restart. Check it in your provider's console.`,
+  failedTitle: (server: string) => `Couldn't restart ${server}`,
   failed: (server: string, reason: string) => `Couldn't restart ${server}: ${reason}`,
 
   // ---- Refusals (409)

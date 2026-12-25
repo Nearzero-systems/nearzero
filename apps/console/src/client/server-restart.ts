@@ -1,4 +1,4 @@
-import { SERVER_RESTART_TEXT } from "@nearzero/shared/browser";
+import { SERVER_RESTART_TEXT, type SecurityUpdatesView } from "@nearzero/shared/browser";
 import { asApiError, callApi, clearErrors, showErrors } from "./api.ts";
 import { openDialog } from "./dialogs.ts";
 import { watchRestart } from "./server-state.ts";
@@ -35,9 +35,12 @@ async function restart(form: HTMLFormElement): Promise<void> {
   go.disabled = true;
   go.setAttribute("aria-busy", "true");
   try {
-    await callApi("POST", `/servers/${encodeURIComponent(id)}/restart`);
+    const answer = await callApi<{ updates: SecurityUpdatesView }>(
+      "POST",
+      `/servers/${encodeURIComponent(id)}/restart`,
+    );
     form.closest("dialog")?.close();
-    void watchRestart(id);
+    void watchRestart(id, answer.updates.lastRestart);
   } catch (error) {
     showErrors(form, asApiError(error));
   } finally {

@@ -220,8 +220,16 @@ export async function watchSetup(id: string): Promise<void> {
   scheduleWatch();
 }
 
-/** A restart was just asked for (spec 46.7): the page follows the server until it is over. */
-export async function watchRestart(id: string): Promise<void> {
+/**
+ * A restart was just asked for (spec 46.7): the server says so at once, as the answer has it, and
+ * the page follows it until it is over. So one that ends before the first look is still told.
+ */
+export async function watchRestart(
+  id: string,
+  lastRestart: ServerView["lastRestart"],
+): Promise<void> {
+  const known = latestServer(id);
+  if (known && lastRestart) publishServer({ ...known, lastRestart });
   await look(id);
   scheduleWatch();
 }

@@ -164,9 +164,12 @@ export async function restartViews(
     const ended = row.finished_at?.getTime() ?? 0;
     if (row.state === "failed" && !away && Date.now() - ended > FAILURE_SHOWN_MS) continue;
     const now = online ? (services.runners.state(row.target)?.containers ?? null) : null;
-    const left = readContainers(row.down);
+    // Counted among all that ran before, so a service's others never stand in for the one down.
+    const left = new Set(readContainers(row.down).map((item) => item.id));
+    const before = readContainers(row.containers);
     const down = new Set(
-      (now ? stillDown(left, now) : left)
+      (now ? stillDown(before, now) : before)
+        .filter((item) => left.has(item.id))
         .map((item) => item.service)
         .filter((id) => ["running", "failed"].includes(seen.get(id)?.status ?? "")),
     );

@@ -141,7 +141,7 @@ beforeEach(async () => {
       harness.test.db,
     ),
   );
-  Object.assign(restartTimes, usual, { aloneMs: 0, steadyMs: 0 });
+  Object.assign(restartTimes, usual, { aloneMs: 0, steadyMs: 0, againMs: [0, 0] });
   owner = await setUpNamedOwner(harness);
 }, 30_000);
 
@@ -224,6 +224,34 @@ async function finish(machine: Machine): Promise<void> {
 
 async function view(machine: Machine, browser = owner): Promise<SecurityUpdatesView> {
   return (await browser.get(`/servers/${machine.id}/security-updates`)).body.updates;
+}
+
+/** The first `server` event of a server's live events, as this person gets it. */
+async function liveServer(browser: Browser, id: string): Promise<Record<string, unknown>> {
+  const headers = new Headers();
+  headers.set("cookie", [...browser.cookies].map(([name, value]) => `${name}=${value}`).join("; "));
+  const controller = new AbortController();
+  const response = await harness.app.request(
+    `/api/v1/servers/${id}/setup/events`,
+    { headers, signal: controller.signal },
+    { peerAddress: "127.0.0.1" },
+  );
+  expect(response.status).toBe(200);
+  const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  try {
+    for (;;) {
+      const found = /event: ?server\n(?:id:.*\n)?data: ?(.*)\n/.exec(text);
+      if (found) return JSON.parse(found[1] as string).server;
+      const next = await reader.read();
+      if (next.done) throw new Error(`no server event: ${text}`);
+      text += decoder.decode(next.value, { stream: true });
+    }
+  } finally {
+    controller.abort();
+    await reader.cancel().catch(() => {});
+  }
 }
 
 async function refusal(machine: Machine): Promise<string> {
@@ -344,6 +372,77 @@ describe("everything runs again (46.7)", () => {
     expect(machine.started()).toEqual(["web"]);
   });
 
+  test("a container that ends again gets its time before the next start", async () => {
+    restartTimes.againMs = [60_000, 60_000];
+    const machine = await machineFor();
+    const web = machine.container("web", of(await service(machine, "Web")));
+    machine.runner.crashing.set(web.image, "the database is starting up\n");
+    await press(machine);
+    await step(machine);
+    machine.down();
+    await machine.up();
+    for (let n = 0; n < 4; n++) expect(await step(machine)).toBe("more");
+    expect(machine.started()).toEqual(["web"]);
+    // A minute later its database is ready.
+    machine.runner.crashing.delete(web.image);
+    await harness.test.db
+      .updateTable("server_restart")
+      .set({
+        starts: JSON.stringify({
+          [web.id]: { times: 1, at: new Date(Date.now() - 61_000).toISOString() },
+        }) as never,
+      })
+      .execute();
+    await finish(machine);
+    expect(machine.started()).toEqual(["web", "web"]);
+    expect((await view(machine)).lastRestart).toMatchObject({ state: "done", down: [] });
+  });
+
+  test("one that a person stops meanwhile stays stopped", async () => {
+    restartTimes.aloneMs = 60_000;
+    const machine = await machineFor();
+    const web = await service(machine, "Web");
+    machine.container("web", of(web));
+    await press(machine);
+    await step(machine);
+    machine.down();
+    await machine.up();
+    for (let n = 0; n < 2; n++) expect(await step(machine)).toBe("more");
+    await harness.test.db
+      .updateTable("service")
+      .set({ status: "stopped" })
+      .where("id", "=", web)
+      .execute();
+    restartTimes.aloneMs = 0;
+    await finish(machine);
+    expect(machine.started()).toEqual([]);
+    expect((await view(machine)).lastRestart).toMatchObject({ state: "done", down: [] });
+  });
+
+  test("Nearzero away while it checks: the services get their time from when it is back", async () => {
+    const machine = await machineFor();
+    machine.container("web", of(await service(machine, "Web")));
+    await press(machine);
+    await step(machine);
+    machine.down();
+    await machine.up();
+    expect(await step(machine)).toBe("more");
+    expect((await rowOf(machine)).step).toBe("checking");
+    // Ten minutes pass with nobody looking, and its runner isn't back at Nearzero yet.
+    const ago = new Date(Date.now() - 10 * 60_000);
+    await harness.test.db
+      .updateTable("server_restart")
+      .set({ back_at: ago, updated_at: ago })
+      .execute();
+    machine.runner.disconnect();
+    expect(await step(machine)).toBe("more");
+    expect(await step(machine)).toBe("more");
+    await machine.runner.reconnect();
+    await finish(machine);
+    expect(machine.started()).toEqual(["web"]);
+    expect((await view(machine)).lastRestart).toMatchObject({ state: "done", down: [] });
+  });
+
   test("a Swarm service counts by its new containers and is never started by Nearzero", () => {
     const labels = { ...of("s1"), "com.docker.swarm.task.id": "t1" };
     const list = [
@@ -402,7 +501,7 @@ describe("something stays down", () => {
     machine.down();
     await machine.up("web");
     for (let n = 0; n < 8; n++) await step(machine);
-    // Tried a few times, not forever.
+    // Tried a few times, never more.
     expect(machine.started()).toEqual(["shop", "shop", "shop"]);
     await harness.test.db
       .updateTable("server_restart")
@@ -437,6 +536,14 @@ describe("something stays down", () => {
     expect(seen.status).toBe(200);
     expect(seen.body.updates.lastRestart).toMatchObject({ services: 1, down: [] });
     expect(JSON.stringify(seen.body)).not.toContain("Shop API");
+    // Nor in the server's live events, which an open window and the card follow.
+    const live = await liveServer(member, machine.id);
+    expect(live).toMatchObject({ services: 1, lastRestart: { services: 1, down: [] } });
+    expect(JSON.stringify(live)).not.toContain("Shop API");
+    expect(await liveServer(owner, machine.id)).toMatchObject({
+      services: 2,
+      lastRestart: { down: ["Shop API"] },
+    });
 
     broken.state = "running";
     await machine.runner.sendState();
@@ -450,6 +557,32 @@ describe("something stays down", () => {
       .set({ status: "stopped" })
       .where("id", "=", shop)
       .execute();
+    expect((await view(machine)).lastRestart?.down).toEqual([]);
+  });
+});
+
+describe("a service of several containers", () => {
+  test("one of them down counts, whatever its others do", async () => {
+    const machine = await machineFor();
+    const shop = await service(machine, "Shop");
+    machine.container("shop-web", of(shop));
+    machine.container("shop-worker", of(shop));
+    const data = machine.container("shop-db", of(shop));
+    machine.runner.crashing.set(data.image, "no space left on device\n");
+    await press(machine);
+    await step(machine);
+    machine.down();
+    await machine.up("shop-web", "shop-worker");
+    for (let n = 0; n < 5; n++) await step(machine);
+    await harness.test.db
+      .updateTable("server_restart")
+      .set({ back_at: new Date(Date.now() - restartTimes.servicesMs) })
+      .execute();
+    expect(await step(machine)).toBe("ended");
+    await machine.runner.sendState();
+    expect((await view(machine)).lastRestart).toMatchObject({ services: 1, down: ["Shop"] });
+    data.state = "running";
+    await machine.runner.sendState();
     expect((await view(machine)).lastRestart?.down).toEqual([]);
   });
 });
@@ -636,6 +769,27 @@ describe("when it is refused", () => {
     expect([403, 404]).toContain((await press(machine, member)).status);
     expect([403, 404]).toContain((await member.post("/servers/host/restart", {})).status);
     expect(await harness.test.db.selectFrom("server_restart").select("id").execute()).toEqual([]);
+  });
+
+  test("work already sent waits as long as a restart can take", async () => {
+    const machine = await machineFor();
+    const hub = harness.services.runners;
+    const release = hub.holdWork(machine.id, 60_000);
+    const update = hub.holdWork(machine.id, 0);
+    let done = false;
+    const work = hub
+      .command(machine.id, "volume.create", { name: "data", labels: {} } as never)
+      .then(() => {
+        done = true;
+      });
+    await Bun.sleep(400);
+    update();
+    update();
+    await Bun.sleep(300);
+    expect(done).toBe(false);
+    release();
+    await work;
+    expect(hub.isHeld(machine.id)).toBe(false);
   });
 
   test("a deploy waits for it, and one whose job is gone holds nothing", async () => {

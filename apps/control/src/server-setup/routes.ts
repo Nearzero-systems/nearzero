@@ -158,7 +158,9 @@ export function serverSetupRoutes(services: ControlServices): Hono<AppEnv> {
         let sentServer = "";
         const sendServer = async () => {
           // A server deleted meanwhile ends nothing here: the stream just stops saying more.
-          const view = await loadView(services, actor.workspace.id, id).catch(() => null);
+          const view = await loadView(services, actor.workspace.id, id, actor.access).catch(
+            () => null,
+          );
           if (!view) return;
           const text = JSON.stringify(view);
           if (text === sentServer) return;

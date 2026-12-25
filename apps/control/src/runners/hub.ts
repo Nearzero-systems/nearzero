@@ -258,8 +258,11 @@ export class RunnerHub {
   readonly #streams = new Map<string, HubStream>();
   readonly #states = new Map<string, TargetState>();
   readonly #orphans = new Map<string, Orphan>();
-  /** Targets whose runner is being replaced (spec 32.25): their new work waits, with how many holds. */
-  readonly #held = new Map<string, number>();
+  /**
+   * Targets whose runner is being replaced (spec 32.25) or that restart (46.7): their new work
+   * waits, for at most as long as each hold says.
+   */
+  readonly #held = new Map<string, Set<{ waitMs: number }>>();
   #stopping = false;
   /**
    * When this control plane's hub started (ms): a runner last heard from shortly before was
@@ -375,20 +378,19 @@ export class RunnerHub {
   // ---- Replacing a runner (spec 32.25)
 
   /**
-   * Holds new work for a target while its runner is replaced or it restarts (spec 46.7): commands and streams that are work
-   * (not reads, logs or terminals) wait until the hold is released, for up to
-   * RUNNER_UPDATE_WORK_WAIT_MS, and then go to whichever runner is connected. Returns the
+   * Holds new work for a target while its runner is replaced or it restarts (spec 46.7):
+   * commands and streams that are work (not reads, logs or terminals) wait until the hold is
+   * released, for up to `waitMs`, and then go to whichever runner is connected. Returns the
    * release, which is safe to call more than once.
    */
-  holdWork(target: string): () => void {
-    this.#held.set(target, (this.#held.get(target) ?? 0) + 1);
-    let released = false;
+  holdWork(target: string, waitMs: number = RUNNER_UPDATE_WORK_WAIT_MS): () => void {
+    const holds = this.#held.get(target) ?? new Set();
+    this.#held.set(target, holds);
+    const hold = { waitMs };
+    holds.add(hold);
     return () => {
-      if (released) return;
-      released = true;
-      const left = (this.#held.get(target) ?? 1) - 1;
-      if (left > 0) this.#held.set(target, left);
-      else this.#held.delete(target);
+      holds.delete(hold);
+      if (holds.size === 0 && this.#held.get(target) === holds) this.#held.delete(target);
     };
   }
 
@@ -414,9 +416,13 @@ export class RunnerHub {
 
   async #waitWhileHeld(target: string, kind: CommandKind, signal?: AbortSignal): Promise<void> {
     if (!this.#held.has(target) || NOT_WORK.has(kind)) return;
-    const until = Date.now() + RUNNER_UPDATE_WORK_WAIT_MS;
+    const since = Date.now();
     this.#log.info("work waits for the server", { target, kind });
-    while (this.#held.has(target) && Date.now() < until) {
+    for (;;) {
+      const holds = this.#held.get(target);
+      if (!holds) return;
+      const longest = Math.max(...[...holds].map((hold) => hold.waitMs));
+      if (Date.now() - since >= longest) return;
       if (this.#stopping) throw new HubStopping();
       if (signal?.aborted) throw new AppError("conflict", "Cancelled.");
       await Bun.sleep(250);

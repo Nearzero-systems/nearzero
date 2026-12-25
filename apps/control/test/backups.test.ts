@@ -131,6 +131,39 @@ async function logOf(id: string): Promise<string> {
   return (await owner.get(`/backup-runs/${id}/log`)).body.text as string;
 }
 
+describe("a backup that falls due while its server restarts (spec 46.7)", () => {
+  test("waits for the server instead of failing", async () => {
+    const service = await database();
+    const destination = await addDestination();
+    const made = await schedule(service.id, {
+      kind: "database",
+      destinationId: destination.id,
+      database: "postgres",
+    });
+    expect(made.status).toBe(201);
+    const restart = await h.test.db
+      .insertInto("server_restart")
+      .values({ target: "host", workspace_id: null } as never)
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const { run: started } = await runNow(made.body.schedule.id);
+    await runJobs();
+    expect(await run(started.id)).toMatchObject({ status: "queued", error: null });
+    await h.test.db
+      .updateTable("server_restart")
+      .set({ state: "succeeded", finished_at: new Date() })
+      .where("id", "=", restart.id)
+      .execute();
+    await h.test.db
+      .updateTable("job")
+      .set({ run_at: new Date(0) })
+      .execute();
+    await runJobs();
+    // It started: this database's container isn't there, which only a run that began finds out.
+    expect((await run(started.id)).status).toBe("failed");
+  });
+});
+
 describe("destinations (spec 17.1)", () => {
   test("keys are sealed, never returned, and blank keys keep the saved ones", async () => {
     const destination = await addDestination();

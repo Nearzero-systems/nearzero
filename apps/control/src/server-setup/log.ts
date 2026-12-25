@@ -2,7 +2,7 @@ import type { Db } from "../db/database.ts";
 import { redact } from "./parse.ts";
 
 /**
- * A setup run's live log (spec 09 9.3 "Setup logs · live", 23.8): lines stored in order, cleaned
+ * A setup run's live log (spec 09 9.3, 23.8): lines stored in order, cleaned
  * of secrets first, and a bus that tells the dialogs following the run about each new line and
  * every change of state, and of the server's own readiness. Viewers resume after the last line
  * they saw (Last-Event-ID), so a dropped connection never loses or repeats a line. One control

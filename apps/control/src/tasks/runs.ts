@@ -13,10 +13,11 @@ import { sql } from "kysely";
 import { z } from "zod";
 import type { Redactor } from "../access/redact.ts";
 import type { Db } from "../db/database.ts";
-import { defineJob } from "../jobs/definition.ts";
+import { DeferJob, defineJob } from "../jobs/definition.ts";
 import { JobQueue } from "../jobs/queue.ts";
 import type { Logger } from "../log.ts";
 import { HubStopping } from "../runners/hub.ts";
+import { serverRestarting } from "../server-setup/server-restart-state.ts";
 import { Cancelled, NotResumable, reasonOf, ServerOps } from "../service-runtime/server-ops.ts";
 import type { ControlServices } from "../services.ts";
 import { loadServiceRef, opsFor, runningContainer } from "./places.ts";
@@ -451,9 +452,31 @@ export function runTaskJob(services: ControlServices) {
     lane: "task",
     retryDelayMs: () => 1_000,
     async run({ runId }, { log, signal, job }) {
+      if (await waitsForRestart(services, log, runId)) {
+        throw new DeferJob(RESTART_RETRY_MS, "the server is restarting");
+      }
       await runOnce(services, log, runId, signal, job.attempt > 1);
     },
   });
+}
+
+const RESTART_RETRY_MS = 10_000;
+
+/** A run that hasn't started waits while Nearzero restarts its server (spec 46.7). */
+async function waitsForRestart(
+  services: ControlServices,
+  log: Logger,
+  runId: string,
+): Promise<boolean> {
+  const task = await services.db
+    .selectFrom("task_run as r")
+    .innerJoin("task as t", "t.id", "r.task_id")
+    .selectAll("t")
+    .where("r.id", "=", runId)
+    .where("r.status", "=", "queued")
+    .where("r.stop_requested_at", "is", null)
+    .executeTakeFirst();
+  return task ? await serverRestarting(services.db, await targetOf(services, task), log) : false;
 }
 
 /**
