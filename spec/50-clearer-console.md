@@ -63,6 +63,7 @@ The owner's requests after company sign-in: every page should make sense to some
 ## 50.12 Firewall → Overview
 
 - The page is a list of what the firewall can do. Each row has a name, whether it is on, how many requests it stopped, and one button (**Edit**, **Set up**, **Add addresses**, or **View** for people who may not change it).
+- Each row is one line: the name, whether it is on, what it covers, what it stopped and the button, in the same columns on every row.
 - Requests to the server's IP address are always turned away and say so. An empty block list reads as off, since it stops nobody.
 - A row's button opens the rule it names, marked for a moment.
 - What a protection does is behind the ⓘ beside its name, in words that need no knowledge of routers. On Rules, each rule shows its numbers or list and where it applies, and the full sentence is behind its ⓘ.
@@ -83,7 +84,8 @@ The owner's requests after company sign-in: every page should make sense to some
 ## 50.14 The service card
 
 - Everything on a card sits on one grid: a 32px column for the tile and the icons, then the text, so the name, the source, the branch and the last deploy start at the same edge.
-- What a service is ("Application") sits right under its name.
+- What a service is ("Application") sits right under its name, on one line. The container name Nearzero gives a database or a stack shows on hover.
+- A database's tile, and its picture while there is no screenshot, is the database's own logo in its own colors. A Compose stack has Docker's.
 - The branch is on the source's line, at the right. A long source is cut with "…" and is whole on hover (owner's decision, 2026-12-24).
 - A failed deploy says **Deploy failed** at the right of the deploy's line, apart from the service's own state above it. Its time is under the message.
 - While picking services on a phone, the bar at the bottom has the count on one line and its buttons under it, so **Delete** always fits.

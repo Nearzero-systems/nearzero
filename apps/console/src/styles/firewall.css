@@ -244,17 +244,19 @@
     list-style: none;
   }
 
-  /* What it is for, whether it is on, and the button that sets it, in the same columns. */
+  /* One line each: its name, whether it is on, what it covers, what it stopped and the button that
+     sets it, in the same columns. */
   .nz-fw-protection {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 13rem 7.5rem;
+    grid-template-columns: minmax(0, 15rem) minmax(0, 1fr) 5.5rem;
     align-items: center;
     gap: 4px 20px;
+    min-height: 44px;
     padding: 8px 16px;
+    border-top: 1px solid var(--nz-line);
   }
 
   .nz-fw-protection-text {
-    max-width: 46rem;
     color: var(--nz-text-dim);
     line-height: 18px;
   }
@@ -267,12 +269,19 @@
   }
 
   .nz-fw-protection-state {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
+    display: grid;
+    grid-template-columns: 6rem minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0 20px;
     min-width: 0;
     line-height: 18px;
     overflow-wrap: anywhere;
+  }
+
+  .nz-fw-protection-stopped {
+    grid-column: 3;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
   }
 
   .nz-fw-protection-action {
@@ -1065,7 +1074,6 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
-    max-width: 64rem;
   }
 
   /* A setting: its title and words at the left, its fields at the right, on wide screens. */
@@ -1263,6 +1271,16 @@
 
     .nz-fw-protection-text {
       grid-column: 1 / -1;
+    }
+
+    .nz-fw-protection-state {
+      grid-template-columns: auto minmax(0, 1fr);
+      gap: 0 12px;
+    }
+
+    .nz-fw-protection-stopped {
+      grid-column: 2;
+      text-align: left;
     }
 
     .nz-fw-chart .nz-chart-legend {

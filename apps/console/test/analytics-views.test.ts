@@ -205,8 +205,8 @@ describe("small words", () => {
       ]),
     ).toEqual({ start: 2, requests: 5 });
     const at = new Date(2026, 11, 12, 17, 0).getTime();
-    expect(busiestText(at, HOUR, 25 * HOUR)).toBe("Busiest at 17:00");
-    expect(busiestText(at, 3 * HOUR, 72 * HOUR)).toBe("Busiest at Dec 12, 17:00");
+    expect(busiestText(at, HOUR, 25 * HOUR)).toBe("Busiest at 5:00 PM");
+    expect(busiestText(at, 3 * HOUR, 72 * HOUR)).toBe("Busiest at Dec 12, 5:00 PM");
     expect(busiestText(at, 24 * HOUR, 30 * 24 * HOUR)).toBe("Busiest on Dec 12");
   });
 

@@ -1,25 +1,24 @@
 import {
-  restartProblem,
   SECURITY_UPDATES_TEXT,
-  SERVER_RESTART_TEXT,
   type SecurityUpdatesView,
-  type ServerRestartView,
   serverIsSetUp,
 } from "@nearzero/shared/browser";
-import { pastTime } from "../lib/time.ts";
-import { asApiError, callApi } from "./api.ts";
+import { type UpdateState, updateStates } from "../lib/server-security.ts";
+import { fullLocalDate, pastTime } from "../lib/time.ts";
+import { asApiError, callApi, clearErrors, showErrors } from "./api.ts";
+import { openDialog } from "./dialogs.ts";
 import { showToast } from "./toasts.ts";
 
 /**
- * A server's security updates on the server dialog's Security tab (spec 46.3): the switch, where
- * the server stands (up to date, updates waiting, a restart needed or going), Check now, and Update
- * now, which asks first. Restart opens its own dialog (client/server-restart.ts). A check or an install going is followed until it ends; an install says what
- * it did in a toast. Opening the tab on a check older than an hour checks again (46.4).
+ * A server's security updates on the server dialog's Security tab (spec 46.3): where the server
+ * stands (lib/server-security.ts) with the button that helps, the switch and Check now. Update now
+ * and Restart (client/server-restart.ts) each ask first in a small dialog. A check, an install or
+ * a restart going is followed until it ends; an install says what it did in a toast. Opening the
+ * tab on a check older than an hour checks again (46.4).
  */
 
 const POLL_MS = 3_000;
 const STALE_AFTER_MS = 3_600_000;
-const PACKAGES_SHOWN = 6;
 
 /** What the dialog knows of the server shown. */
 export interface UpdatesContext {
@@ -49,29 +48,70 @@ function q<T extends Element = HTMLElement>(root: ParentNode, selector: string):
   return root.querySelector<T>(selector);
 }
 
-function line(words: string, tone: "plain" | "dim" | "warn" | "danger" = "plain"): HTMLElement {
-  const p = document.createElement("p");
-  p.className = "nz-small";
-  if (tone === "dim") p.classList.add("nz-dim");
-  if (tone === "danger") p.classList.add("nz-danger-text");
-  if (tone === "warn") p.classList.add("nz-sd-updates-warn");
-  p.textContent = words;
-  return p;
-}
-
 function ago(iso: string): string {
   return pastTime(new Date(iso));
 }
 
-function packagesLine(names: string[], total: number): string {
-  const shown = names.slice(0, PACKAGES_SHOWN);
-  const more = total - shown.length;
-  return more > 0 ? `${shown.join(", ")} ${SECURITY_UPDATES_TEXT.andMore(more)}` : shown.join(", ");
+/** A fact's row: its words, with the exact time on hover, or no row. */
+function fact(group: HTMLElement, name: string, words: string, at: string | null = null): void {
+  const row = q(group, `[data-updates-${name}-row]`);
+  const value = q(group, `[data-updates-${name}]`);
+  if (!row || !value) return;
+  row.hidden = !words;
+  if (value.textContent !== words) value.textContent = words;
+  value.title = at ? fullLocalDate(new Date(at)) : "";
+}
+
+/**
+ * The block at the top: where the server stands, one line each. A line that is still true keeps
+ * its place and its button, so nothing jumps and the focus stays.
+ */
+function paintStates(
+  group: HTMLElement,
+  context: UpdatesContext | null,
+  states: readonly UpdateState[],
+): void {
+  const list = q(group, "[data-updates-states]");
+  const template = q<HTMLTemplateElement>(group, "[data-updates-state-template]");
+  if (!list || !template) return;
+  const before = new Map(
+    [...list.querySelectorAll<HTMLElement>("[data-state]")].map((row) => [
+      row.dataset.state ?? "",
+      row,
+    ]),
+  );
+  states.forEach((state, index) => {
+    const row =
+      before.get(state.id) ??
+      (template.content.firstElementChild?.cloneNode(true) as HTMLElement | undefined);
+    if (!row) return;
+    before.delete(state.id);
+    row.dataset.state = state.id;
+    row.dataset.tone = state.tone;
+    for (const icon of row.querySelectorAll<HTMLElement>("[data-state-icon]"))
+      icon.hidden = icon.dataset.stateIcon !== state.icon;
+    const title = q(row, "[data-state-title]");
+    if (title && title.textContent !== state.title) title.textContent = state.title;
+    const detail = q(row, "[data-state-detail]");
+    if (detail) {
+      detail.textContent = state.detail ?? "";
+      detail.hidden = !state.detail;
+    }
+    for (const button of row.querySelectorAll<HTMLElement>("[data-state-action]"))
+      button.hidden = button.dataset.stateAction !== state.action;
+    const restart = q(row, "[data-server-restart]");
+    if (restart) {
+      restart.dataset.serverRestart = context?.serverId ?? "";
+      restart.dataset.serverName = context?.name ?? "";
+    }
+    if (list.children[index] !== row) list.insertBefore(row, list.children[index] ?? null);
+  });
+  for (const gone of before.values()) gone.remove();
 }
 
 /**
  * Paints the group from the server's view; null while it loads, and with `failed` when it couldn't
- * be read: then the switch goes, since what it stands at isn't known, and Try again takes its place.
+ * be read: then the rest goes, since where the server stands isn't known, and Try again is there.
  */
 export function renderUpdates(
   root: HTMLElement,
@@ -84,6 +124,19 @@ export function renderUpdates(
   const setUp = context ? serverIsSetUp(context.readiness) : false;
   const check = view?.check ?? null;
   const unsupported = check?.unsupported ?? null;
+  const restarting = view?.lastRestart?.state === "restarting";
+  paintStates(
+    group,
+    context,
+    updateStates({
+      name: context?.name ?? "the server",
+      setUp,
+      ready: context?.readiness === "ready",
+      canManage: Boolean(context?.canManage),
+      view,
+      failed,
+    }),
+  );
 
   const controls = q(group, "[data-updates-controls]");
   if (controls) controls.hidden = Boolean(unsupported) || failed !== null;
@@ -96,112 +149,45 @@ export function renderUpdates(
   if (description)
     description.textContent = SECURITY_UPDATES_TEXT.description(check?.system ?? null);
 
-  const lines: HTMLElement[] = [];
-  if (view && !check && !setUp) lines.push(line(SECURITY_UPDATES_TEXT.notSetUpLine, "dim"));
-  if (unsupported) lines.push(line(unsupported, "dim"));
-  else if (check) {
-    if (check.waiting === 0) lines.push(line(SECURITY_UPDATES_TEXT.upToDate));
-    else {
-      lines.push(line(SECURITY_UPDATES_TEXT.waiting(check.waiting), "warn"));
-      if (check.waitingPackages.length > 0)
-        lines.push(line(packagesLine(check.waitingPackages, check.waiting), "dim"));
-    }
-    if (check.other > 0) lines.push(line(SECURITY_UPDATES_TEXT.others(check.other), "dim"));
-    if (check.lastInstalledAt)
-      lines.push(line(SECURITY_UPDATES_TEXT.lastInstalled(ago(check.lastInstalledAt)), "dim"));
-  }
-  const name = context?.name ?? "the server";
-  if (failed !== null) lines.push(line(SECURITY_UPDATES_TEXT.loadFailed(name, failed), "danger"));
-  if (view?.checkError && !view.checking)
-    lines.push(line(SECURITY_UPDATES_TEXT.checkFailed(name, view.checkError.message), "danger"));
-  const run = view?.lastRun;
-  if (run?.error && run.finishedAt && !view?.installing)
-    lines.push(line(SECURITY_UPDATES_TEXT.runFailed(name, run.error), "danger"));
-  const last = view?.lastRestart ?? null;
-  const restarting = last?.state === "restarting";
-  const wentWrong =
-    restartProblem(name, last) ?? (last?.error ? SERVER_RESTART_TEXT.failed(name, last.error) : "");
-  if (wentWrong) lines.push(line(wentWrong, "danger"));
-  q(group, "[data-updates-lines]")?.replaceChildren(...lines);
-  renderRestart(group, context, last, check?.restart ?? false);
-
-  const checked = q(group, "[data-updates-checked]");
-  if (checked) {
-    checked.textContent = !view
+  const known = check && !unsupported ? check : null;
+  fact(group, "others", known?.other ? SECURITY_UPDATES_TEXT.othersCount(known.other) : "");
+  fact(
+    group,
+    "installed",
+    known?.lastInstalledAt ? sentenceStart(ago(known.lastInstalledAt)) : "",
+    known?.lastInstalledAt,
+  );
+  fact(
+    group,
+    "checked",
+    !view || !setUp
       ? ""
       : view.checking
         ? SECURITY_UPDATES_TEXT.checking
         : check
-          ? SECURITY_UPDATES_TEXT.checked(ago(check.at))
-          : setUp
-            ? SECURITY_UPDATES_TEXT.notChecked
-            : "";
-  }
-  const checkButton = q<HTMLButtonElement>(group, "[data-updates-check]");
+          ? sentenceStart(ago(check.at))
+          : SECURITY_UPDATES_TEXT.notChecked,
+    check?.at,
+  );
+  const checkButton = q<HTMLButtonElement>(group, "[data-updates-check-now]");
   if (checkButton) {
-    checkButton.hidden = failed === null && (!view || !setUp);
     checkButton.disabled = Boolean(view?.checking) || restarting;
-    checkButton.textContent = view?.checking
-      ? SECURITY_UPDATES_TEXT.checking
-      : failed !== null
-        ? SECURITY_UPDATES_TEXT.tryAgain
-        : SECURITY_UPDATES_TEXT.checkNow;
     if (view?.checking) checkButton.setAttribute("aria-busy", "true");
     else checkButton.removeAttribute("aria-busy");
   }
 
-  const installing = Boolean(view?.installing);
-  const offer =
-    Boolean(context?.canManage) &&
-    setUp &&
-    !unsupported &&
-    !restarting &&
-    (installing || (check?.waiting ?? 0) > 0);
-  const updateButton = q<HTMLButtonElement>(group, "[data-updates-open]");
-  if (updateButton) {
-    updateButton.hidden = !offer;
-    updateButton.disabled = installing;
-    updateButton.textContent = installing
-      ? SECURITY_UPDATES_TEXT.installing
-      : SECURITY_UPDATES_TEXT.updateNow;
-    if (installing) updateButton.setAttribute("aria-busy", "true");
-    else updateButton.removeAttribute("aria-busy");
-  }
-  const confirm = q(group, "[data-updates-confirm]");
-  if (confirm && (!offer || installing)) confirm.hidden = true;
-  const heading = q(group, "[data-updates-confirm-heading]");
-  if (heading) heading.textContent = SECURITY_UPDATES_TEXT.confirm(check?.waiting ?? 0, name);
-
   const output = q<HTMLDetailsElement>(group, "[data-updates-output]");
   if (output) {
-    const words = run?.output ?? "";
+    const words = view?.lastRun?.output ?? "";
     output.hidden = !words;
     const log = q(output, "[data-updates-log]");
     if (log && log.textContent !== words) log.textContent = words;
   }
 }
 
-/** A restart needed, with its button for who may restart it, or how one goes (46.7). */
-function renderRestart(
-  group: HTMLElement,
-  context: UpdatesContext | null,
-  last: ServerRestartView | null,
-  needed: boolean,
-): void {
-  const row = q(group, "[data-updates-restart]");
-  const words = q(group, "[data-updates-restart-line]");
-  const button = q<HTMLButtonElement>(group, "[data-updates-restart-open]");
-  if (!row || !words || !button) return;
-  const restarting = last?.state === "restarting";
-  row.hidden = !restarting && !needed;
-  const say = restarting
-    ? SERVER_RESTART_TEXT.step(context?.name ?? "the server", last.step)
-    : SECURITY_UPDATES_TEXT.restartNeeded;
-  if (words.textContent !== say) words.textContent = say;
-  words.classList.toggle("nz-sd-updates-warn", !restarting);
-  button.hidden = restarting || !context?.canManage || context.readiness !== "ready";
-  button.dataset.serverRestart = context?.serverId ?? "";
-  button.dataset.serverName = context?.name ?? "";
+/** "just now" reads "Just now" on its own; "3 days ago" stays. */
+function sentenceStart(words: string): string {
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 /** Asks the server for its view again, and keeps asking while a check, install or restart goes. */
@@ -365,8 +351,8 @@ async function busy(
 }
 
 /**
- * The group's clicks: Check now, Update now (which asks first), Cancel and Install updates.
- * Answers whether it handled the click.
+ * The group's clicks: Check now, Try again and Update now, which asks first. Answers whether it
+ * handled the click.
  */
 export function onUpdatesClick(
   root: HTMLElement,
@@ -378,7 +364,6 @@ export function onUpdatesClick(
   const now = context();
   if (!group || !follow || !now || now.serverId !== follow.serverId) return false;
   const id = encodeURIComponent(follow.serverId);
-  const confirm = q(group, "[data-updates-confirm]");
 
   const checkButton = target.closest<HTMLButtonElement>("[data-updates-check]");
   if (checkButton && !follow.view) {
@@ -403,35 +388,51 @@ export function onUpdatesClick(
     });
     return true;
   }
-  if (target.closest("[data-updates-open]") && confirm) {
-    confirm.hidden = false;
-    confirm.scrollIntoView({ block: "nearest" });
-    q<HTMLButtonElement>(confirm, "[data-updates-go]")?.focus();
-    return true;
-  }
-  if (target.closest("[data-updates-cancel]") && confirm) {
-    confirm.hidden = true;
-    q<HTMLButtonElement>(group, "[data-updates-open]")?.focus();
-    return true;
-  }
-  const go = target.closest<HTMLButtonElement>("[data-updates-go]");
-  if (go && confirm) {
-    void busy(root, go, context, async () => {
-      try {
-        const { updates } = await callApi<{ updates: SecurityUpdatesView }>(
-          "POST",
-          `/servers/${id}/security-updates/run`,
-        );
-        confirm.hidden = true;
-        if (current !== follow) return;
-        show(root, updates, context);
-      } catch (error) {
-        showToast(asApiError(error).message, { tone: "error", persist: true });
-      }
-    });
+  const open = target.closest<HTMLElement>("[data-updates-open]");
+  if (open) {
+    askToInstall(open, now, follow.view?.check?.waiting ?? 0);
     return true;
   }
   return false;
+}
+
+/** "Install 3 security updates on <server> now?" (components/servers/UpdateServerDialog.astro). */
+function askToInstall(opener: HTMLElement, context: UpdatesContext, waiting: number): void {
+  const dialog = document.querySelector<HTMLDialogElement>("#nz-server-update");
+  const form = dialog?.querySelector<HTMLFormElement>("[data-server-update-form]");
+  if (!dialog || !form) return;
+  form.dataset.serverId = context.serverId;
+  const title = dialog.querySelector(".nz-dialog-title");
+  if (title) title.textContent = SECURITY_UPDATES_TEXT.confirm(waiting, context.name);
+  clearErrors(form);
+  openDialog(dialog, opener);
+}
+
+/** Install updates in that dialog: asks the server for it, then the tab follows it to its end. */
+export async function onInstallSubmit(
+  form: HTMLFormElement,
+  root: HTMLElement,
+  context: () => UpdatesContext | null,
+): Promise<void> {
+  const go = q<HTMLButtonElement>(form, "[data-updates-go]");
+  const id = form.dataset.serverId ?? "";
+  if (!go || go.disabled || !id) return;
+  clearErrors(form);
+  go.disabled = true;
+  go.setAttribute("aria-busy", "true");
+  try {
+    const { updates } = await callApi<{ updates: SecurityUpdatesView }>(
+      "POST",
+      `/servers/${encodeURIComponent(id)}/security-updates/run`,
+    );
+    form.closest("dialog")?.close();
+    if (current?.serverId === id) show(root, updates, context);
+  } catch (error) {
+    showErrors(form, asApiError(error));
+  } finally {
+    go.disabled = false;
+    go.removeAttribute("aria-busy");
+  }
 }
 
 /** The switch: turns automatic installs on or off for the server. Answers whether it was it. */

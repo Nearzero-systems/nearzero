@@ -23,10 +23,11 @@ import ControlAddress from "./ControlAddress.astro";
  * Home and End move between them, client/misc.ts):
  * - Overview: the connection, setup and runner fields and the description in titled groups,
  *   with the runner's update after an upgrade and Update runner (32.25), the app address card
- *   (32.3), the daily Docker cleanup with Clean up now (36) and the server's monitoring;
+ *   (32.3) and the daily Docker cleanup with Clean up now (36);
+ * - Monitoring: how busy the server is, its history and its alerts (14.2);
  * - Checks: the setup validation and Check again;
- * - Security: the server's security updates (spec 46.3: the switch, where it stands, Check now
- *   and Update now, which asks first), then the security audit and Run audit;
+ * - Security: the server's security updates (spec 46.3: where it stands first, with the one
+ *   button that helps, then the switch and Check now), then the security audit and Run audit;
  * - DNS: the server's hostname record in plain words, with the provider's steps folded, or,
  *   when it can't be read, why, with Try again (32.23c);
  * - Setup: where servers reach Nearzero (32.14), the last setup run's steps and live log, its
@@ -96,7 +97,7 @@ const { domainsHref } = Astro.props;
           <dl class="nz-details-fields" data-sd-fields="status"></dl>
           <p class="nz-small nz-sd-runner-update" role="status" data-sd-runner-update hidden></p>
         </section>
-        <section class="nz-sd-group" aria-labelledby="nz-sd-description-title">
+        <section class="nz-sd-group" aria-labelledby="nz-sd-description-title" data-sd-description-group hidden>
           <h3 class="nz-sd-group-title" id="nz-sd-description-title">Description</h3>
           <p class="nz-sd-description" data-sd-description></p>
         </section>
@@ -126,12 +127,12 @@ const { domainsHref } = Astro.props;
           <Switch id="nz-details-cleanup" label="Daily Docker cleanup" description={DOCKER_CLEANUP_TEXT} data-cleanup-switch disabled />
           <p class="nz-small nz-dim" data-cleanup-last></p>
         </section>
-        <section class="nz-sd-group" aria-labelledby="nz-sd-monitoring-title">
-          <h3 class="nz-sd-group-title" id="nz-sd-monitoring-title">Monitoring</h3>
-          <div data-server-monitoring-mount>
-            <MonitoringPanel idPrefix="nz-details-monitoring" />
-          </div>
-        </section>
+      </section>
+
+      <section role="tabpanel" id="nz-sd-panel-monitoring" aria-labelledby="nz-sd-tab-monitoring" tabindex="0" class="nz-sd-panel" data-sd-panel="monitoring" hidden>
+        <div data-server-monitoring-mount>
+          <MonitoringPanel idPrefix="nz-details-monitoring" />
+        </div>
       </section>
 
       <section role="tabpanel" id="nz-sd-panel-checks" aria-labelledby="nz-sd-tab-checks" tabindex="0" class="nz-sd-panel" data-sd-panel="checks" hidden>
@@ -148,35 +149,49 @@ const { domainsHref } = Astro.props;
 
       <section role="tabpanel" id="nz-sd-panel-security" aria-labelledby="nz-sd-tab-security" tabindex="0" class="nz-sd-panel" data-sd-panel="security" hidden>
         <section class="nz-sd-group" aria-labelledby="nz-sd-updates-title" data-sd-updates>
-          <div class="nz-sd-group-head">
-            <h3 class="nz-sd-group-title" id="nz-sd-updates-title">{SECURITY_UPDATES_TEXT.group}</h3>
-            <Button variant="outline" data-updates-open hidden>{SECURITY_UPDATES_TEXT.updateNow}</Button>
-          </div>
-          <div
-            class="nz-sd-cleanup-confirm nz-stack-sm"
-            role="group"
-            aria-labelledby="nz-sd-updates-confirm-heading"
-            data-updates-confirm
-            hidden
-          >
-            <p class="nz-sd-cleanup-confirm-heading" id="nz-sd-updates-confirm-heading" data-updates-confirm-heading></p>
-            <p class="nz-small nz-dim">{SECURITY_UPDATES_TEXT.confirmBody}</p>
-            <div class="nz-setup-fixes">
-              <Button variant="primary" data-updates-go>{SECURITY_UPDATES_TEXT.confirmButton}</Button>
-              <Button variant="outline" data-updates-cancel>Cancel</Button>
+          <h3 class="nz-sd-group-title" id="nz-sd-updates-title">{SECURITY_UPDATES_TEXT.group}</h3>
+          <div class="nz-sd-states" aria-live="polite" data-updates-states></div>
+          <template data-updates-state-template>
+            <div class="nz-sd-state">
+              <span class="nz-sd-state-icon" aria-hidden="true">
+                <span data-state-icon="ok"><Icon name="check" size={16} /></span>
+                <span data-state-icon="alert"><Icon name="alert" size={16} /></span>
+                <span data-state-icon="restart"><Icon name="refresh" size={16} /></span>
+                <span data-state-icon="update"><Icon name="download" size={16} /></span>
+                <span data-state-icon="info"><Icon name="info" size={16} /></span>
+                <span class="nz-spinner" data-state-icon="busy"></span>
+              </span>
+              <div class="nz-sd-state-words">
+                <p class="nz-sd-state-title" data-state-title></p>
+                <p class="nz-small nz-dim" data-state-detail hidden></p>
+              </div>
+              <Button variant="primary" data-state-action="update" data-updates-open>{SECURITY_UPDATES_TEXT.updateNow}</Button>
+              <Button variant="primary" data-state-action="restart" data-server-restart="" data-updates-restart-open>{SERVER_RESTART_TEXT.button}</Button>
+              <Button variant="outline" data-state-action="retry" data-updates-check>{SECURITY_UPDATES_TEXT.tryAgain}</Button>
             </div>
-          </div>
-          <div data-updates-controls>
-            <Switch id="nz-details-updates" label={SECURITY_UPDATES_TEXT.switchLabel} description={SECURITY_UPDATES_TEXT.description(null)} data-updates-switch disabled />
-          </div>
-          <div class="nz-sd-updates-lines" data-updates-lines></div>
-          <div class="nz-sd-group-head nz-sd-beside nz-sd-restart" data-updates-restart hidden>
-            <p class="nz-small" aria-live="polite" data-updates-restart-line></p>
-            <Button variant="outline" data-server-restart="" data-updates-restart-open hidden>{SERVER_RESTART_TEXT.button}</Button>
-          </div>
-          <div class="nz-sd-group-head nz-sd-beside">
-            <p class="nz-small nz-dim" data-updates-checked></p>
-            <Button variant="outline" data-updates-check>{SECURITY_UPDATES_TEXT.checkNow}</Button>
+          </template>
+          <div class="nz-sd-rows">
+            <div data-updates-controls>
+              <Switch id="nz-details-updates" label={SECURITY_UPDATES_TEXT.switchLabel} description={SECURITY_UPDATES_TEXT.description(null)} data-updates-switch disabled />
+            </div>
+            <div class="nz-sd-row" data-updates-others-row hidden>
+              <span class="nz-with-tip">
+                {SECURITY_UPDATES_TEXT.others}
+                <InfoTip label="About other updates" size={12} text={SECURITY_UPDATES_TEXT.othersHint} />
+              </span>
+              <span class="nz-dim" data-updates-others></span>
+            </div>
+            <div class="nz-sd-row" data-updates-installed-row hidden>
+              <span>{SECURITY_UPDATES_TEXT.lastInstalled}</span>
+              <span class="nz-dim" data-updates-installed></span>
+            </div>
+            <div class="nz-sd-row" data-updates-checked-row hidden>
+              <span>{SECURITY_UPDATES_TEXT.lastChecked}</span>
+              <span class="nz-sd-row-end">
+                <span class="nz-dim" data-updates-checked></span>
+                <Button variant="outline" data-updates-check data-updates-check-now>{SECURITY_UPDATES_TEXT.checkNow}</Button>
+              </span>
+            </div>
           </div>
           <details class="nz-address-steps" data-updates-output hidden>
             <summary class="nz-small">{SECURITY_UPDATES_TEXT.showOutput}</summary>
@@ -261,6 +276,7 @@ const { domainsHref } = Astro.props;
         <ol class="nz-setup-steps" aria-label="Setup steps" data-setup-steps hidden></ol>
         <div class="nz-setup-log-head">
           <h3 class="nz-sd-group-title">{SETUP_MESSAGES.logsHeading}</h3>
+          <span class="nz-pill nz-sd-live" data-status="run" data-setup-live hidden>Live</span>
           <span class="flex-1"></span>
           <Button variant="outline" data-setup-log-copy>Copy</Button>
         </div>

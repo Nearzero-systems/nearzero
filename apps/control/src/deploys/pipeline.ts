@@ -4,6 +4,7 @@ import {
   cleanContainerOutput,
   DATABASE_START_SECONDS,
   type DatabaseKind,
+  DEPLOY_STARTED_BY,
   FILE_MOUNT_MAX_CHARS,
   FILE_MOUNT_TOO_LARGE,
   formatBytes,
@@ -454,7 +455,7 @@ async function waitStable(
       if (!announced && stabilitySeconds > 0) {
         announced = true;
         log.line(
-          `The new version is running; checking that it stays up for ${stabilitySeconds} seconds.`,
+          `The new version is running; checking that it stays up for ${stabilitySeconds === 1 ? "1 second" : `${stabilitySeconds} seconds`}.`,
         );
       }
       if (Date.now() - readySince >= stabilitySeconds * 1000) return { ok: true };
@@ -1758,7 +1759,7 @@ export function deployingLine(
   service: { name: string; kind: ServiceKind },
   deployment: Pick<DeploymentRow, "project_name" | "environment_name" | "server_name" | "trigger">,
 ): string {
-  return `Deploying ${service.name} (${SERVICE_KIND_LABELS[service.kind]}) in ${deployment.project_name} / ${deployment.environment_name} on ${deployment.server_name}, started by ${deployment.trigger}.`;
+  return `Deploying ${service.name} (${SERVICE_KIND_LABELS[service.kind]}) in ${deployment.project_name} / ${deployment.environment_name} on ${deployment.server_name}, started by ${DEPLOY_STARTED_BY[deployment.trigger]}.`;
 }
 
 /** The log's last line when a cancel landed once traffic had moved (32.29a). */

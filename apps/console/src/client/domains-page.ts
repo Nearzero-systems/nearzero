@@ -9,6 +9,7 @@ import {
   type WizardStep,
   wizardDnsLabel,
 } from "../lib/domains.ts";
+import { clockTime } from "../lib/time.ts";
 import {
   asApiError,
   callApi,
@@ -711,12 +712,12 @@ function shownView(): string | null {
 
 // ---------- Wiring
 
-/** "Checked at HH:MM" in the viewer's own clock (the page renders it in UTC). */
+/** "Checked at 8:23 PM" in the viewer's own clock (the page renders it in UTC). */
 function localCheckedAt(): void {
   for (const slot of document.querySelectorAll<HTMLElement>("[data-checked-at]")) {
     const at = new Date(slot.dataset.checkedAt ?? "");
     if (Number.isNaN(at.getTime())) continue;
-    slot.textContent = `Checked at ${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+    slot.textContent = `Checked at ${clockTime(at)}`;
   }
 }
 

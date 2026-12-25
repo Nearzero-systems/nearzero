@@ -8,8 +8,8 @@ import MenuItem from "../ui/MenuItem.astro";
 
 /**
  * A server's card (spec 9.1, 21.10, 32.2): its name, a small filled status label and its menu
- * on one line (the address, description and key show on hover); on phones a second line with
- * its address and number of services. A failed setup's error follows in red, and so does a
+ * on one line (the description and key show on hover), then its address and number of services.
+ * The whole card opens the server (its name is the button). A failed setup's error follows in red, and so does a
  * failed runner update ("Updating the runner to …" while one runs, spec 32.25), and a security
  * updates line (updates left waiting, or what a restart left down, spec 46.3). A server that needs
  * a restart has the button for it, and "Restart needed" for who may not restart it (46.7). The menu holds
@@ -43,7 +43,7 @@ const fill = JSON.stringify({
 
 <article class="nz-card nz-server-card" data-server-card={server.id} data-readiness={server.readiness} data-server={JSON.stringify(server)}>
   <div class="nz-server-card-head">
-    <p class="nz-server-name nz-truncate" title={model.title} data-server-title>{server.name}</p>
+    <button type="button" class="nz-server-name nz-truncate" title={model.title} data-server-details={server.id} data-server-title>{server.name}</button>
     <span class="nz-server-state" data-status={model.tone} data-server-badge>{model.label}</span>
     <Button variant="icon" icon="more" label={`Actions for ${server.name}`} popovertarget={menuId} aria-haspopup="menu" aria-expanded="false" />
     <Menu id={menuId} label={`Actions for ${server.name}`} placement="bottom-end">
@@ -68,7 +68,16 @@ const fill = JSON.stringify({
       }
     </Menu>
   </div>
-  <p class="nz-server-meta nz-small nz-dim nz-truncate" data-server-meta>{model.meta}</p>
+  <div class="nz-server-card-foot">
+    <p class="nz-server-meta nz-small nz-dim" data-server-meta>{model.meta}</p>
+    {
+      canManage && (
+        <Button variant="outline" class="nz-server-restart" data-server-restart={server.id} data-server-name={server.name} hidden={!model.offerRestart}>
+          {SERVER_RESTART_TEXT.cardButton}
+        </Button>
+      )
+    }
+  </div>
   <p class="nz-danger-text nz-clamp-2 nz-server-error" data-server-error hidden={!model.error}>{model.error ?? ""}</p>
   <p
     class:list={["nz-clamp-2 nz-server-error", model.runnerUpdate?.tone === "fail" ? "nz-danger-text" : "nz-dim"]}
@@ -85,11 +94,4 @@ const fill = JSON.stringify({
   >
     {model.security ?? ""}
   </p>
-  {
-    canManage && (
-      <Button variant="outline" class="nz-server-restart" data-server-restart={server.id} data-server-name={server.name} hidden={!model.offerRestart}>
-        {SERVER_RESTART_TEXT.cardButton}
-      </Button>
-    )
-  }
 </article>

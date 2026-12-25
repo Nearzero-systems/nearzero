@@ -14,7 +14,6 @@ import type {
   ServiceStatus,
   ServiceView,
 } from "./data/index.ts";
-import type { IconName } from "./icons.ts";
 
 /** Sorting, wording and small rules for projects and services (spec 5.1, 5.2, 6, 7, 8). */
 
@@ -110,8 +109,8 @@ export function serviceTypeLabel(kind: ServiceKind): string {
 }
 
 /**
- * The type names every page uses (spec 21.10): Application, Compose, Postgres, Mysql, Mariadb,
- * Mongo, Redis, LibSQL. One table for all of them (B3-21).
+ * The type names every page uses (spec 21.10): Application, Compose, Postgres, MySQL, MariaDB,
+ * MongoDB, Redis, LibSQL. One table for all of them (B3-21).
  */
 export function serviceKindName(kind: ServiceKind): string {
   return SERVICE_KIND_LABELS[kind];
@@ -126,12 +125,6 @@ export function inServiceOrder<T extends Pick<ServiceView, "kind" | "createdAt">
   return [...services].sort(
     (a, b) => rank(a) - rank(b) || a.createdAt.getTime() - b.createdAt.getTime(),
   );
-}
-
-export function serviceIcon(kind: ServiceKind): IconName {
-  if (kind === "application") return "app";
-  if (kind === "compose") return "compose";
-  return "database";
 }
 
 /**

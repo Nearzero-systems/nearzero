@@ -45,20 +45,21 @@ On by default (owner's decision, 2026-12-23):
 
 ## 46.3 What people see
 
-**The server window's Security tab**, first group "Security updates", above the Security audit:
-- **Switch** "Install security updates automatically" with "Every day, from <system>'s own update sources. The server never restarts by itself and Docker is never updated, so apps keep running." People who may add and remove servers change it (the host: instance administrators); others see it read-only. Toasts: "Automatic security updates are on for <server>." and "Automatic security updates are off for <server>."
-- **Where it stands**, from the last check, one line each:
-  - "Up to date", or "N security updates waiting" ("1 security update waiting") with up to 6 package names and "and N more".
-  - "N other updates available" ("1 other update available") when there are any. They aren't security fixes, or they are Docker's, so they wait for the person.
-  - "Restart needed to finish updates", with **Restart** beside it for the people who may change the switch (46.7).
-  - "Updates last installed <time ago>", when the server says.
-  - "Checked <time ago>" ("Checking…" while one runs, "Not checked yet" before the first) and **Check now**.
-  - A server not set up yet says "Checked once the server is set up." and has no Check now; the API answers 409 "Set up <server> first: its security updates are checked once it's ready."
-- **Update now**, when security updates are waiting, for the people who may change the switch. It asks first, inline: "Install N security updates on <server> now?" with "Apps keep running: Docker isn't updated and the server doesn't restart. It usually takes a minute or two." and **Install updates** and **Cancel**.
-  - While it runs the button says "Installing updates…" and is disabled; a window opened meanwhile follows it.
+**The server window's Security tab**, first group "Security updates", above the Security audit. From the top:
+- **Where it stands**, from the last check: one line each for what went wrong, what goes on now and what waits for the person, in that order, each with an icon, its title, one sentence when there is more to say, and the one button that helps. "Up to date" stands alone.
+  - "N security updates waiting" ("1 security update waiting") with up to 6 package names and "and N more", and **Update now**.
+  - "Restart needed to finish updates", with **Restart** (46.7).
+  - The buttons are for the people who may change the switch.
+- **Switch** "Install security updates automatically", with "Every day, from <system>'s own update sources. The server never restarts by itself and Docker is never updated, so apps keep running." behind its ⓘ. People who may add and remove servers change it (the host: instance administrators); others see it read-only. Toasts: "Automatic security updates are on for <server>." and "Automatic security updates are off for <server>."
+- **Facts**, one row each, the name at the left and the value at the right:
+  - **Other updates**, when there are any: "4 available". They aren't security fixes, or they are Docker's, so they wait for the person, as its ⓘ says.
+  - **Last installed**, when the server says.
+  - **Last checked**: how long ago, the full date on hover, and **Check now**. A server not set up yet has neither: the line above says "Checked once the server is set up", and the API answers 409 "Set up <server> first: its security updates are checked once it's ready."
+- **Update now** asks first, in a small dialog over the window: "Install N security updates on <server> now?" with "Apps keep running: Docker isn't updated and the server doesn't restart. It usually takes a minute or two." and **Install updates** and **Cancel**.
+  - While it runs the line says "Installing updates…"; a window opened meanwhile follows it.
   - Then a toast: "Installed N updates on <server>." (N counts every package it changed, libraries pulled in included; "Nothing to install: <server> is up to date." when nothing was left), or "Updates on <server> failed: <its last line>". The output stays under "Show the output" until the next run.
-- **When a check can't run:** "Couldn't check <server>: <reason>", for example "its runner isn't connected", "the user deploy needs passwordless sudo", or "update its runner, then check again" (a runner too old to run scripts).
-- **When the tab can't be read** (Nearzero didn't answer): "Couldn't read <server>'s security updates: <reason>", with **Try again** in place of Check now. The switch isn't shown, since what it stands at isn't known.
+- **When a check can't run:** "Couldn't check <server>", and why under it, for example "Its runner isn't connected.", "The user deploy needs passwordless sudo." or "Update its runner, then check again." (a runner too old to run scripts).
+- **When the tab can't be read** (Nearzero didn't answer): "Couldn't read <server>'s security updates", why under it, and **Try again**. The switch and the facts aren't shown, since what they stand at isn't known.
 - **Unsupported systems** see only the line from 46.1.
 
 **The Servers page:** a card shows, beside its readiness badge, the first of these that applies:
@@ -66,7 +67,7 @@ On by default (owner's decision, 2026-12-23):
 - **Restart to finish updates**, a button that asks first (46.7), until the server has restarted; people who may not restart it read "Restart needed";
 - "N security updates waiting", when automatic installs are off, or one of them has waited more than 2 days (each package counts from the check that first found it).
 
-The line is the theme's warning colour, under the card's other lines, never cut short.
+The line is in the theme's warning colour, at the foot of the card with the button at its right, never cut short.
 
 ## 46.4 Checks
 
@@ -130,10 +131,10 @@ The owner's request: a person who sees "Restart needed" can't always reach the s
 **What happens:**
 1. Nearzero notes which containers of its services run, and whether each is healthy. Services someone stopped aren't among them, so they stay stopped.
 2. On the server, as root: it checks that Docker and the runner start by themselves at boot and turns that on where it is off, then restarts the server a few seconds later, so the answer still arrives. A server with no init system (no systemd or OpenRC) isn't restarted: nothing would start there again.
-3. From then until the end, new work for the server waits: deploys stay queued ("<server> is restarting"), and commands of tasks and backups wait for it. What already runs there gets up to 2 minutes to end first. A picture of an app for its card (43) isn't waited for: its browser can take minutes to download, and the next deploy takes a new picture.
+3. From then until the end, new work for the server waits: deploys, task runs and backups stay queued ("<server> is restarting"), and other commands wait for as long as a restart can take. What already runs there gets up to 2 minutes to end first. A picture of an app for its card (43) isn't waited for: its browser can take minutes to download, and the next deploy takes a new picture.
 4. It waits up to 15 minutes for the server's runner to connect from a new boot. The boot is told by the kernel's boot id and the start of process 1, never by the clock.
-5. It waits for what ran before to run again, and be healthy again where it was. Whatever is still down after 20 seconds is started, a stack's services in the order they depend on each other: a Compose file without a restart policy doesn't come back by itself. Swarm starts its own.
-6. After at most 5 minutes it records how it went, and a security check follows.
+5. It waits for what ran before to run again, and be healthy again where it was. Whatever is still down after 20 seconds is started, a stack's services in the order they depend on each other: a Compose file without a restart policy doesn't come back by itself. One that goes down again is started up to 3 times, 30 and then 90 seconds after the last try. Swarm starts its own. A service stopped or deleted meanwhile is left alone.
+6. After at most 5 minutes it records how it went, and a security check follows. Time Nearzero itself was away doesn't count: the 5 minutes start again when it is back.
 
 Containers Nearzero doesn't manage follow their own restart policy.
 
@@ -167,6 +168,7 @@ Containers Nearzero doesn't manage follow their own restart policy.
   - What ran before runs after: a container that stayed down is started, one stopped on purpose isn't, a stack starts in order, and a Swarm service counts by its new containers.
   - A runner that only reconnects, from the same boot, isn't taken for a restart.
   - Nearzero stopping in the middle of it goes on where it was, and never restarts the server twice.
+  - Task runs and backups asked for meanwhile wait and then run; a service stopped or deleted meanwhile isn't started.
   - A service that can't run again is named, and one the person may not see is neither named nor counted.
 - **Real Debian and Ubuntu (containers):**
   - Restart shuts a real Ubuntu server down. Once it is back, its apps answer again, one that Docker left down included.

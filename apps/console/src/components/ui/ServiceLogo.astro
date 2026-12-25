@@ -1,0 +1,37 @@
+---
+import type { ServiceKind } from "@nearzero/shared/browser";
+import Icon from "./Icon.astro";
+
+/**
+ * What a service is, at a glance: a database's or Docker Compose's own logo in its own colours
+ * (public/brands), or the app glyph for an application. Decorative: the kind is always written
+ * beside it. The logos come from two CC0 sets, "logos" by Gil Barbara and Simple Icons; each name
+ * is a trademark of its owner, shown only to say what the service runs.
+ */
+interface Props {
+  kind: ServiceKind;
+  size?: number;
+  class?: string;
+}
+
+const LOGOS: Partial<Record<ServiceKind, string>> = {
+  postgres: "postgresql",
+  mysql: "mysql",
+  mariadb: "mariadb",
+  mongodb: "mongodb",
+  redis: "redis",
+  libsql: "turso",
+  compose: "docker",
+};
+
+const { kind, size = 16, class: className } = Astro.props;
+const logo = LOGOS[kind];
+---
+
+{
+  logo ? (
+    <img class:list={["nz-service-logo", className]} src={`/brands/${logo}.svg`} width={size} height={size} alt="" decoding="async" />
+  ) : (
+    <Icon name="app" size={size} class={className} />
+  )
+}

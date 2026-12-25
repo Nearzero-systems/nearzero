@@ -116,38 +116,118 @@
     display: none;
   }
 
-  /* Security updates (spec 46.3): where the server stands, one line each, and the hairline that
-     parts the group from the security audit under it. */
-  .nz-sd-updates-lines {
+  /* Security updates (spec 46.3): where the server stands comes first, one soft row each with the
+     button that helps, then plain rows with a name at the left and its value at the right. */
+  .nz-sd-states {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 8px;
     min-width: 0;
   }
 
-  .nz-sd-updates-lines:empty {
+  .nz-sd-state {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    padding: 12px;
+    border-radius: 6px;
+    background: var(--nz-state-fill, var(--nz-muted));
+  }
+
+  .nz-sd-state[data-tone="ok"] {
+    --nz-state-ink: var(--nz-ok);
+    --nz-state-fill: color-mix(in srgb, var(--nz-ok-dot) 8%, transparent);
+  }
+
+  .nz-sd-state[data-tone="warn"] {
+    --nz-state-ink: var(--nz-warn);
+    --nz-state-fill: color-mix(in srgb, var(--nz-warn-dot) 10%, transparent);
+  }
+
+  .nz-sd-state[data-tone="fail"] {
+    --nz-state-ink: var(--nz-fail);
+    --nz-state-fill: color-mix(in srgb, var(--nz-fail-dot) 8%, transparent);
+  }
+
+  .nz-sd-state[data-tone="run"] {
+    --nz-state-ink: var(--nz-run);
+    --nz-state-fill: color-mix(in srgb, var(--nz-run-dot) 8%, transparent);
+  }
+
+  .nz-sd-state-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 6px;
+    background: var(--nz-panel);
+    color: var(--nz-state-ink, var(--nz-text-dim));
+  }
+
+  .nz-sd-state-icon > [data-state-icon] {
+    display: grid;
+    grid-area: 1 / 1;
+  }
+
+  .nz-sd-state-icon > [data-state-icon][hidden],
+  .nz-sd-state > .nz-btn[hidden] {
     display: none;
   }
 
-  .nz-sd-updates-lines p {
+  .nz-sd-state-words {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .nz-sd-state-words p {
     margin: 0;
+    overflow-wrap: anywhere;
   }
 
-  .nz-sd-updates-lines .nz-sd-updates-warn {
-    color: var(--nz-warn);
+  .nz-sd-state-title {
+    color: var(--nz-text);
+    font-weight: 500;
   }
 
-  .nz-sd-restart[hidden] {
+  .nz-sd-state > .nz-btn {
+    flex: none;
+  }
+
+  .nz-sd-rows {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .nz-sd-rows .nz-switch-row,
+  .nz-sd-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 12px;
+    min-width: 0;
+    min-height: 32px;
+    padding: 0;
+  }
+
+  .nz-sd-row[hidden] {
     display: none;
   }
 
-  .nz-sd-restart p {
-    flex: 1 1 200px;
-    margin: 0;
+  .nz-sd-row > :last-child {
+    text-align: right;
   }
 
-  .nz-sd-restart .nz-sd-updates-warn {
-    color: var(--nz-warn);
+  .nz-sd-row-end {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .nz-sd-live {
+    margin-right: auto;
   }
 
   .nz-sd-panel > .nz-sd-group + .nz-sd-panel-head {
@@ -236,12 +316,14 @@
     color: var(--nz-text-dim);
   }
 
+  /* Every value is as tall as one with a copy button, so a row's two values sit level. */
   .nz-details-fields dd {
     display: flex;
     align-items: center;
     gap: 4px;
     min-width: 0;
-    margin: 1px 0 0;
+    min-height: 24px;
+    margin: 0;
     overflow-wrap: anywhere;
   }
 
@@ -301,10 +383,10 @@
     flex: none;
   }
 
+  /* One row each, parted by hairlines: no boxes. */
   .nz-audit-list {
     display: flex;
     flex-direction: column;
-    gap: 6px;
     margin: 0;
     padding: 0;
     list-style: none;
@@ -313,10 +395,17 @@
   .nz-audit-item {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    gap: 2px 10px;
-    padding: 6px 8px;
-    border: 1px solid var(--nz-line);
-    border-radius: 6px;
+    align-items: center;
+    gap: 2px 12px;
+    padding: 8px 0;
+  }
+
+  .nz-audit-item + .nz-audit-item {
+    border-top: 1px solid var(--nz-line);
+  }
+
+  .nz-audit-item:last-child {
+    padding-bottom: 0;
   }
 
   .nz-audit-item p {
@@ -325,7 +414,7 @@
   }
 
   .nz-audit-item .nz-pill {
-    grid-row: 1 / span 2;
+    grid-row: 1;
     grid-column: 2;
     align-self: start;
   }
@@ -420,7 +509,7 @@
 
   .nz-setup-hints {
     margin: 0;
-    padding-left: 1.1rem;
+    padding: 0;
     color: var(--nz-text-dim);
   }
 
@@ -763,8 +852,14 @@
       padding: 12px 12px 10px;
     }
 
+    /* All six fit a phone without scrolling, down to 360px. */
     .nz-sd-tabs {
+      gap: 1px;
       margin: 0 12px;
+    }
+
+    .nz-sd-tabs > .nz-tab {
+      padding-inline: 5px;
     }
 
     .nz-sd-panel {

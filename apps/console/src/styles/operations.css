@@ -1023,6 +1023,7 @@
   }
 
   .nz-hostnames-table .nz-table td {
+    align-content: center;
     min-width: 0;
   }
 
@@ -1052,18 +1053,15 @@
     overflow-wrap: anywhere;
   }
 
-  /* A state: its pill, then its note. The "DNS" and "HTTPS" labels show where the two share a
+  /* A state: its pill, level with the row. The "DNS" and "HTTPS" labels show where the two share a
      column or a row. A pill is never wider than its column: a long state ("Waiting for another
      server's DNS record") is cut with an ellipsis, whole in its title (spec 32.29d). */
   .nz-hostnames-table td.nz-hn-state {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas:
-      "pill"
-      "note";
-    align-content: start;
+    grid-template-areas: "pill";
+    align-content: center;
     justify-items: start;
-    gap: 6px;
   }
 
   .nz-hn-state > .nz-pill {
@@ -1078,12 +1076,6 @@
   .nz-hn-state-label {
     grid-area: label;
     display: none;
-  }
-
-  .nz-hn-note {
-    grid-area: note;
-    justify-self: stretch;
-    overflow-wrap: anywhere;
   }
 
   .nz-hn-head-merged {
@@ -1144,11 +1136,9 @@
 
     .nz-hostnames-table td.nz-hn-state {
       grid-template-columns: minmax(2.5rem, max-content) minmax(0, 1fr);
-      grid-template-areas:
-        "label pill"
-        "note note";
+      grid-template-areas: "label pill";
       align-items: center;
-      gap: 4px 6px;
+      column-gap: 6px;
     }
 
     .nz-hn-state-label {
@@ -1157,9 +1147,8 @@
   }
 
   /* Phones (spec 21.8, 32.28a): each hostname is a stacked row: the hostname and its source
-     with the actions at the row's end, the service under it, then DNS and HTTPS, each its label
-     and its pill, with its note on a line of its own under the pill (32.29d). The headers stay
-     for screen readers. */
+     with the actions at the row's end, the service under it, then DNS and HTTPS on one line,
+     each its label and its pill. The headers stay for screen readers. */
   @media (max-width: 639.98px) {
     .nz-hostnames-table .nz-table,
     .nz-hostnames-table .nz-table tbody {
@@ -1213,7 +1202,6 @@
 
     .nz-hostnames-table .nz-table tbody td.nz-hn-https {
       grid-area: https;
-      margin-top: -4px;
     }
 
     .nz-hostnames-table .nz-table tbody td.nz-col-actions {
@@ -1222,11 +1210,9 @@
 
     .nz-hostnames-table td.nz-hn-state {
       grid-template-columns: minmax(2.5rem, max-content) minmax(0, 1fr);
-      grid-template-areas:
-        "label pill"
-        ". note";
+      grid-template-areas: "label pill";
       align-items: baseline;
-      gap: 2px 8px;
+      column-gap: 8px;
     }
   }
 
@@ -1460,7 +1446,6 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
-    padding: 12px 16px 16px;
   }
 
   /* The "No domain yet" callout: grey-filled, an uppercase eyebrow, the text and two buttons. */
@@ -1546,7 +1531,7 @@
     max-width: 30rem;
   }
 
-  /* "▸ 5 services have no domain": a collapsed disclosure row with a small filled triangle. */
+  /* "5 services have no domain": a closed fold with the service pages' chevron. */
   .nz-without-domain {
     border: 1px solid var(--nz-card-line);
     border-radius: 6px;
@@ -1557,27 +1542,34 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    min-height: 32px;
-    padding: 8px 12px;
+    min-height: 40px;
+    padding: 0 12px;
+    border-radius: 5px;
     list-style: none;
     font-weight: 500;
     cursor: pointer;
+    transition: background-color 120ms ease;
+  }
+
+  .nz-without-domain > summary:hover {
+    background: var(--nz-hover);
+  }
+
+  .nz-without-domain[open] > summary {
+    border-radius: 5px 5px 0 0;
   }
 
   .nz-without-domain > summary::-webkit-details-marker {
     display: none;
   }
 
-  .nz-disclosure-mark {
-    width: 0;
-    height: 0;
-    border-top: 4px solid transparent;
-    border-bottom: 4px solid transparent;
-    border-left: 6px solid currentColor;
-    transition: transform 120ms ease;
+  .nz-without-domain > summary > svg {
+    flex: none;
+    color: var(--nz-text-dim);
+    transition: transform 240ms var(--nz-ease-settle);
   }
 
-  .nz-without-domain[open] .nz-disclosure-mark {
+  .nz-without-domain[open] > summary > svg {
     transform: rotate(90deg);
   }
 
@@ -2242,11 +2234,7 @@
     stroke-width: 2.5;
   }
 
-  .nz-servers-body {
-    padding: 16px;
-  }
-
-  /* Cards about 560px wide, two to a row at 1440px, each one line tall. */
+  /* Cards about 560px wide, two to a row at 1440px, two lines tall unless something is wrong. */
   .nz-server-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 24rem), 1fr));
@@ -2254,13 +2242,22 @@
   }
 
   .nz-server-card {
+    position: relative;
     display: flex;
     flex-direction: column;
-    justify-content: center;
     gap: 4px;
     min-width: 0;
-    min-height: 56px;
-    padding: 8px 12px 8px 16px;
+    padding: 12px 12px 12px 16px;
+    transition: background-color 0.12s ease;
+  }
+
+  .nz-server-card:hover {
+    background: color-mix(in srgb, var(--nz-hover) 55%, var(--nz-card));
+  }
+
+  .nz-server-card:has(> .nz-server-card-head > .nz-server-name:focus-visible) {
+    outline: 2px solid var(--nz-focus-ring);
+    outline-offset: 1px;
   }
 
   .nz-server-card-head {
@@ -2270,6 +2267,8 @@
   }
 
   .nz-server-card-head > .nz-btn {
+    position: relative;
+    z-index: 1;
     margin-left: auto;
   }
 
@@ -2288,18 +2287,48 @@
     display: none;
   }
 
-  /* Restart to finish updates, in place of the line that said so (spec 46.7). */
+  /* The address and services, with Restart to finish updates at the right (spec 46.7), under them
+     where the card is narrow. */
+  .nz-server-card-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 12px;
+    min-width: 0;
+    min-height: 26px;
+  }
+
   .nz-server-restart {
-    align-self: flex-start;
-    justify-self: start;
-    margin-top: 4px;
+    position: relative;
+    z-index: 1;
+    flex: none;
   }
 
   .nz-server-name {
     min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
     font-size: 14px;
     line-height: 20px;
     font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  /* The name's button covers its card, under the menu and the restart. */
+  .nz-server-name::after {
+    position: absolute;
+    inset: 0;
+    border-radius: 6px;
+    content: "";
+  }
+
+  .nz-server-name:focus-visible {
+    outline: none;
   }
 
   /* Readiness: a small filled label, grey until the server is ready. */
@@ -2350,11 +2379,11 @@
     font-size: 12px;
   }
 
-  /* The card's second line (address and services) shows on phones only (spec 32.2); wider
-     screens keep the one-line card and show them on hover (spec 21.10). */
+  /* The card's second line: its address and services (spec 32.2, 46.8). */
   .nz-server-meta {
-    display: none;
+    min-width: 0;
     margin: 0;
+    overflow-wrap: anywhere;
   }
 
   /* Create Server and Edit server (spec 21.10): 512px, grey-filled fields, the IP address wide
@@ -2794,13 +2823,5 @@
   .nz-servers-filter .nz-native-select {
     flex: 1 1 0;
     width: auto;
-  }
-
-  .nz-servers-body {
-    padding: 12px;
-  }
-
-  .nz-server-meta {
-    display: block;
   }
 }

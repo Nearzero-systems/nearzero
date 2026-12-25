@@ -8,18 +8,16 @@ interface Props {
   label: string;
   tabs: { id: string; label: string; count?: number }[];
   selected?: string;
-  /** Underline tabs with counts (Members & access, spec 21.10) instead of pill tabs. */
-  underline?: boolean;
 }
 
-const { id, label, tabs, selected = tabs[0]?.id, underline = false } = Astro.props;
+const { id, label, tabs, selected = tabs[0]?.id } = Astro.props;
 const panels = await Promise.all(
   tabs.map(async (tab) => ({ ...tab, html: await Astro.slots.render(tab.id) })),
 );
 ---
 
 <div data-tabs id={id}>
-  <div class:list={["nz-tabs", underline ? "nz-tabs--underline" : "nz-tabs--lined"]} role="tablist" aria-label={label}>
+  <div class="nz-tabs nz-tabs--lined" role="tablist" aria-label={label}>
     {
       panels.map((tab) => (
         <button

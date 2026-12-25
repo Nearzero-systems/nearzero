@@ -35,7 +35,7 @@ Dialog "Add server" ("Add a server to deploy your applications on it."):
 
 ## 9.3 Setup
 
-Dialog "Server setup": "Nearzero installs Docker, the router, build tools and monitoring." Header: name, `user@address:port`, a state badge (not started, running, ready, failed). Then the server's DNS card (9.5), a state line, and "Setup logs · live".
+Dialog "Server setup": "Nearzero installs Docker, the router, build tools and monitoring." Header: name, `user@address:port`, a state badge (not started, running, ready, failed). Then the server's DNS card (9.5), a state line, and "Setup logs", marked **Live** while a run goes.
 
 - A run that started less than 5 minutes ago: "Setup is already running…" with its log. An older unfinished run: "Previous setup looks stalled. Retrying…". On a ready server the dialog opens the details instead.
 

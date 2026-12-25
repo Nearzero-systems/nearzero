@@ -11,6 +11,7 @@ import {
   servicesCount,
 } from "@nearzero/shared/browser";
 import type { ServerRecord } from "./data/operations-types.ts";
+import { calendarTime, fullLocalDate } from "./time.ts";
 
 /**
  * What the console shows about a server, from its view (spec 09 9.1, 9.4, 32.1, 32.2). The
@@ -88,7 +89,7 @@ export interface ServerCardModel {
   tone: StatusTone;
   /** "ubuntu@203.0.113.50" (with :port when it isn't 22). */
   signIn: string;
-  /** The phone card's second line: "203.0.113.50 · 2 services". */
+  /** The card's second line: "203.0.113.50 · 2 services". */
   meta: string;
   /** What the card says on hover. */
   title: string;
@@ -142,11 +143,25 @@ export function serverCardModel(server: ServerLike): ServerCardModel {
   };
 }
 
-/** A date and time as the browser's locale writes it, or a dash. */
+/**
+ * A date and time in the browser's own zone as the rest of the console writes it (spec 21.10):
+ * "Today, 8:23 PM", "Nov 24, 8:23 PM"; or a dash. `exactly` is the whole of it, for its hover.
+ */
 export function when(iso: string | null | undefined): string {
   if (!iso) return "—";
   const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? "—" : calendarTime(date);
+}
+
+/** The same inside a sentence: "Last cleanup today, 3:00 AM". */
+export function whenInline(iso: string | null | undefined): string {
+  return when(iso).replace(/^(Today|Yesterday)/, (word) => word.toLowerCase());
+}
+
+export function exactly(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? "" : fullLocalDate(date);
 }
 
 /** The runner as the Overview reads it: Connected, or why it isn't. */
@@ -167,6 +182,8 @@ export interface OverviewField {
   code?: boolean;
   copy?: boolean;
   wide?: boolean;
+  /** Shown on hover: a time's full date. */
+  hint?: string;
 }
 
 export interface OverviewGroup {
@@ -209,6 +226,7 @@ export function overviewGroups(server: ServerLike): OverviewGroup[] {
         {
           label: "Setup finished",
           value: serverIsSetUp(server.readiness) ? when(server.setup.finishedAt) : "—",
+          hint: serverIsSetUp(server.readiness) ? exactly(server.setup.finishedAt) : "",
         },
         { label: "Runner", value: runner.state },
         { label: "Runner version", value: runner.version, code: runner.version !== "—" },
@@ -220,7 +238,7 @@ export function overviewGroups(server: ServerLike): OverviewGroup[] {
       fields: [
         {
           label: "Description",
-          value: server.description.trim() || "No description.",
+          value: server.description.trim(),
           wide: true,
         },
       ],

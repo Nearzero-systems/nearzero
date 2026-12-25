@@ -32,7 +32,7 @@ Sidebar → Infrastructure → **Domains** (people with domain or certificate ri
 
 **Automatic hostnames card** (when there is a platform domain): "Every app gets its own hostname with HTTPS, like a3f9c2b1.<domain>. One DNS record per server covers all of its apps."
 - Row "Nearzero host": `*.<domain> A <ip>` with Copy name and Copy IP; status from looking up a random name under the wildcard.
-- One row per other server the person can reach: the record with Copy buttons; badge Points here / Points elsewhere / Not set up / Couldn't check; subtitle "Apps get a hostname under …" or "N services without a hostname"; button "Check again", or "Give it a hostname" / "Give N a hostname"; when not ready: "Add this record once at your DNS provider, as DNS only (not proxied)…".
+- One row per other server the person can reach: the record with Copy buttons; badge Points here / Points elsewhere / Not set up / Couldn't check; subtitle "Apps get a hostname under …" or "N services without a hostname"; button "Check again", or "Give it a hostname" / "Give N a hostname" (a Compose app whose file opens no port isn't counted: Nearzero can't tell which of its services to use, and Add domain asks); when not ready: "Add this record once at your DNS provider, as DNS only (not proxied)…".
 - Results: "N services got their hostnames. It can take a minute for HTTPS to be ready." / "<record> doesn't point at this server yet. DNS changes can take a few minutes."
 - "About HTTPS" (collapsed): one Let's Encrypt certificate per hostname over HTTP validation on port 80, no wildcard certificates, at most 50 new certificates per week per registered domain.
 
@@ -44,7 +44,7 @@ On phones, the More menu opens inside the screen and DNS records read as three l
 
 ## 10.4 Hostnames tab
 
-- Search ("Search hostnames or services": host, service, project, environment, server, DNS source); "Show": All hostnames / Needs attention / Waiting for DNS / Not connected; "Checked at HH:MM" with **Refresh**; "Couldn't read certificates on N servers." when some servers didn't answer.
+- Search ("Search hostnames or services": host, service, project, environment, server, DNS source); "Show": All hostnames / Needs attention / Waiting for DNS / Not connected; "Checked at 8:23 PM" with **Refresh**; "Couldn't read certificates on N servers." when some servers didn't answer.
 - Columns:
   - **Hostname**: link, Copy, Visit; DNS source (Platform domain / Nearzero DNS · zone / Your DNS provider).
   - **Service**: service with project/environment · server, or "Not connected" with "Connect a service".
@@ -52,7 +52,7 @@ On phones, the More menu opens inside the screen and DNS records read as three l
 - **Show** filters (31c G3-12): "Needs attention" holds rows whose HTTPS state is an error or a warning (Failed, Paused, Rate limited, Expired, Expires soon, Not trusted for a name that could get a public certificate), and connected rows whose DNS points elsewhere. A proxied, IPv6-only or once-unresolved name with a valid certificate isn't there. "Waiting for DNS" holds connected rows whose certificate is waiting for DNS or queued; an unconnected one with no record isn't there.
   - **HTTPS**: see 10.7.
 - Row: **Details** (Service, DNS and HTTPS sections with fix-it record tables, warnings, "Last error" and "Retry: <reason>"), and a menu: Check DNS; Retry certificate; Open service; Connect a service / Move to another service (not for generated hostnames); Disconnect service ("…It stops serving traffic until you connect a service again."); Open site; **Remove hostname** (new in 1.0; today no hostname can be removed from the console): confirm, then the route, certificate and any managed DNS record go.
-- Below: "N services have no domain", up to 50, each with "Add domain".
+- Below: "N services have no domain", closed, with the service pages' chevron; open, up to 50, each with "Add domain".
 
 ## 10.5 Add domain (from the Domains page)
 

@@ -81,7 +81,7 @@ Before a build starts, the build machine is checked for the tools the builder ne
 - A deploy: fetch the source (clone at the commit, unpack the upload, or pull the image), build, start the new container, wait until it is healthy and stable (10 seconds of running by default), then route traffic to it and stop the old one. A failure at any step leaves the old version serving.
 - An app with published ports can't run two copies on the same ports, so it deploys stop-first, with a short gap; the deploy log says so.
 - The container receives `PORT` set to the service port unless the person set their own.
-- The deploy log starts with "Initializing deployment (Nearzero <version>)" and streams live. If the new container exits or never becomes healthy, the log ends with its last output and the deploy is "Failed".
+- The deploy log starts with "Initializing deployment (Nearzero <version>)", then what is deployed, where, and what started it ("Deploying web (Application) in shop / production on web-1, started by a push."), and streams live. If the new container exits or never becomes healthy, the log ends with its last output and the deploy is "Failed".
 - "Clean cache" (Settings) makes the next build start without cached layers.
 - Only one deploy per app runs at a time; see 6.6 for queuing.
 - A deploy of an app with no domain says so at the end of the log, with the DNS record that would give it one (see [10-domains-and-certificates.md](10-domains-and-certificates.md)).

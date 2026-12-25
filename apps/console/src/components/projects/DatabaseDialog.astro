@@ -13,6 +13,7 @@ import Button from "../ui/Button.astro";
 import Dialog from "../ui/Dialog.astro";
 import Field from "../ui/Field.astro";
 import FormError from "../ui/FormError.astro";
+import ServiceLogo from "../ui/ServiceLogo.astro";
 
 /**
  * The database dialog (spec 08 8.1, 21.10), from Add New → Database: the type as a 3 by 2 grid
@@ -37,16 +38,8 @@ const withUser = "postgres mysql mariadb mongodb libsql";
 const pg = DATABASE_DEFAULTS.postgres;
 // "App Name" starts as the project's part and a dash, then follows the name (spec 21.10).
 const appNamePrefix = suggestAppNameBase(projectName, "x").replace(/-x$/, "");
-// The type picker uses the original's short names (spec 21.10), in its 3 by 2 order.
-const typeNames: Record<string, string> = {
-  postgres: "Postgres",
-  mysql: "Mysql",
-  mongodb: "Mongo",
-  redis: "Redis",
-  mariadb: "Mariadb",
-  libsql: "LibSQL",
-};
-const typeOrder = Object.keys(typeNames);
+// The type picker's 3 by 2 order (spec 21.10).
+const typeOrder: string[] = ["postgres", "mysql", "mongodb", "redis", "mariadb", "libsql"];
 const rank = (kind: string) =>
   typeOrder.includes(kind) ? typeOrder.indexOf(kind) : typeOrder.length;
 const kinds = [...DATABASE_KINDS].sort((a, b) => rank(a) - rank(b));
@@ -71,7 +64,8 @@ const kinds = [...DATABASE_KINDS].sort((a, b) => rank(a) - rank(b));
           kinds.map((kind) => (
             <label class="nz-type-option">
               <input type="radio" name="kind" value={kind} checked={kind === "postgres"} data-database-kind />
-              <span>{typeNames[kind] ?? SERVICE_KIND_LABELS[kind]}</span>
+              <ServiceLogo kind={kind} />
+              <span>{SERVICE_KIND_LABELS[kind]}</span>
             </label>
           ))
         }

@@ -15,6 +15,7 @@ import Button from "../ui/Button.astro";
 import Icon from "../ui/Icon.astro";
 import Menu from "../ui/Menu.astro";
 import MenuItem from "../ui/MenuItem.astro";
+import ServiceLogo from "../ui/ServiceLogo.astro";
 import SiteShot from "../ui/SiteShot.astro";
 import StatusPill from "../ui/StatusPill.astro";
 import Time from "../ui/Time.astro";
@@ -105,10 +106,13 @@ const runningText = (running: NonNullable<NonNullable<ServiceView["deploy"]>["in
   running.status === "queued"
     ? `Waiting to start, queued ${pastTime(new Date(running.since), now)}`
     : `Building, started ${pastTime(new Date(running.since), now)}`;
+// "Application · Next.js", "Postgres": a database's or Compose service's container name says
+// nothing here, so it isn't shown.
 const kindLine = (service: ServiceView) => {
-  const detail = canvasDetail(service).value;
   const kind = serviceKindName(service.kind);
-  return detail && detail !== kind && detail !== "Unknown" ? `${kind} · ${detail}` : kind;
+  if (service.kind !== "application") return kind;
+  const detail = canvasDetail(service).value;
+  return detail && detail !== "Unknown" ? `${kind} · ${detail}` : kind;
 };
 ---
 
@@ -186,7 +190,7 @@ const kindLine = (service: ServiceView) => {
         );
         const tile = (
           <span class="nz-service-tile" data-glyph={glyph} aria-hidden="true">
-            <Icon name={glyph} size={16} class="nz-service-glyph" />
+            <ServiceLogo kind={service.kind} size={18} class="nz-service-glyph" />
             <span class="nz-service-tick">
               <Icon name="check" size={12} box={24} />
             </span>
@@ -201,16 +205,13 @@ const kindLine = (service: ServiceView) => {
           return (
             <div class="nz-service-row nz-service-card" data-service-row={service.id}>
               <div class="nz-service-media">
-                {service.kind === "application" ? (
-                  <SiteShot
-                    src={shots[service.id] ?? null}
-                    size="card"
-                    empty={service.status === "idle" ? "Not deployed yet" : "No screenshot yet"}
-                  />
+                {shots[service.id] ? (
+                  <SiteShot src={shots[service.id] ?? null} size="card" />
                 ) : (
-                  <span class="nz-service-media-type">
-                    <Icon name={glyph} size={20} />
-                    <span>{serviceKindName(service.kind)}</span>
+                  <span class="nz-service-media-type" aria-hidden="true">
+                    <span class="nz-service-media-logo">
+                      <ServiceLogo kind={service.kind} size={26} />
+                    </span>
                   </span>
                 )}
               </div>
@@ -221,7 +222,7 @@ const kindLine = (service: ServiceView) => {
                     <a class="nz-service-name nz-row-link" href={hrefs[service.id]}>
                       {service.name}
                     </a>
-                    <span class="nz-service-kind">{kindLine(service)}</span>
+                    <span class="nz-service-kind" title={kindLine(service)}>{kindLine(service)}</span>
                   </div>
                   <span class="nz-fact-status nz-service-dot" data-status={status.pill}>
                     {status.label}
@@ -303,8 +304,7 @@ const kindLine = (service: ServiceView) => {
             <div class="nz-service-deploy">
               {running ? (
                 <>
-                  <span class="nz-service-deploy-title nz-service-deploy-title--running" title={running.title}>
-                    <span class="nz-spinner nz-service-spin" aria-hidden="true" />
+                  <span class="nz-service-deploy-title" title={running.title}>
                     <span class="nz-service-deploy-message">{running.title}</span>
                   </span>
                   <span class="nz-service-deploy-when">

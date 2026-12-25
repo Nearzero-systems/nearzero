@@ -407,8 +407,7 @@
   }
 
   .nz-people-heading .nz-count,
-  .nz-policies-intro .nz-count,
-  .nz-tabs--underline .nz-count {
+  .nz-policies-intro .nz-count {
     padding: 0 4px;
     border-radius: 4px;
     background: var(--nz-muted);
@@ -447,7 +446,7 @@
     text-align: center;
   }
 
-  /* The title with New policy across from it, then cards about 440px wide. */
+  /* The title with New policy across from it, then cards two to a row. */
   .nz-policies-intro {
     display: flex;
     align-items: center;
@@ -458,7 +457,7 @@
 
   .nz-policy-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 27.5rem), 27.5rem));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
     gap: 12px;
   }
 

@@ -82,7 +82,7 @@ const strict = state ? (state.view?.published?.strict ?? state.strict) : null;
                 <StatusPill kind="text" status={item.state === "off" ? "idle" : "ok"} label={stateLabels[item.state]} />
                 {item.detail && <span class="nz-dim">{item.detail}</span>}
                 {counts && item.state !== "off" && item.stopped !== null && (
-                  <span class="nz-dim">{fullCount(item.stopped)} stopped</span>
+                  <span class="nz-dim nz-fw-protection-stopped">{fullCount(item.stopped)} stopped</span>
                 )}
               </div>
               <div class="nz-fw-protection-action">

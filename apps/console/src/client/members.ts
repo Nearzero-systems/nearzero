@@ -908,8 +908,7 @@ export function initMembers(): void {
     (event) => {
       const box = event.target;
       if (!(box instanceof HTMLDialogElement)) return;
-      // Opened again before this event of its last closing came: it has someone to show.
-      if (box.id === "nz-member-access" && !box.open) accessTarget = null;
+      if (box.id === "nz-member-access") accessTarget = null;
       if (box.id === "nz-add-user") {
         const root = addRoot();
         if (root) resetAddUser(root);

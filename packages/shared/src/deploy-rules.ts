@@ -68,6 +68,19 @@ export const DEPLOY_TRIGGER_LABELS: Record<DeployTrigger, string> = {
   preview: "Preview",
 };
 
+/** The same mid-sentence, for a deploy log's line: "Deploying web …, started by a push." */
+export const DEPLOY_STARTED_BY: Record<DeployTrigger, string> = {
+  manual: "hand",
+  push: "a push",
+  tag: "a new tag",
+  webhook: "a webhook",
+  agent: "the Agent",
+  redeploy: "a redeploy",
+  reload: "a reload",
+  rollback: "a rollback",
+  preview: "a pull request",
+};
+
 /** Each service keeps its newest deployments with their logs; a deleted service's for 30 days. */
 export const DEPLOYMENTS_KEPT_PER_SERVICE = 50;
 export const REMOVED_DEPLOYMENTS_KEPT_DAYS = 30;

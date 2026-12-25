@@ -505,12 +505,12 @@ describe("a member given only Nolimit sees and uses only Nolimit (32.11)", () =>
     const stored = await asMember("get", `/deployments/${row.id}/log?lines=all`);
     expect(stored.status).toBe(200);
     expect(stored.body.text).toContain(
-      "Deploying api (Redis) in Shop / development on another server, started by manual.",
+      "Deploying api (Redis) in Shop / development on another server, started by hand.",
     );
     expect(stored.body.text).toContain("and another server builds one app at a time");
     expect(stored.body.text).not.toContain(HIDDEN);
     const ownLog = await owner.get(`/deployments/${row.id}/log?lines=all`);
-    expect(ownLog.body.text).toContain(`on ${HIDDEN}, started by manual.`);
+    expect(ownLog.body.text).toContain(`on ${HIDDEN}, started by hand.`);
 
     // The live log: what was stored, then a line written while they watch, then the end.
     const cookie = [...member.cookies].map(([name, value]) => `${name}=${value}`).join("; ");
@@ -530,7 +530,7 @@ describe("a member given only Nolimit sees and uses only Nolimit (32.11)", () =>
         live += decoder.decode(value, { stream: true });
       }
     };
-    await readUntil("started by manual.");
+    await readUntil("started by hand.");
     log.line(offline);
     await log.flush();
     await readUntil("isn't connected");
@@ -544,7 +544,7 @@ describe("a member given only Nolimit sees and uses only Nolimit (32.11)", () =>
     await readUntil("event: end");
     await reader.cancel().catch(() => {});
     seenByMember.push(live);
-    expect(live).toContain("on another server, started by manual.");
+    expect(live).toContain("on another server, started by hand.");
     expect(live).toContain('The runner on \\"another server\\" isn');
     expect(live).not.toContain(HIDDEN);
 

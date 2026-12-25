@@ -234,6 +234,16 @@ export function initDialogs(): void {
     }
   });
 
+  // A dialog says it closed a moment after it did. One closed and opened again at once (on another
+  // server, after a save) is open by then: what it shows now must not be cleared as if it were gone.
+  window.addEventListener(
+    "close",
+    (event) => {
+      const dialog = event.target;
+      if (dialog instanceof HTMLDialogElement && dialog.open) event.stopImmediatePropagation();
+    },
+    true,
+  );
   // `close` doesn't bubble; listening in the capture phase catches it for every dialog.
   document.addEventListener(
     "close",

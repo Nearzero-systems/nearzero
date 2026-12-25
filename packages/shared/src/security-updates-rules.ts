@@ -79,11 +79,14 @@ export const SECURITY_UPDATES_TEXT = {
     `Every day, from ${system ? `${system}'s` : "the system's"} own update sources. The server never restarts by itself and Docker is never updated, so apps keep running.`,
   upToDate: "Up to date",
   waiting: (count: number) => `${plural(count, "security update", "security updates")} waiting`,
-  others: (count: number) => `${plural(count, "other update", "other updates")} available`,
+  others: "Other updates",
+  othersCount: (count: number) => `${count} available`,
+  othersHint:
+    "They aren't security fixes, or they are Docker's, so they wait for you. Install them with the server's package manager.",
   andMore: (count: number) => `and ${count} more`,
   restartNeeded: "Restart needed to finish updates",
-  lastInstalled: (ago: string) => `Updates last installed ${ago}`,
-  checked: (ago: string) => `Checked ${ago}`,
+  lastInstalled: "Last installed",
+  lastChecked: "Last checked",
   notChecked: "Not checked yet",
   checkNow: "Check now",
   checking: "Checking…",
@@ -101,7 +104,9 @@ export const SECURITY_UPDATES_TEXT = {
     count === 0
       ? `Nothing to install: ${server} is up to date.`
       : `Installed ${plural(count, "update", "updates")} on ${server}.`,
+  runFailedTitle: (server: string) => `Updates on ${server} failed`,
   runFailed: (server: string, reason: string) => `Updates on ${server} failed: ${reason}`,
+  checkFailedTitle: (server: string) => `Couldn't check ${server}`,
   checkFailed: (server: string, reason: string) => `Couldn't check ${server}: ${reason}`,
   unsupported: (system: string | null) =>
     `Automatic security updates aren't available on ${system || "this system"} yet. Install updates with its package manager.`,
@@ -115,8 +120,8 @@ export const SECURITY_UPDATES_TEXT = {
     `Set up ${server} first: its security updates are checked once it's ready.`,
   notSetUpLine: "Checked once the server is set up.",
   /** The tab couldn't read the server's settings, so it shows none. */
-  loadFailed: (server: string, reason: string) =>
-    `Couldn't read ${server}'s security updates: ${reason}`,
+  loadFailed: (server: string) => `Couldn't read ${server}'s security updates`,
+  loading: "Loading…",
   tryAgain: "Try again",
   busy: (server: string) => `Security updates are already being installed on ${server}.`,
   setupRunning: (server: string) => `Setup is running on ${server}. Try again when it ends.`,

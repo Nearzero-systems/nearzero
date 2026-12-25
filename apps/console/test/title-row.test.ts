@@ -131,7 +131,7 @@ describe("white switchers (spec 21.15)", () => {
     ).toContain("color: var(--nz-switch-text);");
   });
 
-  test("a chosen part's count reads on the white fill, links included; underline tabs keep theirs", () => {
+  test("a chosen part's count reads on the white fill, links included", () => {
     // Analytics' views are links (aria-current), not buttons (aria-selected).
     const segmented = between(
       components,
@@ -140,9 +140,8 @@ describe("white switchers (spec 21.15)", () => {
     );
     expect(segmented).toContain("background: var(--nz-switch-count-fill);");
     expect(segmented).toContain("color: var(--nz-switch-count-text);");
-    // Underline tabs have no fill, so the chosen count keeps its grey box and grey text.
     expect(components.replace(/\s+/g, " ")).toContain(
-      '.nz-tabs:not(.nz-tabs--underline) .nz-tab:is([aria-selected="true"], [aria-current="page"]) .nz-count { color: var(--nz-switch-count-text); }',
+      '.nz-tabs .nz-tab:is([aria-selected="true"], [aria-current="page"]) .nz-count { color: var(--nz-switch-count-text); }',
     );
     expect(components).not.toMatch(
       /\n {2}\.nz-tab:is\(\[aria-selected="true"\], \[aria-current="page"\]\) \.nz-count/,
@@ -152,7 +151,7 @@ describe("white switchers (spec 21.15)", () => {
   test("while the white highlight slides, labels stay readable and Compose's text tabs have none", () => {
     const gliding = between(
       motion,
-      ':root[data-tone="dark"] .nz-tabs[data-gliding]:not(.nz-tabs--underline) > .nz-tab {',
+      ':root[data-tone="dark"] .nz-tabs[data-gliding] > .nz-tab {',
       "}",
     );
     expect(gliding).toContain("mix-blend-mode: difference;");

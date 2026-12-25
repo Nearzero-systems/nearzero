@@ -14,6 +14,7 @@ import Icon from "../../../../../../components/ui/Icon.astro";
 import Menu from "../../../../../../components/ui/Menu.astro";
 import MenuItem from "../../../../../../components/ui/MenuItem.astro";
 import PageHead from "../../../../../../components/ui/PageHead.astro";
+import ServiceLogo from "../../../../../../components/ui/ServiceLogo.astro";
 import VariablesPanel from "../../../../../../components/variables/VariablesPanel.astro";
 import ProjectLayout from "../../../../../../layouts/ProjectLayout.astro";
 import type { EnvironmentVariablesView, ServiceView } from "../../../../../../lib/data/index.ts";
@@ -26,7 +27,6 @@ import {
   isRoutable,
   onCanvas,
   serverChoices,
-  serviceIcon,
 } from "../../../../../../lib/projects.ts";
 import {
   dashboardPath,
@@ -262,7 +262,7 @@ const envVar = ["$", "{{environment.NAME}}"].join("");
                         class="nz-row-link flex min-w-0 items-center gap-2"
                         href={servicePath(slug, project.id, environment.id, service.id, "variables")}
                       >
-                        <span class="nz-node-icon"><Icon name={serviceIcon(service.kind)} /></span>
+                        <span class="nz-node-icon"><ServiceLogo kind={service.kind} /></span>
                         <span class="nz-truncate font-medium">{service.name}</span>
                       </a>
                       <span class="nz-dim">{variableCount(service.count)}</span>

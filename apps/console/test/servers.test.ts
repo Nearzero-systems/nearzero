@@ -31,6 +31,7 @@ import {
   serverCardModel,
   setUpChanged,
 } from "../src/lib/servers.ts";
+import { calendarTime } from "../src/lib/time.ts";
 
 /**
  * What the console says about a server (spec 09 9.1, 32.1, 32.2): one status badge and its
@@ -97,6 +98,7 @@ describe("a server's status, in one set of words (spec 32.1)", () => {
   test("a server that needs setup opens on Setup; any other on Overview", () => {
     expect(SERVER_DIALOG_TABS.map((tab) => tab.label)).toEqual([
       "Overview",
+      "Monitoring",
       "Checks",
       "Security",
       "DNS",
@@ -253,7 +255,7 @@ describe("the dialog's Overview, in titled groups (spec 32.1)", () => {
     ]);
     expect(groups[0]?.fields[4]).toMatchObject({ copy: true, code: true, wide: true });
     expect(groups[1]?.fields.map((field) => [field.label, field.value])).toEqual([
-      ["Setup finished", new Date("2026-11-29T10:00:00.000Z").toLocaleString()],
+      ["Setup finished", calendarTime(new Date("2026-11-29T10:00:00.000Z"))],
       ["Runner", "Connected"],
       ["Runner version", VERSION],
     ]);
@@ -276,7 +278,7 @@ describe("the dialog's Overview, in titled groups (spec 32.1)", () => {
       wide: true,
     });
     expect(fresh[1]?.fields.map((field) => field.value)).toEqual(["—", "Never connected", "—"]);
-    expect(fresh[2]?.fields[0]?.value).toBe("No description.");
+    expect(fresh[2]?.fields[0]?.value).toBe("");
     expect(
       runnerWords({ state: "offline", version: VERSION, message: null, updateNeeded: false }),
     ).toEqual({ state: "Not connected", version: VERSION });

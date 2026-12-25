@@ -24,6 +24,7 @@ import { cleanupDidWords, cleanupNoteWords, cleanupResult } from "../lib/docker-
 import { plainLog } from "../lib/log-text.ts";
 import {
   dnsCardError,
+  exactly,
   isRestarting,
   noticeForRun,
   noticeForView,
@@ -32,8 +33,9 @@ import {
   type SetupNotice,
   serverBadge,
   setUpChanged,
-  when,
+  whenInline,
 } from "../lib/servers.ts";
+import { pastTime } from "../lib/time.ts";
 import { asApiError, callApi } from "./api.ts";
 import { loadServerAddresses } from "./app-address.ts";
 import { confirmedContainerIds, loadCleanupContainers } from "./cleanup-containers.ts";
@@ -41,6 +43,7 @@ import { openDialog } from "./dialogs.ts";
 import { logLineElement } from "./log-lines.ts";
 import {
   loadUpdates,
+  onInstallSubmit,
   onUpdatesChange,
   onUpdatesClick,
   renderUpdates,
@@ -134,6 +137,14 @@ function show(element: HTMLElement | null, visible: boolean): void {
   if (element) element.hidden = !visible;
 }
 
+/** "Checked 5 minutes ago", with the exact time on hover. */
+function checkedAt(root: HTMLElement, selector: string, iso: string | null): void {
+  const element = q(root, selector);
+  if (!element) return;
+  element.textContent = iso ? `Checked ${pastTime(new Date(iso))}` : "";
+  element.title = exactly(iso);
+}
+
 function pill(element: HTMLElement | null, status: PillStatus, label: string): void {
   if (!element) return;
   element.dataset.status = status;
@@ -179,7 +190,7 @@ export function selectTab(root: HTMLElement, id: ServerDialogTab): void {
 function field(
   label: string,
   value: string,
-  options: { code?: boolean; copy?: boolean; wide?: boolean },
+  options: { code?: boolean; copy?: boolean; wide?: boolean; hint?: string },
 ) {
   const row = document.createElement("div");
   if (options.wide) row.className = "nz-details-wide";
@@ -189,6 +200,7 @@ function field(
   const span = document.createElement(options.code ? "code" : "span");
   if (options.code) span.className = "nz-code";
   span.textContent = value;
+  if (options.hint) span.title = options.hint;
   detail.append(span);
   if (options.copy && value && value !== "—") {
     const button = document.createElement("button");
@@ -212,7 +224,9 @@ function renderServer(root: HTMLElement, server: ServerView): void {
   root.dataset.readiness = server.readiness;
   for (const group of overviewGroups(server)) {
     if (group.id === "description") {
-      text(root, "[data-sd-description]", group.fields[0]?.value ?? "");
+      const words = group.fields[0]?.value ?? "";
+      text(root, "[data-sd-description]", words);
+      show(q(root, "[data-sd-description-group]"), words !== "");
       continue;
     }
     q(root, `[data-sd-fields="${group.id}"]`)?.replaceChildren(
@@ -286,7 +300,7 @@ function renderValidation(root: HTMLElement, found: ValidationView | null): void
     if (view) verdict.dataset.ok = String(view.ok);
     else delete verdict.dataset.ok;
   }
-  text(root, "[data-validation-checked]", view ? `Checked ${when(view.checkedAt)}` : "");
+  checkedAt(root, "[data-validation-checked]", view?.checkedAt ?? null);
   q(root, "[data-validation-checks]")?.replaceChildren(
     ...(view?.checks ?? []).map((check) => {
       const item = document.createElement("div");
@@ -346,7 +360,7 @@ async function loadValidation(root: HTMLElement, serverId: string): Promise<void
 // ---- Security (spec 9.4)
 
 function renderAudit(root: HTMLElement, view: AuditView | null): void {
-  text(root, "[data-audit-checked]", view ? `Checked ${when(view.checkedAt)}` : "");
+  checkedAt(root, "[data-audit-checked]", view?.checkedAt ?? null);
   const list = q(root, "[data-audit-items]");
   if (!list) return;
   if (view?.error) {
@@ -376,7 +390,9 @@ function renderAudit(root: HTMLElement, view: AuditView | null): void {
       title.append(strong, value);
       const advice = document.createElement("p");
       advice.className = "nz-small nz-dim";
-      advice.textContent = entry.recommendation;
+      // "Nothing to do." is what its Good badge says already.
+      advice.textContent = entry.recommendation.replace(/^Nothing to do\.\s*/, "");
+      advice.hidden = !advice.textContent;
       const badge = document.createElement("span");
       badge.className = "nz-pill";
       pill(
@@ -401,9 +417,9 @@ function renderCleanup(root: HTMLElement, view: DockerCleanupView | null): void 
   let words = "";
   if (view?.last?.error) words = `Last cleanup failed: ${view.last.error}`;
   else if (view?.last)
-    words = `Last cleanup ${when(view.last.at)} ${cleanupDidWords(view.last)}.${cleanupNoteWords(view.last)}`;
+    words = `Last cleanup ${pastTime(new Date(view.last.at))} ${cleanupDidWords(view.last)}.${cleanupNoteWords(view.last)}`;
   if (view?.enabled && view.nextRunAt) {
-    words = `${words}${words ? " " : ""}Next: ${when(view.nextRunAt)} (${view.timeZone} on the server).`;
+    words = `${words}${words ? " " : ""}Next: ${whenInline(view.nextRunAt)} (${view.timeZone} on the server).`;
   }
   text(root, "[data-cleanup-last]", words);
   root.dataset.cleanupLoaded = view ? "true" : "false";
@@ -545,7 +561,11 @@ function renderSteps(root: HTMLElement, run: SetupRunView | null): void {
   list.replaceChildren(
     ...Array.from({ length: SETUP_STEP_COUNT }, (_, index) => {
       const step = steps[index];
-      const state = step?.state ?? "waiting";
+      // A run that ended while a step ran (it stopped reporting) stopped at that step.
+      const state =
+        step?.state === "running" && run?.state !== "running"
+          ? "failed"
+          : (step?.state ?? "waiting");
       const item = document.createElement("li");
       item.className = "nz-setup-step";
       item.dataset.state = state;
@@ -612,6 +632,7 @@ function renderRun(root: HTMLElement, run: SetupRunView | null): void {
       ? SETUP_MESSAGES.joinedWithoutSetup
       : SETUP_MESSAGES.neverRun);
   text(root, "[data-setup-state]", stateLine);
+  show(q(root, "[data-setup-live]"), run?.state === "running");
   renderSteps(root, run);
   const box = q(root, "[data-setup-failure]");
   show(box, Boolean(failure));
@@ -821,6 +842,7 @@ function reset(root: HTMLElement, server: ServerView | null): void {
   pill(q(root, "[data-sd-badge]"), status?.tone ?? "idle", status?.label ?? "");
   for (const group of root.querySelectorAll("[data-sd-fields]")) group.replaceChildren();
   text(root, "[data-sd-description]", "");
+  show(q(root, "[data-sd-description-group]"), false);
   show(q(root, "[data-details-forget-key]"), false);
   show(q(root, "[data-sd-update-runner]"), false);
   show(q(root, "[data-sd-runner-update]"), false);
@@ -850,6 +872,7 @@ function reset(root: HTMLElement, server: ServerView | null): void {
     show(q(root, selector), false);
   }
   text(root, "[data-setup-state]", "");
+  show(q(root, "[data-setup-live]"), false);
   renderSteps(root, null);
   resetLog(root);
   if (server) renderServer(root, server);
@@ -1223,6 +1246,13 @@ export function initServerDialog(): void {
     }
   });
   document.addEventListener("change", onChange);
+  document.addEventListener("submit", (event) => {
+    const form = event.target as HTMLFormElement | null;
+    const root = dialog();
+    if (!root || !form?.matches("[data-server-update-form]")) return;
+    event.preventDefault();
+    void onInstallSubmit(form, root, updatesContext);
+  });
 
   // Leaving the page with the dialog open (Open Domains) removes it without a close event.
   document.addEventListener("astro:after-swap", () => {

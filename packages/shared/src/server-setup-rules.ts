@@ -44,7 +44,7 @@ export const SETUP_STOPPED_REPORTING_MS = 10 * 60_000;
 export const SETUP_MESSAGES = {
   title: "Server setup",
   description: "Nearzero installs Docker, the router, build tools and monitoring.",
-  logsHeading: "Setup logs · live",
+  logsHeading: "Setup logs",
   alreadyRunning: "Setup is already running…",
   stalledRetrying: "Previous setup looks stalled. Retrying…",
   starting: "Starting setup…",

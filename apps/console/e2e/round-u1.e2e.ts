@@ -349,6 +349,7 @@ describe("spec 32.1: the server dialog", () => {
     const tabs = dialog().getByRole("tab");
     expect(await tabs.allTextContents()).toEqual([
       "Overview",
+      "Monitoring",
       "Checks",
       "Security",
       "DNS",
@@ -378,9 +379,10 @@ describe("spec 32.1: the server dialog", () => {
     expect(await selectedTab()).toBe("Overview");
     expect(await shownPanels()).toEqual(["nz-sd-panel-overview"]);
     await page.keyboard.press("ArrowRight");
+    expect(await selectedTab()).toBe("Monitoring");
+    await page.keyboard.press("ArrowRight");
     expect(await selectedTab()).toBe("Checks");
-    await page.keyboard.press("ArrowLeft");
-    await page.keyboard.press("ArrowLeft");
+    for (let back = 0; back < 3; back += 1) await page.keyboard.press("ArrowLeft");
     expect(await focusedTab()).toBe("Setup");
     expect(await shownPanels()).toEqual(["nz-sd-panel-setup"]);
     await page.keyboard.press("Home");
@@ -390,7 +392,7 @@ describe("spec 32.1: the server dialog", () => {
     // Only the chosen tab is in the tab order; Tab moves on into its panel.
     expect(
       await tabs.evaluateAll((all) => all.map((tab) => (tab as HTMLElement).tabIndex)),
-    ).toEqual([-1, -1, -1, -1, 0]);
+    ).toEqual([-1, -1, -1, -1, -1, 0]);
     await page.keyboard.press("Tab");
     expect(await page.evaluate(() => document.activeElement?.closest("[role=tabpanel]")?.id)).toBe(
       "nz-sd-panel-setup",
@@ -454,7 +456,6 @@ describe("spec 32.1: the server dialog", () => {
       "Description",
       "App addresses",
       "Maintenance",
-      "Monitoring",
     ]);
     const status = await overview.locator('[data-sd-fields="status"]').textContent();
     expect(status).toContain("Runner");
@@ -1147,7 +1148,7 @@ describe("spec 32.1, 32.2, 32.3 and 32.9 at 375px in Light, Dark and Dusk", () =
         expect(box).toEqual({ x: 0, y: 0, width: 375, height: 812 });
         const strip = sheet.locator("[data-sd-tabs]");
         expect(await strip.evaluate((element) => getComputedStyle(element).overflowX)).toBe("auto");
-        for (const tab of ["Overview", "Checks", "Security", "DNS", "Setup"]) {
+        for (const tab of ["Overview", "Monitoring", "Checks", "Security", "DNS", "Setup"]) {
           await sheet.getByRole("tab", { name: tab }).click();
           await target.waitForTimeout(tab === "Checks" ? 400 : 150);
           found.push(
@@ -1265,7 +1266,7 @@ describe("spec 32.1, 32.2, 32.3 and 32.9 at 375px in Light, Dark and Dusk", () =
       await openFromMenu("nolimit", "View");
       await dialog().locator("[data-sd-badge]", { hasText: "Ready" }).waitFor();
       await page.waitForTimeout(400);
-      for (const tab of ["Overview", "Checks", "Security", "DNS", "Setup"]) {
+      for (const tab of ["Overview", "Monitoring", "Checks", "Security", "DNS", "Setup"]) {
         await dialog().getByRole("tab", { name: tab }).click();
         await page.waitForTimeout(tab === "Checks" ? 600 : 250);
         await page.screenshot({

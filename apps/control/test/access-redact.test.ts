@@ -10,15 +10,15 @@ import {
 
 describe("nameRedactor", () => {
   test("replaces each name where it stands as a whole word, and nothing else", () => {
-    const redact = nameRedactor(["web", "Superblocks"]);
-    expect(redact("Deploying api in Shop / development on Superblocks, started by manual.")).toBe(
-      "Deploying api in Shop / development on another server, started by manual.",
+    const redact = nameRedactor(["web", "Harbor"]);
+    expect(redact("Deploying api in Shop / development on Harbor, started by hand.")).toBe(
+      "Deploying api in Shop / development on another server, started by hand.",
     );
     expect(redact('The runner on "web" isn\'t connected; webpack and web-1 stay.')).toBe(
       'The runner on "another server" isn\'t connected; webpack and another server-1 stay.',
     );
     // One label of a longer dotted name, an address the reader was given, isn't touched.
-    expect(redact("superblocks.apps.example.com")).toBe("superblocks.apps.example.com");
+    expect(redact("harbor.apps.example.com")).toBe("harbor.apps.example.com");
   });
 
   test("names with symbols, the longest first, and no names at all", () => {
@@ -27,17 +27,17 @@ describe("nameRedactor", () => {
       "another server and another server and another server",
     );
     const none = nameRedactor([]);
-    expect(none("Superblocks")).toBe("Superblocks");
+    expect(none("Harbor")).toBe("Harbor");
   });
 
   test("redactDeep reaches every string in a value, and leaves the rest", () => {
     const at = new Date(0);
     const value = {
-      message: "on Nolimit",
-      list: ["Nolimit", 3, null],
-      nested: { at, ok: true, text: "Nolimit's runner" },
+      message: "on Meadow",
+      list: ["Meadow", 3, null],
+      nested: { at, ok: true, text: "Meadow's runner" },
     };
-    expect(redactDeep(value, nameRedactor(["Nolimit"]))).toEqual({
+    expect(redactDeep(value, nameRedactor(["Meadow"]))).toEqual({
       message: "on another server",
       list: ["another server", 3, null],
       nested: { at, ok: true, text: "another server's runner" },

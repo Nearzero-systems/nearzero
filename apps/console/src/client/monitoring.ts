@@ -72,6 +72,11 @@ function meter(root: ParentNode, name: string, percent: number): void {
   }
 }
 
+/** "1 core", "4 cores". */
+function count(number: number, unit: string): string {
+  return `${number} ${unit}${number === 1 ? "" : "s"}`;
+}
+
 function system(root: ParentNode, info: SystemInfo | null): void {
   const list = q<HTMLElement>(root, "[data-monitoring-system]");
   if (!list) return;
@@ -84,10 +89,14 @@ function system(root: ParentNode, info: SystemInfo | null): void {
         [
           "Cores",
           info.cpuCores
-            ? `${info.cpuCores} cores, ${info.cpuThreads ?? info.cpuCores} threads`
+            ? `${count(info.cpuCores, "core")}, ${count(info.cpuThreads ?? info.cpuCores, "thread")}`
             : "—",
         ],
-        ["Clock", info.cpuMhz ? `${(info.cpuMhz / 1000).toFixed(2)} GHz` : "—"],
+        // Many ARM and virtual servers don't report a clock speed.
+        [
+          "Clock",
+          info.cpuMhz && info.cpuMhz >= 10 ? `${(info.cpuMhz / 1000).toFixed(2)} GHz` : "—",
+        ],
         ["Docker", info.dockerVersion || "—"],
       ]
     : [["Status", "Not reported yet"]];

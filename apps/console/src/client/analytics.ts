@@ -244,7 +244,7 @@ function download(): void {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-/** "Last refreshed 13:42", then how long ago, in the browser's clock (spec 32.33). */
+/** "Last refreshed 1:42 PM", then how long ago, in the browser's clock (spec 32.33). */
 function showRefreshed(): void {
   for (const slot of document.querySelectorAll<HTMLElement>("[data-analytics-refreshed]")) {
     const at = new Date(slot.dataset.analyticsRefreshed ?? "");
@@ -299,7 +299,7 @@ function localize(): void {
   )) {
     label.textContent = rangeButtonText("custom", label.dataset.from, label.dataset.to);
   }
-  // "Busiest at 17:00" on the Requests card, in the browser's zone.
+  // "Busiest at 5:00 PM" on the Requests card, in the browser's zone.
   for (const slot of document.querySelectorAll<HTMLElement>("[data-busiest]")) {
     const start = Number(slot.dataset.busiest);
     if (!Number.isFinite(start)) continue;

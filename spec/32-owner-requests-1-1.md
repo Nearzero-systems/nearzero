@@ -5,7 +5,8 @@ The owner tested 1.0.0-dev on real servers and asked for the changes below. Each
 ## 32.1 Server details dialog
 
 - **Header and tabs.** The dialog opens with a clear header: the server's name, its address and user, and one status badge (Ready, Setting up, Setup needed, Failed, Not reporting). Below the header are tabs:
-  - **Overview:** address, port, user, SSH key, host key fingerprint with copy, setup finished, runner and its version, description, and the app address card (32.3).
+  - **Overview:** address, port, user, SSH key, host key fingerprint with copy, setup finished, runner and its version, the description when there is one, and the app address card (32.3).
+  - **Monitoring:** the server's CPU, memory and disk over time, and its alerts (14.2).
   - **Checks:** the validation list and "Check again".
   - **Security:** the security audit and "Run audit".
   - **DNS:** the server's hostname record, in the plain form of 32.3.
@@ -13,10 +14,11 @@ The owner tested 1.0.0-dev on real servers and asked for the changes below. Each
 - **Tab behavior.** Tabs switch without leaving the dialog, and the arrow keys move between them. The chosen tab stays chosen while the dialog is open. A server that needs setup opens on Setup, and any other opens on Overview.
 - **Grouped content.** Fields sit in titled groups rather than one long run of labels.
 - **Bug, fixed:** once setup finishes, the dialog, the Servers list and every other place that shows the server say Ready, with no reload. The owner saw "Setup needed" after closing the dialog of a server whose setup had finished.
-- **Phones.** At phone width the dialog is a full-height sheet. The tabs scroll sideways, fields stack in one column, the checks grid is one column, and nothing scrolls sideways or is clipped.
+- **Phones.** At phone width the dialog is a full-height sheet. The six tabs sit closer together so all of them fit, down to 360px (2026-12-25), fields stack in one column, the checks grid is one column, and nothing scrolls sideways or is clipped.
 
 ## 32.2 Servers page on phones
 
+- At every width a card shows the server's name, address, status and the number of services. The whole card opens the server's window; its other actions sit in one menu.
 - At 375px wide:
   - each server is a card that shows its name, address, status and the number of services;
   - its actions sit in one menu;
@@ -812,7 +814,7 @@ The owner asked to see which service each request went to (in place of the Durat
   - The API takes `service=<id>` or `service=none`. Anything else is a 400: "That isn't a service the filter knows. Pick one from the list."
 - **Refresh and Last refreshed.**
   - Refresh reads the log again in place, keeping the filters, page and scroll position. Since 35.3 (2026-12-14) it is an icon-only button named "Refresh", with "Last refreshed …" as its description and hover text.
-  - Beside it, "Last refreshed 13:42:27", in the browser's clock, from the time the control plane read the log. After a minute it adds "· 3 min ago" (then hours), updated every 15 seconds.
+  - Beside it, "Last refreshed 1:42 PM", in the browser's clock, from the time the control plane read the log. After a minute it adds "· 3 min ago" (then hours), updated every 15 seconds.
   - On phones they wrap under the title.
 
 **Acceptance (32.33)**

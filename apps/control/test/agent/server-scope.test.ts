@@ -295,7 +295,7 @@ describe("the Agent's log reading never names an unseen server (32.11)", () => {
     const sent = await send(member, "why did cache fail?");
     await waitClosed(a.db, sent.turn.id);
     const result = toolResults();
-    expect(result).toContain("on another server, started by manual.");
+    expect(result).toContain("on another server, started by hand.");
     expect(result).toContain("Docker Compose 2.29 on another server.");
     expect(result).not.toContain(HIDDEN);
     const shown = JSON.stringify(await savedEvents(a.db, sent.turn.id));
@@ -309,7 +309,7 @@ describe("the Agent's log reading never names an unseen server (32.11)", () => {
     );
     const own = await send(owner, "why did cache fail?");
     await waitClosed(a.db, own.turn.id);
-    expect(toolResults()).toContain(`on ${HIDDEN}, started by manual.`);
+    expect(toolResults()).toContain(`on ${HIDDEN}, started by hand.`);
   });
 });
 

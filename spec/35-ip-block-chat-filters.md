@@ -79,8 +79,8 @@ These change the look in 19.4 and 21.10 for the chat only. The rest of the conso
 
 The owner found the filters wrapping over three lines at a 1000px window and asked for one line: the time and dates under one dropdown with a custom choice, Refresh as an icon, the rest under a Filters dropdown, and a way to clear the filters.
 
-- **Title row:** "Analytics" with "Recording requests" (or "Request logging is off") on the left; on the right "Last refreshed 13:42:27" in small grey text (32.33), Refresh and Settings.
-  - Refresh is an outlined icon-only button with the refresh arrow. Its name is "Refresh"; "Last refreshed …" is its description and its hover text ("Refresh", then "Last refreshed 13:42:27 · 3 min ago" on a second line), kept current with the text. The arrow turns while the page is read again.
+- **Title row:** "Analytics" with "Recording requests" (or "Request logging is off") on the left; on the right "Last refreshed 1:42 PM" in small grey text (32.33), Refresh and Settings.
+  - Refresh is an outlined icon-only button with the refresh arrow. Its name is "Refresh"; "Last refreshed …" is its description and its hover text ("Refresh", then "Last refreshed 1:42 PM · 3 min ago" on a second line), kept current with the text. The arrow turns while the page is read again.
 - **One line under it**, left to right; it never wraps from 640px up:
   - **The host or path search** ("Filter by host or path…"), taking the room left. Enter applies it (`q`).
   - **The time button**, saying the range: "Last 24 hours", "Last 3 days", "Last 7 days" or "Last 30 days", or a custom range's days in the browser's time zone, "13 Dec – 14 Dec" ("13 Dec" for one day; with the years when a day isn't in this year). Its panel:

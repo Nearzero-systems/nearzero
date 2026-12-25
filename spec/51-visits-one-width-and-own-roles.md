@@ -27,6 +27,7 @@ Under 640px each visit is two lines: the status, method, path and time, then the
 ## 51.5 Fewer lines
 
 - At most one level of boxes on a page: a card inside a card, a table inside a card and a section inside a card have no edge of their own.
+- A list inside a card has hairlines between its rows and no box of its own.
 - Two lines never touch or run side by side: a card's header and the list under it share one.
 - Labels over a value are in the interface font as they are written. No label is in spaced capitals.
 - The handle that folds the menu (50.19) has rounder corners, 9px.

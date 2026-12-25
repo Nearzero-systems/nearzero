@@ -115,10 +115,29 @@ async function securityTab(page: Page): Promise<ReturnType<Page["locator"]>> {
   return dialog;
 }
 
+/** The lines that say where the server stands, as "title" or "title: detail". */
 async function lines(dialog: ReturnType<Page["locator"]>): Promise<string[]> {
-  return (await dialog.locator("[data-updates-lines] p").allTextContents()).map((line) =>
-    line.trim(),
+  return dialog.locator("[data-updates-states] > *").evaluateAll((rows) =>
+    rows.map((row) =>
+      ["[data-state-title]", "[data-state-detail]:not([hidden])"]
+        .map((part) => row.querySelector(part)?.textContent?.trim() ?? "")
+        .filter(Boolean)
+        .join(": "),
+    ),
   );
+}
+
+/** One of those lines, by its title. */
+function state(dialog: ReturnType<Page["locator"]>, title: string) {
+  return dialog.locator("[data-updates-states] > *", {
+    has: dialog.page().locator("[data-state-title]", { hasText: title }),
+  });
+}
+
+/** What a labelled row under them says, or null while it isn't shown. */
+async function fact(dialog: ReturnType<Page["locator"]>, name: string): Promise<string | null> {
+  const row = dialog.locator(`[data-updates-${name}]`);
+  return (await row.isVisible()) ? ((await row.textContent())?.trim() ?? "") : null;
 }
 
 /** Nothing wider than the screen. */
@@ -190,16 +209,11 @@ describe("a server's security updates (spec 46.3)", () => {
     try {
       await serversPage(page);
       const dialog = await securityTab(page);
-      await dialog
-        .locator("[data-updates-lines] p", { hasText: SECURITY_UPDATES_TEXT.waiting(2) })
-        .waitFor();
+      await state(dialog, SECURITY_UPDATES_TEXT.waiting(2)).waitFor();
       expect(box.modes[0]).toBe("enable");
-      expect(await lines(dialog)).toEqual([
-        SECURITY_UPDATES_TEXT.waiting(2),
-        "libc6, openssl",
-        SECURITY_UPDATES_TEXT.others(1),
-        expect.stringMatching(/^Updates last installed /),
-      ]);
+      expect(await lines(dialog)).toEqual([`${SECURITY_UPDATES_TEXT.waiting(2)}: libc6, openssl`]);
+      expect(await fact(dialog, "others")).toBe(SECURITY_UPDATES_TEXT.othersCount(1));
+      expect(await fact(dialog, "installed")).toMatch(/ago$|^\w{3} \d+/);
       expect(await dialog.locator("[data-updates-switch]").isChecked()).toBe(true);
       expect(await dialog.locator("[data-updates-switch]").isDisabled()).toBe(false);
       expect(
@@ -208,7 +222,7 @@ describe("a server's security updates (spec 46.3)", () => {
         )?.trim(),
       ).toBe(SECURITY_UPDATES_TEXT.description(SYSTEM));
       expect((await dialog.locator("[data-updates-checked]").textContent())?.trim()).toMatch(
-        /^Checked (just now|1 minute ago)$/,
+        /^(just now|1 minute ago)$/i,
       );
       await expect(dialog.locator("[data-updates-open]").isVisible()).resolves.toBe(true);
       await page.screenshot({ path: `${SHOTS}/waiting-dark-1440.png` });
@@ -227,9 +241,10 @@ describe("a server's security updates (spec 46.3)", () => {
       ).resolves.toBe(true);
       const dialog = await securityTab(page);
       await dialog.locator("[data-updates-open]").click();
-      const confirm = dialog.locator("[data-updates-confirm]");
+      // It asks in a dialog over the server's own, as Restart does.
+      const confirm = page.locator("#nz-server-update");
       await confirm.waitFor({ state: "visible" });
-      expect((await confirm.locator("[data-updates-confirm-heading]").textContent())?.trim()).toBe(
+      expect((await confirm.locator(".nz-dialog-title").textContent())?.trim()).toBe(
         SECURITY_UPDATES_TEXT.confirm(2, "web-1"),
       );
       await confirm.locator("[data-updates-go]").waitFor({ state: "visible" });
@@ -239,8 +254,9 @@ describe("a server's security updates (spec 46.3)", () => {
       expect(go?.height ?? 0).toBeGreaterThan(0);
       await page.screenshot({ path: `${SHOTS}/confirm-light-1440.png` });
       // Cancel goes back; nothing ran.
-      await confirm.locator("[data-updates-cancel]").click();
+      await confirm.getByRole("button", { name: "Cancel" }).click();
       await confirm.waitFor({ state: "hidden" });
+      expect(await dialog.isVisible()).toBe(true);
       expect(box.modes.includes("update")).toBe(false);
 
       await dialog.locator("[data-updates-open]").click();
@@ -251,18 +267,14 @@ describe("a server's security updates (spec 46.3)", () => {
         })
         .first()
         .waitFor();
-      await dialog
-        .locator("[data-updates-restart-line]", { hasText: SECURITY_UPDATES_TEXT.restartNeeded })
-        .waitFor();
-      expect(await lines(dialog)).toEqual([
-        SECURITY_UPDATES_TEXT.upToDate,
-        SECURITY_UPDATES_TEXT.others(1),
-        expect.stringMatching(/^Updates last installed /),
-      ]);
+      await confirm.waitFor({ state: "hidden" });
+      await state(dialog, SECURITY_UPDATES_TEXT.restartNeeded).waitFor();
+      expect(await lines(dialog)).toEqual([SECURITY_UPDATES_TEXT.restartNeeded]);
+      expect(await fact(dialog, "others")).toBe(SECURITY_UPDATES_TEXT.othersCount(1));
       // The restart has its button beside it (46.7).
       await dialog.locator("[data-updates-restart-open]").waitFor({ state: "visible" });
       // Nothing left to install: no Update now. The output is there to read.
-      await expect(dialog.locator("[data-updates-open]").isHidden()).resolves.toBe(true);
+      expect(await dialog.locator("[data-updates-open]:visible").count()).toBe(0);
       const output = dialog.locator("[data-updates-output]");
       await output.locator("summary").click();
       expect(await output.locator("[data-updates-log]").textContent()).toContain("Unpacking libc6");
@@ -293,19 +305,42 @@ describe("a server's security updates (spec 46.3)", () => {
       await serversPage(page);
       const dialog = await securityTab(page);
       const before = box.modes.length;
-      await dialog.locator("[data-updates-check]").click();
+      await dialog.locator("[data-updates-check-now]").click();
       const deadline = Date.now() + 30_000;
       while (box.modes.length === before) {
         if (Date.now() > deadline) throw new Error("Check now never ran a check.");
         await Bun.sleep(200);
       }
-      await dialog.locator("[data-updates-check]:not([disabled])").waitFor();
+      await dialog.locator("[data-updates-check-now]:not([disabled])").waitFor();
       expect(box.modes.at(-1)).toBe("check");
       expect(await restartNotifications()).toBe(1);
     } finally {
       await context.close();
     }
   }, 120_000);
+
+  test("the window closed and opened again at once still loads and follows the server", async () => {
+    const { context, page } = await newPage("light", 1440);
+    try {
+      await serversPage(page);
+      const dialog = await securityTab(page);
+      await state(dialog, SECURITY_UPDATES_TEXT.restartNeeded).waitFor();
+      // A closing window says so a moment after it closed: by then this one is open again.
+      await page.evaluate((id) => {
+        document.querySelector<HTMLDialogElement>("#nz-server-details")?.close();
+        document.dispatchEvent(
+          new CustomEvent("nz:server-details", { detail: { serverId: id }, cancelable: true }),
+        );
+      }, server.id);
+      await page.waitForTimeout(300);
+      expect(await dialog.isVisible()).toBe(true);
+      await dialog.locator('[data-sd-fields="connection"] dt').first().waitFor();
+      await dialog.locator('[data-sd-tab="security"]').click();
+      await state(dialog, SECURITY_UPDATES_TEXT.restartNeeded).waitFor();
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
 
   test("the switch turns automatic installs off, then on again", async () => {
     const { context, page } = await newPage("dark", 1440);
@@ -325,7 +360,7 @@ describe("a server's security updates (spec 46.3)", () => {
         await Bun.sleep(200);
       }
       expect(box.modes.at(-1)).toBe("disable");
-      await dialog.locator("[data-updates-check]:not([disabled])").waitFor();
+      await dialog.locator("[data-updates-check-now]:not([disabled])").waitFor();
       expect(await toggle.isChecked()).toBe(false);
 
       await dialog.locator("label[for='nz-details-updates']").click();
@@ -358,18 +393,21 @@ describe("a server's security updates (spec 46.3)", () => {
       });
       await serversPage(page);
       const dialog = await securityTab(page);
-      const line = dialog.locator("[data-updates-lines] p", {
-        hasText: SECURITY_UPDATES_TEXT.loadFailed("web-1", reason),
-      });
+      const line = state(dialog, SECURITY_UPDATES_TEXT.loadFailed("web-1"));
       await line.waitFor();
+      expect(await lines(dialog)).toEqual([
+        `${SECURITY_UPDATES_TEXT.loadFailed("web-1")}: ${reason}`,
+      ]);
       expect(await dialog.locator("[data-updates-controls]").isHidden()).toBe(true);
-      const again = dialog.locator("[data-updates-check]");
+      const again = line.locator("[data-updates-check]");
       expect((await again.textContent())?.trim()).toBe(SECURITY_UPDATES_TEXT.tryAgain);
       await page.screenshot({ path: `${SHOTS}/unread-light-1440.png` });
       const before = asked;
       await again.click();
       await page.waitForFunction(
-        () => !document.querySelector<HTMLButtonElement>("[data-updates-check]")?.disabled,
+        () =>
+          !document.querySelector<HTMLButtonElement>("[data-updates-states] [data-updates-check]")
+            ?.disabled,
       );
       expect(asked).toBe(before + 1);
       expect(await line.isVisible()).toBe(true);
@@ -377,7 +415,7 @@ describe("a server's security updates (spec 46.3)", () => {
       await again.click();
       await dialog.locator("[data-updates-controls]").waitFor({ state: "visible" });
       expect(await line.count()).toBe(0);
-      expect((await again.textContent())?.trim()).not.toBe(SECURITY_UPDATES_TEXT.tryAgain);
+      expect(await again.count()).toBe(0);
     } finally {
       await context.close();
     }
@@ -455,11 +493,10 @@ describe("restarting a server (spec 46.7)", () => {
       await dialog.locator("[data-updates-restart-open]").click();
       await ask.locator("[data-server-restart-go]").click();
       await ask.waitFor({ state: "hidden" });
-      const words = dialog.locator("[data-updates-restart-line]");
-      await words.filter({ hasText: SERVER_RESTART_TEXT.step("web-1", "waiting") }).waitFor();
+      await state(dialog, SERVER_RESTART_TEXT.step("web-1", "waiting")).waitFor();
       expect(asked).toBe(1);
-      expect(await dialog.locator("[data-updates-restart-open]").isHidden()).toBe(true);
-      expect(await dialog.locator("[data-updates-check]").isDisabled()).toBe(true);
+      expect(await dialog.locator("[data-updates-restart-open]:visible").count()).toBe(0);
+      expect(await dialog.locator("[data-updates-check-now]").isDisabled()).toBe(true);
       expect((await dialog.locator("[data-sd-badge]").textContent())?.trim()).toBe("Restarting");
       expect((await badge(page).textContent())?.trim()).toBe("Restarting");
       await page.screenshot({ path: `${SHOTS}/restarting-tab-dusk-1440.png` });
@@ -468,7 +505,7 @@ describe("restarting a server (spec 46.7)", () => {
       boot += 1;
       box.restart = false;
       await server.restart(2_000);
-      await words.filter({ hasText: SERVER_RESTART_TEXT.step("web-1", "checking") }).waitFor();
+      await state(dialog, SERVER_RESTART_TEXT.step("web-1", "checking")).waitFor();
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "hidden" });
       expect(await card(page).locator("[data-server-restart]").isHidden()).toBe(true);
@@ -492,7 +529,7 @@ describe("restarting a server (spec 46.7)", () => {
     try {
       await serversPage(page);
       const dialog = await securityTab(page);
-      await dialog.locator("[data-updates-check]:not([disabled])").click();
+      await dialog.locator("[data-updates-check-now]:not([disabled])").click();
       await dialog.locator("[data-updates-restart-open]").waitFor({ state: "visible" });
       const reason = SERVER_RESTART_TEXT.work("web-1", "a deploy");
       await page.route("**/api/v1/servers/*/restart", (route) =>

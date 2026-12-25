@@ -665,7 +665,7 @@ describe("domains (spec 10)", () => {
     expect(serviceLine(entry({}))).toBe("shop / production · Nearzero host");
     expect(serviceLine(entry({ service: null }))).toBe("Not connected");
     expect(checkedAtLabel(null)).toBe("Not checked yet");
-    expect(checkedAtLabel("2026-11-25T09:05:00.000Z")).toBe("Checked at 09:05");
+    expect(checkedAtLabel("2026-11-25T09:05:00.000Z")).toBe("Checked at 9:05 AM");
   });
 
   test("the servers' DNS reads at a glance, what needs something first (spec 39)", () => {

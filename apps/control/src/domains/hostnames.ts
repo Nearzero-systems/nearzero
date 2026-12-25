@@ -2171,7 +2171,11 @@ async function waitingRecord(
   return check?.status === "points_here" ? null : record.name;
 }
 
-/** Running apps and Compose services on a target with no hostname, that the person can reach. */
+/**
+ * Running apps and Compose services on a target with no hostname, that the person can reach and
+ * Nearzero can give one by itself. A Compose app whose file opens no port has no service to pick
+ * for it, so it isn't counted here: Add domain asks which service and port (spec 10.3).
+ */
 export async function withoutHostnameOn(
   services: ControlServices,
   actor: WorkspaceActor,
@@ -2198,8 +2202,10 @@ export async function withoutHostnameOn(
       : query.where("s.server_id", "=", targetId);
   const ids = (await query.execute()).map((row) => row.id);
   const loaded = await loadServices(services.db, actor.workspace.id, ids);
-  return [...loaded.values()].filter((service) =>
-    actor.access.can("service.hostnames", serviceAccessTarget(service)),
+  return [...loaded.values()].filter(
+    (service) =>
+      actor.access.can("service.hostnames", serviceAccessTarget(service)) &&
+      (service.kind !== "compose" || composeWebService(service.settings) !== null),
   );
 }
 

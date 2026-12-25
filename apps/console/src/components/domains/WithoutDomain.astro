@@ -1,6 +1,7 @@
 ---
 import type { HostnameList } from "../../lib/data/index.ts";
 import Button from "../ui/Button.astro";
+import Icon from "../ui/Icon.astro";
 
 /** "N services have no domain" under the hostnames (spec 10.4), each with Add domain. */
 interface Props {
@@ -14,7 +15,7 @@ const { without } = Astro.props;
   without.count > 0 && (
     <details class="nz-without-domain" aria-labelledby="nz-without-domain">
       <summary id="nz-without-domain">
-        <span class="nz-disclosure-mark" aria-hidden="true"></span>
+        <Icon name="chevron-right" size={14} />
         {without.message ?? `${without.count} services have no domain`}
       </summary>
       <ul class="nz-without-domain-list">

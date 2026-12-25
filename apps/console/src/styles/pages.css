@@ -345,25 +345,21 @@
     background: color-mix(in srgb, var(--nz-hover) 55%, transparent);
   }
 
-  /* The type tile: the service's kind, in a 32px rounded square (databases keep their tint). */
+  /* The type tile: the service's logo or glyph, in a 32px rounded square. */
   .nz-service-tile {
     position: relative;
     display: grid;
     place-items: center;
     width: 32px;
     height: 32px;
-    border: 1px solid var(--nz-line-strong);
-    border-radius: 8px;
-    background: var(--nz-muted);
+    border: 1px solid var(--nz-line);
+    border-radius: 6px;
+    background: var(--nz-card);
     color: var(--nz-text-dim);
     transition:
       border-color 0.15s ease,
       background-color 0.15s ease,
       border-radius 0.15s ease;
-  }
-
-  .nz-service-tile[data-glyph="database"] {
-    border-color: var(--nz-database-line);
   }
 
   .nz-service-glyph {
@@ -468,7 +464,7 @@
     visibility: hidden;
   }
 
-  [data-selecting] .nz-service-tile {
+  :root [data-selecting] .nz-service-tile.nz-service-tile {
     width: 22px;
     height: 22px;
     justify-self: center;
@@ -540,24 +536,47 @@
     border-radius: 0;
   }
 
+  /* Without a screenshot: the service's logo on the brand's dots. */
   .nz-service-media-type {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
+    display: grid;
+    place-items: center;
     aspect-ratio: 2 / 1;
-    padding: 12px;
-    background: color-mix(in srgb, var(--nz-text) 4%, var(--nz-card));
-    color: var(--nz-text-dim);
-    font-size: 12px;
-    line-height: 16px;
-    text-align: center;
-    overflow-wrap: anywhere;
+    background:
+      radial-gradient(
+        circle,
+        color-mix(in srgb, var(--nz-text) 13%, transparent) 1px,
+        transparent 1px
+      )
+      center / 12px 12px,
+      color-mix(in srgb, var(--nz-text) 3%, var(--nz-card));
   }
 
-  .nz-service-media-type > svg {
-    color: var(--nz-text-faint);
+  .nz-service-media-logo {
+    display: grid;
+    place-items: center;
+    width: 52px;
+    height: 52px;
+    border: 1px solid var(--nz-card-line);
+    border-radius: 6px;
+    background: var(--nz-card);
+    color: var(--nz-text-dim);
+  }
+
+  .nz-service-logo {
+    display: block;
+    object-fit: contain;
+  }
+
+  /* Several logos are dark ink: they stay readable on a light plate in the dark themes. */
+  :root[data-tone="dark"] :is(.nz-service-tile, .nz-service-media-logo):has(> .nz-service-logo) {
+    border-color: transparent;
+    background: #e9eaee;
+  }
+
+  :root[data-tone="dark"] .nz-type-option .nz-service-logo {
+    padding: 1px;
+    border-radius: 3px;
+    background: #e9eaee;
   }
 
   /* One grid for the whole card (spec 50.14): a 32px column for the tile and the icons, then
@@ -582,8 +601,7 @@
     gap: 0;
   }
 
-  .nz-service-card .nz-service-name,
-  .nz-service-card .nz-service-kind {
+  .nz-service-card .nz-service-name {
     overflow-wrap: anywhere;
     white-space: normal;
   }
@@ -704,10 +722,6 @@
     margin-top: 2px;
   }
 
-  .nz-service-deploy-title--running {
-    align-items: center;
-  }
-
   /* Visit opens the app; it sits above the card's own link, at the end of the source's row. */
   .nz-service-visit {
     position: relative;
@@ -788,12 +802,6 @@
     /* A card's type picture says no more than its tile; phones skip it. */
     .nz-service-media:has(> .nz-service-media-type) {
       display: none;
-    }
-
-    /* The type line and the service's own name in full: it wraps at a hyphen, never cut. */
-    .nz-service-kind {
-      white-space: normal;
-      overflow-wrap: break-word;
     }
 
     /* The count has its own line, so the buttons always fit under it. */

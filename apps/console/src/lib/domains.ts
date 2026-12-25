@@ -6,6 +6,7 @@ import type {
   HttpsState,
 } from "./data/operations-types.ts";
 import type { HostnameView } from "./data/types.ts";
+import { clockTime } from "./time.ts";
 
 /**
  * Wording and small rules for the Domains page, a service's Add domain dialog, the app address
@@ -259,14 +260,12 @@ export function chooseHostnameView(
   return parseHostnameView(requested) ?? (counts.custom > 0 ? "custom" : "automatic");
 }
 
-/** "Checked at HH:MM" in the viewer's clock (the page renders UTC; the browser corrects it). */
+/** "Checked at 8:23 PM" in the viewer's clock (the page renders UTC; the browser corrects it). */
 export function checkedAtLabel(iso: string | null): string {
   if (!iso) return "Not checked yet";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "Not checked yet";
-  const hh = String(date.getUTCHours()).padStart(2, "0");
-  const mm = String(date.getUTCMinutes()).padStart(2, "0");
-  return `Checked at ${hh}:${mm}`;
+  return `Checked at ${clockTime(date, "UTC")}`;
 }
 
 /** The Service column's words (spec 10.4). */

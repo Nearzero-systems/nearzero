@@ -1,0 +1,22 @@
+---
+import { SECURITY_UPDATES_TEXT } from "@nearzero/shared/browser";
+import Button from "../ui/Button.astro";
+import Dialog from "../ui/Dialog.astro";
+import FormError from "../ui/FormError.astro";
+
+/**
+ * "Install 3 security updates on <server> now?" (spec 46.3), opened by Update now on the Security
+ * tab: what it touches and how long it takes. client/security-updates.ts names the server, counts
+ * the updates and sends it.
+ */
+---
+
+<Dialog id="nz-server-update" title={SECURITY_UPDATES_TEXT.confirmButton} description={SECURITY_UPDATES_TEXT.confirmBody}>
+  <form class="nz-form" data-scripted data-server-update-form novalidate>
+    <FormError />
+    <div class="nz-dialog-foot">
+      <Button variant="outline" data-dialog-close>Cancel</Button>
+      <Button variant="primary" type="submit" data-updates-go>{SECURITY_UPDATES_TEXT.confirmButton}</Button>
+    </div>
+  </form>
+</Dialog>

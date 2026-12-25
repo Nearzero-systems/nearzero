@@ -107,16 +107,21 @@ function dayKey(date: Date, timeZone: string | undefined): string {
   }).format(date);
 }
 
+/** The clock in a line of text, as calendarTime writes it: "8:23 PM". Log lists use 24 hours. */
+export function clockTime(date: Date, timeZone?: string): string {
+  return new Intl.DateTimeFormat("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone,
+  }).format(date);
+}
+
 /**
  * Calendar times for tables and service pages (spec 21.10): "Today, 8:23 PM",
  * "Yesterday, 8:23 PM", "Nov 24, 8:23 PM", or with the year when it isn't this year.
  */
 export function calendarTime(date: Date, now: Date = new Date(), timeZone?: string): string {
-  const clock = new Intl.DateTimeFormat("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-    timeZone,
-  }).format(date);
+  const clock = clockTime(date, timeZone);
   const day = dayKey(date, timeZone);
   if (day === dayKey(now, timeZone)) return `Today, ${clock}`;
   if (day === dayKey(new Date(now.getTime() - 86_400_000), timeZone)) return `Yesterday, ${clock}`;

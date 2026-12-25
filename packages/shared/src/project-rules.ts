@@ -65,9 +65,9 @@ export const SERVICE_KIND_LABELS: Record<ServiceKind, string> = {
   application: "Application",
   compose: "Compose",
   postgres: "Postgres",
-  mysql: "Mysql",
-  mariadb: "Mariadb",
-  mongodb: "Mongo",
+  mysql: "MySQL",
+  mariadb: "MariaDB",
+  mongodb: "MongoDB",
   redis: "Redis",
   libsql: "LibSQL",
 };

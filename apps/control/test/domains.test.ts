@@ -692,6 +692,41 @@ describe("hostnames at deploy (spec 10.2)", () => {
       .execute();
   });
 
+  test("a Compose app whose file opens no port isn't offered a hostname the button can't give", async () => {
+    const file = (extra: string) => `services:\n  worker:\n    image: busybox\n${extra}`;
+    const stack = async (name: string, composeFile: string) => {
+      const { service } = await app("server", name, "compose");
+      await harness.test.db
+        .updateTable("service")
+        .set({
+          status: "running",
+          settings: JSON.stringify({ source: { type: "raw", composeFile } }),
+        })
+        .where("id", "=", service.id)
+        .execute();
+      return service;
+    };
+    const rowNow = async () => (await owner.post(`/domains/targets/${serverId}/check`)).body.row;
+    const quiet = await stack("reports", file(""));
+    expect(await rowNow()).toMatchObject({ without: 0, action: "check_again" });
+    // It is still listed under "N services have no domain", where Add domain asks for the rest.
+    const list = await owner.get("/domains/hostnames");
+    expect(
+      list.body.withoutDomain.services.some((item: { id: string }) => item.id === quiet.id),
+    ).toBe(true);
+
+    const web = await stack("shop", file('  web:\n    image: nginx\n    expose: ["8080"]\n'));
+    expect(await rowNow()).toMatchObject({ without: 1, actionLabel: "Give it a hostname" });
+    const given = await owner.post(`/domains/targets/${serverId}/give-hostnames`);
+    expect(given.body.given).toHaveLength(1);
+    expect(given.body.problems).toEqual([]);
+    await harness.test.db
+      .updateTable("service")
+      .set({ status: "stopped" })
+      .where("id", "in", [quiet.id, web.id])
+      .execute();
+  });
+
   test("the server's DNS card names the record relative to its zone, with the provider's steps", async () => {
     const card = await owner.get(`/servers/${serverId}/dns-card?fresh=1`);
     expect(card.body.card).toMatchObject({

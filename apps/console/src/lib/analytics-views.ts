@@ -1,5 +1,6 @@
 import { ANALYTICS_RANGE_LABELS } from "@nearzero/shared/browser";
 import type { AnalyticsPageView } from "./data/index.ts";
+import { clockTime } from "./time.ts";
 
 /**
  * What Analytics and a project's Logs work out in the console: the "By project" card (the service
@@ -79,18 +80,14 @@ const DAY_MS = 24 * 3_600_000;
 
 /**
  * When the chart's busiest point was, in this runtime's time zone (the browser redraws it in its
- * own): "Busiest at 17:00" when the chart spans a day or less, "Busiest at Dec 12, 15:00" for a
+ * own): "Busiest at 5:00 PM" when the chart spans a day or less, "Busiest at Dec 12, 3:00 PM" for a
  * longer one, "Busiest on Dec 12" with a point per day or more.
  */
 export function busiestText(start: number, bucketMs: number, spanMs: number): string {
   const date = new Date(start);
   const day = date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
   if (bucketMs >= DAY_MS) return `Busiest on ${day}`;
-  const time = date.toLocaleTimeString("en-US", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  });
+  const time = clockTime(date);
   return spanMs <= DAY_MS + bucketMs ? `Busiest at ${time}` : `Busiest at ${day}, ${time}`;
 }
 

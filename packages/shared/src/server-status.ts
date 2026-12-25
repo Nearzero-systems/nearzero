@@ -68,6 +68,7 @@ export function serverIsSetUp(readiness: string): boolean {
 /** The server dialog's tabs, in order (spec 32.1). */
 export const SERVER_DIALOG_TABS = [
   { id: "overview", label: "Overview" },
+  { id: "monitoring", label: "Monitoring" },
   { id: "checks", label: "Checks" },
   { id: "security", label: "Security" },
   { id: "dns", label: "DNS" },

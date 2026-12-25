@@ -728,6 +728,7 @@ describe("M10 through the console", () => {
     );
     const details = page.locator("#nz-server-details");
     await details.waitFor({ state: "visible" });
+    await details.getByRole("tab", { name: "Monitoring" }).click();
     await details
       .locator('[data-monitoring] [data-metric="cpu"]', { hasText: "%" })
       .waitFor({ timeout: 20_000 });

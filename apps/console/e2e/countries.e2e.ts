@@ -1191,12 +1191,12 @@ describe("Analytics by service (spec 32.33)", () => {
           .locator("[data-analytics-refreshed]")
           .getAttribute("data-analytics-refreshed");
         expect(await page.locator("[data-analytics-refreshed]").textContent(), where).toMatch(
-          /^Last refreshed \d{2}:\d{2}$/,
+          /^Last refreshed \d{1,2}:\d{2} [AP]M$/,
         );
         const refresh = page.locator("[data-analytics-refresh]");
         expect(await refresh.getAttribute("aria-label"), where).toBe("Refresh");
         expect(await refresh.getAttribute("title"), where).toMatch(
-          /^Refresh\nLast refreshed \d{2}:\d{2}$/,
+          /^Refresh\nLast refreshed \d{1,2}:\d{2} [AP]M$/,
         );
         const path = `/paid-${theme}-${width}`;
         host.log += `${routed(path, 0)}\n`;

@@ -657,7 +657,7 @@ describe("deploying goes through one place", () => {
 describe("database type names (spec 21.10 Wording; B3-21)", () => {
   test("every page uses the original's names", () => {
     const kinds = ["postgres", "mysql", "mariadb", "mongodb", "redis", "libsql"] as const;
-    const names = ["Postgres", "Mysql", "Mariadb", "Mongo", "Redis", "LibSQL"];
+    const names = ["Postgres", "MySQL", "MariaDB", "MongoDB", "Redis", "LibSQL"];
     expect(kinds.map((kind) => serviceTypeLabel(kind))).toEqual(names);
     expect(kinds.map((kind) => serviceKindName(kind))).toEqual(names);
   });

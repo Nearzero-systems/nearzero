@@ -953,6 +953,11 @@
     background: var(--nz-hover);
   }
 
+  /* The strip scrolls sideways, so a ring outside the tab would be cut: it sits inside. */
+  .nz-tab:focus-visible {
+    outline-offset: -2px;
+  }
+
   .nz-tab[aria-selected="true"],
   .nz-tab[aria-current="page"] {
     background: var(--nz-switch-fill);
@@ -963,49 +968,9 @@
     color: var(--nz-text-faint);
   }
 
-  /* A chosen tab's count reads on the switch's fill; underline tabs have no fill, so theirs keep
-     the grey box below. */
-  .nz-tabs:not(.nz-tabs--underline)
-    .nz-tab:is([aria-selected="true"], [aria-current="page"])
-    .nz-count {
+  /* A chosen tab's count reads on the switch's fill. */
+  .nz-tabs .nz-tab:is([aria-selected="true"], [aria-current="page"]) .nz-count {
     color: var(--nz-switch-count-text);
-  }
-
-  /* Underline tabs (Members & access): no fill; the current one has a 2px line under it
-     running along a full-width hairline, and its count sits in a small grey box. */
-  .nz-tabs--underline {
-    gap: 4px;
-    border-bottom: 1px solid var(--nz-line);
-    padding: 0;
-    overflow-y: hidden;
-  }
-
-  .nz-tabs--underline .nz-tab {
-    margin-bottom: -1px;
-    padding: 4px 8px 6px;
-    border-bottom: 2px solid transparent;
-    border-radius: 0;
-    background: transparent;
-  }
-
-  .nz-tabs--underline .nz-tab:hover {
-    background: transparent;
-  }
-
-  .nz-tabs--underline .nz-tab[aria-selected="true"],
-  .nz-tabs--underline .nz-tab[aria-current="page"] {
-    border-bottom-color: var(--nz-text);
-    background: transparent;
-    color: var(--nz-text);
-  }
-
-  .nz-tabs--underline .nz-count {
-    padding: 0 4px;
-    border-radius: 4px;
-    background: var(--nz-muted);
-    color: var(--nz-text-dim);
-    font-size: 11px;
-    line-height: 16px;
   }
 
   /* A segmented switcher (spec 32.26): one bordered control 32px tall with 6px corners, its parts

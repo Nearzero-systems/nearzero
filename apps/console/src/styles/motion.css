@@ -588,7 +588,7 @@ html[data-navigating] [data-shell] {
     }
   }
 
-  /* ---------- Tabs: the highlight or underline slides over 180ms ---------- */
+  /* ---------- Tabs: the highlight slides over 180ms ---------- */
   .nz-tabs {
     position: relative;
   }
@@ -601,12 +601,6 @@ html[data-navigating] [data-shell] {
     transform-origin: 0 0;
     pointer-events: none;
     transition: transform 180ms ease-out;
-  }
-
-  .nz-tabs--underline > .nz-tab-glider {
-    border-radius: 0;
-    border-bottom: 2px solid var(--nz-text);
-    background: transparent;
   }
 
   .nz-tabs[data-gliding] > .nz-tab {
@@ -636,36 +630,34 @@ html[data-navigating] [data-shell] {
      each label is drawn in difference, light over the page and dark over the highlight. The
      chosen tab keeps a light label (and the plain count) until the slide ends, then takes its
      own white fill and black label in the same frame, with no fade, so no label ever shows black
-     on black or white on white (spec 21.15). Underline tabs slide a line, not a fill. */
-  :root[data-tone="dark"] .nz-tabs[data-gliding]:not(.nz-tabs--underline) > .nz-tab {
+     on black or white on white (spec 21.15). */
+  :root[data-tone="dark"] .nz-tabs[data-gliding] > .nz-tab {
     mix-blend-mode: difference;
     transition: none;
   }
 
   :root[data-tone="dark"]
-    .nz-tabs[data-gliding]:not(.nz-tabs--underline)
+    .nz-tabs[data-gliding]
     > .nz-tab:is([aria-selected="true"], [aria-current="page"]) {
     color: var(--nz-text);
   }
 
   :root[data-tone="dark"]
-    .nz-tabs[data-gliding]:not(.nz-tabs--underline)
+    .nz-tabs[data-gliding]
     > .nz-tab:is([aria-selected="true"], [aria-current="page"])
     .nz-count {
     color: var(--nz-text-faint);
   }
 
   :root[data-tone="dark"]
-    .nz-segmented[data-gliding]:not(.nz-tabs--underline)
+    .nz-segmented[data-gliding]
     > .nz-tab:is([aria-selected="true"], [aria-current="page"])
     .nz-count {
     background: var(--nz-muted);
     color: var(--nz-text-dim);
   }
 
-  :root[data-tone="dark"]
-    .nz-tabs:not(.nz-tabs--underline)
-    > .nz-tab:is([aria-selected="true"], [aria-current="page"]) {
+  :root[data-tone="dark"] .nz-tabs > .nz-tab:is([aria-selected="true"], [aria-current="page"]) {
     transition: none;
   }
 

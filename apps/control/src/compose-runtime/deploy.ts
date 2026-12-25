@@ -400,7 +400,7 @@ async function waitStable(
     if (!announced && stabilitySeconds > 0 && since.size > 0) {
       announced = true;
       log.line(
-        `The containers are running; checking that they stay up for ${stabilitySeconds} seconds.`,
+        `The containers are running; checking that they stay up for ${stabilitySeconds === 1 ? "1 second" : `${stabilitySeconds} seconds`}.`,
       );
     }
     // A health check in its start period isn't a failure (31b G2-07): a database importing for

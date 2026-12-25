@@ -17,11 +17,6 @@
     color: var(--nz-text-dim);
   }
 
-  .nz-settings-total {
-    margin-top: 18px;
-    font-size: 12px;
-  }
-
   /* A channel's name (with its delivery problem) and events wrap, so Edit and Delete stay in
      view (spec 32.26); table cells otherwise keep to one line. */
   .nz-table .nz-channel-name-cell,

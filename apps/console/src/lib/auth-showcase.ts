@@ -108,7 +108,7 @@ export const SHOWCASE_SCENES: ShowcaseScene[] = [
 
 /** Earlier sessions under the ones the picture plays, with times as the list writes them. */
 export const SHOWCASE_EARLIER_SESSIONS = [
-  { title: "Moving docs to its own domain", time: "1d" },
+  { title: "New domain for docs", time: "1d" },
   { title: "Disk space on prod-1", time: "3d" },
   { title: "Nightly cache clear", time: "5d" },
   { title: "Upgrading Postgres to 17", time: "1w" },
