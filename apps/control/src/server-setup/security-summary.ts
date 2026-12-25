@@ -32,6 +32,28 @@ export function storedCheck(value: unknown): Omit<SecurityUpdatesCheckView, "at"
   };
 }
 
+/** A server's clock may run a little ahead of Nearzero's. */
+const CLOCK_MARGIN_MS = 60_000;
+
+/** When a server last started, from its newest measurement; null when there is none. */
+export async function startedAt(db: Db, target: string): Promise<Date | null> {
+  const row = await db
+    .selectFrom("server_metric")
+    .select(["at", "uptime_seconds"])
+    .where("target", "=", target)
+    .orderBy("at", "desc")
+    .limit(1)
+    .executeTakeFirst();
+  const uptime = Number(row?.uptime_seconds ?? 0);
+  return row && uptime > 0 ? new Date(row.at.getTime() - uptime * 1000) : null;
+}
+
+/** Whether the server restarted after a check, so the restart that check asked for is done. */
+export function restartedSince(started: Date | null, checkedAt: Date | null): boolean {
+  if (!started || !checkedAt) return false;
+  return started.getTime() - CLOCK_MARGIN_MS > checkedAt.getTime();
+}
+
 /** The line on each server's card (46.3), for the servers given. */
 export async function securitySummaries(
   db: Db,
@@ -42,7 +64,7 @@ export async function securitySummaries(
   if (targets.length === 0) return found;
   const rows = await db
     .selectFrom("security_updates")
-    .select(["target", "automatic", "check_result", "waiting_since"])
+    .select(["target", "automatic", "check_result", "checked_at", "waiting_since"])
     .where("target", "in", targets)
     .execute();
   for (const row of rows) {
@@ -53,7 +75,9 @@ export async function securitySummaries(
       row.waiting_since !== null &&
       nowMs - row.waiting_since.getTime() >= SECURITY_WAITING_SHOWN_AFTER_MS;
     const waiting = check.waiting > 0 && (off || long) ? check.waiting : 0;
-    if (check.restart || waiting > 0) found.set(row.target, { restart: check.restart, waiting });
+    const restart =
+      check.restart && !restartedSince(await startedAt(db, row.target), row.checked_at);
+    if (restart || waiting > 0) found.set(row.target, { restart, waiting });
   }
   return found;
 }

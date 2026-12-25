@@ -29,6 +29,17 @@ export const ORIGIN_CHECKED_HEADER = "x-nearzero-origin-checked";
  */
 export const SAML_ANSWER_PATH = /^\/api\/v1\/sso\/saml\/[0-9a-f-]{36}\/acs$/;
 
+/**
+ * The scheme a proxy's X-Forwarded-Proto names. Traefik calls a WebSocket's "wss" or "ws", which
+ * are HTTPS and HTTP to everything that asks: a terminal opened on an HTTPS page is an HTTPS one.
+ */
+export function forwardedScheme(value: string | null | undefined): "http" | "https" | null {
+  const scheme = value?.trim().toLowerCase();
+  if (scheme === "https" || scheme === "wss") return "https";
+  if (scheme === "http" || scheme === "ws") return "http";
+  return null;
+}
+
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /** "https://Console.Example.com:443" and "https://console.example.com" are one origin. */

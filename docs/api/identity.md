@@ -36,7 +36,7 @@ Without these, sign-in limits see the console's address and cookies are never ma
 
 **Changes only from the console's own pages (spec 22.4, 24 G11).** Every request that can change something (any method but GET, HEAD and OPTIONS) and every WebSocket upgrade is refused with 403 `forbidden` ("This request came from another site, so Nearzero refused it. Make the change from Nearzero's own pages.") when it comes from a page on another site, with or without a body:
 - `Sec-Fetch-Site` must be `same-origin` or `none`;
-- without it, `Origin` must be one of this console's addresses: the one the browser used, `NEARZERO_CONSOLE_URL`, the console's HTTPS hostname and `NEARZERO_TRUSTED_ORIGINS`;
+- without it, `Origin` must be one of this console's addresses: the one the browser used (its HTTPS address too, since a proxy or tunnel in front may not say it serves HTTPS), `NEARZERO_CONSOLE_URL`, the console's HTTPS hostname and `NEARZERO_TRUSTED_ORIGINS`;
 - a request with neither header isn't from a web page and passes. `/api/v1/webhooks/` and `/api/v1/runner/` are never checked.
 
 The console's proxy and terminal bridge check the origin against the address the browser used, then send `X-Nearzero-Origin-Checked: 1`, which the control plane believes only from a trusted peer. A request that reaches the API port straight is compared with the API's own address and the console's configured ones.

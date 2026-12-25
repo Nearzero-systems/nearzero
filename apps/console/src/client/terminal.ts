@@ -231,6 +231,13 @@ async function connect(): Promise<void> {
       } else if (subject) {
         await callApi("GET", `/servers/${encodeURIComponent(subject.id)}/containers`);
       }
+      // Refused before Nearzero saw it: the page works, but its WebSocket didn't get through.
+      if (!opened) {
+        status(
+          "The terminal's connection didn't reach Nearzero. If a proxy or tunnel is in front of this console, allow WebSockets in it, then try again.",
+        );
+        return;
+      }
       status(
         ssh
           ? "The terminal couldn't connect. Check that you may manage this server and try again."

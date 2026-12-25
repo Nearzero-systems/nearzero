@@ -62,7 +62,7 @@ On by default (owner's decision, 2026-12-23):
 - **Unsupported systems** see only the line from 46.1.
 
 **The Servers page:** a card shows, beside its readiness badge, the first of these that applies:
-- "Restart needed";
+- "Restart needed", until the server has restarted;
 - "N security updates waiting", when automatic installs are off, or one of them has waited more than 2 days (each package counts from the check that first found it).
 
 The line is the theme's warning colour, under the card's other lines, never cut short.
@@ -76,12 +76,13 @@ The line is the theme's warning colour, under the card's other lines, never cut 
 - **A restart is needed** when the system says so, or when a newer kernel of the running one's kind is installed. Kernels for other hardware (a Raspberry Pi has one for each board) don't count.
 - **When updates last installed** comes from the system's own log, which is in the server's time zone; it is shown in the visitor's.
 - **When:**
-  - once a day for every ready server (6 hours after one that failed), from an hourly tick;
+  - once a day for every ready server (6 hours after one that failed), from an hourly tick, and at the next tick when a server made the restart its last check asked for;
   - right after setup;
   - when the Security tab opens and the last check is more than an hour old;
   - after Update now or a change to the switch;
   - and with Check now.
 - The first check of a server with no choice recorded turns automatic installs on (46.2), then reads.
+- **A restart that was made** shows from the server's own uptime: once it started after the check that asked for the restart, the card and the Security tab stop asking, without waiting for the next check.
 - A check is kept per server, newest only. Removing a server removes it.
 
 **Notification:** a new event, **Server needs a restart** (`server.restart-needed`, short label "Server restarts"), when a check first finds that a server needs a restart to finish its updates. Its message, "<server> installed updates that finish with a restart. Restart it when it suits you: its apps stop for a minute or two.", names the server and the packages. It is sent once, until a check finds the restart done. The 0.1.x webhook body gets its own type, `server-restart-needed`, with `serverName`.

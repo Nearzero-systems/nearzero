@@ -456,6 +456,32 @@ describe("deploys, domains, servers and deployments, end to end", () => {
     await terminal.waitFor({ state: "hidden", timeout: 2_000 });
   }, 60_000);
 
+  test("a terminal opens on the console's HTTPS address, as the router sends it, and not from another site", async () => {
+    // Traefik says "wss" for a WebSocket, and Chrome sends its Origin without Sec-Fetch-Site.
+    const opens = (origin: string) =>
+      new Promise<boolean>((settle) => {
+        const socket = new WebSocket(
+          `${stack.consoleUrl.replace("http:", "ws:")}/api/v1/services/none/terminal?container=c`,
+          {
+            headers: {
+              host: "console.example.com",
+              origin,
+              "x-forwarded-proto": "wss",
+              cookie: `nz_session=${api.sessionToken()}`,
+            },
+          } as unknown as string[],
+        );
+        socket.addEventListener("open", () => {
+          settle(true);
+          socket.close();
+        });
+        socket.addEventListener("close", () => settle(false));
+        socket.addEventListener("error", () => settle(false));
+      });
+    expect(await opens("https://console.example.com")).toBe(true);
+    expect(await opens("https://app.example.com")).toBe(false);
+  }, 30_000);
+
   test("runtime logs are readable: the app's colours, a short time, error lines marked, no codes (spec 32.32)", async () => {
     const ESC = "\u001b";
     const stamp = "2026-12-11T08:12:27.731682563Z";

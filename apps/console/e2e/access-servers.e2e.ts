@@ -181,7 +181,9 @@ describe("the access dialog lists the servers (spec 32.11)", () => {
             await dialog.locator("[data-access-body]").waitFor({ state: "visible" });
           }
           // What was saved shows ticked, and only that.
-          expect(await tick.isChecked()).toBe(true);
+          await page
+            .locator(`${editor} input[data-server][value="${nolimit}"]:checked`)
+            .waitFor({ state: "attached", timeout: 10_000 });
           expect(await page.locator(`${editor} input[data-server]:checked`).count()).toBe(1);
           await page.locator(`${editor} [data-servers]`).scrollIntoViewIfNeeded();
           expect(await sideways(page, "#nz-member-access"), `${theme} ${width} member`).toEqual([]);

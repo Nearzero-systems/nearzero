@@ -20,7 +20,7 @@ import { NotResumable, reasonOf, ServerOps } from "../service-runtime/server-ops
 import type { ControlServices } from "../services.ts";
 import { eventWorkspace } from "./cleanup.ts";
 import { STEP_PRELUDE } from "./scripts.ts";
-import { storedCheck } from "./security-summary.ts";
+import { restartedSince, startedAt, storedCheck } from "./security-summary.ts";
 import securityBody from "./security-updates.sh" with { type: "text" };
 import "./tables.ts";
 
@@ -668,13 +668,18 @@ async function isReady(db: Db, target: string): Promise<boolean> {
   return row?.setup_state === "ready";
 }
 
-/** Whether a target's daily check is due: a day after the last, 6 hours after one that failed. */
+/**
+ * Whether a target's daily check is due: a day after the last, 6 hours after one that failed, and
+ * at once when the server made the restart the last check asked for (`restarted`).
+ */
 export function checkDue(
   row: Pick<Row, "checked_at" | "check_error_at"> | null,
   nowMs: number,
+  restarted: Date | null = null,
 ): boolean {
   const checked = row?.checked_at?.getTime() ?? null;
   const failed = row?.check_error_at?.getTime() ?? null;
+  if (restarted && (failed === null || failed < restarted.getTime())) return true;
   if (
     failed !== null &&
     (checked === null || failed > checked) &&
@@ -685,12 +690,20 @@ export function checkDue(
   return checked === null || nowMs - checked >= CHECK_EVERY_MS;
 }
 
+/** When a server made the restart its last check asked for; null when it hasn't, or none was. */
+async function restartMade(db: Db, target: string, row: Row | null): Promise<Date | null> {
+  if (!storedCheck(row?.check_result)?.restart) return null;
+  const started = await startedAt(db, target);
+  return restartedSince(started, row?.checked_at ?? null) ? started : null;
+}
+
 export async function securityTick(db: Db, nowMs = Date.now()): Promise<number> {
   let started = 0;
   const queue = new JobQueue(db, { workerId: "scheduler" });
   const hour = new Date(Math.floor(nowMs / TICK_MS) * TICK_MS).toISOString();
   for (const target of await securityTargets(db)) {
-    if (!checkDue(await rowOf(db, target), nowMs)) continue;
+    const row = await rowOf(db, target);
+    if (!checkDue(row, nowMs, await restartMade(db, target, row))) continue;
     if (await pending(db, target, [SECURITY_CHECK_JOB, SECURITY_RUN_JOB], ["queued", "running"]))
       continue;
     const result = await queue.enqueue({
@@ -763,7 +776,12 @@ async function targetView(db: Db, target: string): Promise<SecurityUpdatesView> 
     pending(db, target, [SECURITY_CHECK_JOB], ["queued", "running"]),
     pending(db, target, [SECURITY_RUN_JOB], ["queued", "running"]),
   ]);
-  return viewOf(row, checking, installing);
+  const view = viewOf(row, checking, installing);
+  // Restarted since: the next check says the rest, but the restart itself is done.
+  if (view.check?.restart && (await restartMade(db, target, row))) {
+    view.check = { ...view.check, restart: false, restartPackages: [] };
+  }
+  return view;
 }
 
 export async function securityView(

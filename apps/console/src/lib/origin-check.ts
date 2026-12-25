@@ -14,10 +14,16 @@ import { consoleOrigin } from "./page-meta.ts";
  * origin was checked and applies the same rule to whatever reaches it straight.
  */
 
-/** The origins that count as this console for one request. */
+/**
+ * The origins that count as this console for one request. The address the browser asked for counts
+ * with HTTPS too, whatever scheme reached the console: a tunnel or proxy in front may not say it
+ * serves HTTPS, and only the console itself can be the HTTPS page at that same name and port.
+ */
 export function ownOrigins(request: Request, peer: string | undefined): string[] {
+  const asked = consoleOrigin(request, peer, new URL(request.url));
   const origins = [
-    consoleOrigin(request, peer, new URL(request.url)),
+    asked,
+    asked.replace(/^http:/, "https:"),
     ...parseOriginList(process.env.NEARZERO_TRUSTED_ORIGINS),
   ];
   const configured = normalizeOrigin(process.env.NEARZERO_CONSOLE_URL ?? "");

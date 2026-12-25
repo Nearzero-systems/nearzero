@@ -1,4 +1,5 @@
 import { lookup } from "node:dns/promises";
+import { forwardedScheme } from "@nearzero/shared";
 
 /**
  * Who the browser is, for the control plane (docs/api/identity.md, "console proxy contract").
@@ -149,10 +150,10 @@ export function resolveConnection(input: {
     .map((item) => item.trim())
     .filter(Boolean);
   const last = chain[chain.length - 1];
-  const proto = input.headers.get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase();
+  const proto = forwardedScheme(input.headers.get("x-forwarded-proto")?.split(",")[0]);
   return {
     clientAddress: last && looksLikeAddress(last) ? normalizeAddress(last) : peer,
-    scheme: proto === "https" || proto === "http" ? proto : input.scheme,
+    scheme: proto ?? input.scheme,
   };
 }
 

@@ -1,4 +1,10 @@
-import { AppError, agreeProtocol, enrollRequestSchema, RUNNER_CLOSE } from "@nearzero/shared";
+import {
+  AppError,
+  agreeProtocol,
+  enrollRequestSchema,
+  forwardedScheme,
+  RUNNER_CLOSE,
+} from "@nearzero/shared";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { recordAudit } from "../audit/audit.ts";
@@ -97,7 +103,7 @@ export function runnerGatewayRoutes(services: ControlServices): Hono<AppEnv> {
             // and only what they say decides whether they are moved (hub.ts).
             encrypted:
               c.env?.runnerLinkTls === true ||
-              c.req.header("x-forwarded-proto")?.split(",").pop()?.trim().toLowerCase() === "https",
+              forwardedScheme(c.req.header("x-forwarded-proto")?.split(",").pop()) === "https",
           },
         );
       },

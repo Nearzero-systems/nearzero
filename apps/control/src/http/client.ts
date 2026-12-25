@@ -1,4 +1,5 @@
 import { isIP } from "node:net";
+import { forwardedScheme } from "@nearzero/shared";
 import type { Context } from "hono";
 import type { AppEnv } from "./context.ts";
 
@@ -68,6 +69,7 @@ export function clientInfo(c: Context<AppEnv>, trusted: readonly string[]): Clie
   const forwardedFor = c.req.header("x-forwarded-for");
   const last = forwardedFor?.split(",").pop()?.trim();
   const address = last && isIP(last) ? stripMappedIpv4(last) : direct.address;
-  const proto = c.req.header("x-forwarded-proto")?.split(",").pop()?.trim().toLowerCase();
-  return { address, secure: proto === undefined ? direct.secure : proto === "https" };
+  const header = c.req.header("x-forwarded-proto");
+  const secure = forwardedScheme(header?.split(",").pop()) === "https";
+  return { address, secure: header === undefined ? direct.secure : secure };
 }

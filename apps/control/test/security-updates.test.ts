@@ -6,7 +6,7 @@ import { SECURITY_UPDATES_TEXT, securitySummaryText } from "@nearzero/shared";
 import { migrate } from "../src/db/migrate.ts";
 import { silentLogger } from "../src/log.ts";
 import { runView, STEP_ADDED_LATER } from "../src/server-setup/runs.ts";
-import { storedCheck } from "../src/server-setup/security-summary.ts";
+import { securitySummaries, storedCheck } from "../src/server-setup/security-summary.ts";
 import SCRIPT from "../src/server-setup/security-updates.sh" with { type: "text" };
 import {
   checkDue,
@@ -18,6 +18,7 @@ import {
   recordOutput,
   securityRunnerScript,
   securityScript,
+  securityTick,
 } from "../src/server-setup/security-updates.ts";
 import { createTestDatabase, MIGRATIONS_DIR, type TestDatabase } from "./support/database.ts";
 
@@ -189,6 +190,11 @@ describe("the daily check (46.4)", () => {
   test("6 hours after one that failed", () => {
     expect(checkDue({ checked_at: hoursAgo(30), check_error_at: hoursAgo(5) }, now)).toBe(false);
     expect(checkDue({ checked_at: hoursAgo(30), check_error_at: hoursAgo(6) }, now)).toBe(true);
+    // The restart the last check asked for was made: check at once, unless one failed since.
+    const checked = { checked_at: hoursAgo(3), check_error_at: null };
+    expect(checkDue(checked, now, hoursAgo(1))).toBe(true);
+    expect(checkDue({ ...checked, check_error_at: hoursAgo(2) }, now, hoursAgo(1))).toBe(true);
+    expect(checkDue({ ...checked, check_error_at: hoursAgo(0.5) }, now, hoursAgo(1))).toBe(false);
     // A failure older than the last good check doesn't hold it back.
     expect(checkDue({ checked_at: hoursAgo(25), check_error_at: hoursAgo(26) }, now)).toBe(true);
   });
@@ -372,6 +378,56 @@ describe("how long updates have waited (46.3)", () => {
     await record();
     expect(await since()).toBeNull();
   });
+});
+
+describe("a restart that was made (46.4)", () => {
+  let base: Awaited<ReturnType<typeof createTestDatabase>>;
+  beforeAll(async () => {
+    base = await createTestDatabase();
+    await migrate(base.db, { directory: MIGRATIONS_DIR });
+  }, 120_000);
+  afterAll(async () => {
+    await base.drop();
+  }, 60_000);
+
+  test("takes the line off the card at once and brings the next check forward", async () => {
+    const { db } = base;
+    const target = "host";
+    const measured = (at: Date, uptimeSeconds: number) =>
+      db
+        .insertInto("server_metric")
+        .values({
+          target,
+          at,
+          cpu_percent: 1,
+          memory_used_bytes: 1,
+          memory_total_bytes: 2,
+          disk_used_bytes: 1,
+          disk_total_bytes: 2,
+          disk_available_bytes: 1,
+          uptime_seconds: uptimeSeconds,
+        })
+        .execute();
+    const card = async () => (await securitySummaries(db, [target])).get(target) ?? null;
+    await recordOutput(
+      { db, log: silentLogger },
+      target,
+      parseSecurityOutput(
+        "::nz::family apt\n::nz::automatic on\n::nz::security 0\n::nz::restart yes\n::nz::done",
+      ),
+      null,
+    );
+    expect(await card()).toEqual({ restart: true, waiting: 0 });
+    const now = Date.now();
+    // Up for 40 days, as when it was checked: the restart is still to be made.
+    await measured(new Date(now), 40 * 86_400);
+    expect(await card()).toEqual({ restart: true, waiting: 0 });
+    expect(await securityTick(db, now)).toBe(0);
+    // Back from a restart ten minutes later: the card says nothing, and a check is due.
+    await measured(new Date(now + 12 * 60_000), 120);
+    expect(await card()).toBeNull();
+    expect(await securityTick(db, now + 12 * 60_000)).toBe(1);
+  }, 60_000);
 });
 
 describe("stored checks and the server card (46.3)", () => {

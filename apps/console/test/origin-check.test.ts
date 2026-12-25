@@ -37,6 +37,7 @@ describe("the console's origin check (B1-26)", () => {
     process.env.NEARZERO_CONSOLE_URL = "https://console.example.com/";
     expect(ownOrigins(post({}), "198.51.100.7")).toEqual([
       "http://203.0.113.10:4321",
+      "https://203.0.113.10:4321",
       "https://extra.example.com",
       "https://console.example.com",
     ]);
@@ -103,6 +104,33 @@ describe("the console's origin check (B1-26)", () => {
     } finally {
       server.stop(true);
     }
+  });
+
+  test("a terminal on the console's HTTPS address opens through the router or a tunnel", () => {
+    const upgrade = (peer: string, headers: Record<string, string>) =>
+      refusedUpgrade({
+        url: "/api/v1/servers/s1/terminal",
+        headers: { host: "console.example.com", upgrade: "websocket", ...headers },
+        peer,
+        encrypted: false,
+      });
+    const origin = "https://console.example.com";
+    // Traefik on this machine: a WebSocket's scheme is "wss". Chrome sends no Sec-Fetch-Site here.
+    expect(upgrade("127.0.0.1", { origin, "x-forwarded-proto": "wss" })).toBe(false);
+    // A tunnel nobody told Nearzero about: its own headers aren't believed, the page's address is.
+    expect(upgrade("198.51.100.7", { origin, "x-forwarded-proto": "wss" })).toBe(false);
+    // Another name, another port and the HTTP page at the same name stay other sites.
+    for (const other of [
+      "https://app.example.com",
+      "https://console.example.com:8443",
+      "https://console.example.com.evil.example",
+      "null",
+    ]) {
+      expect(upgrade("127.0.0.1", { origin: other, "x-forwarded-proto": "wss" })).toBe(true);
+    }
+    expect(
+      upgrade("127.0.0.1", { origin: "http://console.example.com", "x-forwarded-proto": "wss" }),
+    ).toBe(true);
   });
 
   test("a terminal WebSocket from another site is refused before it is bridged", () => {

@@ -58,6 +58,21 @@ describe("who the browser is (console proxy contract)", () => {
     });
   });
 
+  test("a WebSocket's scheme is its page's: Traefik calls a terminal's wss, not https", () => {
+    const trusted = parseTrustedProxies("172.18.0.0/16");
+    const scheme = (proto: string, peer = "172.18.0.2") =>
+      resolveConnection({
+        peer,
+        scheme: "http",
+        headers: new Headers({ "x-forwarded-proto": proto }),
+        trusted,
+      }).scheme;
+    expect(scheme("wss")).toBe("https");
+    expect(scheme("ws")).toBe("http");
+    // Only from the proxy: a browser can't claim it.
+    expect(scheme("wss", "203.0.113.7")).toBe("http");
+  });
+
   test("an unknown peer sends no X-Forwarded-For at all", () => {
     expect(forwardedHeaders({ clientAddress: "", scheme: "http" })).toEqual({
       "x-forwarded-proto": "http",
