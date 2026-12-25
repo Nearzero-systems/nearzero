@@ -28,7 +28,7 @@ Milestones are ordered; each depends on the ones before it. A milestone is done 
 - Every endpoint gets a permission test for "allowed", "refused for a member without the capability" and "refused for another workspace".
 - Every long action (build, deploy, setup, backup, restore, task run) runs in the background and is followed through its log; no request waits on it.
 - Release notes are written for people, one paragraph per change, no internal names.
-- Commits carry no AI tool attribution trailers or footers.
+- Commits carry no tool credits: no "Generated with" lines or footers.
 
 ## 26.3 Test strategy
 

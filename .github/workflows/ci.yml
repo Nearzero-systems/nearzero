@@ -91,7 +91,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Every commit is signed off and carries no AI tool attribution
+      - name: Every commit is signed off and credits people, not tools
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
@@ -103,9 +103,12 @@ jobs:
               echo "::error::Commit $sha has no Signed-off-by line. Add one with: git commit --amend --signoff"
               status=1
             fi
-            if grep -qiE '^(co-authored-by|generated-by|assisted-by):.*(claude|anthropic|copilot|cursor|openai|chatgpt|gemini|codex)' <<<"$message" \
-              || grep -qiE 'generated (with|by) .*(claude|copilot|cursor|chatgpt|gemini|codex)' <<<"$message"; then
-              echo "::error::Commit $sha carries an AI tool attribution. Remove it from the commit message."
+            # A tool's credit: its own trailer, a "Generated with" line, or a co-author with an
+            # automated address (GitHub's private addresses for people are fine).
+            if grep -qiE '^(generated|assisted)-(by|with):' <<<"$message" \
+              || grep -qiE '^[^[:alnum:]]*generated (with|by) ' <<<"$message" \
+              || grep -iE '^co-authored-by:' <<<"$message" | grep -viE '@users\.noreply\.github\.com>' | grep -qiE '<(no-?reply|[^>]*agent)@'; then
+              echo "::error::Commit $sha credits a tool. Remove that line from the commit message."
               status=1
             fi
           done

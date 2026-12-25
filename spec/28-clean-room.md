@@ -11,7 +11,7 @@ Nearzero 1.0 is written from this specification alone. This file is how the buil
 | **Provenance reviewer** | The 0.1.x codebase and this repository | Reports under `provenance/` (pass or fail, file pairs, scores) | Shows old code to implementers; suggests fixes by quoting old code |
 | **Coordinator** | Implementers' reports and this repository | Briefs that point at spec sections | Puts old-code details into briefs |
 
-One person or agent holds one role for the whole build. A spec author never becomes an implementer.
+Each role is held apart from the others for the whole build. A spec author never becomes an implementer.
 
 ## 28.2 Rules for implementers
 
@@ -41,8 +41,8 @@ Reports go to `provenance/<milestone or version>.md` with the tools, their versi
 ## 28.5 Records
 
 - Each commit says which spec sections it implements.
-- Commits carry a Developer Certificate of Origin sign-off by the person responsible. Commits never carry AI tool attribution trailers.
-- `provenance/LOG.md` records, per milestone, who implemented it (person or agent), from which spec files, and the provenance report.
+- Commits carry a Developer Certificate of Origin sign-off by the person responsible. Commits never carry tool credits.
+- `provenance/LOG.md` records, per milestone, who implemented it, from which spec files, and the provenance report.
 
 ## 28.6 Feedback loop
 

@@ -64,8 +64,7 @@ const children = [
     NEARZERO_CONTROL_PORT: CONTROL_PORT,
     NEARZERO_MANAGEMENT_BIND_ADDRESS: process.env.NEARZERO_MANAGEMENT_BIND_ADDRESS ?? "127.0.0.1",
   }),
-  // --ignore-lock keeps Astro in the foreground even when it detects a coding agent, so this
-  // script always supervises it.
+  // --ignore-lock always keeps Astro in the foreground, so this script supervises it.
   launch(
     "console",
     [
