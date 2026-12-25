@@ -1,0 +1,166 @@
+---
+import {
+  AUDIT_COPY_FOLDER,
+  AUDIT_COPY_FOLDER_MAX,
+  AUDIT_COPY_HEADER_MAX,
+  AUDIT_COPY_KIND_LABELS,
+  AUDIT_COPY_KINDS,
+  AUDIT_COPY_MESSAGES,
+  AUDIT_COPY_NAME_MAX,
+  AUDIT_COPY_URL_MAX,
+} from "@nearzero/shared/browser";
+import type { AuditCopyDestination } from "../../lib/data/operations-types.ts";
+import Button from "../ui/Button.astro";
+import Dialog from "../ui/Dialog.astro";
+import Field from "../ui/Field.astro";
+import FormError from "../ui/FormError.astro";
+import InfoTip from "../ui/InfoTip.astro";
+
+/**
+ * The dialogs of the audit log's copies (spec 52.4): Add and Edit (one dialog, which shows the
+ * fields of the chosen kind), the signing secret shown once, a new secret, and Remove.
+ * client/audit-log.ts switches the first between adding and editing.
+ */
+interface Props {
+  destinations: AuditCopyDestination[];
+  /** Settings → Backups, where a destination is added. */
+  backupsHref: string;
+}
+
+const { destinations, backupsHref } = Astro.props;
+const kinds = AUDIT_COPY_KINDS.map((kind) => ({
+  value: kind,
+  label: AUDIT_COPY_KIND_LABELS[kind],
+}));
+---
+
+<Dialog id="nz-audit-copy" title="Add a copy" info={AUDIT_COPY_MESSAGES.info}>
+  <form
+    method="post"
+    class="nz-form"
+    data-audit-copy-form
+    data-api="POST /audit-copies"
+    data-api-then="stay"
+    data-validate
+    novalidate
+  >
+    <FormError />
+    <input type="hidden" name="id" value="" />
+    <Field
+      id="nz-audit-copy-name"
+      name="name"
+      label="Name"
+      placeholder="Security archive"
+      maxlength={AUDIT_COPY_NAME_MAX}
+      data-required="Enter a name for this copy."
+      autocomplete="off"
+      autofocus
+    />
+    <Field id="nz-audit-copy-kind" name="kind" label="Send to" as="select" options={kinds} data-audit-copy-kind />
+    <div class="nz-audit-copy-part" data-audit-copy-part="storage">
+      {
+        destinations.length === 0 ? (
+          <p class="nz-inline-note" data-audit-copy-no-destination>
+            Add a backup destination first, in <a class="nz-text-link" href={backupsHref}>Settings → Backups</a>.
+          </p>
+        ) : (
+          <>
+            <Field
+              id="nz-audit-copy-destination"
+              name="destinationId"
+              label="Destination"
+              as="select"
+              options={destinations.map((destination) => ({
+                value: destination.id,
+                label: `${destination.name} (${destination.providerLabel}, ${destination.bucket})`,
+              }))}
+            />
+            <Field
+              id="nz-audit-copy-folder"
+              name="folder"
+              label="Folder"
+              hint={AUDIT_COPY_MESSAGES.folderHint}
+              value={AUDIT_COPY_FOLDER}
+              maxlength={AUDIT_COPY_FOLDER_MAX}
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </>
+        )
+      }
+    </div>
+    <div class="nz-audit-copy-part" data-audit-copy-part="webhook" hidden>
+      <Field
+        id="nz-audit-copy-url"
+        name="url"
+        label="Address"
+        hint={AUDIT_COPY_MESSAGES.urlHint}
+        placeholder="https://logs.example.com/nearzero"
+        inputmode="url"
+        maxlength={AUDIT_COPY_URL_MAX}
+        autocomplete="off"
+        spellcheck="false"
+        data-required="Enter the address events are sent to, like https://logs.example.com/nearzero."
+      />
+      <Field
+        id="nz-audit-copy-header"
+        name="header"
+        label="Extra header"
+        type="password"
+        hint={AUDIT_COPY_MESSAGES.headerHint}
+        placeholder="Authorization: Bearer abc123"
+        maxlength={AUDIT_COPY_HEADER_MAX}
+        autocomplete="off"
+        spellcheck="false"
+        data-audit-copy-header
+      />
+    </div>
+    <div class="nz-dialog-foot">
+      <Button variant="ghost" class="mr-auto" data-audit-copy-new-secret-open hidden>New secret</Button>
+      <Button variant="outline" data-dialog-close>Cancel</Button>
+      <Button variant="primary" type="submit" data-audit-copy-submit>Add copy</Button>
+    </div>
+  </form>
+</Dialog>
+
+<Dialog id="nz-audit-copy-secret" title="Paste this into your collector" wide>
+  <div class="nz-form">
+    <p class="nz-dim">The secret is shown once. If you lose it, make a new one from Edit.</p>
+    <div>
+      <span class="nz-with-tip nz-label-line">
+        <p class="nz-label">Signing secret</p>
+        <InfoTip label="About Signing secret" text={AUDIT_COPY_MESSAGES.secretHint} size={12} />
+      </span>
+      <div class="nz-url nz-url--boxed">
+        <code class="nz-url-text" data-audit-copy-secret></code>
+        <Button variant="outline" data-copy="" data-audit-copy-secret-copy>Copy</Button>
+      </div>
+    </div>
+    <div class="nz-dialog-foot">
+      <Button variant="primary" data-dialog-close>Done</Button>
+    </div>
+  </div>
+</Dialog>
+
+<Dialog id="nz-audit-copy-new-secret" title="Make a new signing secret">
+  <div class="nz-form">
+    <p>{AUDIT_COPY_MESSAGES.newSecretText}</p>
+    <div class="nz-dialog-foot">
+      <Button variant="outline" data-dialog-close>Cancel</Button>
+      <Button variant="primary" data-audit-copy-new-secret>Make a new secret</Button>
+    </div>
+  </div>
+</Dialog>
+
+<Dialog id="nz-audit-copy-remove" title="Remove copy">
+  <form method="post" class="nz-form" data-api="DELETE /audit-copies/{id}" data-api-toast="Copy removed" novalidate>
+    <FormError />
+    <input type="hidden" name="id" value="" />
+    <p>Remove <strong data-fill-text="name"></strong>?</p>
+    <p class="nz-dim">{AUDIT_COPY_MESSAGES.removeText}</p>
+    <div class="nz-dialog-foot">
+      <Button variant="outline" data-dialog-close>Cancel</Button>
+      <Button variant="danger" type="submit">Remove copy</Button>
+    </div>
+  </form>
+</Dialog>

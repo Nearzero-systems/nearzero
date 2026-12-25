@@ -124,6 +124,42 @@
   .nz-audit-warning {
     margin-top: 8px;
   }
+
+  /* Copies (spec 52.4): rows in the one box of the section, with no box of their own. */
+  .nz-audit-copies-none {
+    margin: 4px 0 0;
+  }
+
+  .nz-audit-copy-rows {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .nz-audit-copy {
+    align-items: flex-start;
+  }
+
+  /* What went wrong, in red text and no box of its own (spec 51.5). */
+  .nz-audit-copy-failing {
+    color: var(--nz-danger-text);
+    overflow-wrap: anywhere;
+  }
+
+  .nz-audit-copy-actions {
+    display: flex;
+    flex: none;
+    gap: 2px;
+  }
+
+  .nz-audit-copies-add {
+    margin-top: 8px;
+  }
+
+  /* The fields of one kind sit in the form's own column, as if they were written there. */
+  .nz-audit-copy-part {
+    display: contents;
+  }
 }
 
 @media (max-width: 639.98px) {
@@ -148,6 +184,16 @@
   .nz-audit-facts > div {
     grid-template-columns: 1fr;
     gap: 0;
+  }
+
+  /* A copy's buttons go under its words. */
+  .nz-audit-copy {
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .nz-audit-copy-actions {
+    margin-left: -8px;
   }
 }
 

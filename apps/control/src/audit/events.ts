@@ -31,6 +31,7 @@ const NAMESPACES: Record<string, AuditArea> = {
   security: "security",
   sso: "security",
   audit: "security",
+  "audit-copy": "security",
   project: "projects",
   environment: "projects",
   service: "projects",
@@ -153,6 +154,12 @@ const PROVIDER_NAMES: Record<string, string> = {
 };
 const provider = (value: unknown): string =>
   PROVIDER_NAMES[str(value) ?? ""] ?? str(value) ?? "a provider";
+
+/** "the audit log copy Splunk", or "an audit log copy" once its name is gone. */
+const copyName = (details: AuditDetails, target: string | null): string => {
+  const name = str(details.name) ?? target;
+  return name ? `the audit log copy ${name}` : "an audit log copy";
+};
 
 export const AUDIT_LINES: Record<string, Line> = {
   // Sign-in
@@ -300,6 +307,26 @@ export const AUDIT_LINES: Record<string, Line> = {
     "Audit log exported",
     (d) =>
       `Exported ${count(d.events, "audit event", "audit events")} as ${str(d.format) ?? "a file"}`,
+  ],
+  // Copies of the audit log (spec 52.6)
+  "audit-copy.added": ["Audit log copy added", named("Added the audit log copy")],
+  "audit-copy.changed": ["Audit log copy changed", named("Changed the audit log copy")],
+  "audit-copy.tested": [
+    "Audit log copy tested",
+    (d, target) =>
+      `Sent a test to ${copyName(d, target)}${d.arrived === false ? ", and it didn't arrive" : ""}`,
+  ],
+  "audit-copy.secret-changed": [
+    "Audit log copy given a new secret",
+    named("Made a new signing secret for the audit log copy"),
+  ],
+  "audit-copy.removed": ["Audit log copy removed", named("Removed the audit log copy")],
+  "audit-copy.failed": [
+    "Audit log copy failing",
+    (d, target) => {
+      const reason = str(d.reason);
+      return `${capital(copyName(d, target))} is failing${reason ? `: ${reason.replace(/\.$/, "")}` : ""}`;
+    },
   ],
   "sso.saved": [
     "Single sign-on saved",

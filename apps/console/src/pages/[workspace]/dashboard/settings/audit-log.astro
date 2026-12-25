@@ -1,5 +1,7 @@
 ---
 import { AUDIT_RETENTION_CHOICES } from "@nearzero/shared/browser";
+import AuditCopies from "../../../../components/audit/AuditCopies.astro";
+import AuditCopyDialogs from "../../../../components/audit/AuditCopyDialogs.astro";
 import LoadFailed from "../../../../components/settings/LoadFailed.astro";
 import NoAccess from "../../../../components/settings/NoAccess.astro";
 import Button from "../../../../components/ui/Button.astro";
@@ -14,14 +16,15 @@ import Time from "../../../../components/ui/Time.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
 import { isApiError } from "../../../../lib/api-error.ts";
 import { auditQuery, auditSearch } from "../../../../lib/audit-page.ts";
-import type { AuditLogView } from "../../../../lib/data/operations-types.ts";
+import type { AuditCopiesView, AuditLogView } from "../../../../lib/data/operations-types.ts";
 import { dashboardContext } from "../../../../lib/page.ts";
 import { settingsPath, settingsVisibility } from "../../../../lib/routes.ts";
 import { knownTimeZone } from "../../../../lib/time.ts";
 
 // Settings → Audit log (spec 49.7): who did what, when and from where, for owners and admins.
 // One line per event that opens to its recorded details; a search and a Filters panel kept in the
-// address (client/filter-forms.ts); the export of what the filters show; how long events are kept.
+// address (client/filter-forms.ts); the export of what the filters show; how long events are kept;
+// and the copies sent to storage the workspace controls (spec 52), in one closed section.
 const ctx = await dashboardContext(Astro);
 if (ctx instanceof Response) return ctx;
 const allowed = settingsVisibility(ctx.access)["audit-log"];
@@ -29,16 +32,24 @@ if (!allowed) Astro.response.status = 403;
 const query = auditQuery(Astro.url.searchParams);
 const timeZone = knownTimeZone(Astro.cookies.get("nz_tz")?.value);
 let view: AuditLogView | null = null;
+let copies: AuditCopiesView | null = null;
 let failure: string | null = null;
 if (allowed) {
   try {
-    view = await ctx.data.auditLog(
-      auditSearch(query, {
-        tz: timeZone,
-        before: Astro.url.searchParams.get("before"),
-        after: Astro.url.searchParams.get("after"),
+    // The copies are an extra of the page: when they can't be read, the log is still shown.
+    [view, copies] = await Promise.all([
+      ctx.data.auditLog(
+        auditSearch(query, {
+          tz: timeZone,
+          before: Astro.url.searchParams.get("before"),
+          after: Astro.url.searchParams.get("after"),
+        }),
+      ),
+      ctx.data.auditCopies().catch((error: unknown) => {
+        if (isApiError(error) && error.code !== "control_unreachable") return null;
+        throw error;
       }),
-    );
+    ]);
   } catch (error) {
     if (!isApiError(error)) throw error;
     if (error.code === "control_unreachable") return Astro.rewrite("/unavailable");
@@ -97,6 +108,7 @@ const keptLabel = kept?.label ?? `${view?.retention.days ?? 90} days`;
         <Menu id="nz-audit-export" label="Export" placement="bottom-end">
           <MenuItem href={exportHref("csv")} download>CSV, for a spreadsheet</MenuItem>
           <MenuItem href={exportHref("jsonl")} download>JSON Lines, for other tools</MenuItem>
+          {copies && <MenuItem href="#copies" data-audit-copies-link>Keep a copy in your own storage</MenuItem>}
         </Menu>
       )
     }
@@ -234,9 +246,18 @@ const keptLabel = kept?.label ?? `${view?.retention.days ?? 90} days`;
           </p>
         )
       }
+      {view && copies && <AuditCopies view={copies} now={now} />}
     </div>
   )}
   <Fragment slot="dialogs">
+    {
+      copies?.can.change && (
+        <AuditCopyDialogs
+          destinations={copies.destinations}
+          backupsHref={settingsPath(ctx.workspace.slug, "backups")}
+        />
+      )
+    }
     {
       view?.retention.canChange && (
         <Dialog

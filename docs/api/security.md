@@ -1,4 +1,4 @@
-# Company sign-in and audit log API (spec 49)
+# Company sign-in and audit log API (specs 49 and 52)
 
 Two-factor rules, single sign-on (OpenID Connect and SAML), SCIM, sessions, the audit log and the access report. The code is in `apps/control/src/company-sign-in` and `apps/control/src/audit`; words, limits and domain rules are in `packages/shared/src/company-sign-in.ts`.
 
@@ -114,3 +114,36 @@ Turning two-factor on and off is in [`identity.md`](identity.md). It can't be tu
 | `PUT /audit-events/retention` | `{ days }` | `{ days, message }`. For the whole install. |
 
 An event is `{ id, at, action, title, summary, area, areaLabel, actor: { kind, personId, name, email }, target, address, details: [{ label, value }] }`. Details whose names look like secrets are recorded as "[redacted]". A workspace's log holds its own events and its people's sign-ins and account changes; instance administrators in the first workspace also see the install's own. No endpoint changes or deletes an event. `sudo nearzero audit` prints all of them on the server.
+
+## Copies of the audit log (spec 52)
+
+A copy sends every event of the workspace's audit log to storage the workspace controls: one of its backup destinations (S3 compatible), or an HTTPS webhook. The code is in `apps/control/src/audit/copies`; names, limits and words are in `packages/shared/src/audit-copy-rules.ts`. Reading needs `audit.see`. Every other endpoint also needs `install-security.manage`, checked before the body is read.
+
+| Endpoint | Request | Response |
+| --- | --- | --- |
+| `GET /audit-copies` | | `{ copies, can: { change }, limit, destinations }`. `destinations` are the workspace's backup destinations, `[{ id, name, bucket, providerLabel }]`, and empty for someone who can't change copies. |
+| `POST /audit-copies` | `{ kind: "storage", name, destinationId, folder? }` or `{ kind: "webhook", name, url, header? }` | 201 `{ copy, secret, message }`. `secret` is the webhook's signing secret, shown this once, and null for storage. Sending starts at once. |
+| `PATCH /audit-copies/{id}` | Any of `name`, `destinationId`, `folder` (storage) or `name`, `url`, `header` (webhook). `header: ""` keeps the saved header and `header: null` removes it. | `{ copy, message }`. The copy keeps its place. |
+| `POST /audit-copies/{id}/test` | | `{ ok, message }`: one line sent right away, and whether it arrived. Always 200 when the copy exists. |
+| `POST /audit-copies/{id}/secret` | | `{ secret, message }`: a new signing secret for a webhook copy. The old one stops being used at once. 400 for a storage copy. |
+| `DELETE /audit-copies/{id}` | | 204. What is already stored stays. |
+
+A copy is `{ id, kind, name, where, destination: { id, name, bucket, providerLabel } | null, folder, url, hasHeader, eventsSent, lastSentAt, error: { message, since } | null, createdAt }`. `where` is the words for the row: the destination and folder, or the webhook's host. The signing secret, the extra header and a destination's keys are never returned.
+
+Refusals: 400 with `fields` for a name, folder, address or header that can't be used; 409 for a name another copy has, and for a sixth copy; 404 for a copy of another workspace. `DELETE /backup-destinations/{id}` answers 409 while a copy goes to that destination.
+
+**Storage.** Files are gzip JSON Lines, one event a line in the shape above, written with a signed `PUT` (AWS Signature Version 4) to `<folder>/<year>/<month>/<day>/<first id>-<last id>.jsonl.gz`, with ids padded to 12 digits and days in UTC. The test writes `<folder>/nearzero-test.jsonl.gz`.
+
+**Webhook.** A `POST` with up to 500 events, one a line, and these headers:
+
+| Header | Value |
+| --- | --- |
+| `Content-Type` | `application/x-ndjson` |
+| `X-Nearzero-Timestamp` | The time of the request, in seconds |
+| `X-Nearzero-Signature` | `sha256=` and the hex HMAC SHA-256 of `<timestamp>.<body>` with the signing secret |
+| `X-Nearzero-Delivery` | `<copy id>:<first event id>-<last event id>`, or `<copy id>:test` |
+| `X-Nearzero-Events` | How many lines the body has |
+
+To check a request, work out the HMAC over the timestamp, a dot and the body exactly as received, compare it with the header, and refuse a timestamp that is more than a few minutes old. Any 2xx answer means the events arrived; anything else, a redirect included, is tried again. Delivery is at least once, so a receiver tells events apart by `id`.
+
+Audit actions: `audit-copy.added`, `audit-copy.changed`, `audit-copy.tested`, `audit-copy.secret-changed`, `audit-copy.removed`, and `audit-copy.failed`, recorded once when a copy starts failing.

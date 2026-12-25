@@ -67,6 +67,7 @@ Status: draft for the owner's review, written 2026-11-25 against the behavior of
 | 49 | [49-company-sign-in-audit-and-guided-setup.md](49-company-sign-in-audit-and-guided-setup.md) | After the model providers (2026-12-24): single sign-on with OpenID Connect or SAML, SCIM, two-factor required for a workspace, an audit log page with export, the access report, and the owner's first run as a guided setup that also asks for the email key |
 | 50 | [50-clearer-console.md](50-clearer-console.md) | After company sign-in (2026-12-24): every page makes sense on a first visit: the password form before single sign-on, an eye in password fields, sections that start closed, a calmer bell, and new Previews, Variables, Backups, Logs, Advanced and Firewall overview pages |
 | 51 | [51-visits-one-width-and-own-roles.md](51-visits-one-width-and-own-roles.md) | After 1.4.8 (2026-12-24): requests listed as visits on Analytics too, without seconds; one width and fewer lines; the person's own domain first; a picked project or server as an attachment; a workspace's own roles; and saving single sign-on goes straight to the test |
+| 52 | [52-audit-log-copies.md](52-audit-log-copies.md) | After 1.4.10 (2026-12-26): copies of the audit log in storage the workspace controls: an S3 compatible bucket (one of its backup destinations) or a signed HTTPS webhook, sent about every five minutes from the oldest event kept, with a test, a state the person can see, and retries |
 
 ## Changes from today's product at a glance
 

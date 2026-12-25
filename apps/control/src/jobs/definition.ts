@@ -34,7 +34,7 @@ export interface JobContext {
  * - "cleanup": the daily Docker cleanup of each server;
  * - "screenshot": screenshots of deployed sites (spec 43), fewer lanes, so they never crowd out
  *   anything that matters more;
- * - "work": anything else long (moving a 0.1.x install).
+ * - "work": anything else long (moving a 0.1.x install, sending copies of the audit log).
  */
 export const JOB_LANES = [
   "schedule",

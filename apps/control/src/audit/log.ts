@@ -138,10 +138,27 @@ export function readFilters(query: Record<string, string | undefined>): AuditFil
 const like = (value: string) => `%${value.replace(/[\\%_]/g, "\\$&")}%`;
 
 /** What this person may see: the scope every query below starts from. */
+/** Whose events a reader gets: a workspace's, with the install's own beside them or not. */
+export interface AuditScope {
+  workspaceId: string;
+  /** The install's own events too: instance administrators in the first workspace. */
+  install: boolean;
+}
+
+export function auditScopeOf(actor: WorkspaceActor): AuditScope {
+  return {
+    workspaceId: actor.workspace.id,
+    install: actor.isInstanceAdmin && actor.workspace.first,
+  };
+}
+
 function scope(db: Db, actor: WorkspaceActor) {
-  const workspaceId = actor.workspace.id;
+  return scoped(db, auditScopeOf(actor));
+}
+
+function scoped(db: Db, { workspaceId, install }: AuditScope) {
   // The install's own events belong to nobody's workspace: shown where the install is run from.
-  if (actor.isInstanceAdmin && actor.workspace.first) {
+  if (install) {
     return db
       .selectFrom("audit_event as e")
       .where((eb) =>
@@ -261,6 +278,7 @@ const NAMED_TARGETS = {
   git_provider: ["git_provider", "name"],
   task: ["task", "name"],
   hostname: ["hostname", "host"],
+  audit_copy: ["audit_copy", "name"],
 } as const;
 
 interface Names {
@@ -463,6 +481,29 @@ export async function* auditExport(
 }
 
 /** How many events the filters show, up to the export's limit. */
+/**
+ * The next events of a scope after an id, oldest first, as a copy of the audit log sends them
+ * (spec 52.3), and none past `upTo`: the last id below which nothing is still being written.
+ */
+export async function auditEntriesAfter(
+  db: Db,
+  reader: AuditScope,
+  afterId: number,
+  limit: number,
+  upTo: number,
+): Promise<AuditEntry[]> {
+  const rows = (await scoped(db, reader)
+    .select(COLUMNS)
+    .where("e.id", ">", afterId)
+    .where("e.id", "<=", upTo)
+    .orderBy("e.id", "asc")
+    .limit(limit)
+    .execute()) as unknown as EventRow[];
+  if (rows.length === 0) return [];
+  const names = await namesFor(db, rows);
+  return rows.map((row) => entryOf(row, names));
+}
+
 export async function auditCount(
   db: Db,
   actor: WorkspaceActor,

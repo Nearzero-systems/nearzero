@@ -1,5 +1,6 @@
 import {
   AppError,
+  AUDIT_COPY_MESSAGES,
   type BackupProvider,
   type CreateDestinationRequest,
   DESTINATION_MESSAGES,
@@ -16,6 +17,7 @@ import { sql } from "kysely";
 import type { WorkspaceAccess } from "../access/grants.ts";
 import type { AccessTarget, ObjectRegistry } from "../access/objects.ts";
 import { recordAudit } from "../audit/audit.ts";
+import "../audit/copies/tables.ts";
 import type { Db } from "../db/database.ts";
 import { auditActor, type WorkspaceActor } from "../http/actor.ts";
 import { isOurId, serviceTarget } from "../projects/objects.ts";
@@ -404,6 +406,13 @@ export async function deleteDestination(
   const current = await managed(services, actor, id);
   // Its schedules go with it, so removing it needs the right to back up what they back up.
   await requireEveryBackup(services, actor, id);
+  // A copy of the audit log never stops because its destination went away (spec 52.2).
+  const copy = await services.db
+    .selectFrom("audit_copy")
+    .select("id")
+    .where("destination_id", "=", id)
+    .executeTakeFirst();
+  if (copy) throw new AppError("conflict", AUDIT_COPY_MESSAGES.destinationInUse);
   const removed = await services.db.transaction().execute(async (trx) => {
     const schedules = await trx
       .selectFrom("backup_schedule")

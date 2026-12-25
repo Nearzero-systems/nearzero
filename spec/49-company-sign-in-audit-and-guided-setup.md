@@ -101,6 +101,7 @@ Settings → **Audit log** (`audit.see`: owners and admins).
 - **Export**: what the filters show, as CSV or JSON Lines, up to 100,000 events. Exporting is itself recorded.
 - **Kept for** 90 days, 180 days, 1 year or 2 years, for the install, by its administrators. Shortening it says how many events go.
 - No screen or API changes or deletes an event. `sudo nearzero audit` still writes all of it out on the server.
+- **Copies**: every event can also be sent to storage the workspace controls, an S3 compatible bucket or an HTTPS webhook ([52](52-audit-log-copies.md)).
 
 ## 49.8 Access report
 

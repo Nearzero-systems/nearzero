@@ -659,6 +659,41 @@ export interface OperationsData {
   statusPage(): Promise<StatusPageView>;
   /** One page of the audit log (spec 49.7), with the query as the page's address holds it. */
   auditLog(query: string): Promise<AuditLogView>;
+  /** The copies of the audit log and who may change them (spec 52). */
+  auditCopies(): Promise<AuditCopiesView>;
+}
+
+/** One copy of the audit log, as GET /audit-copies answers it (spec 52). */
+export interface AuditCopyView {
+  id: string;
+  kind: "storage" | "webhook";
+  name: string;
+  destination: AuditCopyDestination | null;
+  folder: string | null;
+  url: string | null;
+  /** Whether an extra header is saved. The header itself is never sent back. */
+  hasHeader: boolean;
+  /** "Offsite backups, in audit-log" or "logs.example.com". */
+  where: string;
+  eventsSent: number;
+  lastSentAt: string | null;
+  error: { message: string; since: string } | null;
+  createdAt: string;
+}
+
+export interface AuditCopyDestination {
+  id: string;
+  name: string;
+  bucket: string;
+  providerLabel: string;
+}
+
+export interface AuditCopiesView {
+  copies: AuditCopyView[];
+  can: { change: boolean };
+  /** The backup destinations a storage copy can go to; empty for someone who can't change. */
+  destinations: AuditCopyDestination[];
+  limit: number;
 }
 
 /** GET /audit-events (spec 49.7). */

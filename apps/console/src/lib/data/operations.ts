@@ -5,6 +5,7 @@ import { ControlClient } from "../control-client.ts";
 import type {
   AboutAddress,
   AllowedWorkspace,
+  AuditCopiesView,
   AuditLogView,
   AutomaticCard,
   DatabaseConnection,
@@ -206,6 +207,9 @@ export function operationsData(ctx: DataContext): OperationsData {
     },
     auditLog(query) {
       return api.get<AuditLogView>(`/audit-events${query ? `?${query}` : ""}`);
+    },
+    auditCopies() {
+      return api.get<AuditCopiesView>("/audit-copies");
     },
     async health() {
       try {

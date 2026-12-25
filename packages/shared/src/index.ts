@@ -4,6 +4,7 @@ export * from "./addresses.ts";
 export * from "./agent.ts";
 export * from "./agent-rules.ts";
 export * from "./analytics-rules.ts";
+export * from "./audit-copy-rules.ts";
 export * from "./backups.ts";
 export * from "./bytes.ts";
 export * from "./company-sign-in.ts";

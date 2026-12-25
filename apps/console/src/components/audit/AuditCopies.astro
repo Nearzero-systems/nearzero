@@ -1,0 +1,86 @@
+---
+import { AUDIT_COPY_MESSAGES } from "@nearzero/shared/browser";
+import { copiesNeedALook, copyFill, copyState } from "../../lib/audit-copies.ts";
+import type { AuditCopiesView } from "../../lib/data/operations-types.ts";
+import Button from "../ui/Button.astro";
+import Fold from "../ui/Fold.astro";
+import Time from "../ui/Time.astro";
+
+/**
+ * Copies of the audit log (spec 52.4): one closed section under the events. Each copy is a row
+ * with its name, where it goes and how it stands; the buttons are for the people who can change
+ * copies. It opens by itself when a copy is failing, and from the Export menu's last line.
+ */
+interface Props {
+  view: AuditCopiesView;
+  now: Date;
+}
+
+const { view, now } = Astro.props;
+const { copies, can } = view;
+const full = copies.length >= view.limit;
+---
+
+<div class="nz-folds" data-audit-copies>
+  <Fold title="Copies" id="copies" info={AUDIT_COPY_MESSAGES.info} open={copiesNeedALook(copies)}>
+    {
+      copies.length === 0 ? (
+        <p class="nz-dim nz-audit-copies-none">
+          No copies yet.{!can.change && " An administrator of this server can add one."}
+        </p>
+      ) : (
+        <ul class="nz-fold-rows nz-audit-copy-rows" aria-label="Copies of the audit log">
+          {copies.map((copy) => {
+            const state = copyState(copy);
+            return (
+              <li class="nz-fold-row nz-audit-copy" data-audit-copy={copy.id}>
+                <div class="nz-fold-row-text">
+                  <span class="nz-fold-row-label">{copy.name}</span>
+                  <span class="nz-fold-row-value">{copy.where}</span>
+                  {state.kind === "waiting" ? (
+                    <span class="nz-fold-row-value" data-audit-copy-state="waiting">{state.text}</span>
+                  ) : state.kind === "sent" ? (
+                    <span class="nz-fold-row-value" data-audit-copy-state="sent">
+                      {state.text} <Time date={state.at} now={now} />, {state.sent}
+                    </span>
+                  ) : (
+                    <span class="nz-audit-copy-failing" data-audit-copy-state="failing">
+                      {state.text} <Time date={state.at} now={now} />. {state.reason}
+                    </span>
+                  )}
+                </div>
+                {can.change && (
+                  <div class="nz-audit-copy-actions">
+                    <Button variant="ghost" data-audit-copy-test={copy.id}>Send a test</Button>
+                    <Button variant="ghost" data-audit-copy-open="edit" data-dialog-fill={copyFill(copy)}>Edit</Button>
+                    <Button
+                      variant="ghost"
+                      data-dialog-open="nz-audit-copy-remove"
+                      data-dialog-fill={JSON.stringify({ id: copy.id, name: copy.name })}
+                    >
+                      Remove
+                    </Button>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )
+    }
+    {
+      can.change && (
+        <div class="nz-audit-copies-add">
+          <Button
+            variant="outline"
+            data-audit-copy-open="add"
+            disabled={full}
+            title={full ? AUDIT_COPY_MESSAGES.limit : undefined}
+          >
+            Add a copy
+          </Button>
+        </div>
+      )
+    }
+  </Fold>
+</div>

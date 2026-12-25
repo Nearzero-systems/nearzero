@@ -531,7 +531,9 @@ describe("lanes (R2-15, R4-03, B1-12)", () => {
       "servers.security-updates-run",
     ]);
     expect(w.kindsOf("deploy")).toEqual(["deploys.run"]);
-    expect(w.kindsOf("work")).toEqual(["migration.move", "migration.finalize"]);
+    // Copies of the audit log are sent beside a 0.1.x move, never on the scheduler's lanes: a
+    // long history takes minutes (spec 52.3).
+    expect(w.kindsOf("work")).toEqual(["audit.copies", "migration.move", "migration.finalize"]);
     // Screenshots of deployed sites, on fewer lanes of their own (spec 43).
     expect(w.kindsOf("screenshot")).toEqual(["screenshots.capture"]);
     // Every lane group but the scheduler's and the screenshots' has the configured count, its own.

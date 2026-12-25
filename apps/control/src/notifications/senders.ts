@@ -1,4 +1,3 @@
-import { isIP } from "node:net";
 import {
   CHANNEL_TYPE_INFO,
   type ChannelType,
@@ -8,6 +7,7 @@ import {
 import {
   checkOutboundHost,
   OutboundRefused,
+  pinnedTo,
   type ResolveHost,
   systemResolve,
 } from "../security/outbound.ts";
@@ -241,23 +241,6 @@ async function guardHost(
     if (error instanceof OutboundRefused) throw new DeliveryError(error.message);
     throw error;
   }
-}
-
-/**
- * A request to a typed URL, sent to the address that was checked: the URL names that IP, while
- * the Host header and the TLS server name keep the hostname, so the certificate is still checked
- * for the name (C1-07).
- */
-function pinnedTo(url: URL, address: string): { input: string; host: string; tls?: object } {
-  const named = isIP(url.hostname.replace(/^\[|\]$/g, "")) === 0;
-  if (!named) return { input: url.toString(), host: url.host };
-  const pinned = new URL(url.toString());
-  pinned.hostname = address.includes(":") ? `[${address}]` : address;
-  return {
-    input: pinned.toString(),
-    host: url.host,
-    ...(url.protocol === "https:" ? { tls: { serverName: url.hostname } } : {}),
-  };
 }
 
 /**

@@ -131,7 +131,7 @@ The Agent cannot run arbitrary commands on a server, edit its files, or change f
 
 ## 20.14 Not offered
 
-The Agent has no capability for: notifications channels, members and access policies, backup destinations and schedules, workspace settings, Agent policies (other than the permission card), analytics, or deleting individual services outside project deletion. It says it can't and points to the console page.
+The Agent has no capability for: notifications channels, members and access policies, backup destinations and schedules, the audit log and its copies ([52](52-audit-log-copies.md)), workspace settings, Agent policies (other than the permission card), analytics, or deleting individual services outside project deletion. It says it can't and points to the console page.
 
 ## 20.15 Audit
 

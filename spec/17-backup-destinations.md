@@ -11,6 +11,7 @@ Settings → **Backups** (page title "Backup destinations"), for people with des
 - Keys are encrypted, never returned to the page, and never included in any service's details. On edit, blank keys keep the saved ones ("Saved, leave blank to keep").
 - **Test** lists the bucket within 10 seconds: "Connected. Nearzero can list <bucket>." or "Could not reach the bucket. Check the endpoint, bucket, region and keys."
 - **Delete**: "Backup schedules that write to it are removed too. Files already in the bucket stay there."
+- A destination that a copy of the audit log is stored in ([52](52-audit-log-copies.md)) can't be deleted: "An audit log copy is stored here. In Settings → Audit log, remove that copy or point it at another destination first."
 
 ## 17.2 Shared rules for every backup
 

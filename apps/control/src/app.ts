@@ -3,6 +3,7 @@ import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { AGENT_UPLOAD_PATH, agentRoutes } from "./agent/routes.ts";
 import { analyticsRoutes } from "./analytics/routes.ts";
+import { auditCopyRoutes } from "./audit/copies/routes.ts";
 import { auditRoutes } from "./audit/routes.ts";
 import { backupRoutes } from "./backups/routes.ts";
 import { companySignInRoutes } from "./company-sign-in/routes.ts";
@@ -113,6 +114,7 @@ export function createApp({ db, log, services, options }: AppDependencies): Hono
   api.route("/", settingsRoutes(shared));
   // The audit log and its export (spec 49.7).
   api.route("/", auditRoutes(shared));
+  api.route("/", auditCopyRoutes(shared));
   // Sign-in & security: two-factor, sessions and the access report (spec 49.2).
   api.route("/", companySignInRoutes(shared));
   api.route("/", ssoRoutes(shared));

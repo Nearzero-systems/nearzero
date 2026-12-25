@@ -1,5 +1,7 @@
+import { sql } from "kysely";
 import { scheduleCleanup as scheduleRequestLogCleanup } from "../analytics/area.ts";
 import { COUNTRIES_JOB, scheduleCountries } from "../analytics/countries.ts";
+import { AUDIT_COPIES_JOB, scheduleAuditCopies } from "../audit/copies/wake.ts";
 import { TICK_KIND as BACKUP_TICK_KIND, wakeScheduler } from "../backups/scheduler-wake.ts";
 import type { Db } from "../db/database.ts";
 import { HEALTH_WATCH_JOB, scheduleHealthWatch } from "../deploys/health-watch.ts";
@@ -121,6 +123,21 @@ export function controlSchedules(options: { metricsRetentionDays?: number } = {}
       name: "status checks",
       async ensure(db) {
         if (!(await chainAlive(db, STATUS_CHECKS_JOB))) await scheduleStatusChecks(db);
+      },
+    },
+    // Copies of the audit log (spec 52.3): a chain of five-minute goes. A go beside the chain
+    // (a copy was just added) doesn't count as the chain.
+    {
+      name: "audit log copies",
+      async ensure(db) {
+        const chain = await db
+          .selectFrom("job")
+          .select("id")
+          .where("kind", "=", AUDIT_COPIES_JOB)
+          .where("state", "in", ["queued", "running"])
+          .where(sql<boolean>`coalesce(payload->>'chain', 'true') = 'true'`)
+          .executeTakeFirst();
+        if (!chain) await scheduleAuditCopies(db);
       },
     },
     {

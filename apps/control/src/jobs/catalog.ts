@@ -1,5 +1,6 @@
 import { cleanupJob as analyticsCleanupJob } from "../analytics/area.ts";
 import { countriesJob } from "../analytics/countries.ts";
+import { auditCopiesJob } from "../audit/copies/deliver.ts";
 import { runBackupJob } from "../backups/job.ts";
 import { backupTickJob } from "../backups/scheduler.ts";
 import { removeServicesJob } from "../deletion/job.ts";
@@ -52,6 +53,8 @@ export function createJobCatalog(services: ControlServices): AnyJobDefinition[] 
     healthWatchJob(services),
     // The status page's checks, every minute (spec 47.4).
     statusChecksJob(services),
+    // Copies of the audit log, about every five minutes (spec 52.3).
+    auditCopiesJob(services),
     // Backups: the one scheduler (backups.tick) and every run (spec 17.2, 24 P5).
     backupTickJob(services),
     runBackupJob(services),
