@@ -173,10 +173,15 @@ describe("the access dialog lists the servers (spec 32.11)", () => {
           if (!saved) {
             await tick.scrollIntoViewIfNeeded();
             await tick.check();
+            await dialog.evaluate((element) => element.setAttribute("data-before-save", ""));
             await dialog.locator("[data-access-save]").click();
             await dialog.waitFor({ state: "hidden" });
             expect(await memberScope()).toMatchObject({ allServers: false, serverIds: [nolimit] });
             saved = true;
+            // Saving reads the page again, which puts a new dialog in the old one's place.
+            await page
+              .locator("#nz-member-access:not([data-before-save])")
+              .waitFor({ state: "attached" });
             await page.locator("[data-member-access]").first().dispatchEvent("click");
             await dialog.locator("[data-access-body]").waitFor({ state: "visible" });
           }
