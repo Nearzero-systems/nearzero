@@ -274,6 +274,26 @@ async function requireEveryBackup(
   throw new AppError("forbidden", DESTINATION_MESSAGES.othersUseIt);
 }
 
+/**
+ * An audit log copy stored in a destination goes wherever the destination points, so pointing
+ * it somewhere else is for the people who may change that copy (spec 52.5). Without this, the
+ * right to manage a destination would be a way to read the audit log.
+ */
+async function requireCopyRights(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  id: string,
+): Promise<void> {
+  const copy = await services.db
+    .selectFrom("audit_copy")
+    .select("id")
+    .where("destination_id", "=", id)
+    .executeTakeFirst();
+  if (!copy) return;
+  if (actor.access.can("audit.see") && actor.access.can("install-security.manage")) return;
+  throw new AppError("forbidden", AUDIT_COPY_MESSAGES.destinationPoints);
+}
+
 function duplicate(error: unknown): boolean {
   return (
     (error as { code?: string }).code === "23505" &&
@@ -347,6 +367,7 @@ export async function updateDestination(
   // Anything but its name says where it points (spec 32.23a).
   if (Object.keys(changes).some((key) => key !== "name") || newAccess !== "" || newSecret !== "") {
     await requireEveryBackup(services, actor, id);
+    await requireCopyRights(services, actor, id);
   }
   // Blank keys keep the saved ones (spec 17.1); one new key replaces only that one.
   let keysChanged = false;
@@ -413,7 +434,27 @@ export async function deleteDestination(
     .where("destination_id", "=", id)
     .executeTakeFirst();
   if (copy) throw new AppError("conflict", AUDIT_COPY_MESSAGES.destinationInUse);
-  const removed = await services.db.transaction().execute(async (trx) => {
+  const removed = await removeDestination(services, actor, id, current.name).catch((error) => {
+    // A copy that was added a moment after the look above: the same refusal, not an error.
+    const refused = error as { code?: string; constraint?: string };
+    if (refused.code === "23503" && String(refused.constraint ?? "").includes("audit_copy")) {
+      throw new AppError("conflict", AUDIT_COPY_MESSAGES.destinationInUse);
+    }
+    throw error;
+  });
+  // Only the schedules of services the person can see are counted to them (32.13).
+  const seen = removed === 0 ? 0 : current.schedules;
+  return { deleted: true, schedulesRemoved: seen, message: destinationDeletedMessage(seen) };
+}
+
+/** Deletes a destination with its schedules, and says how many schedules went with it. */
+function removeDestination(
+  services: ControlServices,
+  actor: WorkspaceActor,
+  id: string,
+  name: string,
+): Promise<number> {
+  return services.db.transaction().execute(async (trx) => {
     const schedules = await trx
       .selectFrom("backup_schedule")
       .select("id")
@@ -431,13 +472,10 @@ export async function deleteDestination(
       action: "backup-destination.deleted",
       workspaceId: actor.workspace.id,
       target: { kind: "backup_destination", id },
-      details: { name: current.name, schedulesRemoved: schedules.length },
+      details: { name, schedulesRemoved: schedules.length },
     });
     return schedules.length;
   });
-  // Only the schedules of services the person can see are counted to them (32.13).
-  const seen = removed === 0 ? 0 : current.schedules;
-  return { deleted: true, schedulesRemoved: seen, message: destinationDeletedMessage(seen) };
 }
 
 async function sealedKeys(services: ControlServices, id: string): Promise<string> {

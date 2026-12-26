@@ -13,7 +13,8 @@ import { showToast } from "./toasts.ts";
  * and its named fields become the JSON body: text as strings, `data-json="bool"` checkboxes (and
  * hidden "true" or "false") as true/false, `data-json="list"` checkboxes as arrays of their ticked values, `data-json="number"`
  * as numbers (empty as null, and text that isn't a number as typed, for the API to refuse:
- * lib/number-fields.ts), and `data-omit-empty` leaves an empty field out. A refusal puts each
+ * lib/number-fields.ts), a ticked `data-json="null"` checkbox as null under its name (unticked,
+ * it says nothing), and `data-omit-empty` leaves an empty field out. A refusal puts each
  * field's message under that field (dotted paths match `name`) and anything else in the form's
  * [data-form-error]. On success the form fires `nz:api-success` with the answer; by default
  * (`data-api-then="reload"`) it shows the answer's message as a toast and reloads the page's
@@ -216,6 +217,9 @@ export function formBody(form: HTMLFormElement): Record<string, unknown> {
         const list = lists.get(field.name) ?? [];
         if (field.checked) list.push(field.value);
         lists.set(field.name, list);
+      } else if (kind === "null") {
+        // "Remove what is saved": null where the API tells an empty text from a removal.
+        if (field.checked) setPath(body, field.name, null);
       } else {
         setPath(body, field.name, field.checked);
       }

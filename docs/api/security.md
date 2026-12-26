@@ -130,9 +130,9 @@ A copy sends every event of the workspace's audit log to storage the workspace c
 
 A copy is `{ id, kind, name, where, destination: { id, name, bucket, providerLabel } | null, folder, url, hasHeader, eventsSent, lastSentAt, error: { message, since } | null, createdAt }`. `where` is the words for the row: the destination and folder, or the webhook's host. The signing secret, the extra header and a destination's keys are never returned.
 
-Refusals: 400 with `fields` for a name, folder, address or header that can't be used; 409 for a name another copy has, and for a sixth copy; 404 for a copy of another workspace. `DELETE /backup-destinations/{id}` answers 409 while a copy goes to that destination.
+Refusals: 400 with `fields` for a name, folder, address or header that can't be used (control characters in a name or an address, and a header character past U+00FF, are among them); 409 for a name another copy has, and for a sixth copy; 404 for a copy of another workspace. `DELETE /backup-destinations/{id}` answers 409 while a copy goes to that destination, and `PATCH /backup-destinations/{id}` answers 403 when it would change where such a destination points (anything but its name) and the caller can't change copies.
 
-**Storage.** Files are gzip JSON Lines, one event a line in the shape above, written with a signed `PUT` (AWS Signature Version 4) to `<folder>/<year>/<month>/<day>/<first id>-<last id>.jsonl.gz`, with ids padded to 12 digits and days in UTC. The test writes `<folder>/nearzero-test.jsonl.gz`.
+**Storage.** Files are gzip JSON Lines, one event a line in the shape above, written with a signed `PUT` (AWS Signature Version 4, with `Content-MD5`) to `<folder>/<year>/<month>/<day>/<first id>-<last id>.jsonl.gz`, with ids padded to 12 digits and days in UTC. The test writes `<folder>/nearzero-test.jsonl.gz`.
 
 **Webhook.** A `POST` with up to 500 events, one a line, and these headers:
 

@@ -49,6 +49,8 @@ const LONG_ACTIONS: { method: string; path: RegExp; ms: number }[] = [
   { method: "GET", path: /^\/analytics$/, ms: 17 * 60_000 + 20_000 },
   // Delete all request logs: 60 seconds.
   { method: "POST", path: /^\/analytics\/delete-all$/, ms: 90_000 },
+  // An audit log copy's Send a test: the store or the receiver has 30 seconds to answer.
+  { method: "POST", path: /^\/audit-copies\/[^/]+\/test$/, ms: 45_000 },
 ];
 
 /** How long the console waits for the first byte of an answer to `method` `path` (G4-13). */

@@ -123,7 +123,12 @@ export function putObjectRequest(
     method: "PUT",
     host: url.host,
     path,
-    headers: { "content-type": contentType },
+    headers: {
+      "content-type": contentType,
+      // Amazon S3 asks for it on a bucket that keeps objects with Object Lock, which is where
+      // audit logs are often put; every store checks the upload against it.
+      "content-md5": createHash("md5").update(body).digest("base64"),
+    },
     payloadHash: sha256(body),
     region,
     accessKeyId: destination.accessKeyId,

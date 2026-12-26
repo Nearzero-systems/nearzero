@@ -467,6 +467,20 @@
       border-bottom: 0;
     }
 
+    /* The row is one block here, so the row takes the hover fill and not its cells: the cells
+       would show as separate strips, with the gaps between them left unfilled. */
+    .nz-deployments-table .nz-table tbody tr:has(.nz-row-link) {
+      transition: background-color 120ms ease;
+    }
+
+    .nz-deployments-table .nz-table tbody tr:has(.nz-row-link):hover {
+      background: var(--nz-hover);
+    }
+
+    .nz-deployments-table .nz-table tbody tr:has(.nz-row-link):hover > td {
+      background: transparent;
+    }
+
     .nz-table-wrap.nz-deployments-table .nz-table tbody tr td {
       display: block;
       width: auto;

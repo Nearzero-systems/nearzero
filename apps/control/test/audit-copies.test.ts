@@ -18,6 +18,7 @@ import { AUDIT_COPIES_JOB } from "../src/audit/copies/wake.ts";
 import { createJobCatalog } from "../src/jobs/catalog.ts";
 import { controlSchedules, keepSchedules } from "../src/jobs/schedules.ts";
 import { silentLogger } from "../src/log.ts";
+import { defaultObjects } from "../src/services.ts";
 import {
   addMemberThroughInvitation,
   type Browser,
@@ -28,6 +29,7 @@ import {
   personIdOf,
   setUpNamedOwner,
 } from "./support/harness.ts";
+import { addMember } from "./support/projects.ts";
 
 /**
  * Copies of the audit log (spec 52): the signed upload to an S3 compatible bucket and the signed
@@ -91,6 +93,12 @@ class Outside {
   /** What the receiver answers; a store answers 200 to a request it can check. */
   webhookStatus = 200;
   storeStatus = 200;
+  /** Runs when a request arrives, before it is answered: what happens while a copy is sent. */
+  before: ((request: Received) => Promise<void>) | null = null;
+  /** A store whose error answer never ends, and how much of it was asked for. */
+  endless = false;
+  pulled = 0;
+  cancelled = false;
 
   readonly handle = async (input: string, init?: RequestInit): Promise<Response> => {
     const url = new URL(input);
@@ -110,8 +118,24 @@ class Outside {
       body,
     };
     if (init?.redirect !== "manual") throw new Error("A copy must never follow a redirect.");
+    await this.before?.(request);
     if (request.method === "PUT") {
       this.puts.push(request);
+      if (this.endless) {
+        const start = new TextEncoder().encode("<Error><Code>SlowDown</Code>");
+        const more = new Uint8Array(64 * 1024).fill(0x20);
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            pull: (controller) => {
+              controller.enqueue(this.pulled++ === 0 ? start : more);
+            },
+            cancel: () => {
+              this.cancelled = true;
+            },
+          }),
+          { status: 503 },
+        );
+      }
       if (this.storeStatus !== 200) {
         return new Response(
           `<?xml version="1.0"?><Error><Code>AccessDenied</Code><Message>${SECRET_KEY}</Message></Error>`,
@@ -120,6 +144,13 @@ class Outside {
       }
       if (!signatureHolds(request, SECRET_KEY)) {
         return new Response("<Error><Code>SignatureDoesNotMatch</Code></Error>", { status: 403 });
+      }
+      // As Amazon S3 does for a bucket that keeps objects with Object Lock: no upload without
+      // its checksum, and none whose checksum is of something else.
+      const md5 = request.headers.get("content-md5");
+      if (!md5) return new Response("<Error><Code>InvalidRequest</Code></Error>", { status: 400 });
+      if (md5 !== createHash("md5").update(body).digest("base64")) {
+        return new Response("<Error><Code>BadDigest</Code></Error>", { status: 400 });
       }
       this.objects.set(`${request.host}${request.path}`, body);
       return new Response(null, { status: 200 });
@@ -167,7 +198,11 @@ describe("copies of the audit log", () => {
   let publicAddress = "";
 
   beforeAll(async () => {
-    h = await createHarness({ instanceEmail: INSTANCE_RESEND });
+    // The real kinds of object, so a member can be given one backup destination.
+    h = await createHarness({
+      instanceEmail: INSTANCE_RESEND,
+      extra: { objects: defaultObjects() },
+    });
     [publicAddress = ""] = await h.outside.resolveHost("s3.example.com");
   });
   afterAll(async () => {
@@ -562,6 +597,18 @@ describe("copies of the audit log", () => {
     }
   });
 
+  test("a store whose error answer never ends is read only as far as its code", async () => {
+    const bucket = await storageCopy("Bucket");
+    outside.endless = true;
+    expect((await runAuditCopies(h.services)).failed).toBe(1);
+    expect((await copyOf(bucket.id)).error.message).toBe(
+      "The bucket bucket-bucket answered 503, SlowDown.",
+    );
+    // A few thousand characters were asked for, and then the answer was dropped.
+    expect(outside.pulled).toBeLessThan(4);
+    expect(outside.cancelled).toBe(true);
+  });
+
   test("an event that is still being written holds the sending back, and none is passed over", async () => {
     const { copy } = await webhookCopy();
     expect((await runAuditCopies(h.services)).failed).toBe(0);
@@ -763,6 +810,123 @@ describe("copies of the audit log", () => {
     expect((await owner.patch("/audit-copies/nothing", { name: "x" })).status).toBe(404);
   });
 
+  test("a copy removed while it is being sent gets nothing more, and no failure is recorded", async () => {
+    copyDelivery.webhookBatch = 2;
+    const { copy } = await webhookCopy();
+    let removed = false;
+    outside.before = async () => {
+      if (removed) return;
+      removed = true;
+      expect((await owner.delete(`/audit-copies/${copy.id}`)).status).toBe(204);
+    };
+    // The receiver fails as well: what failed is a copy that isn't there any more.
+    outside.webhookStatus = 500;
+    const run = await runAuditCopies(h.services);
+    expect(run.failed).toBe(0);
+    expect(outside.posts).toHaveLength(1);
+    expect(await failedEvents()).toEqual([]);
+
+    // The same when the receiver takes the events: the history is several requests long, and
+    // only the one that was on its way when the copy was removed is made.
+    outside.webhookStatus = 200;
+    outside.posts.length = 0;
+    const { copy: second } = await webhookCopy("Again");
+    removed = false;
+    outside.before = async () => {
+      if (removed) return;
+      removed = true;
+      expect((await owner.delete(`/audit-copies/${second.id}`)).status).toBe(204);
+    };
+    expect((await runAuditCopies(h.services)).failed).toBe(0);
+    expect(outside.posts).toHaveLength(1);
+    expect(await failedEvents()).toEqual([]);
+  });
+
+  test("a copy changed while it is being sent goes on as it is now, from the same place", async () => {
+    copyDelivery.webhookBatch = 2;
+    const { copy } = await webhookCopy();
+    let edited = false;
+    outside.before = async () => {
+      if (edited) return;
+      edited = true;
+      const saved = await owner.patch(`/audit-copies/${copy.id}`, {
+        url: "https://intake.example.com/logs",
+      });
+      expect(saved.status).toBe(200);
+    };
+    const first = await runAuditCopies(h.services);
+    // One request was on its way to the old address. Nothing followed it there.
+    expect(outside.posts.map((post) => post.host)).toEqual(["logs.example.com"]);
+    expect(first).toMatchObject({ failed: 0, more: true });
+    expect((await copyOf(copy.id)).eventsSent).toBe(0);
+
+    await runAuditCopies(h.services);
+    const later = outside.posts.slice(1);
+    expect(later.length).toBeGreaterThan(1);
+    expect(later.every((post) => post.host === "intake.example.com")).toBe(true);
+    // The new address gets the events of that first request too: none is passed over.
+    expect(outside.posted(later[0])[0]?.id).toBe(outside.posted(outside.posts[0])[0]?.id);
+    expect(await failedEvents()).toEqual([]);
+  });
+
+  test("copies are taken together: one removed before its turn is never sent", async () => {
+    const first = await webhookCopy("First");
+    const second = await webhookCopy("Second", { url: "https://second.example.com/in" });
+    let gone = "";
+    outside.before = async (request) => {
+      if (gone) return;
+      // Whichever is sent first, the other one is removed while it waits.
+      const other = request.host === "second.example.com" ? first : second;
+      gone = request.host === "second.example.com" ? "logs.example.com" : "second.example.com";
+      expect((await owner.delete(`/audit-copies/${other.copy.id}`)).status).toBe(204);
+    };
+    expect((await runAuditCopies(h.services)).failed).toBe(0);
+    expect(outside.posts.length).toBeGreaterThan(0);
+    expect(outside.posts.some((post) => post.host === gone)).toBe(false);
+    expect(await failedEvents()).toEqual([]);
+  });
+
+  test("a copy with nothing new of its own still moves its place on", async () => {
+    const { copy } = await webhookCopy();
+    await runAuditCopies(h.services);
+    const placeOf = async () =>
+      (
+        await sql<{ place: string; last: string }>`
+          select last_event_id::text as place, (select max(id)::text from audit_event) as last
+          from audit_copy where id = ${copy.id}
+        `.execute(h.test.db)
+      ).rows[0];
+    // Another workspace is busy; none of it is this copy's.
+    const theirs = await switchToOwnWorkspace(member, "lee@example.com");
+    for (let index = 0; index < 5; index++) {
+      await recordAudit(
+        h.test.db,
+        silentLogger,
+        { kind: "system", personId: null, label: "test" },
+        { action: "project.created", workspaceId: theirs, details: { name: `Theirs ${index}` } },
+      );
+    }
+    const before = await placeOf();
+    expect(Number(before?.place)).toBeLessThan(Number(before?.last));
+    const asked = outside.posts.length;
+    await due();
+    expect(await runAuditCopies(h.services)).toMatchObject({ sent: 0, failed: 0 });
+    expect(outside.posts).toHaveLength(asked);
+    const after = await placeOf();
+    expect(after?.place).toBe(after?.last);
+
+    // And what is its own after that still arrives.
+    await recordAudit(
+      h.test.db,
+      silentLogger,
+      { kind: "system", personId: null, label: "test" },
+      { action: "project.created", workspaceId, details: { name: "Ours" } },
+    );
+    await due();
+    expect((await runAuditCopies(h.services)).sent).toBe(1);
+    expect(JSON.stringify(outside.posted(outside.posts.at(-1)))).toContain("Ours");
+  });
+
   test("removing a copy stops it and leaves what is stored", async () => {
     const bucket = await storageCopy();
     await runAuditCopies(h.services);
@@ -820,6 +984,28 @@ describe("copies of the audit log", () => {
       400,
       { header: "Write the header as Name: value, like Authorization: Bearer abc123." },
     ]);
+    // A long dash that came along with a pasted token can't be sent in a header at all.
+    expect(
+      await refused({
+        kind: "webhook",
+        name: "x",
+        url: "https://a.example.com/",
+        header: "Authorization: Bearer abc\u2014def",
+      }),
+    ).toEqual([
+      400,
+      { header: "A header can't hold the character \u2014. Check what was pasted." },
+    ]);
+    // Nothing a database can't keep: these are refusals, not errors.
+    expect(
+      await refused({ kind: "webhook", name: "a\u0000b", url: "https://a.example.com/" }),
+    ).toEqual([400, { name: "Use letters, numbers and punctuation in the name." }]);
+    expect(
+      await refused({ kind: "webhook", name: "x", url: "https://a.example.com/in\u0000" }),
+    ).toEqual([
+      400,
+      { url: "Enter the address as a full URL, like https://logs.example.com/nearzero." },
+    ]);
     expect(await refused({ kind: "storage", name: "x", destinationId, folder: "../etc" })).toEqual([
       400,
       { folder: "Use letters, numbers, dots, dashes and underscores, with / between folders." },
@@ -852,6 +1038,45 @@ describe("copies of the audit log", () => {
     expect(refused.body.error.message).toBe(AUDIT_COPY_MESSAGES.destinationInUse);
     await owner.delete(`/audit-copies/${bucket.id}`);
     expect((await owner.delete(`/backup-destinations/${used.id}`)).status).toBe(200);
+  });
+
+  test("only who may change a copy can point its destination somewhere else", async () => {
+    const bucket = await storageCopy();
+    const { destination: used } = await copyOf(bucket.id);
+    // Dee may manage that destination, and may not read the audit log.
+    const dee = await addMember(h, owner, "dee@example.com", {
+      capabilities: ["backups.use-destinations", "backups.manage-destinations"],
+      scope: { backupDestinationIds: [used.id] },
+    });
+    expect((await dee.get("/audit-events")).status).toBe(403);
+    // Its name says nothing about where events go.
+    const renamed = await dee.patch(`/backup-destinations/${used.id}`, { name: "Offsite 2" });
+    expect(renamed.status).toBe(200);
+    for (const change of [
+      { endpoint: "https://elsewhere.example.com" },
+      { bucket: "dee-reads-it" },
+      { region: "eu-west-1" },
+      { provider: "aws" },
+      { accessKeyId: "DEE-OWN-KEY" },
+      { secretAccessKey: "dee-own-secret-0000" },
+      { name: "Sneaky", bucket: "dee-reads-it" },
+    ]) {
+      const refused = await dee.patch(`/backup-destinations/${used.id}`, change);
+      expect(refused.status).toBe(403);
+      expect(refused.body.error.message).toBe(AUDIT_COPY_MESSAGES.destinationPoints);
+    }
+    // The events go where the administrator put them.
+    expect((await runAuditCopies(h.services)).failed).toBe(0);
+    const written = [...outside.objects.keys()];
+    expect(written.length).toBeGreaterThan(0);
+    expect(written.every((key) => key.startsWith("s3.example.com/bucket-bucket/"))).toBe(true);
+
+    // An administrator of the server may, and so may Dee once no copy is stored there.
+    const moved = await owner.patch(`/backup-destinations/${used.id}`, { region: "eu-west-1" });
+    expect(moved.status).toBe(200);
+    expect((await owner.delete(`/audit-copies/${bucket.id}`)).status).toBe(204);
+    const hers = await dee.patch(`/backup-destinations/${used.id}`, { bucket: "dee-backups" });
+    expect(hers.status).toBe(200);
   });
 
   test("a private address is reached only where an administrator chose it", async () => {

@@ -215,6 +215,9 @@ describe("long actions wait as long as their routes may (31d G4-13)", () => {
     );
     expect(firstByteTimeoutFor("GET", "/api/v1/analytics?range=24h")).toBeGreaterThan(60_000);
     expect(firstByteTimeoutFor("POST", "/api/v1/analytics/delete-all")).toBeGreaterThan(60_000);
+    // An audit log copy's Send a test: the store has 30 seconds, so the console waits longer.
+    expect(firstByteTimeoutFor("POST", "/api/v1/audit-copies/c1/test")).toBeGreaterThan(30_000);
+    expect(firstByteTimeoutFor("POST", "/api/v1/audit-copies/c1/secret")).toBe(30_000);
     // Paths given to the server-side client have no /api/v1 prefix handled the same way.
     expect(firstByteTimeoutFor("POST", "/servers/s1/validation")).toBeGreaterThan(150_000);
     expect(firstByteTimeoutFor("GET", "/api/v1/projects")).toBe(30_000);

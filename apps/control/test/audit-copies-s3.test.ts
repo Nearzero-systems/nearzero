@@ -118,9 +118,11 @@ describe("where an object is", () => {
     );
     expect(request.headers.host).toBe("minio.internal:9000");
     expect(request.headers["x-amz-content-sha256"]).toBe(sha256("x"));
+    // Amazon S3 asks for the upload's MD5 on a bucket with Object Lock; it is signed too.
+    expect(request.headers["content-md5"]).toBe(createHash("md5").update("x").digest("base64"));
     // No region saved is "auto", as the runner's rclone is told.
     expect(request.headers.authorization).toStartWith(
-      "AWS4-HMAC-SHA256 Credential=nz-access/20261226/auto/s3/aws4_request, SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date, Signature=",
+      "AWS4-HMAC-SHA256 Credential=nz-access/20261226/auto/s3/aws4_request, SignedHeaders=content-md5;content-type;host;x-amz-content-sha256;x-amz-date, Signature=",
     );
     expect(request.headers.authorization).not.toContain("nz-secret");
   });

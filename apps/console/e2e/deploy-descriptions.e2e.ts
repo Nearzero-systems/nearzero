@@ -654,6 +654,19 @@ describe("the Deployments page (spec 32.18)", () => {
           metaWhole: true,
           metaInside: true,
         });
+        // Under the pointer the whole row takes one fill. A fill on each cell would show as
+        // strips, with the gaps between the cells left bare.
+        const first = page.locator(".nz-deployments-table [data-deployment-row]").first();
+        await first.hover({ position: { x: 20, y: 5 } });
+        await page.waitForTimeout(300);
+        const paint = await first.evaluate((row) => ({
+          row: getComputedStyle(row).backgroundColor,
+          cells: [...row.children].map((cell) => getComputedStyle(cell).backgroundColor),
+        }));
+        expect(paint.row, where).not.toBe("rgba(0, 0, 0, 0)");
+        expect([...new Set(paint.cells)], where).toEqual(["rgba(0, 0, 0, 0)"]);
+        await page.mouse.move(0, 0);
+        await page.waitForTimeout(200);
         if (width !== 390) {
           await page.screenshot({ path: resolve(SHOTS, `deployments-${theme}-${width}.png`) });
         }

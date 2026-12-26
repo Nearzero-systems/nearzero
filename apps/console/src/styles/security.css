@@ -140,6 +140,12 @@
     align-items: flex-start;
   }
 
+  /* A name can be one long word, such as a host name: it wraps like the lines under it. */
+  .nz-audit-copy .nz-fold-row-label,
+  #nz-audit-copy-remove [data-fill-text] {
+    overflow-wrap: anywhere;
+  }
+
   /* What went wrong, in red text and no box of its own (spec 51.5). */
   .nz-audit-copy-failing {
     color: var(--nz-danger-text);
@@ -153,6 +159,9 @@
   }
 
   .nz-audit-copies-add {
+    display: flex;
+    align-items: center;
+    gap: 6px;
     margin-top: 8px;
   }
 

@@ -81,6 +81,12 @@ function resetErrors(dialog: HTMLDialogElement): void {
     error.hidden = true;
     error.textContent = "";
   }
+  // The refusal that named no field, too: it was about what the dialog was opened for last time.
+  for (const error of dialog.querySelectorAll<HTMLElement>("[data-form-error]")) {
+    error.hidden = true;
+    const text = error.querySelector<HTMLElement>("[data-form-error-text]");
+    if (text) text.textContent = "";
+  }
   for (const field of dialog.querySelectorAll("[aria-invalid]"))
     field.removeAttribute("aria-invalid");
 }

@@ -251,6 +251,12 @@ describe("copies of the audit log through the console", () => {
       action: "audit-copy.tested",
       actor: { name: "Maya Lopez", email: OWNER.email },
     });
+    // The page loads again after a test, and the keyboard is still on the button that was used.
+    await page.waitForFunction(
+      () => document.activeElement?.id.startsWith("nz-audit-copy-test-") === true,
+      null,
+      { timeout: 20_000 },
+    );
 
     // The history arrives by itself: files named by day and by their first and last ids.
     const sent = await untilRow("Security archive", "sent");
@@ -390,10 +396,112 @@ describe("copies of the audit log through the console", () => {
     expect(await dialog.getByRole("button", { name: "New secret" }).isVisible()).toBe(false);
     expect(await dialog.locator("#nz-audit-copy-url").isVisible()).toBe(false);
     expect(await dialog.locator("#nz-audit-copy-folder").inputValue()).toBe("audit-log");
+    // A storage copy has no header, so nothing offers to remove one.
+    const tick = dialog.getByRole("checkbox", { name: "Remove the saved header" });
+    expect(await tick.isVisible()).toBe(false);
     await dialog.locator("#nz-audit-copy-folder").fill("security/audit");
     await dialog.getByRole("button", { name: "Save copy", exact: true }).click();
     expect(await toast("Copy saved")).toContain("Copy saved");
     await row("Security archive").locator("text=Offsite backups, in security/audit").waitFor();
+
+    // A saved header can be taken away: the tick turns the field off, and the header is gone.
+    await row("Collector").getByRole("button", { name: "Edit", exact: true }).click();
+    await dialog.waitFor({ state: "visible" });
+    await tick.check();
+    expect(await header.isDisabled()).toBe(true);
+    await tick.uncheck();
+    expect(await header.isDisabled()).toBe(false);
+    await tick.check();
+    await dialog.getByRole("button", { name: "Save copy", exact: true }).click();
+    await dialog.waitFor({ state: "hidden" });
+    await row("Collector").waitFor();
+    const without = await api.call<{ copies: { name: string; hasHeader: boolean }[] }>(
+      "GET",
+      "/audit-copies",
+    );
+    expect(without.copies.find((copy) => copy.name === "Collector")?.hasHeader).toBe(false);
+    // With none saved the tick isn't offered, and the field is open again.
+    await row("Collector").getByRole("button", { name: "Edit", exact: true }).click();
+    await dialog.waitFor({ state: "visible" });
+    expect(await tick.isVisible()).toBe(false);
+    expect(await header.isDisabled()).toBe(false);
+    expect(await header.getAttribute("placeholder")).not.toBe("Saved, leave blank to keep");
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await dialog.waitFor({ state: "hidden" });
+  }, 240_000);
+
+  test("at five copies Add a copy is off and the ⓘ beside it says why", async () => {
+    const address = `https://127.0.0.1:${store.port}/in`;
+    const made: string[] = [];
+    for (const name of [
+      "Third",
+      "Fourth",
+      "Fifth, with a name long enough to need a second line on a phone",
+    ]) {
+      const added = await api.call<{ copy: { id: string } }>("POST", "/audit-copies", {
+        kind: "webhook",
+        name,
+        url: address,
+      });
+      made.push(added.copy.id);
+    }
+    try {
+      await openCopies();
+      const add = section().getByRole("button", { name: "Add a copy", exact: true });
+      expect(await add.isDisabled()).toBe(true);
+      expect(await add.getAttribute("title")).toBeNull();
+      const why = section().getByRole("button", { name: "Why a copy can't be added" });
+      await why.click();
+      const bubble = section().locator(".nz-audit-copies-add [data-infotip-bubble]");
+      await bubble.waitFor({ state: "visible" });
+      expect(await words(bubble)).toBe("A workspace can have 5 copies. Remove one to add another.");
+      await page.screenshot({ path: resolve(SHOTS, "copies-limit.png") });
+      await page.keyboard.press("Escape");
+
+      // On a phone a long name wraps inside its row and the page never scrolls sideways.
+      await page.setViewportSize({ width: 390, height: 844 });
+      await openCopies();
+      await noSidewaysScroll();
+      const long = row("Fifth, with a name long enough");
+      const fits = await long.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const label = element.querySelector(".nz-fold-row-label")?.getBoundingClientRect();
+        return {
+          inside: !!label && label.right <= box.right + 1 && label.left >= box.left - 1,
+          lines: label ? Math.round(label.height / 16) : 0,
+        };
+      });
+      expect(fits.inside).toBe(true);
+      expect(fits.lines).toBeGreaterThan(1);
+      await long.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: resolve(SHOTS, "copies-long-name-390.png") });
+      await page.setViewportSize({ width: 1280, height: 900 });
+
+      // A dialog opens without what the last try said. One copy goes away behind the page's back,
+      // so removing it here fails; the next Remove dialog must not show that failure again.
+      await openCopies();
+      await row("Third").getByRole("button", { name: "Remove", exact: true }).click();
+      const remove = page.locator("#nz-audit-copy-remove");
+      await remove.waitFor({ state: "visible" });
+      await api.call("DELETE", `/audit-copies/${made[0]}`);
+      await remove.getByRole("button", { name: "Remove copy", exact: true }).click();
+      const failure = remove.locator("[data-form-error]");
+      await failure.waitFor({ state: "visible" });
+      expect(await words(failure)).toContain("That copy doesn't exist any more.");
+      await remove.getByRole("button", { name: "Cancel", exact: true }).click();
+      await remove.waitFor({ state: "hidden" });
+      await row("Fourth").getByRole("button", { name: "Remove", exact: true }).click();
+      await remove.waitFor({ state: "visible" });
+      expect(await failure.isVisible()).toBe(false);
+      expect(await words(remove)).toContain("Remove Fourth?");
+      await remove.getByRole("button", { name: "Remove copy", exact: true }).click();
+      expect(await toast("Copy removed")).toContain("Copy removed");
+      await row("Fourth").waitFor({ state: "detached" });
+    } finally {
+      // Whatever happened above, the next tests start with the two copies they know.
+      await page.setViewportSize({ width: 1280, height: 900 });
+      for (const id of made) await api.call("DELETE", `/audit-copies/${id}`).catch(() => undefined);
+    }
   }, 180_000);
 
   test("it reads well in every theme and on a phone", async () => {

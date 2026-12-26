@@ -4,6 +4,7 @@ import { copiesNeedALook, copyFill, copyState } from "../../lib/audit-copies.ts"
 import type { AuditCopiesView } from "../../lib/data/operations-types.ts";
 import Button from "../ui/Button.astro";
 import Fold from "../ui/Fold.astro";
+import InfoTip from "../ui/InfoTip.astro";
 import Time from "../ui/Time.astro";
 
 /**
@@ -51,7 +52,9 @@ const full = copies.length >= view.limit;
                 </div>
                 {can.change && (
                   <div class="nz-audit-copy-actions">
-                    <Button variant="ghost" data-audit-copy-test={copy.id}>Send a test</Button>
+                    <Button variant="ghost" id={`nz-audit-copy-test-${copy.id}`} data-audit-copy-test={copy.id}>
+                      Send a test
+                    </Button>
                     <Button variant="ghost" data-audit-copy-open="edit" data-dialog-fill={copyFill(copy)}>Edit</Button>
                     <Button
                       variant="ghost"
@@ -71,14 +74,9 @@ const full = copies.length >= view.limit;
     {
       can.change && (
         <div class="nz-audit-copies-add">
-          <Button
-            variant="outline"
-            data-audit-copy-open="add"
-            disabled={full}
-            title={full ? AUDIT_COPY_MESSAGES.limit : undefined}
-          >
-            Add a copy
-          </Button>
+          <Button variant="outline" data-audit-copy-open="add" disabled={full}>Add a copy</Button>
+          {/* A switched off button shows no tip of its own, so the reason sits beside it. */}
+          {full && <InfoTip label="Why a copy can't be added" text={AUDIT_COPY_MESSAGES.limit} size={12} />}
         </div>
       )
     }

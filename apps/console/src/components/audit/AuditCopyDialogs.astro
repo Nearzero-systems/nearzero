@@ -114,6 +114,10 @@ const kinds = AUDIT_COPY_KINDS.map((kind) => ({
         spellcheck="false"
         data-audit-copy-header
       />
+      <label class="nz-check" data-audit-copy-remove-header-row hidden>
+        <input type="checkbox" name="header" data-json="null" data-audit-copy-remove-header />
+        <span>{AUDIT_COPY_MESSAGES.removeHeader}</span>
+      </label>
     </div>
     <div class="nz-dialog-foot">
       <Button variant="ghost" class="mr-auto" data-audit-copy-new-secret-open hidden>New secret</Button>

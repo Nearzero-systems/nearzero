@@ -60,6 +60,13 @@ function arrangeCopy(form: HTMLFormElement): void {
   if (submit) submit.disabled = blocked;
 }
 
+/** With "Remove the saved header" ticked there is no header to type: the field is switched off. */
+function arrangeHeader(form: HTMLFormElement): void {
+  const remove = form.querySelector<HTMLInputElement>("[data-audit-copy-remove-header]");
+  const header = form.querySelector<HTMLInputElement>("[data-audit-copy-header]");
+  if (header) header.disabled = remove?.checked === true && !remove.closest("[hidden]");
+}
+
 function openCopy(trigger: HTMLElement): void {
   const dialog = dialogOf("nz-audit-copy");
   const form = dialog?.querySelector<HTMLFormElement>("[data-audit-copy-form]");
@@ -102,6 +109,10 @@ function openCopy(trigger: HTMLElement): void {
         ? "Saved, leave blank to keep"
         : "Authorization: Bearer abc123";
   }
+  // A saved header can be taken off again: the box shows only where there is one.
+  const removeRow = form.querySelector<HTMLElement>("[data-audit-copy-remove-header-row]");
+  if (removeRow) removeRow.hidden = !(edit && values.hasHeader === true);
+  arrangeHeader(form);
   const again = form.querySelector<HTMLElement>("[data-audit-copy-new-secret-open]");
   if (again) again.hidden = !(edit && values.kind === "webhook");
   arrangeCopy(form);
@@ -131,8 +142,12 @@ async function testCopy(button: HTMLElement): Promise<void> {
       `/audit-copies/${encodeURIComponent(button.dataset.auditCopyTest ?? "")}/test`,
     );
     showToast(answer.message, { tone: answer.ok ? "success" : "error" });
-    // The test is in the log now, and a failing copy that it reached is trying again.
-    await refreshPage({ keepTyped: true });
+    // The test is in the log now, and a failing copy that it reached is trying again. A dialog
+    // opened meanwhile stays as it is: the reload would throw away what's being typed in it, or
+    // a signing secret that is shown once.
+    if (button.isConnected && !document.querySelector("dialog[open]")) {
+      await refreshPage({ keepTyped: true });
+    }
   } catch (error) {
     showToast(asApiError(error).message, { tone: "error" });
   } finally {
@@ -173,6 +188,14 @@ export function initAuditLog(): void {
     if (select.closest("[data-audit-retention]")) void sayWhatGoes(select);
     const form = select.closest<HTMLFormElement>("[data-audit-copy-form]");
     if (form && select.matches("[data-audit-copy-kind]")) arrangeCopy(form);
+  });
+
+  document.addEventListener("change", (event) => {
+    const box = event.target;
+    if (!(box instanceof HTMLInputElement) || !box.matches("[data-audit-copy-remove-header]"))
+      return;
+    const form = box.closest<HTMLFormElement>("[data-audit-copy-form]");
+    if (form) arrangeHeader(form);
   });
 
   document.addEventListener("click", (event) => {

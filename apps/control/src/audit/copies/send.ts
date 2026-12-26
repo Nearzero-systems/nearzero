@@ -108,6 +108,27 @@ function s3Code(body: string): string | null {
   return code ?? null;
 }
 
+/** The start of an answer's body and no more: a store that answers without end is cut off. */
+async function startOf(response: Response, limit: number): Promise<string> {
+  const reader = response.body?.getReader();
+  if (!reader) return "";
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (size < limit) {
+      const { done, value } = await reader.read();
+      if (done || !value) break;
+      parts.push(value);
+      size += value.byteLength;
+    }
+  } catch {
+    // What arrived before the connection broke is enough to name the error.
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  return new TextDecoder().decode(Buffer.concat(parts).subarray(0, limit));
+}
+
 async function request(
   transport: CopyTransport,
   method: string,
@@ -189,7 +210,7 @@ async function putObject(
     await response.body?.cancel().catch(() => {});
     return;
   }
-  const code = s3Code((await response.text().catch(() => "")).slice(0, 4000));
+  const code = s3Code(await startOf(response, 4000));
   const said = code ? `${response.status}, ${code}` : String(response.status);
   const bucket = target.destination.bucket;
   if (response.status === 401 || response.status === 403) {

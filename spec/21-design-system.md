@@ -341,7 +341,7 @@ The owner found Analytics, Deployments, Domains and a service's Overview too cro
 **Deployments.**
 - The search and a **Filters** button on one line, with project, environment and status in the Filters panel and a Clear filters button while any is in use.
 - The columns are Service (with its project), Status (with "Current" beside it), Commit (the message only), Deployed and an ⓘ with the environment, branch, short commit, how it was started, how long it took (kept up to date while it runs) and, for a failed deploy, why it failed.
-- Below 1024px each deployment is two lines: the service and project with the status pills at the right, then the message, the time and the ⓘ.
+- Below 1024px each deployment is two lines: the service and project with the status pills at the right, then the message, the time and the ⓘ. Under the pointer the whole row takes one fill, edge to edge. Its cells take none, since a fill on each would show as strips with the gaps between them left bare.
 
 **Domains.**
 - Each hostname row shows the hostname with copy and visit, the service, and the DNS and HTTPS pills. Where its DNS is managed ("Your DNS provider", a zone), the project and environment, and the DNS and HTTPS notes are in the ⓘ beside Details.
